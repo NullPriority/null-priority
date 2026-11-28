@@ -92,8 +92,16 @@
   .game-topbar > .turn-status:not(.terminal) {
     grid-template: "tools" auto "turn" auto "phases" auto / minmax(0, 1fr);
   }
-  .game-topbar .table-header-tools { justify-content: space-between; }
+  .game-topbar .table-header-tools { justify-content: space-between; gap: .25rem; }
+  .game-topbar .table-header-tools:has(.connection.live) .game-status-line,
+  .game-topbar .routine-table-actions { flex-wrap: nowrap; gap: .25rem; }
+  .game-topbar .game-status { white-space: nowrap; }
+  .game-topbar .game-menu { flex: 0 0 auto; }
+  .game-topbar .turn-status-copy { column-gap: .2rem; }
+  .game-topbar .turn-status-copy > .priority-holder[data-seat] { gap: .2rem; padding-inline: .16rem; }
+  .game-topbar .turn-status-copy > strong { flex: 1 1 7rem; min-inline-size: 0; }
   .game-topbar .phase-rail:not(:has(.combat-rail)) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .game-topbar .turn-status .phase-rail > li > button { padding-inline: .1rem; white-space: nowrap; }
   .game-topbar .phase-marker { display: none; }
 }
 .turn-status { flex: 0 0 auto; margin: 0; gap: .38rem; padding: .35rem .55rem; }

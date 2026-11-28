@@ -34383,7 +34383,7 @@
           "visibility": "public"
         }
       ],
-      "logical_lines": 537334,
+      "logical_lines": 537342,
       "methods": {
         "dunder": 1447,
         "private": 1248,
@@ -34773,8 +34773,8 @@
           "file": "web/src/table-layout.css",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 1199,
-          "physical_lines": 1213
+          "logical_lines": 1207,
+          "physical_lines": 1221
         },
         {
           "file": "quorune/replacement/application.py",
@@ -58228,7 +58228,7 @@
           "physical_lines": 1738
         }
       ],
-      "physical_lines": 608357,
+      "physical_lines": 608365,
       "python_file_count": 3310,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -110719,7 +110719,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "138fec0feae82521fee4b244907b00915fad8c7d72d391e1f7b83bf488e7c8d4",
+      "fingerprint": "d4f9567e2463613dd8d8feca97da17ab5835c609b5c1a24aaea37402b1d0e7a5",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {

@@ -155,8 +155,9 @@ to that player. The chip uses the commander's original owner's seat color.
 Hover or focus a chip to see the commander's name.
 
 The desktop table puts turn, phase and game controls in one header. At
-narrow widths the phase controls wrap below the turn summary. The Stack
-button sits beside the battlefield controls. When the stack panel, recent
+narrow widths the phase controls wrap below the turn summary. On phones,
+the live table controls and game menu share a row. The Stack button sits
+beside the battlefield controls. When the stack panel, recent
 activity and card viewer are closed or collapsed, the battlefield spans the
 table width and the reopen controls stay above it. **Right rail width** in
 **Table settings** adjusts the expanded rail on desktop. Battlefield card
