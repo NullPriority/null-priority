@@ -1,6 +1,57 @@
 {
   "cards": [
     {
+      "cmc": 1.0,
+      "color_identity": [
+        "R",
+        "W"
+      ],
+      "colors": [
+        "R",
+        "W"
+      ],
+      "defense": null,
+      "keywords": [
+        "First strike"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{R/W}",
+      "name": "Boros Recruit",
+      "oracle_id": "00abb43b-550f-42d2-9049-61ac56ff5d8d",
+      "oracle_text": "({R/W} can be paid with either {R} or {W}.)\nFirst strike",
+      "power": "1",
+      "produced_mana": [],
+      "released_at": "2005-10-07",
+      "toughness": "1",
+      "type_line": "Creature — Goblin Soldier"
+    },
+    {
       "cmc": 6.0,
       "color_identity": [
         "B",

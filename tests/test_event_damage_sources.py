@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from raw_semantic_program import raw_semantic_program
 from quorune.event_damage_source_model import (EventDamageSourceReference, EventDamageSourceInformation,
     EVENT_DAMAGE_SOURCE_CAPABILITY,EVENT_DAMAGE_SOURCE_CONTEXT)
 from quorune.rules.event_damage_sources import (event_damage_source_node_capabilities,event_damage_source_runtime_dependencies,
@@ -47,7 +48,7 @@ class EventDamageSourceModelTests(unittest.TestCase):
     def test_dealer_dependency_is_derived_from_closed_payload_and_matches_its_program_event(self):
         effect={'op':'damage','source':EventDamageSourceReference('creature.enter').to_dict(),'target':'$target.0','amount':2}
         self.assertIn(EVENT_DAMAGE_SOURCE_CAPABILITY,event_damage_source_node_capabilities(effects=(effect,),target_schema=ANY_TARGET,mechanic_ids=('cr-120-damage','cr-115-targets')))
-        program=SimpleNamespace(effects=(effect,),active_zone='battlefield',event='creature.enter',event_condition={},target_schema=ANY_TARGET)
+        program=raw_semantic_program(effects=(effect,),active_zone='battlefield',event='creature.enter',event_condition={},target_schema=ANY_TARGET)
         self.assertIn(EVENT_DAMAGE_SOURCE_CAPABILITY,event_damage_source_runtime_dependencies(program))
         program.event='permanent.tap'
         with self.assertRaises(ValueError):event_damage_source_runtime_dependencies(program)

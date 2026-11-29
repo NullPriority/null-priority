@@ -546,8 +546,16 @@ jobs:
           fetch-depth: 1
       - name: Require every PR gate
         env:
-          CI_NEEDS_JSON: ${{ toJSON(needs) }}
+          CI_NEEDS_JSON: >-
+            {"plan":{"result":"${{ needs.plan.result }}"},
+            "python":{"result":"${{ needs.python.result }}"},
+            "generated":{"result":"${{ needs.generated.result }}"},
+            "package":{"result":"${{ needs.package.result }}"},
+            "windows_certification":{"result":"${{ needs.windows_certification.result }}"},
+            "browser":{"result":"${{ needs.browser.result }}"}}
           CI_REQUIRED_JOBS_JSON: ${{ needs.plan.outputs.required_jobs }}
+          CI_CERTIFICATION_REPORT_TOKEN: ${{ github.token }}
+          CI_CERTIFICATION_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python scripts/verify_ci_needs.py
       - name: Create exact-head certification receipt
         env:

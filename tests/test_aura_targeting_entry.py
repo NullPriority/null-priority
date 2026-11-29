@@ -1684,6 +1684,10 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
         )
 
     def test_aura_entry_choice_projection_and_replay_are_exact(self):
+        from runtime_card_fixture import RuntimeCardFixture
+
+        self.db = RuntimeCardFixture.fork(self, self.db)
+        self.db.add_record(aura_record("fixture:simple-aura"))
         session = self.make_session(seed=303405)
         engine = session.engine
         target = next(

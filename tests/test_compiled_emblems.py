@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from raw_semantic_program import raw_semantic_program
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -35,11 +36,10 @@ class CompiledEmblemValueTests(unittest.TestCase):
 
     def test_reference_schema_and_independent_runtime_minimum_are_closed(self):
         from copy import deepcopy
-        from types import SimpleNamespace
         from quorune.emblem_program_model import CompiledEmblemSpec, compiled_emblem_runtime_dependencies
         spec = self.specification()
         effect = {'op': 'create_compiled_emblem', 'controller': '$controller', 'emblem': spec.to_dict()}
-        required = compiled_emblem_runtime_dependencies(SimpleNamespace(effects=(effect,), coverage=(),
+        required = compiled_emblem_runtime_dependencies(raw_semantic_program(effects=(effect,), coverage=(),
             active_zone='battlefield', provenance={}))
         self.assertTrue(set(spec.capabilities) <= set(required))
         for field, value in (('schema_version', True), ('schema_version', 2), ('oracle_id', ''),

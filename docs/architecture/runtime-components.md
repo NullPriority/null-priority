@@ -9,7 +9,7 @@ maintenance: "hand-maintained"
 
 # CardProgram runtime components
 
-Current `characteristic_query_boundary_version: 1` public reads include their
+Public reads under `characteristic_query_boundary_version` one or later include their
 completed final layer. A layer-five query therefore includes color settings
 that start in layer five before evaluating later conditional grants. The shared
 source selector still checks earlier-layer source eligibility and layer-six

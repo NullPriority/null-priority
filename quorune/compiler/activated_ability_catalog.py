@@ -550,6 +550,10 @@ def _append_catalog_carriers(
 
     for face_id, abilities in catalog.items():
         for ability in abilities:
+            if ability.mana_ability and ability.mana_spend_restriction is None:
+                effect = " ".join(ability.effect_text.casefold().replace("’", "'").split())
+                if any(marker in effect for marker in ("spend this mana only to ", "this mana can't be spent to ")):
+                    continue  # A provisional carrier cannot grant unrestricted mana from a partial parse.
             if (has_forage_cost(ability) or has_bounded_sacrifice(ability)
                     or ability.loyalty_x or ability.ability_local_mana_reduction is not None
                     or ability.variable_colored_reveal_price is not None

@@ -908,6 +908,10 @@ ranked aliases, or Oracle IDs. The fixture index follows database lookup
 precedence. Playable records outrank art-series records, and canonical card
 names outrank face aliases within each group.
 
+When a test inserts a constructed card into a private fixture database, it
+reads that row back using the constructed record's Oracle ID. The original
+fixture or shared compact catalog still supplies the other cards in the test.
+
 Genuinely dynamic requirements must be declared in the existing manifest by
 exact source path and symbol, with sorted card, Oracle-ID, deck, or fixture
 requirements and a nonempty rationale. Undeclared dynamics and stale
@@ -1030,8 +1034,16 @@ silently expand or bypass the gate.
 
 The final `PR / Certification` job receives the stable Windows certification
 result and every other required job through `needs`, and fails unless all
-succeeded. Protect `main` with the exact required status context
-`PR / Certification`. After verifying those dependencies, the job publishes an
+succeeded. On failure, its job summary lists the required check results and
+links to unsuccessful jobs in this workflow attempt with their first failed
+step. When a Windows workload failure accounts for the Windows verification
+result, the summary lists that result as a roll-up. An independently failed
+Windows setup or receipt check gets its own link. An unavailable job lookup
+leaves the dependency results and attempt link available. The merge verdict
+comes from `needs`.
+
+Protect `main` with the exact required status context `PR / Certification`.
+After verifying those dependencies, the job publishes an
 untracked `exact-head-certification-<run-id>` artifact. Its strict receipt pins
 the repository, pull request, exact PR-head SHA, publication workflow run,
 original evidence workflow run, executed-or-reused mode, explicit `complete`,

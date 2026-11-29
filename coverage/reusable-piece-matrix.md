@@ -2,7 +2,7 @@
 title: "Reusable rules piece matrix"
 status: "generated"
 authoritative_source: "coverage/reusable-piece-matrix.json.gz"
-verified: "4fe011a2f6a758768e14fc0a59f3ea38e77f21d21b6fd867da3dc83b11877345"
+verified: "6f413d0d7895fcf9298d62fca868abce50b9417ef73df17020f525334df908a2"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---

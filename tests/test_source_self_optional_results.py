@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import tempfile
 from common import ROOT
+from raw_semantic_program import raw_semantic_program
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -88,7 +89,6 @@ class SourceSelfOptionalCompilerTests(unittest.TestCase):
 
     def test_counterpart_runtime_admission_infers_owner_and_rejects_widened_subscriptions(self):
         from copy import deepcopy
-        from types import SimpleNamespace
         from quorune.compiler.fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
         from quorune.rules.occurrence_object_results import occurrence_object_runtime_dependencies
         from quorune.rules.event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
@@ -99,25 +99,25 @@ class SourceSelfOptionalCompilerTests(unittest.TestCase):
                 {'field': 'blocked_attacker', 'op': 'truthy', 'value': True}]}),
             FixedEventSubscription('creature.becomes_blocked_by', {'field': 'card', 'op': 'eq', 'value': '$source.ref'}),
         ))
-        program = SimpleNamespace(event='creature.blocks', active_zone='battlefield',
+        program = raw_semantic_program(event='creature.blocks', active_zone='battlefield',
             event_condition=condition, target_schema=None, cost_schema=None,
             coverage=template.mechanics, handlers=(), provenance={},
             effects=({**template.effects[0], 'card': '$event.block_counterpart'},))
         self.assertIn('trigger.event.block_pair_counterpart', occurrence_object_runtime_dependencies(program))
         for change in ({'event': 'step.begin'}, {'active_zone': 'hand'},
                        {'target_schema': {'count': 1}}, {'event_condition': None}):
-            changed = SimpleNamespace(**{**vars(program), **change})
+            changed = raw_semantic_program(**{**vars(program), **change})
             with self.subTest(change=change), self.assertRaises(ValueError):
                 occurrence_object_runtime_dependencies(changed)
         for index in (0, 1):
             widened = deepcopy(condition)
             widened['event_subscriptions'][index]['condition'] = None
             with self.subTest(index=index), self.assertRaises(ValueError):
-                occurrence_object_runtime_dependencies(SimpleNamespace(**{**vars(program), 'event_condition': widened}))
+                occurrence_object_runtime_dependencies(raw_semantic_program(**{**vars(program), 'event_condition': widened}))
         aggregate = deepcopy(condition)
         aggregate['event_subscriptions'][1]['event'] = 'creature.becomes_blocked'
         with self.assertRaises(ValueError):
-            occurrence_object_runtime_dependencies(SimpleNamespace(**{**vars(program), 'event_condition': aggregate}))
+            occurrence_object_runtime_dependencies(raw_semantic_program(**{**vars(program), 'event_condition': aggregate}))
 
     def test_fixed_counterpart_damage_shape_and_producer_omission_fail_closed(self):
         from unittest.mock import patch

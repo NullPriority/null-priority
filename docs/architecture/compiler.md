@@ -1109,6 +1109,8 @@ with mana value zero places no counters.
 `compiler/fixed_resolution_mana.py` lowers complete fixed symbol bundles into
 the existing mana effect, one instruction per represented color or colorless
 quantity. A represented spending restriction remains attached to every unit.
+An unsupported printed spending restriction keeps the partial activation
+catalog entry from offering mana.
 Spell, entry-trigger and loyalty-ability classification retain their normal
 stack timing and separately compiled costs. Fixed positive outputs of any color
 use a closed version-two instruction in the existing mana chooser. One-color

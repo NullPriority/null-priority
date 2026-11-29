@@ -93,6 +93,18 @@
     grid-template: "tools" auto "turn" auto "phases" auto / minmax(0, 1fr);
   }
   .game-topbar .table-header-tools { justify-content: space-between; }
+  .game-topbar .table-header-tools > .connection-group { flex: 0 0 auto; gap: .2rem; }
+  .game-topbar .connection-group > .link-button { white-space: nowrap; }
+  .game-topbar .game-status-line { display: flex; flex: 1 1 auto; flex-wrap: nowrap; gap: .25rem; }
+  .game-topbar .game-status-line > :is(.game-status, .game-menu) { flex: 0 0 auto; white-space: nowrap; }
+  .game-topbar .routine-table-actions {
+    min-inline-size: 0;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .game-topbar .routine-table-actions > button { flex: 0 0 auto; padding-inline: .32rem; white-space: nowrap; }
   .game-topbar .phase-rail:not(:has(.combat-rail)) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .game-topbar .phase-marker { display: none; }
 }

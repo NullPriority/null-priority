@@ -17,7 +17,7 @@ from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..semantic_runtime.zone_replacements import prepare_zone_change_replacement
 from ..zone_trigger_events import ZoneTransitionKind
 from .continuation import DrawResume
-from .discard_coordination import _same_movement_choice
+from .discard_coordination import same_draw_mill_choice
 from .model import DRAW_LIBRARY_CHOICE_EVENT, DrawError, DrawLibraryChoiceOccurrence
 
 
@@ -301,7 +301,7 @@ def resume_library_choice_movement(host, restored, selection, *, error_type):
                 selections=selections, error_type=error_type,
             )
         except ReplacementChoiceRequired as required:
-            if not _same_movement_choice(required, restored):
+            if not same_draw_mill_choice(required, restored):
                 raise DrawError("The revealed hand-move replacement inputs changed") from required
         else:
             raise DrawError("The revealed hand move no longer needs a replacement choice")

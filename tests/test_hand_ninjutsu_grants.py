@@ -35,20 +35,25 @@ class HandNinjutsuGrantTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary = TemporaryDirectory()
         database = Path(cls.temporary.name) / "hand-ninjutsu.sqlite3"
         fixtures = ROOT / "tests" / "fixtures"
-        copies = json.loads((fixtures / "fixed-qualified-stack-copy-cards.json").read_text(encoding="utf-8"))
-        lithoform, = (card for card in copies["cards"] if card["name"] == "Lithoform Engine")
-        copy_fixture = database.with_name("hand-ninjutsu-copy-card.json")
-        copy_fixture.write_text(json.dumps({
-            **copies,
-            "cards": [lithoform],
-            "rulings": [row for row in copies["rulings"] if row["oracle_id"] == lithoform["oracle_id"]],
-        }), encoding="utf-8")
+
+        def subset(source: str, output: str, names: set[str]) -> Path:
+            payload = json.loads((fixtures / source).read_text(encoding="utf-8"))
+            cards = [card for card in payload["cards"] if card["name"] in names]
+            if {card["name"] for card in cards} != names:
+                raise ValueError(f"Missing hand Ninjutsu fixture from {source}")
+            identities = {card["oracle_id"] for card in cards}
+            path = database.with_name(output)
+            path.write_text(json.dumps({**payload, "cards": cards,
+                "rulings": [row for row in payload["rulings"] if row["oracle_id"] in identities]}), encoding="utf-8")
+            return path
+
         build_fixture_database([
             fixtures / "bound-effect-program-cards.json",
-            fixtures / "fixed-combat-entry-keyword-lifecycle-cards.json",
+            subset("fixed-combat-entry-keyword-lifecycle-cards.json", "hand-ninjutsu-combat-cards.json",
+                   {"Generic Returning Attacker", "Generic Ninjutsu Adept", "Silver-Fur Master"}),
             fixtures / "activation-view-equivalence-cards.json",
             fixtures / "ability-kind-cost-modifier-cards.json",
-            copy_fixture,
+            subset("fixed-qualified-stack-copy-cards.json", "hand-ninjutsu-copy-card.json", {"Lithoform Engine"}),
             fixtures / "hand-ninjutsu-grant-cards.json",
             fixtures / "private-fixed-top-take-or-graveyard-cards.json",
         ], database)

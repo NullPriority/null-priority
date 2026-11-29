@@ -286,9 +286,11 @@ class AnyNumberTargetTests(unittest.TestCase):
         binding=self.binding(s,source)
         self.assertTrue(binding['strict_capability_ready'],binding['blockers'])
         self.assertEqual('capability_closed',binding['trust_basis'])
-        for name in ('Colossal Heroics','Silence the Believers','Call the Coppercoats'):
-            s=self.session(794050);source=self.add(s.engine,name,zone='hand')
-            self.assertFalse(self.binding(s,source)['strict_capability_ready'],name)
+        for name, ready in (('Colossal Heroics', False), ('Silence the Believers', False), ('Call the Coppercoats', True)):
+            with self.subTest(name=name):
+                game = self.session(794050)
+                source = self.add(game.engine, name, zone='hand')
+                self.assertEqual(ready, self.binding(game, source)['strict_capability_ready'])
         from quorune.compiler.any_number_target_sets import any_number_target_set_template
         for text in ('Destroy any number of target creatures and their dreams.',
                 'Any number of target creatures each get +X/+0 until end of turn.',
@@ -496,10 +498,10 @@ class SelectedPlayerResultRuntimeTests(unittest.TestCase):
                 from quorune.milling import prepare_mill
                 seen = []
 
-                def observe(host, request):
+                def observe(host, request, *, effective_count=None):
                     seen.append(request.player)
                     self.assertTrue(all(session.state.cards[body.object_id].zone == "graveyard" for body in bodies))
-                    return prepare_mill(host, request)
+                    return prepare_mill(host, request, effective_count=effective_count)
 
                 with patch("quorune.milling.prepare_mill", observe):
                     self.assertIsNone(self.resolve(session))

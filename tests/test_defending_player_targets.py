@@ -1,8 +1,8 @@
 """CR508.5/603.3d/608.2b: source occurrence binds a target controller."""
 
 import unittest
-from types import SimpleNamespace
 
+from raw_semantic_program import raw_semantic_program
 from quorune.compiler.direct_target import DirectPermanentTargetSpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
@@ -49,14 +49,14 @@ class DefendingPlayerTargetCompilerTests(unittest.TestCase):
     def test_target_scope_is_proved_without_a_compiler_marker_and_wrong_contexts_fail_closed(self):
         from quorune.rules.event_player_targets import event_player_target_runtime_dependencies
         schema=DirectPermanentTargetSpec(types_any=('creature',),controller_seat='$context.defending_player').to_target_schema()
-        program=SimpleNamespace(event='creature.attacks',event_condition={'field':'card','op':'eq','value':'$source.ref'},
+        program=raw_semantic_program(event='creature.attacks',event_condition={'field':'card','op':'eq','value':'$source.ref'},
             active_zone='battlefield',target_schema=schema,coverage=('trigger-event-normalized-self-attack',),effects=())
         self.assertEqual(('target.revalidate_resolution',),event_player_target_runtime_dependencies(program))
         for change in ({'event':'creature.blocks'},{'active_zone':'hand'},{'coverage':()},
                 {'target_schema':{**schema,'controller_relation':'you'}},
                 {'target_schema':{**schema,'count':2}}):
             with self.subTest(change=change),self.assertRaises(ValueError):
-                event_player_target_runtime_dependencies(SimpleNamespace(**{**vars(program),**change}))
+                event_player_target_runtime_dependencies(raw_semantic_program(**{**vars(program),**change}))
         for player in ('B','$context.unknown',True):
             with self.assertRaises(ValueError):DirectPermanentTargetSpec(types_any=('creature',),controller_seat=player)
 

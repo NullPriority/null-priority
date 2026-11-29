@@ -391,17 +391,16 @@ class ProliferateEngineTests(unittest.TestCase):
         )
 
     def test_generated_proliferate_trigger_runs_without_name_dispatch(self):
+        from runtime_card_fixture import RuntimeCardFixture
+
+        self.database = RuntimeCardFixture.fork(self, self.database)
         session = self.session(7013407)
         engine = session.engine
         target = self.add_permanent(
             engine, owner="B", name="Sol Ring", ref="generated-target"
         )
         target.counters["charge"] = 1
-        record = generated_proliferate_trigger_record()
-        from unittest.mock import patch
-        by_oracle_id = self.database.by_oracle_id
-        self.enterContext(patch.object(self.database, 'by_oracle_id', side_effect=lambda identity:
-            record if identity == record.oracle_id else by_oracle_id(identity)))
+        record = self.database.add_record(generated_proliferate_trigger_record())
         generated = next(
             program
             for program in generated_programs(

@@ -226,12 +226,13 @@ event shape and remains absent on serialization. Unknown, boolean and
 manifest/checkpoint-mismatched versions reject; existing runtime-trust checks
 retain their separate contract.
 
-Current games pin `characteristic_query_boundary_version: 2` in authoritative
+Current games pin `characteristic_query_boundary_version: 3` in authoritative
 checkpoints and format provenance. Bounded public characteristic reads include
 their completed requested layer, including color changes used by later conditional
 ability grants. Version two also reads the front face of face-up double-faced
-cards in the graveyard, exile, and command zone. Prospective cast and entry
-views keep their selected face. Version one retains its recorded face view,
+cards in the graveyard, exile, and command zone. Version three uses the front
+face for private hand-entry eligibility. Prospective cast and entry views keep
+their selected face. Version one retains its recorded face view,
 and historical absence preserves the former cutoff and remains absent on
 serialization. Unknown or boolean state versions and mismatched format
 provenance reject. Declared runtime provenance retains its separate strict check.

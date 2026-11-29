@@ -185,14 +185,16 @@ def scheduled_player_result_step(program) -> str | None:
     from .keep_three_sacrifice import KEEP_UP_TO_TWO_CAPABILITY
 
     steps = _scheduled_steps(program.event_condition)
-    if program.event == 'step.begin' and steps == {'end_step'}:
+    if program.event != 'step.begin':
+        return None
+    if steps == {'end_step'}:
         from .end_step_nonattacker_damage import end_step_nonattacker_runtime_dependencies
 
-        return 'end_step' if end_step_nonattacker_runtime_dependencies(program) else None
-    if program.event == 'step.begin' and steps in ({'upkeep'}, {'draw'}):
+        if KEEP_UP_TO_TWO_CAPABILITY in program.capability_dependencies or end_step_nonattacker_runtime_dependencies(program):
+            return 'end_step'
+        return None
+    if steps in ({'upkeep'}, {'draw'}):
         return next(iter(steps))
-    if program.event == "step.begin" and steps == {"end_step"} and KEEP_UP_TO_TWO_CAPABILITY in program.capability_dependencies:
-        return "end_step"
     return None
 
 

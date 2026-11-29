@@ -866,6 +866,7 @@ class ScalarEffectAmountValueTests(unittest.TestCase):
         )
         host.state.stack.append(malformed)
         host.state.pending_trigger_batches = []
+        host.state.delayed_triggers = []
         before = [deepcopy(pending.context) for pending in host.state.stack]
         with self.assertRaisesRegex(StateInvariantError, "continuation is malformed"):
             ZoneTransitionOwner(host).pin_characteristic_departures([source])

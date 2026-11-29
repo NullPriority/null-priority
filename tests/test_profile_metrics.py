@@ -26,7 +26,7 @@ class ProfileMetricsTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         scratch = TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
-        self.root = Path(scratch.name)
+        self.root = Path(scratch.name).resolve()
         self.record_root = self.root / "games"
         self.record_root.mkdir()
         self.database = self.root / "shared-store.sqlite3"

@@ -2200,19 +2200,6 @@
       "symbol": "CreatureTargetControllerControlsIslandTests.test_complete_original_retains_maintenance_untap_activation_and_exact_live_target"
     },
     {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/counter-replacement-cards.json",
-        "tests/fixtures/fixed-life-cumulative-upkeep-cards.json",
-        "tests/fixtures/scryfall-exact-lists.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The per-test life-upkeep reader returns directly constructed synthetic keyword-body records and delegates other Oracle IDs to these finite focused inputs; the same reader remains active for pending replay and load.",
-      "source": "tests/test_cumulative_upkeep_counter_placement.py",
-      "symbol": "CumulativeUpkeepRuntimeTests.queue_life_upkeep"
-    },
-    {
       "card_names": [
         "Eternity Vessel"
       ],
@@ -2873,19 +2860,6 @@
       "rationale": "The bounded admitted and excluded tables register complete pinned original records from this fixture, preserving every material sibling.",
       "source": "tests/test_event_player_optional_draw.py",
       "symbol": "EventOptionalDrawCompilerTests.test_complete_originals_admit_without_conditional_or_compound_sibling_loss"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/counter-replacement-cards.json",
-        "tests/fixtures/evolve-cards.json",
-        "tests/fixtures/scryfall-exact-lists.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The repeated-Evolve reader returns its explicitly constructed double-keyword record and delegates remaining source/deck IDs to the finite focused fixture inputs.",
-      "source": "tests/test_evolve_counter_placement.py",
-      "symbol": "EvolveRuntimeTests.register_evolve"
     },
     {
       "card_names": [
@@ -5172,32 +5146,6 @@
       "rationale": "Disable only the exchange lowerer and require the intact original to fail closed.",
       "source": "tests/test_permanent_control_exchange.py",
       "symbol": "PermanentControlExchangeTests.test_omitting_only_the_exchange_lowering_kills_current_original_admission"
-    },
-    {
-      "card_names": [],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/counter-replacement-cards.json",
-        "tests/fixtures/persist-undying-cards.json",
-        "tests/fixtures/scryfall-exact-lists.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The per-test reader maps deterministic synthetic keyword-body identities to directly constructed records and delegates other IDs to the exact-list, counter and death-return fixtures; the same reader survives pending replay/load.",
-      "source": "tests/test_persist_undying_rules.py",
-      "symbol": "PersistUndyingRuntimeTests.register_keyword"
-    },
-    {
-      "card_names": [
-        "Sol Ring"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/scryfall-exact-lists.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "The test reader returns the explicit synthetic proliferate source and delegates canonical target/deck IDs to the exact-list database; no arbitrary external Oracle data is read.",
-      "source": "tests/test_proliferate_rules.py",
-      "symbol": "ProliferateEngineTests.test_generated_proliferate_trigger_runs_without_name_dispatch"
     },
     {
       "card_names": [

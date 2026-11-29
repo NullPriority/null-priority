@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import DB_PATH, ROOT, keep_all, make_session
+from runtime_card_fixture import RuntimeCardFixture
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.cumulative_upkeep import (
@@ -417,6 +418,8 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
+        if not isinstance(self.db, RuntimeCardFixture):
+            self.db = RuntimeCardFixture.fork(self, self.db)
         session = make_session(
             self.db,
             self.mishra,
@@ -547,12 +550,7 @@ class CumulativeUpkeepRuntimeTests(unittest.TestCase):
             ),
             keywords=("Cumulative upkeep",),
         )
-        if not hasattr(self, '_life_upkeep_records'):
-            self._life_upkeep_records = {}
-            by_oracle_id = self.db.by_oracle_id
-            self.enterContext(patch.object(self.db, 'by_oracle_id', side_effect=lambda value:
-                self._life_upkeep_records[value] if value in self._life_upkeep_records else by_oracle_id(value)))
-        self._life_upkeep_records[identity] = record
+        record = self.db.add_record(record)
         source.oracle_id = identity
         source.printed_name = record.name
         program = next(

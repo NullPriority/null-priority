@@ -71,12 +71,14 @@ class SlicerLifecycleContractTests(unittest.TestCase):
             ))
 
     def test_conversion_rejects_stale_count(self):
+        from quorune.semantics import SemanticRegistry
+
         current = SimpleNamespace(
             object_id="sample", ref="permanent-ref", logical_object_id="sample@2",
             zone="battlefield", phased_out=False, face_down=False, transform_count=2,
             permanent_composition=None, annotations={}, object_kind="card",
         )
-        host = SimpleNamespace(state=SimpleNamespace(cards={current.object_id: current}))
+        host = SimpleNamespace(state=SimpleNamespace(cards={current.object_id: current}), semantics=SemanticRegistry())
         other_face = Mock(return_value=("back", "front"))
         with patch("quorune.permanent_transform._other_face", other_face):
             result = apply_delayed_object_action(host, resolved_source_convert_effect(

@@ -1,6 +1,7 @@
 """Aerith copies the dying incarnation's counters to the live legendary cohort."""
 
 from dataclasses import replace
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.named_card_copy import NAMES as GARTH_NAMES
 from quorune.rules.source_death_legendary_counters import CAPABILITY
 from quorune.scalar_effect_amount_model import SCALAR_REFERENCE_CONTEXT
 from scripts.build_test_database import build_fixture_database
@@ -21,11 +23,20 @@ class SourceDeathLegendaryCountersTests(AttachmentDamageFixture, unittest.TestCa
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
+        fixture_dir = ROOT / 'tests/fixtures'
         path = Path(cls.temporary.name) / 'source-death-legendary-counters.sqlite3'
-        build_fixture_database([
-            ROOT / 'tests/fixtures/bound-effect-program-cards.json',
-            ROOT / 'tests/fixtures/source-death-legendary-counters-cards.json',
-        ], path)
+        bound = fixture_dir / 'bound-effect-program-cards.json'
+        # Disenchant already has a row in the bound fixture.
+        owned_ids = {card['oracle_id'] for card in json.loads(bound.read_bytes())['cards']}
+        required = set(GARTH_NAMES.values()) - owned_ids
+        subset = json.loads((fixture_dir / 'distinct-named-card-copy-cards.json').read_bytes())
+        subset['cards'] = [card for card in subset['cards'] if card['oracle_id'] in required]
+        subset['rulings'] = [ruling for ruling in subset.get('rulings', []) if ruling['oracle_id'] in required]
+        if {card['oracle_id'] for card in subset['cards']} != required:
+            raise AssertionError("The named-copy fixture must supply every missing Garth choice")
+        named_copies = path.with_name('garth-named-copy-subset.json')
+        named_copies.write_text(json.dumps(subset), encoding='utf-8')
+        build_fixture_database([bound, named_copies, fixture_dir / 'source-death-legendary-counters-cards.json'], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Aerith death witness', [

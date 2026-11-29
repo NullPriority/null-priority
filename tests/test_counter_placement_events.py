@@ -128,7 +128,7 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
         from quorune.recipient_counter_occurrences import RECIPIENT_COUNTER_EVENT
 
         source = SimpleNamespace(object_id="counter-source")
-        host = SimpleNamespace(_semantic_event_sources=lambda **_: (source,))
+        host = SimpleNamespace(state=SimpleNamespace(), _semantic_event_sources=lambda **_: (source,))
         enabled = True
         reads = []
         event_visits = []

@@ -2150,14 +2150,16 @@ class FixedManaRuntimeTests(unittest.TestCase):
         self.assertEqual(0, player.mana_pool["U"])
 
     def test_unsupported_restriction_suffix_cannot_seed_a_payment(self):
+        from runtime_card_fixture import RuntimeCardFixture
+
+        self.db = RuntimeCardFixture.fork(self, self.db)
         session = self.session(60_532)
-        ring, _ability = self._ring(session)
         engine = session.engine
-        leaky_record = record(
+        leaky_record = self.db.add_record(replace(record(
             "{T}: Add {G}. Spend this mana only to cast a creature spell "
             "of a type chosen by an opponent this turn.",
             name="Unsupported Restriction Source",
-        )
+        ), produced_mana=("G",)))
         registration = register_generated_programs(
             self.db,
             engine.semantics,
@@ -2167,50 +2169,38 @@ class FixedManaRuntimeTests(unittest.TestCase):
             promote_exact_runtime_handlers=True,
         )
         self.assertEqual(0, registration["runtime_handlers_promoted"])
-        ring.oracle_id = leaky_record.oracle_id
-        ring.printed_name = leaky_record.name
-        original_card_record = engine.card_record
-
-        def card_record_for_test(_host, card):
-            if card.oracle_id == leaky_record.oracle_id:
-                return leaky_record
-            return original_card_record(card)
-
-        with mock.patch.object(
-            type(engine),
-            "card_record",
-            autospec=True,
-            side_effect=card_record_for_test,
-        ):
-            self._prepare_priority(session, ring)
-            self.assertFalse(
-                any(
-                    ability.mana_ability
-                    for ability in engine._activated_abilities(ring)
-                )
+        source = InheritedNativeFixture.add(self, engine, leaky_record.name, zone="hand")
+        self.assertEqual(leaky_record, engine.card_record(source))
+        self._prepare_priority(session, source)
+        self.assertNotIn(source.ref, {mana.ref for mana in engine.available_mana_sources("A")})
+        self.assertFalse(
+            any(
+                ability.mana_ability
+                for ability in engine._activated_abilities(source)
             )
-            self.assertNotIn(
-                ring.ref,
-                {
-                    action.get("source")
-                    for action in engine._priority_action_hints("A")["actions"]
-                },
+        )
+        self.assertNotIn(
+            source.ref,
+            {
+                action.get("source")
+                for action in engine._priority_action_hints("A")["actions"]
+            },
+        )
+        before = authoritative_state_hash(engine.state)
+        rejected = session.act(
+            "pilot:A",
+            {"a": "activate", "source": source.ref, "ability": "ab1"},
+        )
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertFalse(source.tapped)
+        with self.assertRaises(ManaProvenanceError):
+            engine._apply_mana_spend(
+                "A",
+                {"G": 1},
+                engine._spell_mana_spend_context("Creature — Elf"),
             )
-            before = authoritative_state_hash(engine.state)
-            rejected = session.act(
-                "pilot:A",
-                {"a": "activate", "source": ring.ref, "ability": "ab1"},
-            )
-            self.assertFalse(rejected.ok)
-            self.assertEqual(before, authoritative_state_hash(engine.state))
-            self.assertFalse(ring.tapped)
-            with self.assertRaises(ManaProvenanceError):
-                engine._apply_mana_spend(
-                    "A",
-                    {"G": 1},
-                    engine._spell_mana_spend_context("Creature — Elf"),
-                )
-            self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual(before, authoritative_state_hash(engine.state))
 
     def test_once_per_turn_and_land_condition_use_current_source_state(self):
         session = self.session(60532, players=4)

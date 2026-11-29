@@ -10,6 +10,7 @@ from types import SimpleNamespace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from raw_semantic_program import raw_semantic_program
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.attachment_references import AttachmentReferenceKind as K, AttachmentReferenceSpec
@@ -38,7 +39,7 @@ class AttachedExileActivationCompilerTests(unittest.TestCase):
         self.assertTrue({'object.reference.source_attachment_information', 'combat.damage.assignment.trample',
                          'permanent.indestructible.ordinary'} <= set(dependencies))
         self.assertEqual(dependencies, fixed_resolution_characteristics_runtime_dependencies(
-            SimpleNamespace(handlers=(), effects=effects, target_schema=None, coverage=()),
+            raw_semantic_program(handlers=(), effects=effects, target_schema=None, coverage=()),
         ))
         for forged in ({**effect, 'card': {**effect['card'], 'schema_version': 1}},
                        {**effect, 'keywords': ['Trample', 'Trample']}, {**effect, 'power': False}):

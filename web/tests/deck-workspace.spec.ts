@@ -323,7 +323,10 @@ test("@browser-lifecycle counts exact printed colored pips from starting copies"
     "Sideboard:\n7 Counterspell",
     "Maybeboard:\n5 Noxious Revival",
   ].join("\n"));
+  const reviewed = page.waitForResponse((response) => response.url().endsWith("/api/v1/me/deck-editor/import")
+    && response.request().method() === "POST");
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
+  expect((await reviewed).status()).toBe(200);
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   const overview = workspace.getByRole("complementary", { name: "Deck overview" });
   const histogram = overview.getByRole("list", { name: "Colored mana pips by printed symbol", exact: true });

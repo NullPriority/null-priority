@@ -1,4 +1,5 @@
 """Temporary basic-land-type choices, admission boundaries and native behavior."""
+from raw_semantic_program import raw_semantic_program
 from quorune.errors import GameRuleError
 import unittest
 from types import SimpleNamespace
@@ -1082,7 +1083,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
             "event": "activate", "active_zone": "battlefield", "event_condition": None,
         }
         self.assertIn(FIXED_TARGET_LAND_TYPE_CAPABILITY,
-                      fixed_resolution_characteristics_runtime_dependencies(SimpleNamespace(**raw)))
+                      fixed_resolution_characteristics_runtime_dependencies(raw_semantic_program(**raw)))
         for invalid in (
             {"target_schema": {**target, "count": True}},
             {"target_schema": {**target, "controller_relation": "you"}},
@@ -1090,7 +1091,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
             {"effects": ({"op": "offer_optional_effect", "effects": list(effects)},)},
         ):
             with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "closed single target"):
-                fixed_resolution_characteristics_runtime_dependencies(SimpleNamespace(**{**raw, **invalid}))
+                fixed_resolution_characteristics_runtime_dependencies(raw_semantic_program(**{**raw, **invalid}))
 
     def test_fixed_basic_type_leaves_other_choice_and_lifetime_text_to_its_owners(self):
         from quorune.compiler.target_land_type_templates import fixed_target_land_type_template
@@ -1289,7 +1290,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         _, effects, schema, mechanics = fixed_target_land_type_template(
             "Target land becomes a Swamp until this creature leaves the battlefield.",
         )
-        program = SimpleNamespace(
+        program = raw_semantic_program(
             effects=effects, target_schema=schema, handlers=(), coverage=mechanics,
             event="activate", active_zone="battlefield", event_condition=None,
         )
@@ -1298,7 +1299,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         self.assertNotIn(SOURCE_PRESENT_LAND_TYPE_CAPABILITY, required)
         with self.assertRaisesRegex(ValueError, "battlefield source"):
             fixed_resolution_characteristics_runtime_dependencies(
-                SimpleNamespace(**{**vars(program), "active_zone": "stack"}),
+                raw_semantic_program(**{**vars(program), "active_zone": "stack"}),
             )
         for phrase in (
             "Target land becomes a Swamp until another creature leaves the battlefield.",
@@ -1342,11 +1343,11 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
             "effects": effects, "target_schema": schema, "handlers": (), "coverage": (),
             "event": "creature.enters", "active_zone": "battlefield", "event_condition": None,
         }
-        owners = fixed_resolution_characteristics_runtime_dependencies(SimpleNamespace(**raw))
+        owners = fixed_resolution_characteristics_runtime_dependencies(raw_semantic_program(**raw))
         self.assertIn(FIXED_TARGET_LAND_TYPE_CAPABILITY, owners)
         self.assertIn(SOURCE_PRESENT_LAND_TYPE_CAPABILITY, owners)
         with self.assertRaisesRegex(ValueError, "battlefield source"):
-            fixed_resolution_characteristics_runtime_dependencies(SimpleNamespace(**{**raw, "active_zone": "stack"}))
+            fixed_resolution_characteristics_runtime_dependencies(raw_semantic_program(**{**raw, "active_zone": "stack"}))
 
     def test_presence_snapshot_expires_on_phase_or_incarnation_changes_without_requiring_tap(self):
         from quorune.continuous_effect_model import ContinuousEffectDuration, ContinuousObjectIdentity
@@ -1449,7 +1450,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
         self.assertEqual(death_source_exile_effect(), effects[1])
         raw = {"effects": effects, "target_schema": schema, "handlers": (), "coverage": (),
                "event": "creature.dies", "active_zone": "battlefield", "event_condition": binding.event_condition}
-        required = fixed_resolution_characteristics_runtime_dependencies(SimpleNamespace(**raw))
+        required = fixed_resolution_characteristics_runtime_dependencies(raw_semantic_program(**raw))
         self.assertIn(DEATH_LAND_EXILE_CAPABILITY, required)
         self.assertIn(FIXED_TARGET_LAND_TYPE_CAPABILITY, required)
         for change in (
@@ -1460,7 +1461,7 @@ class FixedTargetLandTypeCompilerTests(unittest.TestCase):
             {"target_schema": {**schema, "count": 2}},
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
-                fixed_resolution_characteristics_runtime_dependencies(SimpleNamespace(**{**raw, **change}))
+                fixed_resolution_characteristics_runtime_dependencies(raw_semantic_program(**{**raw, **change}))
         self.assertIsNone(source_death_land_exile_binding(clause.replace("this card", "it"), card_name="Probe"))
         self.assertIsNone(source_death_land_exile_binding(clause.replace("this creature", "another creature"),
                                                           card_name="Probe"))

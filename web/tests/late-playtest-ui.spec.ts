@@ -220,6 +220,32 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     expect(phone.headerHeight).toBeLessThanOrEqual(105);
     expect(phone.battlefieldHeight).toBeGreaterThanOrEqual(260);
     expect(phone.dockHeight).toBeLessThanOrEqual(240);
+    const reconnectingHeader = await host.evaluate(() => {
+      const liveHeader = document.querySelector<HTMLElement>(".game-topbar")!;
+      const header = liveHeader.cloneNode(true) as HTMLElement;
+      header.setAttribute("aria-hidden", "true");
+      Object.assign(header.style, { position: "fixed", inset: "-9999px auto auto 0", width: `${liveHeader.offsetWidth}px` });
+      header.querySelector(".connection")!.className = "connection reconnecting";
+      const label = header.querySelector(".connection-label")!;
+      label.textContent = "Reconnecting";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "link-button";
+      retry.textContent = "Retry now";
+      label.after(retry);
+      const autoPass = header.querySelector('[data-testid="auto-pass-toggle"]')!;
+      autoPass.textContent = "Auto-pass enabled";
+      liveHeader.after(header);
+      try {
+        const tools = header.querySelector(".table-header-tools")!.getBoundingClientRect();
+        const menu = header.querySelector(".game-menu > summary")!.getBoundingClientRect();
+        return { height: header.offsetHeight, menuFits: menu.left >= retry.getBoundingClientRect().right && menu.right <= tools.right + 1 };
+      } finally {
+        header.remove();
+      }
+    });
+    expect(reconnectingHeader.height).toBeLessThanOrEqual(105);
+    expect(reconnectingHeader.menuFits).toBe(true);
     await host.screenshot({ path: info.outputPath("phone.png"), animations: "disabled" });
   } finally {
     await Promise.all(contexts.map((browserContext) => browserContext.close()));

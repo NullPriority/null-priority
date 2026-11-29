@@ -274,8 +274,12 @@ class AllKindCounterTests(unittest.TestCase):
 
     def test_unowned_player_affected_set_and_companion_results_remain_residual(self):
         s=self.session(796120)
-        for name in ('Aetheric Amplifier','Ferrafor, Young Yew','Arna Kennerüd, Skycaptain','The First Tyrannic War','Miles Morales // Ultimate Spider-Man'):
-            source=self.add(s.engine,name,zone='hand');self.assertFalse(self.binding(s,source)['strict_capability_ready'],name)
+        for name, ready in (('Aetheric Amplifier', True), ('Ferrafor, Young Yew', False),
+                            ('Arna Kennerüd, Skycaptain', False), ('The First Tyrannic War', False),
+                            ('Miles Morales // Ultimate Spider-Man', False)):
+            with self.subTest(name=name):
+                source = self.add(s.engine, name, zone='hand')
+                self.assertEqual(ready, self.binding(s, source)['strict_capability_ready'])
         for text in ('Double the number of each kind of counter on target player.',
                 'Triple the number of each kind of counter on target permanent.',
                 'Double the number of each kind of counter on each creature you control.',

@@ -55,12 +55,21 @@ class SummonBahamutManaDamageTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(bind_semantic_program_runtime(
                 altered, capability_registry=self.registry, profile=PROFILE,
             )["strict"])
-        for before, after in (("other permanents", "permanents"), ("each opponent", "target opponent")):
-            with self.subTest(after=after):
-                changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
-                self.assertNotEqual("exact", compile_oracle_card(
-                    changed, capability_registry=self.registry, capability_profile=PROFILE,
-                ).status)
+        including_source = replace(
+            card, oracle_text=card.oracle_text.replace("other permanents", "permanents"),
+        )
+        compiled = compile_oracle_card(including_source, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", compiled.status)
+        node, = (node for face in compiled.faces for node in face.nodes
+                 if any(effect["op"] == "damage_each_opponent" for effect in node.effects))
+        effect, = node.effects
+        self.assertFalse(effect["amount"]["quantity"]["exclude_source"])
+        self.assertNotIn(OTHER_PERMANENT_MANA_VALUE_SUM_CAPABILITY, node.capability_dependencies)
+
+        targeted = replace(card, oracle_text=card.oracle_text.replace("each opponent", "target opponent"))
+        self.assertNotEqual("exact", compile_oracle_card(
+            targeted, capability_registry=self.registry, capability_profile=PROFILE,
+        ).status)
 
     def resolve_last_chapter(self, *, remove_source):
         game = self.session(47840101 + int(remove_source))

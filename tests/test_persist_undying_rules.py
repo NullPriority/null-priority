@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session
+from runtime_card_fixture import RuntimeCardFixture
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.death_return import (
@@ -317,6 +318,8 @@ class PersistUndyingRuntimeTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
+        if not isinstance(self.db, RuntimeCardFixture):
+            self.db = RuntimeCardFixture.fork(self, self.db)
         session = make_session(
             self.db,
             self.mishra,
@@ -386,12 +389,7 @@ class PersistUndyingRuntimeTests(unittest.TestCase):
             ),
             keywords=(mechanic,),
         )
-        if not hasattr(self, '_keyword_records'):
-            self._keyword_records = {}
-            by_oracle_id = self.db.by_oracle_id
-            self.enterContext(patch.object(self.db, 'by_oracle_id', side_effect=lambda value:
-                self._keyword_records[value] if value in self._keyword_records else by_oracle_id(value)))
-        self._keyword_records[identity] = record
+        record = self.db.add_record(record)
         source.oracle_id = identity
         source.printed_name = record.name
         for program in tuple(engine.semantics.programs_for_oracle(source.oracle_id)):

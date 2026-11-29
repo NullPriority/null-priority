@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { inviteLink } from "./lobbyRoutes";
 import { api, ApiError, type EditableDeckEntry, type DeckCardSummary, type Guest, type LegalityConfirmationRequired, type Room, type SavedDeck, type StartingPlayer } from "./api";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
@@ -38,6 +38,9 @@ export function RoomView({
   initialSavedDeck?: SavedDeckSelection;
 }) {
   const [room, setRoom] = useState(initial);
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [initial.room_id]);
   const [currentInvite, setCurrentInvite] = useState(invite);
   const [name, setName] = useState(initialSavedDeck?.name ?? "My Commander deck");
   const [commander, setCommander] = useState("");

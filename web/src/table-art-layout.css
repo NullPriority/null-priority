@@ -83,11 +83,17 @@
   gap: .16rem;
 }
 .battlefield-land-grid .battlefield-card-slot {
-  --battlefield-card-height: max(1px, min(100cqh - 3px, 100cqw - 4px,
-    calc(clamp(24px, 44cqh, 54px) * var(--battlefield-lane-card-scale, 1))));
+  --land-print-axis: 1;
+  --land-preferred-min: 24px;
+  --battlefield-card-height: max(1px, min(calc((100cqh - 3px) * var(--land-print-axis)), 100cqw - 4px,
+    calc(clamp(var(--land-preferred-min), 44cqh, 54px) * var(--battlefield-lane-card-scale, 1))));
   --battlefield-slot-width: var(--battlefield-card-height);
-  min-block-size: var(--battlefield-card-height);
+  min-block-size: calc(var(--battlefield-card-height) / var(--land-print-axis));
   padding-block: 0;
+}
+.battlefield-land-grid .battlefield-card-slot:has(> .battlefield-card.tapped) {
+  --land-print-axis: calc(88 / 63);
+  --land-preferred-min: 34px;
 }
 .battlefield-land-grid .battlefield-card-slot > .card-tile.battlefield-card {
   display: block;

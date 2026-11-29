@@ -295,18 +295,23 @@ class FixedBlightRuntimeTests(unittest.TestCase):
         self.checkpoint(session)
         action = self._activation_offer(session, source)
         self.assertIsNotNone(action)
+        self.assertEqual({"GENERIC": 1, "R": 1}, action["cost_summary"]["m"])
         offer = action["choice_schema"]["cost_cards"]
         self.assertEqual((1, 1), (offer["minimum"], offer["maximum"]))
         self.assertIn(payer.ref, offer["legal_refs"])
         self.assertIn(source.ref, offer["legal_refs"])
         self.assertNotIn(foreign.ref, offer["legal_refs"])
         before = authoritative_state_hash(session.state)
-        command = {"action_id": action["id"], "cost_cards": [payer.ref], "pay": "auto"}
+        # Select Reef's red mode to exercise its damage replacement before Blight.
+        command = {
+            "action_id": action["id"], "cost_cards": [payer.ref], "pay": "manual",
+            "mana": [{"source": reef.ref, "bundle": {"R": 1}}], "payment": {"C": 1, "R": 1},
+        }
         for principal, change in (
             ("pilot:B", {}),
             ("pilot:A", {"cost_cards": [foreign.ref]}),
             ("pilot:A", {"cost_cards": [source.ref, payer.ref]}),
-            ("pilot:A", {"pay": "manual", "payment": {"C": 1}}),
+            ("pilot:A", {"mana": [], "payment": {"C": 1}}),
         ):
             denied = session.act(principal, {**command, **change})
             self.assertFalse(denied.ok, denied.summary)

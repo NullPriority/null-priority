@@ -2598,6 +2598,7 @@ class ServerApplicationTests(unittest.TestCase):
             started = self.client.post(
                 start_path,
                 headers=self.auth(alice),
+                json={"first_player": "B"},
             )
         self.assertEqual(200, started.status_code, started.text)
         self.assertEqual([1], commit_loads)
@@ -4615,6 +4616,7 @@ if mode != "exit":
                 return media._read_bounded_ocr_output(
                     [executable, "-I", "-B", "-c", child_program, encoded.hex(), str(size), mode, str(marker_path)],
                     environment,
+                    Path(temporary),
                 )
 
             limit = media._OCR_MAX_OUTPUT

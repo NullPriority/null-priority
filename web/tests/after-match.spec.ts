@@ -113,8 +113,9 @@ test("@browser-lifecycle @playtest-rematch finish a game, find saved decks, and 
     await expect(recent).toContainText("Complete");
     await evidence(host, info, "saved-decks-and-game-history");
     await saved.getByRole("button", { name: "Edit Playtest deck A" }).click();
-    await expect(host.getByTestId("deck-list")).toHaveValue(/99 Swamp/);
-    await host.getByTestId("room-library").click();
+    const workspace = host.getByRole("region", { name: "Deck workspace" });
+    await expect(workspace.getByRole("button", { name: "99 copies Swamp Mainboard" })).toBeVisible();
+    await workspace.getByRole("button", { name: "Back to deck library", exact: true }).click();
     await recent.getByRole("button", { name: "View game", exact: true }).click();
     await expect(game).toHaveAttribute("data-game-id", previousId!);
     await expect(host.getByTestId("own-hand")).toHaveCount(0);

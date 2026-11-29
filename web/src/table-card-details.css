@@ -28,8 +28,8 @@
   --battlefield-slot-width: min(100cqw - 4px, max(96px, var(--battlefield-card-height)));
 }
 .battlefield-land-grid .battlefield-card-slot:has(.battlefield-card-footer) {
-  --battlefield-card-height: max(1px, min(100cqh - var(--battlefield-caption-height) - 3px, 100cqw - 4px,
-    calc(clamp(24px, 44cqh, 54px) * var(--battlefield-lane-card-scale, 1))));
+  --battlefield-card-height: max(1px, min(calc((100cqh - var(--battlefield-caption-height) - 3px) * var(--land-print-axis)), 100cqw - 4px,
+    calc(clamp(var(--land-preferred-min), 44cqh, 54px) * var(--battlefield-lane-card-scale, 1))));
   --battlefield-slot-width: min(100cqw - 4px, max(44px, var(--battlefield-card-height)));
 }
 .game-shell .battlefield-row .battlefield-card:has(.battlefield-card-footer) {

@@ -78,7 +78,7 @@ class AdditionalCombatAndMainTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(set(IMMEDIATE_COMBAT_DEPENDENCIES), set(program.capability_dependencies))
         self.assertEqual(({"op": "delayed_trigger", MAIN_COMBAT_FIELD: 1}, ("combat", "combat")),
                          (main_phase_combat_effect(), MainPhaseCombatInstruction.TWO_COMBATS_DELAYED_UNTAP.phases))
-        for wrong in (0, -1, 3, True, 2.0, "2"):
+        for wrong in (0, -1, 4, True, 2.0, "2"):
             with self.subTest(wrong=wrong):
                 self.assertEqual((), main_phase_combat_node_capabilities(({**effect, MAIN_COMBAT_FIELD: wrong},), None, None))
         for missing in IMMEDIATE_COMBAT_DEPENDENCIES:

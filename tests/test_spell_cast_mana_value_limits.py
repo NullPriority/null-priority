@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from common import DB_PATH, ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from raw_semantic_program import raw_semantic_program
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.event_player_results import EVENT_PLAYER_DAMAGE_CAPABILITY
@@ -331,8 +332,6 @@ class SourcePowerCastManaValueTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn("capability:undeclared_runtime_dependency:" + SOURCE_POWER_CAST_CAPABILITY, runtime["blockers"])
 
     def test_comparison_descriptor_rejects_forged_shapes_and_other_occurrences(self):
-        from types import SimpleNamespace
-
         from quorune.rules.spell_cast_events import (
             SOURCE_POWER_CAST_CAPABILITY, source_power_cast_condition, spell_cast_event_runtime_dependencies,
         )
@@ -340,7 +339,7 @@ class SourcePowerCastManaValueTests(InheritedNativeFixture, unittest.TestCase):
         shape = source_power_cast_condition()
         program = {"active_zone": "battlefield", "event": "spell.cast", "event_condition": shape}
         self.assertIn(SOURCE_POWER_CAST_CAPABILITY,
-                      spell_cast_event_runtime_dependencies(SimpleNamespace(**program), None))
+                      spell_cast_event_runtime_dependencies(raw_semantic_program(**program), None))
         for changes in (
             {"event": "spell.cast_or_copy"},
             {"active_zone": "graveyard"},
@@ -348,7 +347,7 @@ class SourcePowerCastManaValueTests(InheritedNativeFixture, unittest.TestCase):
             {"event_condition": {"not": shape}},
         ):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
-                spell_cast_event_runtime_dependencies(SimpleNamespace(**{**program, **changes}), None)
+                spell_cast_event_runtime_dependencies(raw_semantic_program(**{**program, **changes}), None)
 
     def test_actual_opponent_cast_uses_strict_boundary_and_excludes_creature_and_own_spells(self):
         game = self.session(8230620)

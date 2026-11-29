@@ -273,6 +273,9 @@ class LoyaltyAbilityRuleTests(unittest.TestCase):
         )
 
     def test_visible_typed_loyalty_cost_modifier_fails_closed(self):
+        from runtime_card_fixture import RuntimeCardFixture
+
+        self.db = RuntimeCardFixture.fork(self, self.db)
         engine = self.make_engine(60605)
         daretti = self.card(engine, "A", "Daretti, Scrap Savant")
         engine.move_card(
@@ -305,6 +308,7 @@ class LoyaltyAbilityRuleTests(unittest.TestCase):
             faces=(),
             raw={},
         )
+        record = self.db.add_record(record)
         source = CardInstance(
             object_id="typed-loyalty-modifier",
             ref="A-typed-loyalty-modifier",

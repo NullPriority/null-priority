@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+from contextlib import redirect_stdout
+from io import StringIO
 import json
+import os
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from tests.common import ROOT
 from scripts.ci_metrics import (
@@ -38,6 +42,7 @@ from scripts.test_shards import (
     primary_matrix,
     suite_modules,
 )
+from scripts import verify_ci_needs
 from scripts.verify_ci_needs import failed_dependencies
 from scripts.verify_windows_ci import (
     WindowsCertificationError,
@@ -526,6 +531,144 @@ class CiPipelineTests(unittest.TestCase):
             ),
         )
         self.assertEqual((), failed_dependencies({"python": {"result": "success"}}))
+
+    @staticmethod
+    def _ci_job(job_id, name, step, *, attempt=2, head="a" * 40, conclusion="failure"):
+        return {
+            "id": job_id, "name": name, "run_id": 456, "run_attempt": attempt,
+            "head_sha": head, "status": "completed", "conclusion": conclusion,
+            "steps": [step],
+        }
+
+    def test_certification_summary_links_leaf_jobs_and_explains_window_rollup(self):
+        run = verify_ci_needs.RunAttempt("example/repo", 456, 2, "a" * 40)
+        fail = {"name": "Run unit tests", "conclusion": "failure"}
+        jobs = [
+            self._ci_job(1, "PR / Python / functional-02", fail),
+            self._ci_job(2, "PR / Windows / functional-03", fail),
+            self._ci_job(3, "PR / Windows Certification", {
+                "name": "Certify Windows mode, partition, results, and package", "conclusion": "failure",
+            }),
+            self._ci_job(4, "PR / Certification", fail),
+            self._ci_job(5, "PR / Browser / previous attempt", fail, attempt=1),
+            self._ci_job(6, "PR / Browser / different head", fail, head="b" * 40),
+            self._ci_job(7, "PR / Browser / rules", {
+                "name": "Run | browser\njourneys", "status": "in_progress", "conclusion": None,
+            }, conclusion="cancelled"),
+            self._ci_job(8, "PR / Package", fail),
+        ]
+        expected = ("browser", "python", "windows_certification")
+        summary, count = verify_ci_needs._summary(
+            {gate: {"result": "failure"} for gate in expected}, expected, run, jobs, None,
+        )
+        self.assertEqual(3, count)
+        self.assertIn("[PR / Python / functional-02](https://github.com/example/repo/actions/runs/456/job/1)", summary)
+        self.assertIn("[PR / Windows / functional-03](https://github.com/example/repo/actions/runs/456/job/2)", summary)
+        self.assertIn("Run &#124; browser journeys (interrupted)", summary)
+        self.assertIn("Windows Certification also reported an unsuccessful roll-up", summary)
+        self.assertNotIn("/job/3", summary)
+        self.assertNotIn("[PR / Certification]", summary)
+        self.assertNotIn("previous attempt", summary)
+        self.assertNotIn("different head", summary)
+        self.assertNotIn("[PR / Package]", summary)
+
+    def test_certification_summary_keeps_an_independent_windows_failure(self):
+        run = verify_ci_needs.RunAttempt("example/repo", 456, 2, "a" * 40)
+        jobs = [
+            self._ci_job(1, "PR / Windows / functional-01", {"name": "Run Windows shard", "conclusion": "failure"}),
+            self._ci_job(2, "PR / Windows Certification", {"name": "Download results", "conclusion": "failure"}),
+        ]
+        for candidate_jobs in (jobs, jobs[1:]):
+            with self.subTest(upstream_count=len(candidate_jobs)):
+                summary, count = verify_ci_needs._summary(
+                    {"windows_certification": {"result": "failure"}},
+                    ("windows_certification",), run, candidate_jobs, None,
+                )
+                self.assertEqual(len(candidate_jobs), count)
+                self.assertIn("[PR / Windows Certification](https://github.com/example/repo/actions/runs/456/job/2)", summary)
+                self.assertIn("Download results", summary)
+                self.assertNotIn("unsuccessful roll-up", summary)
+
+    def test_certification_gate_keeps_verdict_when_diagnostic_lookup_fails(self):
+        with TemporaryDirectory() as folder:
+            summary_path = Path(folder) / "summary.md"
+            env = {
+                "CI_REQUIRED_JOBS_JSON": '["plan", "python"]',
+                "CI_NEEDS_JSON": '{"plan":{"result":"success"},"python":{"result":"failure"}}',
+                "CI_CERTIFICATION_REPORT_TOKEN": "permission-test-marker",
+                "GITHUB_REPOSITORY": "example/repo", "GITHUB_RUN_ID": "456", "GITHUB_RUN_ATTEMPT": "2",
+                "CI_CERTIFICATION_HEAD_SHA": "a" * 40, "GITHUB_STEP_SUMMARY": str(summary_path),
+            }
+            with patch.dict(os.environ, env, clear=True), patch.object(
+                verify_ci_needs, "_attempt_jobs", side_effect=OSError("lookup unavailable"),
+            ) as fetch, redirect_stdout(StringIO()) as output:
+                self.assertEqual(1, verify_ci_needs.main())
+                fetch.assert_called_once()
+            self.assertNotIn("permission-test-marker", output.getvalue())
+            self.assertIn("PR certification blocked", output.getvalue())
+            summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("python · failure", summary)
+            self.assertIn("Individual job details were unavailable", summary)
+            self.assertIn("/actions/runs/456/attempts/2", summary)
+
+            env["CI_NEEDS_JSON"] = '{"plan":{"result":"success"},"python":{"result":"success"}}'
+            with patch.dict(os.environ, env, clear=True), patch.object(
+                verify_ci_needs, "_attempt_jobs",
+            ) as fetch, redirect_stdout(StringIO()):
+                self.assertEqual(0, verify_ci_needs.main())
+                fetch.assert_not_called()
+            self.assertEqual(summary, summary_path.read_text(encoding="utf-8"))
+
+    def test_failed_plan_gets_a_job_link_without_required_job_output(self):
+        with TemporaryDirectory() as folder:
+            summary_path = Path(folder) / "summary.md"
+            env = {
+                "CI_NEEDS_JSON": '{"plan":{"result":"failure"},"python":{"result":"skipped"}}',
+                "CI_CERTIFICATION_REPORT_TOKEN": "permission-test-marker",
+                "GITHUB_REPOSITORY": "example/repo", "GITHUB_RUN_ID": "456", "GITHUB_RUN_ATTEMPT": "2",
+                "CI_CERTIFICATION_HEAD_SHA": "a" * 40, "GITHUB_STEP_SUMMARY": str(summary_path),
+            }
+            job = self._ci_job(5, "PR / Plan", {"name": "Require current compiler corpus", "conclusion": "failure"})
+            with patch.dict(os.environ, env, clear=True), patch.object(
+                verify_ci_needs, "_attempt_jobs", return_value=[job],
+            ), redirect_stdout(StringIO()):
+                self.assertEqual(1, verify_ci_needs.main())
+            summary = summary_path.read_text(encoding="utf-8")
+            self.assertIn("The plan did not supply CI_REQUIRED_JOBS_JSON.", summary)
+            self.assertIn("[PR / Plan](https://github.com/example/repo/actions/runs/456/job/5)", summary)
+            self.assertIn("Require current compiler corpus", summary)
+            self.assertNotIn("python · skipped", summary)
+
+    def test_certification_metadata_fetch_is_bounded_to_the_exact_attempt(self):
+        run = verify_ci_needs.RunAttempt("example/repo", 456, 2, "a" * 40)
+        payload = {"total_count": 1, "jobs": [{"id": 5}]}
+        with patch.object(verify_ci_needs, "HTTPSConnection") as https:
+            connection = https.return_value
+            connection.getresponse.return_value.status = 200
+            connection.getresponse.return_value.read.return_value = json.dumps(payload).encode()
+            self.assertEqual(payload["jobs"], verify_ci_needs._attempt_jobs(run, "permission-test-marker"))
+            https.assert_called_once_with("api.github.com", timeout=4)
+            request = connection.request.call_args
+            self.assertEqual(("GET", "/repos/example/repo/actions/runs/456/attempts/2/jobs?per_page=100&page=1"), request.args)
+            self.assertEqual("Bearer permission-test-marker", request.kwargs["headers"]["Authorization"])
+            connection.close.assert_called_once()
+
+        with patch.object(verify_ci_needs, "HTTPSConnection") as https:
+            connection = https.return_value
+            connection.getresponse.return_value.status = 302
+            with self.assertRaisesRegex(ValueError, "unavailable"):
+                verify_ci_needs._attempt_jobs(run, "permission-test-marker")
+            connection.request.assert_called_once()
+            connection.close.assert_called_once()
+
+    def test_pr_certification_diagnostic_token_stays_on_the_required_gate_step(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        step = workflow.split("- name: Require every PR gate", 1)[1].split("- name: Create exact-head certification receipt", 1)[0]
+        token_setting = "CI_CERTIFICATION_REPORT_TOKEN: " + "$" + "{{ github.token }}"
+        self.assertEqual(1, workflow.count(token_setting))
+        self.assertIn(token_setting, step)
+        results = set(re.findall(r'needs\.([a-z_]+)\.result', step))
+        self.assertEqual(verify_ci_needs.KNOWN_DEPENDENCIES, results)
 
     def test_windows_certification_requires_exact_mode_dependencies(self):
         validate_dependencies(
