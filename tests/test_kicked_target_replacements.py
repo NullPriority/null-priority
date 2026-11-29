@@ -6,6 +6,7 @@ from pathlib import Path
 import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card,_reviewed_effect_template
@@ -201,3 +202,205 @@ class KickedTargetReplacementTests(unittest.TestCase):
         method='test_three_originals_have_complete_normal_registration_and_independent_both_branch_minima'
         with patch('quorune.card_programs.kicker_view_equivalence.shadowed_reviewed_kicker_target_keys',return_value=set()):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
+
+class KickedCreaturePhasingTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        path = Path(cls.temp.name) / "kicked-creature-phasing.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database(
+            [fixtures / "bound-effect-program-cards.json", fixtures / "kicked-creature-phasing-cards.json"], path,
+        )
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Kicked creature phasing",
+            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
+            ["Generic Bound Commander"],
+        )
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temp.cleanup()
+
+    def test_exact_phasing_branches_keep_separate_targets_and_derive_their_authority(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import generated_programs
+        from quorune.phasing_model import (
+            TARGET_PLAYER_CREATURE_PHASE_OUT_CAPABILITY, target_player_creature_phase_out_effect,
+        )
+        from quorune.replacement.immutable import thaw_value
+
+        card = self.db.lookup("Galadriel's Dismissal")
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        program, = (item for item in generated_programs(self.db, card, trust_level="trusted", **options)
+                    if item.ability_id == "spell:front" and item.effects)
+        wrapper, = thaw_value(tuple(program.effects))
+        self.assertEqual(11, wrapper["schema_version"])
+        self.assertEqual(["creature"], wrapper["target_binding"]["normal"]["types_any"])
+        self.assertEqual(["player"], wrapper["target_binding"]["kicked"]["categories"])
+        self.assertEqual([target_player_creature_phase_out_effect()], wrapper["effects"])
+        self.assertIn(TARGET_PLAYER_CREATURE_PHASE_OUT_CAPABILITY, program.capability_dependencies)
+        self.assertTrue(bind_semantic_program_runtime(program, profile="commander_review",
+                                                       capability_registry=self.registry)["strict"])
+        invalid = deepcopy(wrapper)
+        invalid["target_binding"]["kicked"]["player_relation"] = "opponent"
+        modified = replace(program, effects=[invalid], target_schema=invalid["target_binding"]["kicked"])
+        self.assertFalse(bind_semantic_program_runtime(
+            modified, profile="commander_review", capability_registry=self.registry,
+        )["strict"])
+        malformed = {**target_player_creature_phase_out_effect(), "player": "$controller"}
+        with patch("quorune.phasing_model.target_player_creature_phase_out_effect", return_value=malformed):
+            self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
+
+    def checked_action(self, game, seat, **command):
+        result = game.act(f"pilot:{seat}", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def rejected(self, game, seat, **command):
+        from quorune.record import authoritative_state_hash
+
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act(f"pilot:{seat}", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def cast_dismissal(self, game, source, target, *, kicked):
+        available = sum(game.state.players["A"].mana_pool.values())
+        self.checked_action(
+            game, "A", action_id=f"cast:{source.ref}", pay="auto",
+            cost_option="kicked" if kicked else "normal", targets=[target],
+        )
+        self.assertEqual(available - (4 if kicked else 1), sum(game.state.players["A"].mana_pool.values()))
+        spell, = game.state.stack
+        self.assertIs(kicked, spell.context.get("kicked"))
+        return spell
+
+    def test_copies_keep_paid_and_unpaid_domains_and_phase_the_current_group(self):
+        from quorune.attachments import attach_objects
+
+        for kicked in (False, True):
+            with self.subTest(kicked=kicked):
+                game = self.session(702260103 + kicked)
+                source = self.add(game.engine, "Galadriel's Dismissal", zone="hand")
+                copying = self.add(game.engine, "Twincast", zone="hand")
+                sailor = self.add(game.engine, "Grizzly Bears", seat="B", ref="dismiss-b-target")
+                companion = self.add(game.engine, "Grizzly Bears", seat="B", ref="dismiss-b-second")
+                other = self.add(game.engine, "Grizzly Bears", seat="C", ref="dismiss-c-target")
+                another = self.add(game.engine, "Grizzly Bears", seat="C", ref="dismiss-c-second")
+                outside = self.add(game.engine, "Grizzly Bears", seat="D", ref="dismiss-d-outside")
+                artifact = self.add(game.engine, "Sol Ring", seat="B", ref="dismiss-b-artifact")
+                equipment = self.add(game.engine, "Bonesplitter", seat="D", ref="dismiss-external-equipment")
+                attach_objects(game.state.cards, equipment, sailor,
+                               source_timestamp=equipment.zone_timestamp, players=game.state.players)
+                sailor.counters["+1/+1"] = 1
+                original_identity = sailor.logical_object_id
+                arrival = self.add(game.engine, "Ambush Viper", seat="B", zone="hand") if kicked else None
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"W": 6, "U": 2})
+                if kicked:
+                    game.state.players["B"].mana_pool.update({"C": 1, "G": 1})
+                self.checkpoint(game)
+
+                option = "kicked" if kicked else "normal"
+                original_target = "B" if kicked else sailor.ref
+                invalid_target = sailor.ref if kicked else "B"
+                for targets in ([invalid_target], [original_target, invalid_target], []):
+                    self.rejected(game, "A", action_id=f"cast:{source.ref}", pay="auto",
+                                  cost_option=option, targets=targets)
+                spell = self.cast_dismissal(game, source, original_target, kicked=kicked)
+                if arrival is not None:
+                    self.cast(game, "B", arrival)
+                    self.resolve_top(game)
+                    self.assertEqual("battlefield", game.state.cards[arrival.object_id].zone)
+
+                self.cast(game, "A", copying, [spell.ref])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.rejected(game, "A", action_id="choose", targets=[other.ref if kicked else "C"])
+                game = self.replay(game, load=True)
+                self.checked_action(game, "A", action_id="choose", targets=["C" if kicked else other.ref])
+                copy = game.state.stack[-1]
+                self.assertEqual("spell_copy", copy.kind)
+                self.assertIs(kicked, copy.context.get("kicked"))
+                start = len(game.state.events)
+                self.resolve_top(game)
+                self.resolve_top(game)
+                effects = [set(event.details["out"]) for event in game.state.events[start:]
+                           if event.code == "permanent.phase_out"]
+                paid_b = {companion.ref, arrival.ref} if kicked else set()
+                self.assertEqual(
+                    [{other.ref, another.ref} if kicked else {other.ref}, {sailor.ref, equipment.ref} | paid_b],
+                    effects,
+                )
+                self.assertFalse(game.state.cards[artifact.object_id].phased_out)
+                self.assertFalse(game.state.cards[outside.object_id].phased_out)
+                self.assertTrue(game.state.cards[equipment.object_id].phasing_record.indirect)
+                self.assertEqual(sailor.object_id, game.state.cards[equipment.object_id].attached_to)
+
+                self.until(game, lambda current: current.state.active_player == "B" and current.state.step == "upkeep")
+                returned = game.state.cards[sailor.object_id]
+                self.assertFalse(returned.phased_out)
+                self.assertFalse(game.state.cards[equipment.object_id].phased_out)
+                self.assertEqual(original_identity, returned.logical_object_id)
+                self.assertEqual(1, returned.counters["+1/+1"])
+                self.assertTrue(game.state.cards[other.object_id].phased_out)
+                self.replay(game, load=True)
+
+    def test_lost_creature_or_player_target_has_no_alternate_phasing_result(self):
+        for kicked in (False, True):
+            with self.subTest(kicked=kicked):
+                game = self.session(702260113 + kicked)
+                source = self.add(game.engine, "Galadriel's Dismissal", zone="hand")
+                target = self.add(game.engine, "Grizzly Bears", seat="B", ref="dismiss-lost-target")
+                fresh = self.add(game.engine, "Grizzly Bears", seat="C", ref="dismiss-remains")
+                blink = None if kicked else self.add(game.engine, "Cloudshift", seat="B", zone="hand")
+                self.prepare(game, mana={"W": 4})
+                if blink is not None:
+                    game.state.players["B"].mana_pool["W"] = 1
+                self.checkpoint(game)
+                self.cast_dismissal(game, source, "B" if kicked else target.ref, kicked=kicked)
+                if kicked:
+                    self.priority(game, "B")
+                    self.checked_action(game, "B", action_id="concede", choices={"confirm_concede": True})
+                    self.assertFalse(game.state.players["B"].in_game)
+                else:
+                    original = target.logical_object_id
+                    self.cast(game, "B", blink, [target.ref])
+                    self.resolve_top(game)
+                    self.assertNotEqual(original, game.state.cards[target.object_id].logical_object_id)
+                start = len(game.state.events)
+                self.assertIsNone(self.resolve(game))
+                self.assertFalse(any(event.code == "permanent.phase_out" for event in game.state.events[start:]))
+                self.assertFalse(game.state.cards[fresh.object_id].phased_out)
+                self.replay(game, load=True)
+
+    def test_kicked_self_target_uses_live_control_after_a_response(self):
+        game = self.session(702260115)
+        source = self.add(game.engine, "Galadriel's Dismissal", zone="hand")
+        own = self.add(game.engine, "Grizzly Bears", ref="dismiss-self-owned")
+        borrowed = self.add(game.engine, "Grizzly Bears", ref="dismiss-self-borrowed")
+        borrowed.owner = "B"
+        artifact = self.add(game.engine, "Sol Ring")
+        blink = self.add(game.engine, "Flicker of Fate", zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"W": 6})
+        self.checkpoint(game)
+        self.cast_dismissal(game, source, "A", kicked=True)
+        self.cast(game, "A", blink, [borrowed.ref])
+        self.resolve_top(game)
+        returned = game.state.cards[borrowed.object_id]
+        self.assertEqual(("battlefield", "B"), (returned.zone, returned.controller))
+        game = self.replay(game, load=True)
+        start = len(game.state.events)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(game.state.cards[own.object_id].phased_out)
+        self.assertEqual(own.logical_object_id, game.state.cards[own.object_id].logical_object_id)
+        self.assertEqual("battlefield", game.state.cards[own.object_id].zone)
+        self.assertFalse(game.state.cards[borrowed.object_id].phased_out)
+        self.assertFalse(game.state.cards[artifact.object_id].phased_out)
+        events = [event for event in game.state.events[start:] if event.code == "permanent.phase_out"]
+        self.assertEqual(1, len(events))
+        self.replay(game, load=True)

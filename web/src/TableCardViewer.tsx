@@ -13,7 +13,7 @@ export function TableCardViewer({ value, view, collapsed, onToggle, onExpand, on
   onExpand: () => void;
   onPopOut: () => void;
 }) {
-  const { host, open } = useCompanionWindow("Quorune card viewer", "width=540,height=840");
+  const { host, open } = useCompanionWindow("Null Priority card viewer", "width=540,height=840");
 
   return <section className="table-card-viewer" aria-label="Card viewer">
     <div className="table-viewer-tools" data-testid={collapsed ? "card-inspector-collapsed" : undefined}>

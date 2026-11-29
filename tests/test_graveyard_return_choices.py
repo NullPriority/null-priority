@@ -19,7 +19,8 @@ from quorune.object_query import ObjectQueryResult
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules.graveyard_return_choices import (
     BOUNDED_BATTLEFIELD_RETURN_CAPABILITY, BOUNDED_BATTLEFIELD_RETURN_VERSION,
-    CAPABILITY, MECHANIC, OPERATION, GraveyardReturnSelection, graveyard_return_candidates,
+    COMBINED_MANA_VALUE_RETURN_CAPABILITY, CAPABILITY, MECHANIC, OPERATION,
+    GraveyardReturnSelection, graveyard_return_candidates,
     graveyard_return_choice_node_capabilities,
 )
 from quorune.semantic_choices.context import SemanticChoiceContext, SnapshotSemanticChoiceQuery
@@ -50,6 +51,25 @@ def instruction(types=('creature',), player='A'):
 
 
 class GraveyardReturnChoiceTests(unittest.TestCase):
+    def test_legacy_v11_chosen_return_sets_keep_their_distinct_seat_authority(self):
+        from quorune.public_zone_moves import PublicZoneMoveError, PublicZoneMoveObject, PublicZoneMoveSetSpec
+        from quorune.rules.graveyard_return_choices import (
+            chosen_different_name_permanent_move, each_graveyard_return_move,
+        )
+
+        own = PublicZoneMoveObject("object:own", "object:own@1", "own", "A", "A")
+        other = PublicZoneMoveObject("object:other", "object:other@1", "other", "B", "B")
+        each = each_graveyard_return_move((own, other), stack_ref="S1")["set"]
+        different = chosen_different_name_permanent_move((own,))["set"]
+        self.assertEqual((11, "any"), (each["schema_version"], each["seat_relation"]))
+        self.assertEqual((11, "actor"), (different["schema_version"], different["seat_relation"]))
+        for wire, crossed in ((each, different), (different, each)):
+            with self.subTest(seat_relation=wire["seat_relation"]):
+                self.assertEqual(wire, PublicZoneMoveSetSpec.from_dict(wire).to_dict())
+                for field in ("seat_relation", "battlefield_controller", "query"):
+                    with self.subTest(crossed_field=field), self.assertRaises(PublicZoneMoveError):
+                        PublicZoneMoveSetSpec.from_dict({**wire, field: crossed[field]})
+
     def test_owned_card_materialization_uses_type_union_once_and_excludes_other_zones_and_noncards(self):
         rows=(row('old'),row('milled'),row('dual',types=('creature','land')),row('land',types=('land',)),
             row('artifact',types=('artifact',)),row('foreign',owner='B',controller='A'),
@@ -1015,3 +1035,224 @@ class DifferentNameGraveyardReturnTests(InheritedNativeFixture, unittest.TestCas
             self.assertNotEqual("exact", compile_oracle_card(
                 card, capability_registry=self.registry, capability_profile=profile,
             ).status)
+
+
+
+class LivelyDirgeTests(unittest.TestCase):
+    from test_spree_mode_costs import SpreeModeCostRuntimeTests as _spree
+
+    register_fixture_cards_on_add = True
+    session = _spree.session
+    add = _spree.add
+    prepare = _spree.prepare
+    checkpoint = _spree.checkpoint
+    priority = _spree.priority
+    resolve = _spree.resolve
+    replay = _spree.replay
+    reject = _spree.reject
+    act = _spree.surprise_act
+    assert_closed = _spree.assert_closed
+    tearDownClass = classmethod(_spree.tearDownClass.__func__)
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temp = tempfile.TemporaryDirectory()
+        path = Path(cls.temp.name) / "lively-dirge.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                                ROOT / "tests/fixtures/lively-dirge-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Lively Dirge witness", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def start(self, game, source, modes, generic):
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"B": 1, "C": generic})
+        self.checkpoint(game)
+        action = "cast:" + source.ref
+        self.reject(game, action, modes=[], pay="auto")
+        self.reject(game, action, modes=[modes[0], modes[0]], pay="auto")
+        self.reject(game, action, modes=modes, pay="manual", payment={"B": 1, "C": generic - 1})
+        self.act(game, "A", action, modes=modes, targets=[], pay="manual", payment={"B": 1, "C": generic})
+        item = game.state.stack[-1]
+        self.assertEqual((sorted(modes), []), (item.modes, item.targets))
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual(2, game.engine.card_record(game.state.cards[source.object_id]).mana_value)
+        return item
+
+    def library_card(self, game, name, *, ref):
+        card = self.add(game.engine, name, zone="library", ref=ref)
+        card.known_to = []
+        card.revealed_to = []
+        return card
+
+    def candidate_refs(self, game, seat="A"):
+        context = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
+        return {row["id"] for row in context["objects"]}
+
+    def test_actual_both_modes_commit_private_search_and_same_name_creature_batch(self):
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.session(1270001)
+        source = self.add(game.engine, "Lively Dirge", zone="hand")
+        old = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="dirge-old-bear")
+        found = self.library_card(game, "Grizzly Bears", ref="dirge-hidden-bear")
+        costly = self.add(game.engine, "Crow of Dark Tidings", zone="graveyard", ref="dirge-three")
+        oversized = self.add(game.engine, "Greater Sandwurm", zone="graveyard", ref="dirge-seven")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="dirge-foreign-bear")
+        zero = self.add(game.engine, "Endless One", zone="graveyard", ref="dirge-x")
+        wrong_type = self.add(game.engine, "Generic Bound Plains", zone="graveyard", ref="dirge-land")
+        self.start(game, source, ["mode_2", "mode_1"], 4)
+        self.assertIsNotNone(self.resolve(game))
+        self.assertIn(found.ref, str(game.packet("pilot:A", full=True)["decision"]["ctx"]["search_cards"]))
+        self.assertNotIn(found.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.reject(game, "choose", "B", search_cards=[found.ref])
+        self.reject(game, "choose", search_cards=[])
+        game = self.replay(game, load=True)
+        shuffles = game.state.players["A"].stats.get("shuffle_count", 0)
+        self.act(game, "A", "choose", search_cards=[found.ref])
+        self.assertEqual(shuffles + 1, game.state.players["A"].stats["shuffle_count"])
+        self.assertEqual("graveyard", game.state.cards[found.object_id].zone)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual({old.ref, found.ref, costly.ref, zero.ref}, self.candidate_refs(game))
+        self.reject(game, "pass", "B")
+        self.reject(game, "choose", "B", cards=[old.ref])
+        for cards in ([old.ref, costly.ref], [old.ref, old.ref], [old.ref, found.ref, zero.ref],
+                      [foreign.ref], [oversized.ref], [wrong_type.ref]):
+            self.reject(game, "choose", cards=cards)
+        game = self.replay(game, load=True)
+
+        originals = {card.object_id: game.state.cards[card.object_id].logical_object_id for card in (old, found)}
+        batches = []
+        publish = ZoneTransitionOwner._publish_simultaneous_zone_batch
+
+        def record_batch(owner, snapshots, *args, **kwargs):
+            batch = {card.object_id for card, _ in snapshots if card.object_id in originals}
+            if batch:
+                batches.append(batch)
+            return publish(owner, snapshots, *args, **kwargs)
+
+        with patch.object(ZoneTransitionOwner, "_publish_simultaneous_zone_batch", record_batch):
+            self.act(game, "A", "choose", cards=[found.ref, old.ref])
+        self.assertEqual([set(originals)], batches)
+        self.assertIsNone(self.resolve(game))
+        for object_id, old_identity in originals.items():
+            current = game.state.cards[object_id]
+            self.assertEqual(("battlefield", "A"), (current.zone, current.controller))
+            self.assertNotEqual(old_identity, current.logical_object_id)
+        self.assertEqual("graveyard", game.state.cards[costly.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_actual_search_only_and_redirected_search_leave_unselected_cards(self):
+        for redirect in (False, True):
+            with self.subTest(redirect=redirect):
+                game = self.session(1270002 + redirect)
+                source = self.add(game.engine, "Lively Dirge", zone="hand")
+                old = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="dirge-existing")
+                found = self.library_card(game, "Grizzly Bears", ref="dirge-found-creature")
+                if redirect:
+                    self.add(game.engine, "Rest in Peace", seat="C")
+                self.start(game, source, ["mode_1", "mode_2"] if redirect else ["mode_1"], 4 if redirect else 2)
+                self.assertIsNotNone(self.resolve(game))
+                self.act(game, "A", "choose", search_cards=[found.ref])
+                self.assertEqual("exile" if redirect else "graveyard", game.state.cards[found.object_id].zone)
+                if redirect:
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    self.assertEqual({old.ref}, self.candidate_refs(game))
+                    self.reject(game, "choose", cards=[found.ref])
+                    self.act(game, "A", "choose", cards=[])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[old.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_actual_return_only_copy_uses_its_controller_and_original_can_decline(self):
+        game = self.session(1270004)
+        source = self.add(game.engine, "Lively Dirge", zone="hand")
+        twin = self.add(game.engine, "Twincast", seat="B", zone="hand")
+        own = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="dirge-owner-card")
+        other = self.add(game.engine, "Rumbling Baloth", seat="B", zone="graveyard", ref="dirge-copy-card")
+        self.assert_closed(game, twin)
+        game.state.players["B"].mana_pool["U"] = 2
+        original = self.start(game, source, ["mode_2"], 3)
+        self.priority(game, "B")
+        self.act(game, "B", "cast:" + twin.ref, targets=[original.ref], pay="auto")
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        copied = game.state.stack[-1]
+        self.assertEqual(("spell_copy", "B", ["mode_2"], []),
+                         (copied.kind, copied.controller, copied.modes, copied.targets))
+        self.assertEqual({other.ref}, self.candidate_refs(game, "B"))
+        self.reject(game, "choose", "A", cards=[own.ref])
+        self.reject(game, "choose", "B", cards=[own.ref])
+        game = self.replay(game, load=True)
+        self.act(game, "B", "choose", cards=[other.ref])
+        returned = game.state.cards[other.object_id]
+        self.assertEqual(("battlefield", "B"), (returned.zone, returned.controller))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual({own.ref}, self.candidate_refs(game))
+        self.act(game, "A", "choose", cards=[])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[own.object_id].zone)
+        self.assertEqual(0, game.state.players["B"].stats.get("shuffle_count", 0))
+        self.replay(game, load=True)
+
+
+class CombinedManaValueReturnTests(unittest.TestCase):
+    def test_combined_mana_value_revalidates_each_incarnation_and_sum(self):
+        from quorune.rules.graveyard_return_choices import COMBINED_MANA_VALUE_RETURN_VERSION
+
+        handler = GraveyardReturnChoiceHandler()
+        mana_bound = GraveyardReturnSelection(("creature",), schema_version=COMBINED_MANA_VALUE_RETURN_VERSION,
+                                               total_mana_value_max=4)
+        effect = {"op": OPERATION, "player": "A", "selection": mana_bound.to_dict()}
+        first, second = row("first", mana_value=2), row("second", mana_value=2)
+        refs = (first.ref, second.ref)
+        ctx = context((first, second), tuple(reversed(refs)))
+        prepared = handler.prepare(effect, ctx)
+        self.assertEqual(refs, prepared.request.choice.legal_refs)
+        saved = SimpleNamespace(effect=prepared.continuation_effect)
+        result = handler.complete(saved, {"cards": list(reversed(refs))}, ctx.query)
+        self.assertEqual(refs, result.intents[0].object_refs)
+        over_budget = query((first, replace(second, mana_value=3)), refs)
+
+        def refuses_over_budget():
+            with self.assertRaisesRegex(SemanticChoiceError, "exceed the total mana-value maximum"):
+                handler.complete(saved, {"cards": refs}, over_budget)
+
+        refuses_over_budget()
+        with patch("quorune.semantic_choices.graveyard_return.sum", return_value=0, create=True):
+            with self.assertRaisesRegex(AssertionError, "SemanticChoiceError not raised"):
+                refuses_over_budget()
+
+        for invalid in (replace(second, logical_object_id="object:second@2"),
+                        replace(second, owner="B"), replace(second, physical_card=False)):
+            with self.subTest(invalid=invalid), self.assertRaises(SemanticChoiceError):
+                handler.complete(saved, {"cards": refs}, query((first, invalid), refs))
+        missing = handler.prepare(effect, context((), ()))
+        self.assertIsNotNone(missing.auto_continue)
+        for bad in (True, -1, 21, "4", None):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                GraveyardReturnSelection.from_dict({**mana_bound.to_dict(), "total_mana_value_max": bad})
+
+    def test_combined_return_rule_owns_only_untargeted_aggregate_shape(self):
+        from quorune.compiler.graveyard_return_choice_templates import graveyard_return_choice_template
+
+        text = ("Return up to two creature cards with total mana value 4 or less "
+                "from your graveyard to the battlefield.")
+        _, effects, targets, mechanics = graveyard_return_choice_template(text)
+        self.assertIsNone(targets)
+        self.assertEqual((CAPABILITY, COMBINED_MANA_VALUE_RETURN_CAPABILITY),
+                         graveyard_return_choice_node_capabilities(effects=effects, target_schema=None,
+                                                                   mechanic_ids=mechanics))
+        self.assertFalse(graveyard_return_choice_node_capabilities(
+            effects=effects, target_schema={"count": 1}, mechanic_ids=mechanics))
+        for changed in (text.replace("creature cards", "target creature cards"),
+                        text.replace("total mana value", "mana value"),
+                        text.replace("up to two", "up to three"),
+                        text.replace("your graveyard", "any graveyard")):
+            self.assertIsNone(graveyard_return_choice_template(changed))

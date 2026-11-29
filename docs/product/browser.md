@@ -10,18 +10,56 @@ concern: "browser-product"
 
 # Browser product
 
-The Quorune browser is a projected client for two-, three-, and four-player games under
-the current Commander profile. It supports invite-only rooms, validated deck
+The Null Priority browser is a projected client for two-, three-, and four-player games under
+the current Commander profile. It supports invite-only seats, validated deck
 submission, seat-isolated play,
 read-only spectators, public history, and restart-safe game lifecycle. It does
 not contain a second timing, mana, combat, target, or card-rules engine.
 
 ## Join and start a game
 
-A guest chooses a display name, then hosts a duel or four-seat room or joins by
-invite. Each top-level browser tab receives its own HttpOnly guest binding even
-when tabs share a cookie jar. A guest may claim one open seat or join watch-only
-as a spectator.
+A guest chooses a display name before hosting, joining, or watching. If Discord
+sign-in is available, you can sign in with Discord or link your current guest
+session from the lobby. Linking keeps your saved decks and seats.
+
+When you return in the same browser, a new tab restores your Discord sign-in
+while the seven-day Null Priority session is valid. Tabs with an active player
+keep that player. If you already have an active Discord session, opening the
+lobby in its tab also lets the browser remember it. Null Priority stores its
+own session in an HttpOnly cookie. Discord credentials and access tokens stay
+out of Null Priority browser storage.
+
+Use **Sign out** in the lobby to end the current session and clear its
+remembered sign-in. Another browser or device has its own sign-in. To return
+after signing out or when your session expires, sign in again with the same
+Discord account to reopen your saved decks and seats.
+
+If Discord sign-in is canceled or expires, Null Priority returns you to a page
+where you can retry or continue as a guest. A failed link leaves your guest
+session and saved decks available.
+
+Open **Your profile** for recent games and lifetime results. The win rate uses
+verified wins, losses, and draws. Completed games with results still being
+checked or unavailable are shown separately, alongside unfinished and aborted
+games. Use **Check more results** to check the next group of saved games.
+A concession counts with the final result of the game.
+Recent entries show the format, actual table size, and the deck and commanders
+you submitted when that information is available.
+**Recorded activity** uses analyzed completed games. It includes combat and
+damage to battles, mana abilities, cast origins, and recorded stack copies.
+Life gained or lost covers logged effects. Some older records lack detail,
+so only available totals appear. If the profile fails to load, use
+**Retry loading profile**.
+
+Open an invite link to go directly to the join form after signing in, or paste
+an invite link from the current Null Priority site or an invite code into
+**Join a table**. Choose **Take seat** to play or **Watch only** to spectate.
+The host can share the link or code from the room header.
+
+Under **Host a table**, **Invite only** requires an invite for players and
+spectators. **Public spectators** lists the game in **Public games** once it
+starts. A signed-in guest can watch it there or open its **Spectator link**.
+Players still need an invite to claim a seat.
 
 Players choose a saved deck, submit a public deck URL, or paste a Commander
 list. Public URLs can come from Moxfield, Archidekt, or TappedOut. A provider
@@ -47,13 +85,94 @@ The host can pick an occupied seat under **Starting player** or leave it on
 **Random**. Under **Advanced settings**, the host can set the starting life
 total for every player. The default is 40 life.
 
-Use **Edit deck** in **Saved decks** to open a copy in a new table’s editor.
-Choose **Edit visually** to filter or order cards by tag, change cards and
-boards, or choose a different printing. **Find printings** loads available
-editions for the selected card. Manual set and collector fields remain
-available when the printing lookup is unavailable. Checking and submitting
-saves the edited list. The host can use **Decks and games** from the editor to
-return to saved lists and recent games.
+Use **New deck** or **Edit deck** in **Saved decks** to open the deck
+workspace. Search the current catalog by card name or alternate face, choose
+the destination section, and adjust quantities from the list. The overview
+shows the starting count, commander, colors, nonland mana curve, and colored
+pips from catalog mana costs. The pip counts include each starting copy and
+group hybrid and Phyrexian pips by their printed symbols.
+The mana production section counts each starting copy once per possible output
+listed in the catalog, including colorless mana. A card can appear under
+multiple colors and its abilities may require conditions.
+Open **Opening hand** to sample seven mainboard copies or see the odds of
+drawing each number of lands and listed early mana sources. These estimates
+use the front type line and catalog-listed outputs on lands and cards with
+mana value 0–2. Changing the mainboard clears the sample.
+**Save draft** keeps the latest editing revision in the library. **Check deck**
+reviews legality and rules support without opening a table. Open the rules
+review list to see the reason for each affected entry. Choose a card to reveal
+and focus its exact printing in the editor. Editing the list clears its checks.
+**Check and submit**
+opens a table and starts checking the selected revision as soon as the table
+opens. The ordinary deck checks and preview confirmations apply.
+
+Use **Text and import** to review a pasted list or a public Moxfield, Archidekt,
+or TappedOut deck before adding or replacing entries. Adding a public list to a
+new, empty draft records its source link. **Changes if replaced**
+shows additions and removals by section and printing. Download Null Priority JSON
+for a portable copy with quantities, sections, tags, printing details, and
+public import provenance. Use **Open text or JSON file** to reopen that copy.
+Choose **Remove** in **Saved decks** or **Remove saved deck** in the editor.
+Confirm to remove the list from the library. Cancel keeps the draft open with
+your edits. Existing tables and rematches keep their submitted deck.
+
+Open **Compare saved drafts** from a saved draft to review its working list
+against another saved draft. The comparison lists quantity changes by section
+and printing. Your working list stays open while you compare.
+
+**Share saved revision** creates a read-only link to the saved list. Anyone
+with the link can open the list or download its Null Priority JSON. It stays private
+until you create a link. Rotating or revoking the link disables the previous
+URL. Archiving the linked revision also disables it.
+
+In the visual editor, choose **Artwork** beside a saved card to open its exact
+face. The row names the selected artwork revision, and the panel shows its
+approved alternate. Save deck changes before managing artwork for the new
+revision.
+
+Open **Alternate artwork** on a saved deck to choose a card face and import an
+original PNG or generate an illustration. When the server offers Codex, enter
+the pairing code from your server operator and choose **Pair Codex**. Pairing
+lasts for your browser session. If the operator rotates the code, enter the
+new code when prompted. Save a deck theme, optionally describe the illustration,
+and choose **Generate with Codex**. The finished image opens in the candidate
+preview for review. On a server configured for API generation, the generation
+and retry buttons show that they use API credits.
+
+The preview uses a portrait card frame and fills in the exact face’s name, mana cost, type,
+rules and printed stats. Review that card before approving its illustration.
+An optional alternate title appears above a smaller canonical name. The deck
+still uses the card’s canonical name, printing and rules. Choose **Complete
+card** to import a 5:7 PNG with its own frame and typography. The prompt
+includes both names when specified, exact canonical fields and the saved
+theme. With Windows text verification enabled, the server reads the image
+locally and checks both titles, numeric costs, type, rules and printed stats.
+Wrapping may differ. Symbols the reader cannot distinguish require a visual
+check. Compare the image and canonical fields, transcribe the symbols you
+see and confirm legibility and complete edges before approval. Approval is
+tied to those exact image bytes and that saved face.
+
+Save approved faces as an artwork revision. When you select it for a match, the
+card viewer shows illustrations inside the Null Priority frame and complete designs
+as whole images. Complete designs require the same canonical fields in the
+match’s retained card data. The compact board tiles use their ordinary image
+when they need an illustration crop. Server operators can opt in to offline
+English OCR on Windows by setting `QUORUNE_FULL_CARD_OCR=windows` before
+launch. This mode prepares a prompt and imports the result. It runs without
+an artwork provider.
+
+Choose **Edit visually** to see counts by board, sort by mana value or tag,
+and change the cards, boards, and printings. Use **Filter by tag** to show one
+exact group. Imported `#Ramp` and manually entered `ramp` share a filter
+group. Each entry keeps its original tag text. **Browse printings** shows card art
+and set details for the selected card. Choose a printing to apply it to that
+entry. Use **Compare printings** to keep the current version visible beside an
+alternative. Choose **Use this printing** to apply the comparison. Closing the
+gallery leaves the current printing in place. The gallery shows English
+printings by default and can include other languages.
+**Advanced printing options** accepts manual set, collector, and
+finish details. Checking and submitting saves the edited list. The host can
+use **Decks and games** from the editor to return to saved lists and recent games.
 
 Preview-card exceptions use an exact confirmation fingerprint and never waive
 banned, missing, already-released illegal, or unsupported semantic behavior.
@@ -76,10 +195,15 @@ The table renders only the current projected state:
   card viewer on hover or focus. An attachment to a player stays on its board.
 - your draws and mills appear together when they arrive in the same update.
   Draws animate from your library to your hand, and mills highlight your
-  library with the count in the notice. Reduced motion keeps the notices visible.
+  library. Lands and spells committed from your hand move toward the
+  battlefield or stack. Public combat damage highlights the visible recipient,
+  and the public result notice pulses when a player is eliminated. Reduced
+  motion turns off these effects and keeps the text notices visible.
 - the complete public log is paginated from the durable record through
-  spectator visibility filtering. Recent activity names publicly visible cards
-  and links them to the viewer. Destruction entries show the outcome and, when
+  spectator visibility filtering. Filter **Recent activity** by game turn,
+  seat, or action. The turn filter uses turn starts in the recent window, and
+  **Full log** opens the durable history. Recent activity links publicly
+  visible cards to the viewer. Destruction entries show the outcome and, when
   the recorded event identifies it, the spell or nearby combat damage involved.
 
 Highlighted cards and the action tray are two presentations of the same
@@ -111,10 +235,12 @@ Use the page buttons in a crowded group to browse the rest of its cards.
 
 **Table card size** scales the card displays together. Open **Game menu**,
 then **Table settings** and **Card sizes by zone** to adjust one zone
-relative to that size. Quorune remembers the selected opponent and card
-sizes in this browser. Card pages recalculate as the available space changes.
-**Table colors** saves the accent and background tint in this browser for
-the signed-in account.
+relative to that size. Card pages recalculate as the available space changes.
+**Table colors** sets the accent and background tint. Null Priority saves the
+selected opponent, card sizes, layout, and colors for the sign-in shown in
+**Table settings**. The current layout and colors stay applied while a new
+room checks the saved settings for your account. You can restore them by
+signing in again with a linked Discord account when Discord is configured.
 
 Click a permanent with an offered activated ability to use it. The picker shows
 the effect and available cost information when more than one action is offered.
@@ -127,11 +253,27 @@ arrow from the source. If a target is in the graveyard or exile, the highlighted
 zone opens a picker for its eligible cards. The arrow stays on the selected
 target while you finish the remaining choices. Target lists group cards under
 their controller’s seat label and color. The battlefield gives creatures more
-space than the land and other permanent rows. Current power and toughness and
-+1/+1 counters appear below the card face. Counters like lore and wish counters
-appear on the face. During attack and block assignment, creature rows on both
-sides show current power and toughness. Right-click a battlefield card or press
-**I** while it has focus to open the full card view.
+space than the land and other permanent rows. A creature shows its current power
+and toughness below the art. Green marks a temporary increase and red marks a
+temporary decrease, separately for each value. Lore and wish counts appear in
+the center of their cards. Focus a card or open its viewer for marked damage
+and all counter counts and types. Right-click a battlefield card or press **I**
+while it has focus to open the full card view.
+
+Click an eligible creature on the battlefield to stage it as an attacker.
+Drag it onto a defender, or choose one of its highlighted defenders from
+the action tray. A detached seat also has a target in the main tray.
+Staged attackers turn sideways and keep their current power and toughness.
+Click a staged creature to remove it. Use **Declare attackers** to send
+the displayed count or **No attacks** to pass through the declaration.
+The table applies tapping and Vigilance when it accepts the declaration.
+
+Block choices show current power and toughness below the artwork. Select a
+creature and choose a highlighted incoming attacker, or drag the creature
+to its destination. The assignments below each attacker can be removed
+individually. **Expand choice** gives the grids more room and keeps
+confirmation below the scrolling list. For larger groups, use the page
+buttons beside that group.
 
 Cards with available actions use a visible outline. Mana symbols wrap onto
 additional lines as needed. The command zone shows the printed cost below
@@ -155,9 +297,8 @@ to that player. The chip uses the commander's original owner's seat color.
 Hover or focus a chip to see the commander's name.
 
 The desktop table puts turn, phase and game controls in one header. At
-narrow widths the phase controls wrap below the turn summary. On phones,
-the live table controls and game menu share a row. The Stack button sits
-beside the battlefield controls. When the stack panel, recent
+narrow widths the phase controls wrap below the turn summary. The Stack
+button sits beside the battlefield controls. When the stack panel, recent
 activity and card viewer are closed or collapsed, the battlefield spans the
 table width and the reopen controls stay above it. **Right rail width** in
 **Table settings** adjusts the expanded rail on desktop. Battlefield card
@@ -183,32 +324,37 @@ a shortcut marked with its source zone. The acting player sees the offered mana
 cost on the shortcut. Select the card to choose an action or inspect its full text. The mana symbols
 are bundled with the browser. [Mana by Andrew Gioia](https://mana.andrewgioia.com/icons.html)
 
-The hand shows separate printed faces, names, and mana costs. Cards shrink
-when the row fills, and page controls reach the remaining cards. Hover or focus
-a card for a full-face preview. Drag the handle at the top of the hand to
-resize it, or focus the handle and press the Up or Down arrow. The battlefield
-uses the remaining space. Turn on
-**Art-focused hand** in **Table settings** for the cropped art view.
+The hand shows complete printed faces when tall and art crops when short.
+The mana cost stays visible in both layouts. A card shows its name when artwork
+is unavailable. Cards shrink when the row fills, and page controls reach the
+remaining cards. Hover or focus a card for a full-face preview. Drag the hand's
+resize handle or focus it and press the Up or Down arrow. The battlefield uses
+the remaining space. **Use art crops at medium hand height** in **Table
+settings** changes when the hand switches to art crops.
 On desktop, the zone buttons, action tray and priority controls share the
 column beside the hand. At narrow widths, larger decision forms use the full
 width below the hand. Phone-width layouts put the zone buttons and priority
-controls across the dock so their labels fit. Hover or focus a shortened action
+controls across the dock so their labels fit. When Pass is the only routine
+action, it moves below the full-width hand. Hover or focus a shortened action
 to read its full label. **Hand
 width** and **Hand height** set the preferred size within the viewport.
 Card previews use the copy’s imported printing when available. Faces printed
-on the same side share the artwork for that physical side. **Table card size**
-also scales the command zone. The table restores saved
+on the same side share the artwork for that physical side. Current power and
+toughness stays upright below a creature’s full printed face when it taps.
+**Table card size** also scales the command zone. The table restores saved
 sizes when opened. Choose a preset or customize the accent and background tint
-in **Table colors**. Quorune saves these colors for the current guest in this
+in **Table colors**. Null Priority saves these colors for the current guest in this
 browser.
 
-Battlefield lanes group lands by printed mana output where that data is
-available. Matching unmarked lands and tokens use an overlapping stack.
-Choose the count to see and act on individual cards. **Arrange** lets you
+Lands use smaller cards that wrap into rows and scroll when needed.
+The land lane groups lands by printed mana output where that data is
+available. Matching unmarked lands and tokens can share a stack.
+Choose its count to act on an individual card. **Arrange** lets you
 change a permanent's lane or order for your view. Equipment and Auras
 appear beside their permanent with a connector. Hover or focus any attachment
 to inspect it. Adjust **Battlefield lane sizes** in table settings to give
-lands, creatures, or other permanents more room.
+lands, creatures, or other permanents more room. A wide battlefield with a
+few permanents places lands and other permanents beside the taller creature lane.
 
 Click an eligible attacker and its defender, or drag the attacker onto the
 defender. Blockers work the same way. Multiple blockers on one attacker appear
@@ -268,8 +414,9 @@ effects are not locally reversible.
 
 **Pass priority** or **Resolve** passes once from your seat. **Pass turn** at
 the bottom right keeps passing your priority during the current turn, even
-when a spell or ability is available. Required choices, including attackers
-and blockers, still wait for you and end the turn yield. The turn yield also
+when a spell or ability is available. It declares no attackers whenever an
+empty declaration is legal. Required attacks, blocker declarations, and other
+required choices wait for you and end the turn yield. The turn yield also
 ends when the next turn begins or you refresh. **Cancel pass turn** holds your
 next priority. **Resolve stack** passes your priority while the current stack
 resolves. A required choice, a new stack item, or a changed response offer

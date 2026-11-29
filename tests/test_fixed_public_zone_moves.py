@@ -3889,3 +3889,213 @@ class LegendarySpellExileNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(session))
         self.assertEqual("exile", session.state.cards[other.object_id].zone)
         self.replay(session)
+
+
+class RepeatPrivateLandEntryTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "repeat-private-land-entry.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/repeat-private-land-entry-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Repeat private land entry", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def setup(self, seed):
+        game = self.session(seed)
+        host = game.engine
+        for oid in tuple(game.state.players["A"].zones["hand"]):
+            host.move_card(oid, "library", reason="Initial test library", log=False, semantic_events=False)
+        initial_land = self.add(host, "Forest", ref="initial-battlefield-land")
+        source = self.add(host, "Cultivator Colossus", zone="hand", ref="colossus-source")
+        secret = self.add(host, "Shock", zone="hand", ref="private-nonland")
+        self.assert_closed(game, source)
+        return game, source, secret, initial_land
+
+    def library(self, game, *cards):
+        zone = game.state.players["A"].zones["library"]
+        for card in reversed(cards):
+            zone.remove(card.object_id)
+            zone.append(card.object_id)
+
+    def cast_colossus(self, game, source):
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"G": 7})
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        return game.state.stack[-1]
+
+    def offered(self, game):
+        decision = game.state.pending_decision
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, list(decision.actors)))
+        public = game.packet("pilot:A", full=True)["decision"]
+        row, = public["legal_actions"]
+        self.assertEqual("card", row["choice_schema"]["field"])
+        return set(row["choice_schema"]["legal_refs"])
+
+    def private(self, game, *cards):
+        import json
+
+        for seat in "BCD":
+            packet = json.dumps(game.packet("pilot:" + seat, full=True))
+            for card in cards:
+                self.assertNotIn(game.state.cards[card.object_id].ref, packet)
+            self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+
+    def choose_land(self, game, card=None, *, seat="A", accepted=True):
+        before = authoritative_state_hash(game.state)
+        command = {"action_id": "choose"}
+        if card is not None:
+            command["card"] = game.state.cards[card.object_id].ref
+        result = game.act("pilot:" + seat, command)
+        self.assertEqual(accepted, result.ok, result.summary)
+        if not accepted:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def stats(self, game, source):
+        return tuple(game.engine._numeric_stat(source.object_id, stat) for stat in ("power", "toughness"))
+
+    def test_colossus_repeats_with_new_drawn_lands_and_holds_landfall_until_decline(self):
+        game, source, secret, _ = self.setup(120109901)
+        tracker = self.add(game.engine, "Canopy Baloth")
+        first = self.add(game.engine, "Plains", zone="hand", ref="initial-offered-land")
+        second = self.add(game.engine, "Forest", zone="library", ref="land-drawn-for-second-offer")
+        third = self.add(game.engine, "Plains", zone="library", ref="unchosen-third-land")
+        self.assert_closed(game, tracker)
+        self.library(game, second, third)
+        original = self.cast_colossus(game, source)
+        before_power = game.engine._numeric_stat(tracker.object_id, "power")
+        self.assertEqual((1, 1), self.stats(game, source))
+        self.assertIn("trample", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.resolve(game)
+        self.assertEqual({first.ref}, self.offered(game))
+        self.private(game, first, second, third, secret)
+        self.choose_land(game, secret, accepted=False)
+        self.choose_land(game, first, seat="B", accepted=False)
+        game = self.replay(game, load=True)
+        before_draw = len(game.state.players["A"].draw_history)
+        for indexed, (land, upcoming) in enumerate(((first, second), (second, third)), start=1):
+            self.choose_land(game, land)
+            current = game.state.cards[land.object_id]
+            self.assertEqual(("battlefield", "A", True), (current.zone, current.controller, current.tapped))
+            self.assertEqual([original.ref], [item.ref for item in game.state.stack])
+            drawn = game.state.cards[upcoming.object_id]
+            self.assertEqual("hand", drawn.zone)
+            self.assertNotEqual(upcoming.logical_object_id, drawn.logical_object_id)
+            self.assertEqual({drawn.ref}, self.offered(game))
+            self.assertEqual(before_draw + indexed, len(game.state.players["A"].draw_history))
+            self.assertEqual((1 + indexed, 1 + indexed), self.stats(game, source))
+            self.private(game, upcoming, secret)
+            game = self.replay(game, load=True)
+
+        self.choose_land(game)
+        self.assertEqual("hand", game.state.cards[third.object_id].zone)
+        self.assertEqual(before_draw + 2, len(game.state.players["A"].draw_history))
+        pending = game.state.pending_decision
+        if pending is not None and pending.kind == "trigger.order":
+            ids = [row["id"] for row in pending.payload_by_actor["A"]["triggers"]]
+            result = game.act("pilot:A", {"action_id": "order", "triggers": ids})
+            self.assertTrue(result.ok, result.summary)
+        self.assertEqual([tracker.object_id] * 2, [item.source_object_id for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before_power + 4, game.engine._numeric_stat(tracker.object_id, "power"))
+        self.replay(game, load=True)
+
+    def add_destination_redirect(self, game):
+        from hashlib import sha256
+        from quorune.compiler.program_generation import rulings_source_hash
+        from quorune.semantics import SemanticProgram
+
+        provider = self.add(game.engine, "Generic Bound Body", seat="B", ref="typed-diversion-test-provider")
+        record = self.db.by_oracle_id(provider.oracle_id)
+        capabilities = ["zone.change.destination_replacement"]
+        program = SemanticProgram(
+            key="fixture:land-entry-diversion", label="Replace opponent battlefield destination",
+            oracle_id=provider.oracle_id, ability_id="static:front:land-entry-diversion",
+            active_zone="battlefield", event="zone.change", trust_level="trusted",
+            provenance={
+                "source_oracle_hash": sha256(record.oracle_text.encode("utf-8")).hexdigest(),
+                "source_rulings_hash": rulings_source_hash(self.db, record),
+                "authored_by": "test_fixture", "review_status": "reviewed",
+            },
+            tests=["test_colossus_draws_and_repeats_after_an_accepted_land_move_is_diverted"],
+            handlers=[{
+                "handler_id": "replacement.zone.destination.v1", "schema_version": 1, "event": "zone.change",
+                "condition": {"destination": "battlefield", "object_kind": "card", "owner_relation": "opponent"},
+                "destination": "exile", "counters": {},
+            }],
+            capability_dependencies=capabilities,
+            capability_closure=self.registry.closure(capabilities, profile="commander_review").to_dict(),
+        )
+        game.engine.semantics.put(program)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+
+    def test_colossus_draws_and_repeats_after_an_accepted_land_move_is_diverted(self):
+        game, source, secret, _ = self.setup(120109902)
+        first = self.add(game.engine, "Plains", zone="hand", ref="accepted-diverted-land")
+        next_land = self.add(game.engine, "Forest", zone="library", ref="land-after-diversion")
+        self.library(game, next_land)
+        tracker = self.add(game.engine, "Canopy Baloth")
+        self.assert_closed(game, tracker)
+        original = self.cast_colossus(game, source)
+        # This typed replacement is a test fixture staged before the original
+        # trigger resolves. The real action owner and replay restore it normally.
+        self.add_destination_redirect(game)
+        self.checkpoint(game)
+        candidate = self.resolve(game)
+        self.assertEqual("semantic.choice", candidate.kind)
+        self.assertEqual({first.ref}, self.offered(game))
+        before_draw = len(game.state.players["A"].draw_history)
+        game = self.replay(game, load=True)
+        self.choose_land(game, first)
+        self.assertEqual("exile", game.state.cards[first.object_id].zone)
+        self.assertEqual((1, 1), self.stats(game, source))
+        self.assertEqual(before_draw + 1, len(game.state.players["A"].draw_history))
+        self.assertEqual([original.ref], [item.ref for item in game.state.stack])
+        drawn = game.state.cards[next_land.object_id]
+        self.assertEqual("hand", drawn.zone)
+        self.assertNotEqual(next_land.logical_object_id, drawn.logical_object_id)
+        self.assertEqual({drawn.ref}, self.offered(game))
+        self.private(game, next_land, secret)
+        game = self.replay(game, load=True)
+        self.choose_land(game)
+        self.assertFalse(any(item.source_object_id == tracker.object_id for item in game.state.stack))
+        self.assertEqual("hand", game.state.cards[next_land.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_colossus_stops_without_a_draw_when_there_is_no_eligible_land(self):
+        game, source, secret, _ = self.setup(120109903)
+        top = self.add(game.engine, "Forest", zone="library", ref="unlooked-at-top-land")
+        self.library(game, top)
+        self.cast_colossus(game, source)
+        before = len(game.state.players["A"].draw_history)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before, len(game.state.players["A"].draw_history))
+        self.assertEqual("library", game.state.cards[top.object_id].zone)
+        self.assertEqual("hand", game.state.cards[secret.object_id].zone)
+        self.assertEqual((1, 1), self.stats(game, source))
+        self.replay(game, load=True)
+
+    def test_colossus_repeat_requires_its_private_tapped_land_shape_and_original_entry_program(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.hand_entry_followup import HAND_ENTRY_DRAW_REPEAT_CAPABILITY as cap
+
+        game, source, _, _ = self.setup(120109904)
+        program, = (row for row in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if cap in row.capability_dependencies)
+        deps = [value for value in program.capability_dependencies if value != cap]
+        effect, = program.effects
+        for changed in (
+            replace(program, effects=[{**effect, "tapped": False}]),
+            replace(program, effects=[{**effect, "followup": {"kind": "repeat_only"}}]),
+            replace(program, event="step.begin"),
+            replace(program, capability_dependencies=deps,
+                    capability_closure=self.registry.closure(deps, profile="commander_review").to_dict()),
+        ):
+            self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                         profile="commander_review")["strict"])

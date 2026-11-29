@@ -40,15 +40,15 @@ def fixed_alternative_activation_mana_cost(ability: ActivatedAbility) -> Activat
 
 
 _PHYREXIAN_SELECTED_PRICE = re.compile(
-    r"(?:\{[0-9]+\})?\{(?P<color>[WUBRG])/P\}\{(?P=color)/P\}, "
+    r"(?:\{[0-9]+\})?(?:\{(?P<color>[WUBRG])/P\}\{(?P=color)/P\}, "
     r"(?:Sacrifice two other creatures|Sacrifice two other artifacts and/or creatures|Discard two cards|"
-    r"Exile three creature cards from your graveyard)",
+    r"Exile three creature cards from your graveyard)|\{[WUBRG]/P\}, \{T\}, Sacrifice a creature)",
     re.IGNORECASE,
 )
 
 
 def _phyrexian_selected_zone_change_price(ability: ActivatedAbility) -> ActivatedAbility | None:
-    """Compose a known object selection with two fixed Phyrexian symbols."""
+    """Compose a known object selection with a closed fixed Phyrexian price."""
     if (
         ability.mana_ability
         or ability.zones != ("battlefield",)

@@ -402,6 +402,9 @@ class MutateCastNativeTests(InheritedNativeFixture,unittest.TestCase):
 
     def test_actual_merge_retains_controller_and_duplicate_mutation_abilities_after_pending_load(self):
         s,root,first,second,boundaries,control,blink,warden=self.scene(702140001)
+        # Retain the private ordering checkpoint used by older saved games.
+        s.state.config.identical_trigger_order_version = None
+        self.checkpoint(s)
         self.cast(s,'C',control,[root.ref]);self.assertIsNone(self.resolve(s))
         root=s.state.cards[root.object_id]
         self.assertEqual(('A','C'),(root.owner,root.controller))

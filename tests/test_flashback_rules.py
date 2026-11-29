@@ -815,10 +815,12 @@ if __name__ == "__main__":
 class GrantedFlashbackCompilerTests(unittest.TestCase):
     def test_granted_flashback_keeps_the_original_entry_target_and_rejects_mutants(self):
         from test_granted_skulk import record
-        from quorune.compiler.target_graveyard_flashback import target_graveyard_flashback_template
-        from quorune.rules.target_graveyard_flashback import target_graveyard_flashback_runtime_dependencies
+        from quorune.compiler.targeted_graveyard_cast_templates import targeted_graveyard_flashback_template
+        from quorune.rules.target_graveyard_flashback import (
+            GRAVEYARD_FLASHBACK_CAPABILITY,
+            target_graveyard_flashback_runtime_dependencies,
+        )
         from quorune.semantics import SemanticProgram
-        from quorune.temporary_graveyard_flashback import CAPABILITY
 
         core = ("Target instant or sorcery card in your graveyard gains flashback until end of turn. "
                 "The flashback cost is equal to its mana cost.")
@@ -831,7 +833,7 @@ class GrantedFlashbackCompilerTests(unittest.TestCase):
         ir = compile_text(core)
         self.assertEqual("exact", ir.status, ir.material_residuals)
         node, = ir.faces[0].nodes
-        self.assertIn(CAPABILITY, node.capability_dependencies)
+        self.assertIn(GRAVEYARD_FLASHBACK_CAPABILITY, node.capability_dependencies)
         for invalid in (
             core.replace("your graveyard", "a graveyard"), core.replace("until end of turn", "until your next turn"),
             core.replace("equal to its mana cost", "equal to its mana cost plus {1}"),
@@ -839,7 +841,7 @@ class GrantedFlashbackCompilerTests(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 self.assertNotEqual("exact", compile_text(invalid).status)
 
-        _, effects, schema, coverage = target_graveyard_flashback_template(core)
+        _, effects, schema, coverage = targeted_graveyard_flashback_template(core)
         program = SemanticProgram(key="grant", label="Grant", event="permanent.enter.self",
                                   active_zone="battlefield", effects=list(effects), target_schema=schema, coverage=list(coverage))
         self.assertTrue(target_graveyard_flashback_runtime_dependencies(program))
@@ -920,7 +922,7 @@ class GrantedFlashbackRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_actual_snapcaster_uses_chosen_printed_x_and_expires_with_incarnation(self):
-        from quorune.temporary_graveyard_flashback import current_flashback_grants
+        from quorune.rules.casting.flashback_grants import granted_flashback_permission
 
         game = self.session(70234012)
         snapcaster = self.add(game.engine, "Snapcaster Mage", zone="hand")
@@ -932,9 +934,9 @@ class GrantedFlashbackRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self._grant(game, snapcaster, chosen)
         game = self.replay(game, load=True)
         old_card = game.state.cards[chosen.object_id]
-        self.assertTrue(current_flashback_grants(game.engine, "A", old_card))
-        self.assertFalse(current_flashback_grants(game.engine, "B", old_card))
-        self.assertFalse(current_flashback_grants(game.engine, "A", replace(
+        self.assertTrue(granted_flashback_permission(game.engine, "A", old_card))
+        self.assertFalse(granted_flashback_permission(game.engine, "B", old_card))
+        self.assertFalse(granted_flashback_permission(game.engine, "A", replace(
             old_card, zone_change_counter=old_card.zone_change_counter + 1,
         )))
         action = self._grant_cast_offer(game, old_card)
@@ -953,7 +955,7 @@ class GrantedFlashbackRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_actual_lost_in_memories_grants_flashback_on_attached_creatures_combat_damage(self):
-        from quorune.temporary_graveyard_flashback import current_flashback_grants
+        from quorune.rules.casting.flashback_grants import granted_flashback_permission
 
         game = self.session(70234013)
         aura = self.add(game.engine, "Lost in Memories", zone="hand")
@@ -969,7 +971,7 @@ class GrantedFlashbackRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
         self.cast(game, "A", aura, [attacker.ref])
         self.assertIsNone(self.resolve(game))
-        self.assertFalse(current_flashback_grants(game.engine, "A", game.state.cards[chosen.object_id]))
+        self.assertFalse(granted_flashback_permission(game.engine, "A", game.state.cards[chosen.object_id]))
         self.attack(game, [(attacker, "B")])
         self.until(game, lambda candidate: candidate.state.pending_decision is not None
                    and candidate.state.pending_decision.kind == "semantic.target")
@@ -978,7 +980,7 @@ class GrantedFlashbackRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         result = game.act("pilot:A", {"action_id": "choose", "targets": [chosen.ref]})
         self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))
-        self.assertTrue(current_flashback_grants(game.engine, "A", game.state.cards[chosen.object_id]))
+        self.assertTrue(granted_flashback_permission(game.engine, "A", game.state.cards[chosen.object_id]))
         action = self._grant_cast_offer(game, chosen)
         granted, = (row["id"] for row in action["cost_options"] if row["id"].startswith("granted-flashback:"))
         result = game.act("pilot:A", {"action_id": action["id"], "cost_option": granted, "pay": "auto"})

@@ -7,10 +7,14 @@ from . import regex_working_set as re
 from ..rules.graveyard_card_targets import targeted_graveyard_cast_instruction_schema
 from ..rules.source_references import matches_source_power_reference
 from ..replacement.immutable import thaw_value
-from ..rules.target_graveyard_flashback import GRAVEYARD_FLASHBACK_MECHANIC, INSTRUCTION, TARGET_SCHEMA
+from ..rules.target_graveyard_flashback import (
+    GRAVEYARD_FLASHBACK_MECHANIC, GRAVEYARD_FLASHBACK_SET_INSTRUCTION, GRAVEYARD_FLASHBACK_SET_MECHANIC,
+    INSTRUCTION, TARGET_SCHEMA,
+)
 from ..targeted_graveyard_cast_model import (
     GRAVEYARD_CAST_MECHANIC,
     GRAVEYARD_CAST_OPERATION,
+    any_type_paid_graveyard_cast_effect,
     surveil_graveyard_cast_effects,
 )
 
@@ -55,6 +59,16 @@ def relative_graveyard_cast_template(text, *, card_name):
     return _cast_result("you", True)
 
 
+def source_entry_paid_graveyard_cast_template(text):
+    if " ".join(text.casefold().split()) != (
+        "you may cast target instant or sorcery card from a graveyard, and mana of any type can be "
+        "spent to cast that spell. if that spell would be put into a graveyard, exile it instead."
+    ):
+        return None
+    return ("source-entry-targeted-paid-graveyard-cast-v1", (any_type_paid_graveyard_cast_effect(),),
+            targeted_graveyard_cast_instruction_schema("any"), (GRAVEYARD_CAST_MECHANIC, "cr-115-targets"))
+
+
 def targeted_graveyard_cast_template(text):
     match = _INSTRUCTION.fullmatch(" ".join(text.split()))
     if match is None:
@@ -79,6 +93,17 @@ def targeted_graveyard_flashback_template(text):
         return None
     return ("target-graveyard-printed-price-flashback-v1", (thaw_value(INSTRUCTION),), thaw_value(TARGET_SCHEMA),
             (GRAVEYARD_FLASHBACK_MECHANIC, "cr-115-targets"))
+
+
+def graveyard_flashback_set_template(text):
+    expected = (
+        "each instant and sorcery card in your graveyard gains flashback until end of turn. "
+        "the flashback cost is equal to its mana cost."
+    )
+    if " ".join(text.casefold().split()) != expected:
+        return None
+    return ("graveyard-spell-set-printed-price-flashback-v1",
+            (thaw_value(GRAVEYARD_FLASHBACK_SET_INSTRUCTION),), None, (GRAVEYARD_FLASHBACK_SET_MECHANIC,))
 
 
 def _cast_result(relation, exile_on_graveyard):

@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Oracle original and canonical compact support",
+  "cards": [
+    {
+      "oracle_id": "5e958212-6a5b-4288-8d31-f1572619d7dc",
+      "name": "Liliana, Dreadhorde General",
+      "mana_cost": "{4}{B}{B}",
+      "cmc": 6.0,
+      "type_line": "Legendary Planeswalker — Liliana",
+      "oracle_text": "Whenever a creature you control dies, draw a card.\n+1: Create a 2/2 black Zombie creature token.\n−4: Each player sacrifices two creatures of their choice.\n−9: Each opponent chooses a permanent they control of each permanent type and sacrifices the rest.",
+      "power": null,
+      "toughness": null,
+      "loyalty": "6",
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-11-15",
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
+      "oracle_id": "4b1874af-4ea5-4e22-a4d4-e718d75fe95e",
+      "name": "Invasion of Zendikar // Awakened Skyclave",
+      "mana_cost": "{3}{G} // ",
+      "type_line": "Battle — Siege // Creature — Elemental",
+      "oracle_text": "Invasion of Zendikar: (As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.\n//\nAwakened Skyclave: Vigilance, haste\nAs long as this creature is on the battlefield, it's a land in addition to its other types.\n{T}: Add one mana of any color.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "transform",
+      "released_at": "2023-04-21",
+      "colors": [],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [
+        "Vigilance",
+        "Transform",
+        "Haste"
+      ],
+      "produced_mana": [
+        "B",
+        "G",
+        "R",
+        "U",
+        "W"
+      ],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "cmc": 4.0,
+      "card_faces": [
+        {
+          "colors": [
+            "G"
+          ],
+          "defense": "3",
+          "loyalty": null,
+          "mana_cost": "{3}{G}",
+          "name": "Invasion of Zendikar",
+          "oracle_text": "(As a Siege enters, choose an opponent to protect it. You and others can attack it. When it's defeated, exile it, then cast it transformed.)\nWhen this Siege enters, search your library for up to two basic land cards, put them onto the battlefield tapped, then shuffle.",
+          "power": null,
+          "toughness": null,
+          "type_line": "Battle — Siege"
+        },
+        {
+          "colors": [
+            "G"
+          ],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "",
+          "name": "Awakened Skyclave",
+          "oracle_text": "Vigilance, haste\nAs long as this creature is on the battlefield, it's a land in addition to its other types.\n{T}: Add one mana of any color.",
+          "power": "4",
+          "toughness": "4",
+          "type_line": "Creature — Elemental"
+        }
+      ]
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "5e958212-6a5b-4288-8d31-f1572619d7dc",
+      "published_at": "2024-01-12",
+      "source": "wotc",
+      "comment": "As Liliana's last ability resolves, the next opponent in turn order (or, if it's somehow an opponent's turn, that opponent) makes all of their choices for it, then each other opponent in turn order does the same, knowing the choices made before them. Then all the unchosen permanents are sacrificed at the same time."
+    },
+    {
+      "oracle_id": "5e958212-6a5b-4288-8d31-f1572619d7dc",
+      "published_at": "2024-01-12",
+      "source": "wotc",
+      "comment": "If Liliana dies at the same time as one or more creatures you control, her first ability triggers for each of those creatures."
+    },
+    {
+      "oracle_id": "5e958212-6a5b-4288-8d31-f1572619d7dc",
+      "published_at": "2024-01-12",
+      "source": "wotc",
+      "comment": "If Liliana somehow becomes a creature and dies, her first ability will trigger."
+    },
+    {
+      "oracle_id": "5e958212-6a5b-4288-8d31-f1572619d7dc",
+      "published_at": "2024-01-12",
+      "source": "wotc",
+      "comment": "While making choices for Liliana's last ability, if a permanent has more than one permanent type, it can count for any of them. For example, you could choose an artifact creature as the artifact you're sparing, another creature as the creature, and an enchantment creature as the enchantment. Similarly, you could choose an enchantment creature as both the creature and the enchantment that you're sparing, even if you control another creature and/or another enchantment."
+    },
+    {
+      "oracle_id": "5e958212-6a5b-4288-8d31-f1572619d7dc",
+      "published_at": "2024-01-12",
+      "source": "wotc",
+      "comment": "As Liliana's second loyalty ability resolves, first the player whose turn it is chooses two creatures they control, then each other player in turn order does the same, knowing the choices made before them. Then all the chosen creatures are sacrificed at the same time. If any player can choose only one creature, that player does so."
+    },
+    {
+      "oracle_id": "5e958212-6a5b-4288-8d31-f1572619d7dc",
+      "published_at": "2024-01-12",
+      "source": "wotc",
+      "comment": "The permanent types are artifact, creature, enchantment, land, and planeswalker. Supertypes, like legendary, aren't permanent types."
+    }
+  ]
+}

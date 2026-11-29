@@ -13,6 +13,7 @@ from ..rules.turn_cast_grant_model import (
     TURN_CAST_MILL_CAPABILITY, TURN_CAST_MILL_HANDLER, TURN_CAST_LIBRARY_SHARED_CAPABILITY, TURN_CAST_LIBRARY_SHARED_HANDLER,
     TURN_CAST_NONBATTLEFIELD_CAPABILITY,TURN_CAST_NONBATTLEFIELD_HANDLER,
     TURN_CAST_PERMANENT_TYPE_CAPABILITY, TURN_CAST_PERMANENT_TYPE_HANDLER,
+    TURN_CAST_RETRACE_CAPABILITY, TURN_CAST_RETRACE_DEPENDENCIES, TURN_CAST_RETRACE_HANDLER,
 )
 from .component_registry import exact_fields
 from .context import SemanticNodeError
@@ -59,7 +60,7 @@ class TurnCastGrantHandler:
             raise SemanticNodeError('Turn casting grant requires its exact identity and complete source')
         try:
             spec = TurnCastGrantSpec.from_dict(descriptor['grant'])
-            if spec.handler_id != self.handler_id:
+            if spec.is_resolved_creature or spec.handler_id != self.handler_id:
                 raise ValueError('Casting grant result does not match its registered owner')
             return spec
         except (TypeError, ValueError) as exc:
@@ -89,6 +90,9 @@ def turn_cast_rider_handlers():
 
 def qualified_turn_grant_handlers():
     return (
+        TurnCastGrantHandler(handler_id=TURN_CAST_RETRACE_HANDLER, family=TURN_CAST_RETRACE_CAPABILITY,
+            rule_references=("113.6", "118.8", "400.7", "601.2b", "601.2f", "601.2h", "702.81a"),
+            capability_dependencies=TURN_CAST_RETRACE_DEPENDENCIES),
         TurnCastGrantHandler(handler_id=TURN_CAST_PERMANENT_TYPE_HANDLER, family=TURN_CAST_PERMANENT_TYPE_CAPABILITY,
             rule_references=("113.6", "205.2a", "305.1", "305.2", "400.7", "601.2"),
             capability_dependencies=(TURN_CAST_GRANT_CAPABILITY, TURN_CAST_PERMANENT_TYPE_CAPABILITY)),

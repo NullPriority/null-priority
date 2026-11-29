@@ -9,6 +9,13 @@ maintenance: "hand-maintained"
 
 # Typed semantic handlers
 
+A controller attack can privately inspect a fixed library prefix and offer one
+spell whose declared face fits the current greatest power of their attacking
+creatures. Its optional cast uses the ordinary resolving-cast price and target
+owners. The private decision retains the examined incarnations even when no
+spell qualifies, and the ordinary library order owner randomizes the uncast
+remainder after the decision.
+
 A linked death copy and its granted token-departure return are admitted
 through their complete triggered program shapes. The replacement-decision
 owner resumes those same instructions after a replacement choice.
@@ -19,6 +26,11 @@ creation instructions for status and attack assignment and have their own token
 characteristics. An activation can bind X to an announced exact sacrifice of
 one permanent subtype. The shared selected-object payment commits the public
 group before the existing temporary characteristic result reads that X.
+For a cost with two distinct basic land subtypes, the offer checks that two
+different controlled lands can cover the two subtypes. Commitment resolves
+both current selections through the same query and pays them simultaneously.
+The fixed each-opponent life-loss instruction can use the battlefield power
+sealed by the selected creature sacrifice.
 
 Half-life Recover prices use a separate version-two Recover descriptor inside
 the existing version-twelve lifecycle instruction. The price quotes the locked
@@ -78,10 +90,23 @@ their dedicated owners. An omitted third-person player subject keeps its
 explicit first-clause player relation. Resolution order, later choices and
 target legality use the existing sequence and instruction owners.
 
+Nonland graveyard recycling filters physical cards by their characteristics
+in the graveyard. The movement owner commits the library arrivals before
+the shuffle. A following life instruction uses the committed arrival count.
+Replacement choices for life gain resume that instruction with the saved
+amount and the completed shuffle.
+
 A whole-hand counter payment belongs to the targeted spell's current controller.
 The private choice seals every card in that hand and checks the same identities
 before moving the complete paid batch. An empty hand can pay the cost. Decline
 uses the ordinary spell counter and its existing restrictions.
+
+A fixed spell counter can specify exile with time counters and Suspend. The
+ordinary stack counter owns the counter and destination. The Suspend owner
+places counters and binds the grant to a countered physical card's committed
+exile incarnation.
+The owner gets the later upkeep trigger and the choice to cast from exile
+after the last time counter is removed.
 
 A targeted-player graveyard-exile instruction gives that player a required
 choice of one current card from their own graveyard. The card is not a target;
@@ -91,6 +116,13 @@ candidate set and sends the card through the canonical replacement-aware zone
 transaction. The source controller and graveyard owner keep separate roles.
 Other counts, predicates and result-dependent riders require represented
 instructions of their own.
+
+A linked creature choice uses the resolving ability controller's opponents
+to offer one public battlefield creature without targeting. The result
+captures the affected creature set and applies its fixed power and toughness
+modifier through cleanup. The choice retains the source and selected
+incarnations. The paired departure trigger uses the selected incarnation
+from the ordinary leaves-the-battlefield event.
 
 Optional graveyard returns use an actor-scoped non-target choice. Candidates
 come from the current owned graveyard through the shared public-zone query,
@@ -103,6 +135,11 @@ intent. In a mill/return sequence, milling and its replacements finish before
 the optional choice; previously present cards remain eligible. Declining the
 return leaves the preceding instructions committed. The resolving controller
 owns the choice even if control of its permanent source later changes.
+
+A nonmana activation can publish its original public artifact or creature types
+with the committed occurrence. Capture reads the source before the price can
+move it. A source that has both types yields one occurrence, and the
+observer's temporary modifier follows its original battlefield incarnation.
 
 A fixed hand-source land activation uses the stack-scoped reveal ledger for
 its original physical card. The ordinary entry owner moves that card if its
@@ -123,6 +160,21 @@ The fixed creature counter result reads the original recipient's current or depa
 A trigger that names an artifact an opponent controls reads its battlefield controller immediately before departure. Its fixed counter result queries the trigger controller's current creatures for either printed subtype. A creature with both subtypes receives one placement.
 
 A temporary combat prevention ability binds the creature that currently has the grant and the player receiving the damage event. Its additional draws use the damage amount at application, including when prevention is prohibited. The ordinary ordered draw coordinator retains both participants, replacement choices, and private cards. [Assassin’s Creed release notes](https://magic.wizards.com/en/news/feature/assassins-creed-release-notes)
+
+An intervening controller end-step return retains the original battlefield
+incarnation and its entry turn. Another end step in the same turn keeps the
+same turn sequence. When the ability resolves, the original history supplies
+the recheck and the ordinary owner-hand return can move only that incarnation.
+
+A fixed distinct-name activation records its selected names against the original
+source incarnation and the waiting activations that share it. The name is used
+as soon as the chooser creates its copy outside the game. Only that resolving
+activation gives its controller an ordinary paid cast of the copy. A declined
+or unavailable cast retires the copy. A successful cast uses the ordinary
+price and target owners, then places the actual spell on the stack. A resolving permanent spell copy
+enters as a token through the ordinary zone-object owner. Session
+preparation retains the pinned programs for the card names referenced by the
+activation.
 
 A fixed stackless payment adds its selected mana, then resolves positive life gain for the original payer through current life replacements. A pending replacement choice retains the same payment identity and resumes that action.
 
@@ -324,6 +376,11 @@ after the draw, includes the resulting hand, and remains private to its chooser.
 Arbitrary linked conditions, random counts, and unrepresented player variants
 remain residuals.
 
+An entrant-based life loss result reads the absolute difference between the
+original creature's effective power and toughness. It uses the committed
+entry identity and checks the original opponent target. If that creature
+departs, the resolution uses both values from its immediate departure.
+
 A source can offer fixed opponent life loss after a controller cast on an
 opponent's turn. Each qualifying cast independently uses the retained
 turn and caster facts. The optional chooser can decline or commit one
@@ -507,6 +564,11 @@ resolution recheck use the same X for the owned graveyard creature’s maximum
 power. The counted payment and replacement journal retain the original
 artifact references, including an eligible ability source.
 
+An announced Treasure sacrifice uses the ordinary selected-permanent
+price and the Treasure artifact subtype. The sorcery restriction applies
+when X is zero as well. The resolving target modifier applies that same
+announced X to both negative stats after the payment settles.
+
 A source-entry choice can create Treasure from the paid creature’s power. The
 existing sacrifice transaction captures power before departure, and a completed
 replacement departure still pays the choice. The result creates the ordinary
@@ -655,6 +717,12 @@ hydration cannot change command hashes. Historical payload execution is separate
 from historical record replay: records with incompatible runtime trust provenance
 are rejected explicitly before loading, rather than recompiled under current
 semantics.
+The controlled attack batch can queue a reflexive energy result after actual
+payment. The separate trigger chooses and revalidates an attacking creature.
+On resolution it places its two counter kinds in one batch, then adds Angel
+through the layer-4 subtype owner for the same battlefield incarnation.
+The subtype continues through cleanup and survives the ability source
+leaving the battlefield.
 
 A fixed life alternative for one targeted player uses the resolving stack
 object to authorize the payer and the source controller. Payment uses the
@@ -851,6 +919,12 @@ so replay can repeat earlier groups without applying a later group's choice to
 them. Older payment wrappers and simultaneous-movement payloads retain their
 existing meanings.
 
+An ordered opponent result uses the same revalidated player target for
+the public sacrifice, private discard and life loss. The resolving
+controller's draw and life gain follow those instructions. The canonical
+choice owner skips an empty candidate set and retains the remaining
+instructions until the ability finishes.
+
 The existing counter-unless-payment choice additionally accepts a closed v2
 controller-payment descriptor. It locks the current target's controller for
 the private choice, validates the complete mana vector and current target at
@@ -983,6 +1057,12 @@ sent to exile still counts. The controller draws privately for the committed
 total. No additional public log exposes cards selected for an uncommitted
 discard.
 
+An opponent keep-by-type loyalty result uses the current permanent types
+represented in each opponent's battlefield. Opponents choose their type
+order and can keep the same permanent for multiple types. Each later
+opponent sees the earlier public choices. The ordinary APNAP object
+owner commits the unchosen permanents in one sacrifice batch.
+
 Fixed hand exile uses the same APNAP choice owner. The targeted player or
 each affected player chooses the required available cards privately from
 their own hand. The transaction waits for the final choice and commits one
@@ -1089,6 +1169,10 @@ case, through the existing choice and token owners. Historical descriptor
 readability does not establish historical execution compatibility.
 
 Tap-state occurrences are emitted only for actual committed state changes.
+The targeted tap-and-activation-lock result installs the ordinary resolved
+activation restriction on the target incarnation after the tap instruction.
+The restriction applies to mana and nonmana abilities through cleanup,
+including when the legal target was already tapped.
 The canonical tap owner seals object incarnation, controller, characteristics,
 and attack-declaration cause. Explicit simultaneous instructions and costs
 commit their complete group before discovery; the ordinary APNAP owner places
@@ -1245,6 +1329,11 @@ and the ordinary replacement-aware zone owner. The move can return an
 uncounterable spell. When present, the following controller draw runs after
 destination settlement. An illegal sole target causes the whole spell to
 fail at resolution, including the draw.
+
+A captured stack mana-value followup reads the live legal spell before the
+counter attempt. The exact Thopter result uses that value for token creation
+even when the target is legal and uncounterable. An illegal sole target
+prevents the entire sequence.
 
 Mandatory direct stack counters lower through a separate strict handler to one
 typed intent. The focused stack owner performs counterability, stack removal,

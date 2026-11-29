@@ -90,11 +90,13 @@ _FIXED_CREATURE_TOKEN = re.compile(
     rf"^Create (?P<count>{FIXED_COUNT_PATTERN}|an|eleven|twelve|thirteen) "
     r"(?P<tapped>tapped )?"
     r"(?P<power>\d+)/(?P<toughness>\d+) "
-    r"(?P<colors>white|blue|black|red|green|colorless)"
-    r"(?: and (?P<second_color>white|blue|black|red|green))? "
+    r"(?:(?P<colors>white|blue|black|red|green|colorless)"
+    r"(?: and (?P<second_color>white|blue|black|red|green))? )?"
     r"(?P<subtypes>[A-Za-z][A-Za-z' -]*?) "
     r"(?P<card_types>(?:(?:artifact|enchantment|land) )*)creature tokens?"
-    r"(?: with (?P<keywords>[A-Za-z0-9 ,'-]+))?\.?$",
+    r"(?P<all_colors> that['’]s all colors)?"
+    r"(?: with (?P<keywords>[A-Za-z0-9 ,'-]+))?"
+    r"(?: named (?P<name>[A-Z][A-Za-z']*(?:[ -](?:[A-Z][A-Za-z']*|the|of|and|to|a|an|in|on|at|for))*))?\.?$",
     re.IGNORECASE,
 )
 _FIXED_PREDEFINED_TOKEN = re.compile(
@@ -326,14 +328,25 @@ def _single_fixed_token_creation_effect_template(
     quantity = _positive_fixed_number(creature.group("count"))
     if quantity is None:
         return None
-    colors = _fixed_colors(
-        creature.group("colors"), creature.group("second_color")
+    first_color = creature.group("colors")
+    all_colors = creature.group("all_colors") is not None
+    if (first_color is not None) == all_colors:
+        return None
+    colors = (
+        list(_COLOR_ORDER)
+        if all_colors
+        else _fixed_colors(first_color, creature.group("second_color"))
     )
     keywords = _fixed_keyword_list(creature.group("keywords"))
     card_types = _fixed_creature_token_types(creature.group("card_types"))
     if colors is None or keywords is None or card_types is None:
         return None
     subtypes = " ".join(creature.group("subtypes").split())
+    literal_name = creature.group("name")
+    if literal_name is not None and re.fullmatch(
+        r"[A-Z][A-Za-z']*(?:[ -](?:[A-Z][A-Za-z']*|the|of|and|to|a|an|in|on|at|for))*", literal_name,
+    ) is None:
+        return None
     ordered_types = (
         *(("Artifact",) if "artifact" in card_types else ()),
         *(("Land",) if "land" in card_types else ()),
@@ -379,13 +392,14 @@ def _single_fixed_token_creation_effect_template(
         effect={
             "op": "create_token",
             "controller": "$controller",
-            "name": fixed_ordinary_token_name(subtypes),
+            "name": literal_name or fixed_ordinary_token_name(subtypes),
             "quantity": quantity,
             **({"tapped": True} if creature.group("tapped") else {}),
             "characteristics": characteristics,
         },
         mechanics=tuple(dict.fromkeys((
             "cr-111-tokens",
+            *(("fixed-named-token",) if literal_name is not None else ()),
             *(keyword.split()[0] if keyword.startswith(("toxic ","bushido ")) else keyword for keyword in keywords),
         ))),
     )
@@ -544,7 +558,7 @@ def fixed_token_creation_effect_template(
 
 
 def static_token_quantity_replacement_handler(text: str):
-    """Compile the supported same-controller token quantity replacement."""
+    """Compile the supported mandatory token quantity replacements."""
     from ..creature_token_definition_replacement import (
         CREATURE_TOKEN_TRIPLING_CAPABILITY, CREATURE_TOKEN_TRIPLING_HANDLER,
     )
@@ -557,6 +571,14 @@ def static_token_quantity_replacement_handler(text: str):
             "condition": {"event_controller": "source_controller", "created_types": ["creature"]},
             "multiplier": 3,
         }, (CREATURE_TOKEN_TRIPLING_CAPABILITY,)
+    global_text = r"If one or more tokens would be created, twice that many of those tokens are created instead"
+    if re.fullmatch(rf"{global_text}\x2e?", text.strip(), re.IGNORECASE):
+        from ..semantic_runtime.token_replacements import GLOBAL_TOKEN_QUANTITY_CAPABILITY, GLOBAL_TOKEN_QUANTITY_HANDLER_ID
+
+        return "fixed-global-token-quantity-replacement-v1", {
+            "handler_id": GLOBAL_TOKEN_QUANTITY_HANDLER_ID, "schema_version": 1, "event": "token.create",
+            "condition": {}, "multiplier": 2,
+        }, (GLOBAL_TOKEN_QUANTITY_CAPABILITY,)
     current = r"If one or more tokens would be created under your control, twice that many of those tokens are created instead"
     legacy = r"If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead"
     if re.fullmatch(f"(?:{current}|{legacy})\\.?", text.strip(), re.IGNORECASE) is None:

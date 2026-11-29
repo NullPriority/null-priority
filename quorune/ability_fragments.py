@@ -519,6 +519,7 @@ if TYPE_CHECKING:
 
 
 GRANTED_TRIGGER_PROVIDER_VERSION = 4
+GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION = 5
 
 
 @dataclass(frozen=True, slots=True)
@@ -535,7 +536,8 @@ class GrantedTriggeredAbilitySpec:
     granting_source: ContinuousObjectIdentity | None = None
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, GRANTED_TRIGGER_PROVIDER_VERSION}:
+        provider_versions = {GRANTED_TRIGGER_PROVIDER_VERSION, GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION}
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, *provider_versions}:
             raise AbilityFragmentError(
                 "Unsupported granted triggered-ability schema version"
             )
@@ -553,10 +555,12 @@ class GrantedTriggeredAbilitySpec:
             raise AbilityFragmentError('Granting Equipment payment requires its own grant version')
         if self.schema_version == GRANTED_TRIGGER_PROVIDER_VERSION and self.event not in {"permanent.tap", "permanent.untap"}:
             raise AbilityFragmentError("An individually limited grant requires a tap-state trigger")
+        if self.schema_version == GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION and self.event != "creature.attacks":
+            raise AbilityFragmentError("An attachment-count grant requires its source attack trigger")
         if self.granting_source is not None:
             from .continuous_effect_model import ContinuousObjectIdentity
 
-            if self.schema_version != GRANTED_TRIGGER_PROVIDER_VERSION or not isinstance(
+            if self.schema_version not in provider_versions or not isinstance(
                 self.granting_source, ContinuousObjectIdentity,
             ):
                 raise AbilityFragmentError("A provider-scoped grant requires its bound identity and fragment version")
@@ -600,7 +604,7 @@ class GrantedTriggeredAbilitySpec:
                 expected.add('cipher_card_ref')
             if version == 3:
                 expected.add(GRANTING_ATTACHMENT_PAYMENT_FIELD)
-            if version == GRANTED_TRIGGER_PROVIDER_VERSION and "granting_source" in value:
+            if version in (GRANTED_TRIGGER_PROVIDER_VERSION, GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION) and "granting_source" in value:
                 expected.add("granting_source")
         if not isinstance(value, Mapping) or set(value) != expected:
             raise AbilityFragmentError(

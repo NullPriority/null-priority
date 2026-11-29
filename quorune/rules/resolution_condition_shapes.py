@@ -288,6 +288,11 @@ def resolution_condition_node_capabilities(
     mechanic_ids: Iterable[str],
     cost_schema: Mapping[str, Any] | None = None,
 ) -> tuple[str, ...]:
+    from .conditional_artifact_results import subtype_counter_entry_capabilities, uses_subtype_counter_branch
+    from .effect_shape_walkers import nested_effects
+
+    if any(uses_subtype_counter_branch(effect) for effect in nested_effects(effects)):
+        return subtype_counter_entry_capabilities(effects, target_schema, mechanic_ids, cost_schema)
     from .announced_x_draw_replacement import announced_x_draw_replacement_node_capabilities
 
     announced_draw = announced_x_draw_replacement_node_capabilities(effects, target_schema, cost_schema)
@@ -321,8 +326,13 @@ def resolution_condition_node_capabilities(
         return named_cast_win_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids, cost_schema=cost_schema,
         )
-    from .combat_point_counters import point_combat_node_capabilities, uses_point_game_loss
+    from .combat_point_counters import (
+        attack_win_node_capabilities, point_combat_node_capabilities, uses_attack_counter_hand_win, uses_point_game_loss,
+    )
 
+    if any(uses_attack_counter_hand_win(effect) for effect in effects):
+        return attack_win_node_capabilities(effects=effects, target_schema=target_schema,
+                                            mechanic_ids=mechanic_ids, cost_schema=cost_schema)
     if any(uses_point_game_loss(effect) for effect in effects):
         if cost_schema is not None:
             return ()
@@ -366,10 +376,10 @@ def resolution_condition_node_capabilities(
         except (KeyError, TypeError, ValueError):
             return ()
     if any(uses_entrant_power_branch(effect) for effect in effects):
-        if len(effects) != 1 or target_schema is not None or cost_schema is not None:
+        if len(effects) != 1 or cost_schema is not None:
             return ()
         try:
-            return entrant_power_branch_capabilities(effects[0])
+            return entrant_power_branch_capabilities(effects[0], target_schema)
         except (KeyError, TypeError, ValueError):
             return ()
     if any(is_other_spell_draw(effect) for effect in effects):
@@ -386,6 +396,10 @@ def resolution_condition_node_capabilities(
         return second_ability_draw_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     if any(is_second_ability_reveal(effect) for effect in effects):
         return second_ability_reveal_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
+    from .paid_alternative_cast_facts import is_paid_opponent_draw_instruction
+
+    if any(is_paid_opponent_draw_instruction(effect) for effect in effects):
+        return _fixed_cast_condition_capabilities(effects, target_schema, mechanic_ids) if cost_schema is None else ()
     if effects and effects[-1].get("op") == RESOLUTION_CONDITION_OPERATION and effects[-1].get("schema_version") in {18, *CAST_REPLACEMENT_VERSIONS}:
         return _fixed_cast_condition_capabilities(effects, target_schema, mechanic_ids)
 
@@ -629,8 +643,10 @@ def bound_resolution_condition_runtime_dependencies(program):
         return monarch_movement
     if entrant_power := entrant_power_branch_runtime_dependencies(program):
         return entrant_power
-    from .combat_point_counters import point_combat_runtime_dependencies
+    from .combat_point_counters import attack_win_runtime_dependencies, point_combat_runtime_dependencies
 
+    if attack_win := attack_win_runtime_dependencies(program):
+        return attack_win
     if point_occurrence := point_combat_runtime_dependencies(program):
         return point_occurrence
     if activation_characteristic := activation_paid_characteristic_runtime_dependencies(program):

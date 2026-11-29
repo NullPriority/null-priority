@@ -53,7 +53,7 @@ from .util import stable_json
 
 
 _ORACLE_COMMAND = "oracle"
-_CLI_DESCRIPTION = "Operate the Quorune rules, replay, and local-match toolchain."
+_CLI_DESCRIPTION = "Operate the Null Priority rules, replay, and local-match toolchain."
 
 
 def _seat_values(values: list[str]) -> dict[str, str]:
@@ -884,7 +884,10 @@ def build_parser(*, prog: str = "simctl") -> argparse.ArgumentParser:
 
 
 def _program_name(executable: str) -> str:
-    return "quorune" if Path(executable).stem.lower() in {"quorune", "__main__"} else "simctl"
+    name = Path(executable).stem.lower()
+    if name == "__main__":
+        return "quorune"
+    return name if name in {"quorune", "null-priority"} else "simctl"
 
 
 def main(argv: list[str] | None = None) -> int:

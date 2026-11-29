@@ -7,12 +7,36 @@ from typing import Any, Mapping, Sequence
 
 from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from .committed_land_search_model import COMMITTED_LAND_SEARCH_VERSION
-from .object_predicate import ObjectQuerySpec
+from .object_predicate import ObjectQuerySpec, object_query_capabilities
 from .replacement.immutable import FrozenMap, thaw_value
 from .continuous_effect_model import ContinuousEffectDuration,ContinuousEffectError
 
+COMMITTED_LIBRARY_SEARCH_VERSION = 1
+COMMITTED_LIBRARY_SEARCH_FIELD = "committed_library_search_version"
+
+
+def read_committed_library_search_version(payload: Mapping[str, Any]) -> int | None:
+    if COMMITTED_LIBRARY_SEARCH_FIELD not in payload:
+        return None
+    version = payload[COMMITTED_LIBRARY_SEARCH_FIELD]
+    if type(version) is not int or version != COMMITTED_LIBRARY_SEARCH_VERSION:
+        raise ValueError("Unsupported committed library search version")
+    return version
+
+
+def committed_library_search_fields(version: int | None) -> dict[str, int]:
+    if version is None:
+        return {}
+    fields = {COMMITTED_LIBRARY_SEARCH_FIELD: version}
+    read_committed_library_search_version(fields)
+    return fields
+
+
 FIXED_COUNTED_LIBRARY_SEARCH_MECHANIC_ID = "fixed-counted-library-search"
 FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID = "library.search.fixed_counted"
+COLORLESS_NONLAND_EXILE_SEARCH_VERSION = 78
+COLORLESS_NONLAND_EXILE_SEARCH_CAPABILITY = "library.search.colorless_nonland_exile_free_cast"
+COLORLESS_NONLAND_LIBRARY_QUERY = ObjectQuerySpec(zones=("library",), excluded_types=("land",), colorless=True)
 DIFFERENT_NAME_CREATURE_SEARCH_CAPABILITY = "library.search.two_creatures_with_different_names"
 DIFFERENT_NAME_SEARCH_FIELD = "different_names"
 SHARED_LAND_TYPE_SEARCH_FIELD = "shared_land_type"
@@ -27,6 +51,8 @@ SUBTYPE_GRAVEYARD_SEARCH_VERSION = 37
 SUBTYPE_GRAVEYARD_SEARCH_CAPABILITY = "library.search.optional_subtype_to_graveyard"
 ANY_NUMBER_CREATURE_SUBTYPE_BATTLEFIELD_VERSION = 14
 ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION = 60
+ANY_NUMBER_TAPPED_LAND_TYPE_VERSION = 86
+ANY_NUMBER_TAPPED_LAND_TYPE_CAPABILITY = "library.search.any_number_land_type_tapped"
 ANY_NUMBER_SUBTYPE_BATTLEFIELD_CAPABILITY = "library.search.any_number_subtype_battlefield"
 ANY_NUMBER_CREATURE_BATTLEFIELD_VERSION = 76
 ANY_NUMBER_CREATURE_BATTLEFIELD_VERSIONS = (
@@ -80,6 +106,10 @@ QUERY_BOUND_SEARCH_CAPABILITY = "library.search.public_query_bound"
 QUERY_BOUND_SEARCH_MECHANIC = "public-query-bounded-library-search"
 QUERY_BOUND_SEARCH_RESOLVED = "_resolved_query_bound"
 SEARCH_ALTERNATIVES = "alternatives"
+ARTIFACT_OR_DRAGON_SEARCH_CAPABILITY = "library.search.artifact_or_dragon_to_battlefield"
+_ARTIFACT_OR_DRAGON_SELECTOR = FrozenMap({
+    SEARCH_ALTERNATIVES: [{"types": ["artifact"]}, {"subtypes_any": ["dragon"]}],
+})
 PRINTED_MANA_COST_ARTIFACT_SEARCH_PREDICATE = "printed_mana_cost_0_or_1"
 PRINTED_MANA_COST_ARTIFACT_SEARCH_CAPABILITY_ID = (
     "library.search.artifact_printed_mana_cost_0_or_1"
@@ -104,14 +134,33 @@ def is_public_search_split(effect):
             and "searching_player" not in effect and "library_player" not in effect)
     )
 
+def colorless_nonland_exile_cast_search():
+    return {
+        "op": "search", "schema_version": COLORLESS_NONLAND_EXILE_SEARCH_VERSION, "zone": "library",
+        "selector": {"predicate": "colorless_nonland"}, "count": {"minimum": 0, "maximum": None},
+        "destination": "exile", "reveal": False, "shuffle_after": True,
+    }
+
+
+def is_colorless_nonland_exile_search(effect):
+    return effect.get("op") == "search" and effect.get("schema_version") == COLORLESS_NONLAND_EXILE_SEARCH_VERSION
+
+
+def validate_colorless_nonland_exile_search(effect):
+    if (FrozenMap(effect) != FrozenMap(colorless_nonland_exile_cast_search())
+            or type(effect["schema_version"]) is not int or type(effect["count"]["minimum"]) is not int
+            or effect["reveal"] is not False or effect["shuffle_after"] is not True):
+        raise ValueError("Colorless nonland search requires its whole private selection, exile and shuffle")
+
+
 def semantic_search_maximum(effect, minimum, option_count):
     from .named_search_model import LITERAL_NAME_ANY_NUMBER_SEARCH_VERSION
 
     if effect.get("schema_version") in (
         LITERAL_NAME_ANY_NUMBER_SEARCH_VERSION, RECRUITING_LIBRARY_SEARCH_VERSION,
         *ANY_NUMBER_CREATURE_BATTLEFIELD_VERSIONS, ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION, TARGET_NAME_MULTIZONE_EXILE_VERSION,
-        SUBTYPE_GRAVEYARD_SEARCH_VERSION,
-        CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION,
+        SUBTYPE_GRAVEYARD_SEARCH_VERSION, ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
+        CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION, COLORLESS_NONLAND_EXILE_SEARCH_VERSION,
     ):
         return option_count
     count = effect.get("count") or {}
@@ -242,6 +291,7 @@ def project_semantic_search_result_publication(
         moved=moved,
     )
     nonrevealing_printed_cost_search = printed_cost_public_cards is not None
+    artifact_or_dragon_entry = is_artifact_or_dragon_battlefield_search(effect)
     from .qualified_library_search_model import QUALIFIED_LIBRARY_SEARCH_VERSION
 
     qualified_graveyard_search = (
@@ -251,7 +301,7 @@ def project_semantic_search_result_publication(
         effect.get("schema_version") == TARGET_OPPONENT_EXILE_LIFE_SEARCH_VERSION
         and not is_public_search_split(effect)
     )
-    actual_public_zones = nonrevealing_printed_cost_search or qualified_graveyard_search or (
+    actual_public_zones = nonrevealing_printed_cost_search or qualified_graveyard_search or artifact_or_dragon_entry or (
         public_choice
         and (targeted_exile_life or effect.get("schema_version") in {
             9,
@@ -260,7 +310,7 @@ def project_semantic_search_result_publication(
             TARGET_NAME_MULTIZONE_EXILE_VERSION,
             DRAGON_GRAVEYARD_COPY_SEARCH_VERSION,
             TARGET_OPPONENT_PRIVATE_PLAY_SEARCH_VERSION,
-            TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION,
+            TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION, ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
             LINKED_ARTIFACT_SEARCH_VERSION,
             LINKED_SAGA_LIBRARY_SEARCH_VERSION, BARGAIN_SEARCH_VERSION, PRIVATE_SEARCH_PLAY_VERSION,
             PAID_ARTIFACT_SEARCH_VERSION,
@@ -279,9 +329,10 @@ def project_semantic_search_result_publication(
             and not card.face_down
         )
 
-    restrict_public_results = nonrevealing_printed_cost_search or qualified_graveyard_search or (
+    restrict_public_results = nonrevealing_printed_cost_search or qualified_graveyard_search or artifact_or_dragon_entry or (
         public_choice and (name_multizone or searched_land_untap or effect.get("schema_version") in {
-            ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION, PAID_ARTIFACT_SEARCH_VERSION, PAID_CREATURE_SEARCH_VERSION, CAST_X_ZONE_SEARCH_VERSION,
+            ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION, ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
+            PAID_ARTIFACT_SEARCH_VERSION, PAID_CREATURE_SEARCH_VERSION, CAST_X_ZONE_SEARCH_VERSION,
         })
     )
     public_count = len(moved)
@@ -305,7 +356,8 @@ def project_semantic_search_result_publication(
         **public_details,
         **allocation_details,
         **({"count": len(moved)} if (name_multizone or searched_land_untap or nonrevealing_printed_cost_search
-           or qualified_graveyard_search or effect.get("schema_version") in (CAST_X_ZONE_SEARCH_VERSION, ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION)) else {}),
+           or qualified_graveyard_search or artifact_or_dragon_entry
+           or effect.get("schema_version") in (CAST_X_ZONE_SEARCH_VERSION, ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION)) else {}),
         "objects": [card.ref for card in moved],
     }
     return SemanticSearchResultPublication(
@@ -663,6 +715,40 @@ class AnyNumberCreatureSubtypeSearch:
 
 
 @dataclass(frozen=True, slots=True)
+class AnyNumberTappedLandTypeSearch:
+    subtype: str
+
+    def __post_init__(self):
+        if type(self.subtype) is not str or self.subtype not in {"plains", "island", "swamp", "mountain", "forest"}:
+            raise ValueError("Unrestricted tapped land search requires a basic land subtype")
+
+    def effect(self):
+        return {
+            "op": "search", "schema_version": ANY_NUMBER_TAPPED_LAND_TYPE_VERSION, "zone": "library",
+            "selector": {"types_any": ["land"], "subtypes_any": [self.subtype]},
+            "count": {"minimum": 0, "maximum": "all_eligible"}, "destination": "battlefield",
+            "enters_tapped_override": True, "reveal": False, "shuffle_after": True,
+        }
+
+    @classmethod
+    def from_effect(cls, effect):
+        selector = effect.get("selector")
+        subtypes = selector.get("subtypes_any") if isinstance(selector, Mapping) else None
+        if not isinstance(subtypes, (list, tuple)) or len(subtypes) != 1:
+            raise ValueError("Unrestricted tapped land search requires one original subtype")
+        spec = cls(subtypes[0])
+        if (FrozenMap(effect) != FrozenMap(spec.effect()) or type(effect["schema_version"]) is not int
+                or type(effect["count"]["minimum"]) is not int or effect["enters_tapped_override"] is not True
+                or effect["reveal"] is not False or effect["shuffle_after"] is not True):
+            raise ValueError("Unrestricted land search requires its exact private tapped entry and shuffle")
+        return spec
+
+    def compiled(self):
+        return ("any-number-tapped-land-type-search-v1", (self.effect(),), None,
+                (FIXED_COUNTED_LIBRARY_SEARCH_MECHANIC_ID,))
+
+
+@dataclass(frozen=True, slots=True)
 class CreatureSubsetManaValueSearch:
     """The supported aggregate bound of a private creature search."""
 
@@ -832,17 +918,17 @@ class SearchedLandUntapSearch:
 def is_counted_library_search(effect: Mapping[str, Any]) -> bool:
     from .named_search_model import LITERAL_NAME_ANY_NUMBER_SEARCH_VERSION, LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION
 
-    from .conditional_search_model import OPTIONAL_CONDITIONAL_SEARCH_VERSION
+    from .conditional_search_model import CONDITIONAL_SEARCH_VERSIONS
 
     selector = effect.get("selector")
     return SHARED_LAND_TYPE_SEARCH_FIELD in effect or effect.get("schema_version") in (
-        2, 3, 4, 5, OPTIONAL_CONDITIONAL_SEARCH_VERSION, QUERY_BOUND_SEARCH_VERSION, TARGET_NAME_LIBRARY_SEARCH_VERSION,
+        2, 3, 5, *CONDITIONAL_SEARCH_VERSIONS, QUERY_BOUND_SEARCH_VERSION, TARGET_NAME_LIBRARY_SEARCH_VERSION,
         LITERAL_NAME_ANY_NUMBER_SEARCH_VERSION, LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION, RECRUITING_LIBRARY_SEARCH_VERSION,
         *ANY_NUMBER_CREATURE_BATTLEFIELD_VERSIONS, ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION,
-        EXILED_TARGET_SEARCH_VERSION,
+        EXILED_TARGET_SEARCH_VERSION, ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
         FIXED_CREATURE_GROUP_BATTLEFIELD_SEARCH_VERSION, COMMITTED_ATTACKING_EXILE_SEARCH_VERSION,
         COMMITTED_LAND_SEARCH_VERSION, TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION, SUBTYPE_GRAVEYARD_SEARCH_VERSION,
-        CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION,
+        CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION, COLORLESS_NONLAND_EXILE_SEARCH_VERSION,
         PRIVATE_SEARCH_RANDOM_DISCARD_VERSION,
         SACRIFICE_BOUND_CREATURE_SEARCH_VERSION,
         BARGAIN_SEARCH_VERSION,
@@ -857,6 +943,16 @@ def counted_search_bound_dependencies(effect: Mapping[str, Any]) -> tuple[str, .
     """Validate disjunctions and persisted X bounds before search opens."""
     if effect.get("op") != "search":
         return ()
+    if is_colorless_nonland_exile_search(effect):
+        validate_colorless_nonland_exile_search(effect)
+        return (
+            FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, COLORLESS_NONLAND_EXILE_SEARCH_CAPABILITY,
+            "zone.change.destination_replacement", "zone.impulse_access.fixed",
+            *object_query_capabilities(COLORLESS_NONLAND_LIBRARY_QUERY),
+        )
+    if effect.get("schema_version") == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION:
+        AnyNumberTappedLandTypeSearch.from_effect(effect)
+        return FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, ANY_NUMBER_TAPPED_LAND_TYPE_CAPABILITY
     if effect.get("schema_version") == SEARCHED_LAND_UNTAP_VERSION:
         SearchedLandUntapSearch.from_effect(effect)
         return FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, SEARCHED_LAND_UNTAP_CAPABILITY
@@ -928,8 +1024,8 @@ def counted_search_bound_dependencies(effect: Mapping[str, Any]) -> tuple[str, .
     if effect.get('schema_version') == 5:
         from .search_allocation_model import SearchAllocationSpec
         return SearchAllocationSpec.from_effect(effect).capabilities()
-    from .conditional_search_model import ConditionalSearchSpec, OPTIONAL_CONDITIONAL_SEARCH_VERSION
-    if effect.get("schema_version") in (4, OPTIONAL_CONDITIONAL_SEARCH_VERSION):
+    from .conditional_search_model import CONDITIONAL_SEARCH_VERSIONS, ConditionalSearchSpec
+    if effect.get("schema_version") in CONDITIONAL_SEARCH_VERSIONS:
         return ConditionalSearchSpec.from_effect(effect).capabilities()
     if SHARED_LAND_TYPE_SEARCH_FIELD in effect:
         FixedCountedLibrarySearchTemplate.from_effect(effect)
@@ -940,7 +1036,9 @@ def counted_search_bound_dependencies(effect: Mapping[str, Any]) -> tuple[str, .
     selector = effect.get("selector")
     if effect.get("schema_version") == 3 or isinstance(selector, Mapping) and SEARCH_ALTERNATIVES in selector:
         FixedCountedLibrarySearchTemplate.from_effect(effect)
-        return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, DISJUNCTIVE_LIBRARY_SEARCH_CAPABILITY_ID)
+        disjunction = (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, DISJUNCTIVE_LIBRARY_SEARCH_CAPABILITY_ID)
+        return ((*disjunction, ARTIFACT_OR_DRAGON_SEARCH_CAPABILITY)
+                if is_artifact_or_dragon_battlefield_search(effect) else disjunction)
     if is_up_to_two_forest_search(effect):
         return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, UP_TO_TWO_FOREST_BATCH_CAPABILITY)
     if is_ordered_creature_graveyard_search(effect):
@@ -1037,6 +1135,8 @@ def counted_search_selector_is_closed(selector: Mapping[str, Any], *, destinatio
     leaves = selector[SEARCH_ALTERNATIVES]
     if set(selector) != {SEARCH_ALTERNATIVES} or not isinstance(leaves, (list, tuple)) or not 2 <= len(leaves) <= 4:
         return False
+    if destination == "battlefield" and FrozenMap(selector) == _ARTIFACT_OR_DRAGON_SELECTOR:
+        return True
     if not all(leaf and _counted_search_leaf_is_closed(leaf, destination=destination) for leaf in leaves):
         return False
     return len({FrozenMap(leaf) for leaf in leaves}) == len(leaves)
@@ -1073,6 +1173,23 @@ def is_ordered_creature_graveyard_search(effect: Mapping[str, Any]) -> bool:
         and type(count.get("maximum")) is int
         and count["maximum"] > 1
     )
+
+
+def artifact_or_dragon_battlefield_search():
+    return FixedCountedLibrarySearchTemplate(1, False, _ARTIFACT_OR_DRAGON_SELECTOR, "battlefield", False)
+
+
+def is_artifact_or_dragon_battlefield_search(effect):
+    if (not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int or effect["schema_version"] != 3
+            or effect.get("destination") != "battlefield" or not isinstance(effect.get("selector"), Mapping)
+            or FrozenMap(effect["selector"]) != _ARTIFACT_OR_DRAGON_SELECTOR):
+        return False
+    count = effect.get("count")
+    if not isinstance(count, Mapping) or any(type(count.get(key)) is not int for key in ("minimum", "maximum")):
+        return False
+    instruction = {key: value for key, value in effect.items()
+                   if key not in {"_replacement_selections", "_search_completion"}}
+    return FrozenMap(instruction) == FrozenMap(artifact_or_dragon_battlefield_search().effect())
 
 
 @dataclass(frozen=True, slots=True)
@@ -1119,6 +1236,10 @@ class FixedCountedLibrarySearchTemplate:
         if not counted_search_selector_is_closed(self.selector, destination=self.destination):
             raise ValueError("Fixed search selector is outside the closed vocabulary")
         object.__setattr__(self, "selector", FrozenMap(self.selector))
+        if (self.destination == "battlefield" and self.selector == _ARTIFACT_OR_DRAGON_SELECTOR
+                and (self.count != 1 or self.optional_count or self.reveal or self.enters_tapped
+                     or self.different_names or self.shared_land_type or threshold is not None)):
+            raise ValueError("Artifact-or-Dragon entry requires its exact single private search and shuffle")
         if (self.count > 1 and self.destination != "hand"
                 and not (self._tapped_land_batch() or self.up_to_two_forest_batch
                          or self.shared_land_type or self._ordered_creature_graveyard_batch())):
@@ -1186,8 +1307,8 @@ class FixedCountedLibrarySearchTemplate:
         if isinstance(effect, Mapping) and effect.get('schema_version') == 5:
             from .search_allocation_model import SearchAllocationSpec
             return SearchAllocationSpec.from_effect(effect).search
-        from .conditional_search_model import ConditionalSearchSpec, OPTIONAL_CONDITIONAL_SEARCH_VERSION
-        if isinstance(effect, Mapping) and effect.get("schema_version") in (4, OPTIONAL_CONDITIONAL_SEARCH_VERSION):
+        from .conditional_search_model import CONDITIONAL_SEARCH_VERSIONS, ConditionalSearchSpec
+        if isinstance(effect, Mapping) and effect.get("schema_version") in CONDITIONAL_SEARCH_VERSIONS:
             return ConditionalSearchSpec.from_effect(effect).search
         fields = {
             "op", "schema_version", "zone", "selector", "count", "destination",

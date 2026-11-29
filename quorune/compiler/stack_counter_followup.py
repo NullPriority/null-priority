@@ -80,6 +80,9 @@ _MANA_VALUE_RESULTS = {
         StackManaValueResult.DRAW,
     "counter target spell. create x treasure tokens, where x is that spell's mana value.":
         StackManaValueResult.TREASURE,
+    "counter target spell. create x 1/1 colorless thopter artifact creature tokens with flying, "
+    "where x is that spell's mana value.":
+        StackManaValueResult.THOPTER,
     "counter target spell. at the beginning of your next main phase, add an amount of {c} equal to that spell's mana value.":
         StackManaValueResult.NEXT_MAIN_COLORLESS,
     "counter target spell. at the beginning of your next first main phase, add x mana in any combination of colors, "

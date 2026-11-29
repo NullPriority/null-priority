@@ -195,6 +195,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
+from quorune.record import authoritative_state_hash
 from quorune.semantics import SemanticRegistry
 from quorune.oracle_ir import compile_oracle_card,register_generated_programs
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -492,3 +493,182 @@ class PaidAlternativeNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual('command',s.state.cards[commander.object_id].zone)
         self.assertEqual('hand',s.state.cards[primer.object_id].zone);self.assertEqual(1,len(self.tokens(s)))
         self.assertEqual('A',self.tokens(s)[0].controller);self.finish(s,private)
+
+
+MASTERY = "Baleful Mastery"
+MASTERY_PROFILE = "commander_review"
+ALTERNATE_MASTERY = "plain-alternative-ab1"
+
+
+class BalefulMasteryNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "baleful-mastery.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/baleful-mastery-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Baleful Mastery", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def scene(self, seed):
+        game = self.session(seed)
+        source = self.add(game.engine, MASTERY, zone="hand")
+        first = self.add(game.engine, "Grizzly Bears", seat="B", ref="mastery-original-target")
+        second = self.add(game.engine, "Grizzly Bears", seat="D", ref="mastery-copy-target")
+        self.assert_closed(game, source)
+        return game, source, first, second
+
+    def cast_route(self, game, spell, target, *, option_id, requirements, paid):
+        self.priority(game, "A")
+        action = self.action(game, "A", spell)
+        prices = {option["id"]: option for option in action["cost_options"]}
+        option = prices[option_id]
+        self.assertEqual(requirements, {symbol: value for symbol, value in option["requirements"].items() if value})
+        result = game.act("pilot:A", {"action_id": action["id"], "cost_option": option_id,
+                                      "targets": [target.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        item, = game.state.stack
+        self.assertEqual([target.ref], item.targets)
+        fact = Fact.from_dict(item.context["paid_alternative_cast"])
+        self.assertEqual(("plain_mana", "{1}{B}", 0, paid), (fact.method, fact.cost_text, fact.line_index, fact.paid))
+        return item
+
+    def choose(self, game, seat, **fields):
+        result = game.act("pilot:" + seat, {"action_id": "choose", **fields})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_mastery_exact_physical_spell_requires_bound_price_draw_then_one_target_exile(self):
+        from copy import deepcopy
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.paid_alternative_cast_model import PAID_OPPONENT_DRAW_EXILE_CAPABILITY
+        from quorune.replacement.immutable import thaw_value
+        from test_controller_creature_keyword_absence import register_card
+
+        original = self.db.lookup(MASTERY)
+        ir = compile_oracle_card(original, capability_registry=self.registry, capability_profile=MASTERY_PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        face, = ir.faces
+        declaration, spell = face.nodes
+        self.assertIn("rather than pay", declaration.text)
+        self.assertIn(PAID_OPPONENT_DRAW_EXILE_CAPABILITY, spell.capability_dependencies)
+        self.assertEqual(1, spell.target_schema["count"])
+        self.assertEqual(["apply_if_public_condition", "exile_permanent"], [effect["op"] for effect in spell.effects])
+        admitted, registry = register_card(self.db, self.registry, MASTERY)
+        self.assertTrue(admitted["strict_capability_ready"], admitted)
+        program, = (row for row in registry.programs_for_oracle(original.oracle_id)
+                    if PAID_OPPONENT_DRAW_EXILE_CAPABILITY in row.capability_dependencies)
+        wrapper = deepcopy(thaw_value(program.effects[0]))
+        wrapper["condition"]["line_index"] = 1
+        for changes in (
+            {"effects": (program.effects[1],)},
+            {"effects": tuple(reversed(program.effects))},
+            {"effects": (wrapper, program.effects[1])},
+            {"target_schema": None},
+        ):
+            with self.subTest(changes=changes):
+                refused = bind_semantic_program_runtime(replace(program, **changes),
+                    capability_registry=self.registry, profile=MASTERY_PROFILE)
+                self.assertFalse(refused["strict"], refused)
+        deps = tuple(cap for cap in program.capability_dependencies if cap != PAID_OPPONENT_DRAW_EXILE_CAPABILITY)
+        refused = bind_semantic_program_runtime(replace(program, capability_dependencies=deps,
+            capability_closure=self.registry.closure(deps, profile=MASTERY_PROFILE).to_dict()),
+            capability_registry=self.registry, profile=MASTERY_PROFILE)
+        self.assertIn("capability:undeclared_runtime_dependency:" + PAID_OPPONENT_DRAW_EXILE_CAPABILITY, refused["blockers"])
+        with patch("quorune.compiler.paid_alternative_cast_results.paid_opponent_draw_exile_spell_template", return_value=None):
+            altered = compile_oracle_card(original, capability_registry=self.registry, capability_profile=MASTERY_PROFILE)
+            self.assertTrue(altered.material_residuals)
+
+    def test_mastery_taxed_price_and_actual_copy_choose_separate_opponents_then_draw_before_exile(self):
+        game, spell, first, second = self.scene(108_061_079)
+        tax = self.add(game.engine, "Sphere of Resistance", seat="B")
+        copy_spell = self.add(game.engine, "Twincast", seat="C", zone="hand")
+        private = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="mastery-private-D")
+        for card in (tax, copy_spell):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 2, "B": 1})
+        game.state.players["C"].mana_pool.update({"C": 1, "U": 2})
+        self.checkpoint(game)
+
+        original = self.cast_route(game, spell, first, option_id=ALTERNATE_MASTERY,
+                                   requirements={"GENERIC": 2, "B": 1}, paid=True)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.cast(game, "C", copy_spell, [original.ref])
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["C"]), (decision.kind, decision.actors))
+        self.choose(game, "C", targets=[second.ref])
+        copied, = (item for item in game.state.stack if item.kind == "spell_copy")
+        self.assertEqual(("C", [second.ref]), (copied.controller, copied.targets))
+        self.assertEqual(original.context["paid_alternative_cast"], copied.context["paid_alternative_cast"])
+        self.assertEqual(["C"], self.resolve(game).actors)
+        self.assertNotIn(private.ref, str(game.packet("pilot:C", full=True)))
+        before = authoritative_state_hash(game.state)
+        refused = game.act("pilot:C", {"action_id": "choose", "opponent": "C"})
+        self.assertFalse(refused.ok, refused.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        event_start = len(game.state.events)
+        self.choose(game, "C", opponent="D")
+        self.assertEqual("exile", game.state.cards[second.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[first.object_id].zone)
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        self.choose(game, "A", opponent="C")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[first.object_id].zone)
+        events = [event for event in game.state.events[event_start:] if event.code in {"card.draw", "permanent.exile"}]
+        self.assertEqual(["card.draw", "permanent.exile", "card.draw", "permanent.exile"], [event.code for event in events])
+        self.assertEqual(["D", "C"], [events[0].actor, events[2].actor])
+        self.assertEqual([second.ref, first.ref], [events[1].details["object"], events[3].details["object"]])
+        self.replay(game, load=True)
+
+    def test_mastery_reduced_paid_route_loses_its_only_target_and_skips_the_draw(self):
+        game, spell, first, second = self.scene(108_060_079)
+        discount = self.add(game.engine, "Jet Medallion")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        self.assert_closed(game, discount)
+        self.prepare(game, mana={"B": 1})
+        self.checkpoint(game)
+        self.cast_route(game, spell, first, option_id=ALTERNATE_MASTERY, requirements={"B": 1}, paid=True)
+        self.cast(game, "B", bounce, [first.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[first.object_id].zone)
+        start = len(game.state.events)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[second.object_id].zone)
+        self.assertFalse(any(event.code in {"card.draw", "permanent.exile"} for event in game.state.events[start:]))
+        self.replay(game, load=True)
+
+    def test_mastery_adjusted_normal_price_and_other_alternate_skip_the_paid_branch(self):
+        for index, other in enumerate((False, True)):
+            with self.subTest(other_alternate=other):
+                game, spell, first, _ = self.scene(108_118_079 + index)
+                if other:
+                    faction = self.add(game.engine, "Fist of Suns")
+                    self.assert_closed(game, faction)
+                    mana = {"W": 1, "U": 1, "B": 1, "R": 1, "G": 1, "C": 3}
+                    expected = dict.fromkeys("WUBRG", 1)
+                else:
+                    self.add(game.engine, "Jet Medallion", ref="mastery-normal-reducer-1")
+                    self.add(game.engine, "Jet Medallion", ref="mastery-normal-reducer-2")
+                    mana = {"C": 1, "B": 1}
+                    expected = {"GENERIC": 1, "B": 1}
+                self.prepare(game, mana=mana)
+                self.checkpoint(game)
+                options = {row["id"] for row in self.action(game, "A", spell)["cost_options"]}
+                self.assertIn(ALTERNATE_MASTERY, options)
+                route = "normal"
+                if other:
+                    route, = (key for key in options if key.startswith("battlefield-alternative:"))
+                    self.assertFalse(any("plain-alternative" in key for key in options if key != ALTERNATE_MASTERY))
+                self.cast_route(game, spell, first, option_id=route, requirements=expected, paid=False)
+                start = len(game.state.events)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("exile", game.state.cards[first.object_id].zone)
+                self.assertFalse(any(event.code == "card.draw" for event in game.state.events[start:]))
+                self.replay(game, load=True)

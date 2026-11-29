@@ -1743,6 +1743,8 @@ class CompositionCaptureNativeTests(unittest.TestCase):
         from quorune.rules.composition_merge import prepare_composition_merge
         from quorune.zone_transitions import ZoneTransitionOwner
         session=H.session(self,959202);engine=session.engine
+        # This journey saves and reloads a historical explicit ordering prompt.
+        session.state.config.identical_trigger_order_version = None
         root=H.add(self,engine,'Ornithopter',ref='TRIG_ROOT')
         incoming=H.add(self,engine,'Soul Warden',zone='hand',ref='TRIG_BURIED')
         second=H.add(self,engine,'Soul Warden',zone='hand',ref='TRIG_BURIED_SECOND')

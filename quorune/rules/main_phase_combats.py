@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from .main_phase_combat_model import (
-    ATTACK_UNTAP_CAPABILITY, ATTACK_UNTAP_FIELD, IMMEDIATE_COMBAT_CAPABILITY, MAIN_COMBAT_CAPABILITY,
-    MAIN_COMBAT_FIELD, MainPhaseCombatInstruction, main_phase_combat_instruction,
+    ATTACK_UNTAP_CAPABILITY, ATTACK_UNTAP_FIELD, CONTROLLED_ATTACKERS_CAPABILITY,
+    IMMEDIATE_COMBAT_CAPABILITY, MAIN_COMBAT_CAPABILITY, MAIN_COMBAT_FIELD,
+    MainPhaseCombatInstruction, main_phase_combat_instruction,
 )
 from .effect_shape_walkers import nested_effects
 
@@ -13,9 +14,11 @@ DEPENDENCIES = (
 )
 
 
-IMMEDIATE_COMBAT_DEPENDENCIES = (
-    IMMEDIATE_COMBAT_CAPABILITY, "condition.history.fixed_public_query", "permanent.tap_state.fixed_set",
+_ATTACKER_UNTAP_DEPENDENCIES = (
+    "condition.history.fixed_public_query", "permanent.tap_state.fixed_set",
 )
+IMMEDIATE_COMBAT_DEPENDENCIES = (IMMEDIATE_COMBAT_CAPABILITY, *_ATTACKER_UNTAP_DEPENDENCIES)
+CONTROLLED_ATTACKERS_DEPENDENCIES = (CONTROLLED_ATTACKERS_CAPABILITY, *_ATTACKER_UNTAP_DEPENDENCIES)
 
 
 def main_phase_combat_payload_dependencies(effect):
@@ -23,6 +26,8 @@ def main_phase_combat_payload_dependencies(effect):
         instruction = main_phase_combat_instruction(effect)
         if instruction is MainPhaseCombatInstruction.COMBAT_THEN_MAIN_IMMEDIATE_UNTAP:
             return IMMEDIATE_COMBAT_DEPENDENCIES
+        if instruction is MainPhaseCombatInstruction.COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS:
+            return CONTROLLED_ATTACKERS_DEPENDENCIES
         return DEPENDENCIES
     if ATTACK_UNTAP_FIELD in effect:
         raise ValueError("Turn-attacker untap is only executable as the actual delayed result")

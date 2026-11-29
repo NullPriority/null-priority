@@ -15,6 +15,7 @@ from ..rules.shared_type_library_play_model import (
     ResolvingSharedTypeLibraryPlayIntent, validate_shared_type_play_identity,
 )
 from ..rules.qualified_library_cast import ResolveQualifiedLibraryCastIntent, validate_qualified_library_cast_identity
+from ..rules.named_card_copy import SettleNamedCardCopyIntent, validate_settlement_identity
 from ..drawing.captured_hand import ResolveCapturedDrawCastIntent, validate_captured_draw_cast_identity
 from ..targeted_graveyard_cast_model import GraveyardCastIntent, decode_graveyard_cast_identity
 from ..rules.discarded_card_cast import DiscardedCardCastIntent, validate_discarded_card_cast_intent_identity
@@ -324,7 +325,9 @@ def _simultaneous_move_intent_identity(
 ) -> tuple[str, dict[str, Any]]:
     from ..semantic_runtime.graveyard_library_cost_intent import GraveyardLibraryCostBatchIntent
     if isinstance(intent, GraveyardLibraryCostBatchIntent):return 'graveyard_library_cost_batch', intent.identity()
-    from ..semantic_runtime.zone_move_intent import MultiownerFrontFaceGraveyardReturnIntent
+    from ..semantic_runtime.zone_move_intent import (
+        GroupedLibraryLandReturnIntent, MultiownerFrontFaceGraveyardReturnIntent,
+    )
 
     identity = {
         "actor": intent.actor,
@@ -345,6 +348,8 @@ def _simultaneous_move_intent_identity(
         identity["entry_life_payment_refs"] = list(intent.entry_life_payment_refs)
     if isinstance(intent, MultiownerFrontFaceGraveyardReturnIntent):
         identity["multiowner_graveyard_creature_return"] = 1
+    if isinstance(intent, GroupedLibraryLandReturnIntent):
+        identity["grouped_library_land_return"] = {"schema_version": 1, "graveyard_owner": intent.graveyard_owner}
     from ..semantic_runtime.linked_landfall_settlement_intent import LinkedLandfallSettlementIntent
     if isinstance(intent,LinkedLandfallSettlementIntent):
         identity["linked_landfall_settlement"]={
@@ -393,6 +398,8 @@ def _resolving_cast_intent_identity(intent: Any) -> tuple[str, dict[str, Any]] |
     if isinstance(intent, ResolvingExileLandPlayIntent):return 'resolving_exile_land_play', intent.identity()
     if isinstance(intent, ResolvingSharedTypeLibraryPlayIntent):
         return 'resolving_shared_type_library_play', intent.identity()
+    if isinstance(intent, SettleNamedCardCopyIntent):
+        return "settle_distinct_named_copy", intent.identity()
     if isinstance(intent, ResolveQualifiedLibraryCastIntent):
         return 'resolving_qualified_library_cast', intent.identity()
     if isinstance(intent, ResolveCapturedDrawCastIntent):return 'resolving_captured_draw_cast', intent.identity()
@@ -597,6 +604,8 @@ def _string_sequence(value: Any, *, field_name: str) -> list[str]:
 def _validate_player_counter_intent_identity(
     value: Mapping[str, Any],
 ) -> dict[str, Any]:
+    from ..counter_names import ALL_COUNTER_AMOUNTS
+
     if not isinstance(value, Mapping):
         raise SemanticChoiceError(
             "Player counter intent identity must be an object"
@@ -625,10 +634,6 @@ def _validate_player_counter_intent_identity(
         or not players
         or any(type(player) is not str or not player for player in players)
         or len(players) != len(set(players))
-        or type(counter_name) is not str
-        or not counter_name
-        or type(amount) is not int
-        or amount <= 0
         or type(reason) is not str
         or not reason
         or (source is not None and (type(source) is not str or not source))
@@ -636,7 +641,12 @@ def _validate_player_counter_intent_identity(
         raise SemanticChoiceError(
             "Player counter intent identity is malformed"
         )
-    identity = {
+    if amount == ALL_COUNTER_AMOUNTS:
+        if counter_name is not None or tuple(players) != (actor,):
+            raise SemanticChoiceError("All-kind doubling requires the original controller alone")
+    elif type(counter_name) is not str or not counter_name or type(amount) is not int or amount <= 0:
+        raise SemanticChoiceError("Player counter intent identity is malformed")
+    return {
         "actor": actor,
         "player_ids": list(players),
         "counter_name": counter_name,
@@ -883,6 +893,11 @@ def validate_semantic_intent_identity(
     if kind == 'exile_graveyard_copies':
         try:return decode_exile_graveyard_copies_identity(value)
         except (TypeError,ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
+    if kind == "settle_distinct_named_copy":
+        try:
+            return validate_settlement_identity(value)
+        except (TypeError, ValueError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
     if kind == 'resolving_qualified_library_cast':
         try:
             return validate_qualified_library_cast_identity(value)
@@ -1140,9 +1155,12 @@ def _validate_simultaneous_move_intent_identity(
 
     from ..public_zone_moves import PublicBattlefieldController
 
-    from ..semantic_runtime.zone_move_intent import MultiownerFrontFaceGraveyardReturnIntent
+    from ..semantic_runtime.zone_move_intent import (
+        GroupedLibraryLandReturnIntent, MultiownerFrontFaceGraveyardReturnIntent,
+    )
 
-    optional = {"library_order", "discard_effect_origin", "entry_life_payment_refs", "multiowner_graveyard_creature_return", "linked_landfall_settlement"}
+    optional = {"library_order", "discard_effect_origin", "entry_life_payment_refs", "multiowner_graveyard_creature_return",
+                "linked_landfall_settlement", "grouped_library_land_return"}
     if not isinstance(value, Mapping) or set(value) - optional not in {
         frozenset(_SIMULTANEOUS_MOVE_FIELDS),
         frozenset(_SIMULTANEOUS_MOVE_TRANSITION_FIELDS),
@@ -1154,10 +1172,20 @@ def _validate_simultaneous_move_intent_identity(
         multiowner = "multiowner_graveyard_creature_return" in value
         if multiowner and (type(value["multiowner_graveyard_creature_return"]) is not int or value["multiowner_graveyard_creature_return"] != 1):
             raise ValueError("Malformed multiowner creature return")
-        if multiowner and 'linked_landfall_settlement' in value:
-            raise ValueError('A move cannot carry both settlement and multiowner authorities')
+        grouped_return = "grouped_library_land_return" in value
+        group = value.get("grouped_library_land_return")
+        if grouped_return and (not isinstance(group, Mapping) or set(group) != {"schema_version", "graveyard_owner"}
+                or type(group["schema_version"]) is not int or group["schema_version"] != 1):
+            raise ValueError("Malformed grouped library land return")
+        if sum((multiowner, grouped_return, "linked_landfall_settlement" in value)) > 1:
+            raise ValueError("A move cannot carry multiple specialized movement authorities")
         from ..semantic_runtime.linked_landfall_settlement_intent import linked_landfall_intent_fields
-        owner, extra = (MultiownerFrontFaceGraveyardReturnIntent, {}) if multiowner else linked_landfall_intent_fields(value)
+        if grouped_return:
+            owner, extra = GroupedLibraryLandReturnIntent, {"graveyard_owner": group["graveyard_owner"]}
+        elif multiowner:
+            owner, extra = MultiownerFrontFaceGraveyardReturnIntent, {}
+        else:
+            owner, extra = linked_landfall_intent_fields(value)
         intent = owner(
             **extra,
             actor=value["actor"],
@@ -1173,7 +1201,8 @@ def _validate_simultaneous_move_intent_identity(
             library_order=LibraryArrivalOrder.from_dict(value["library_order"]) if "library_order" in value else None,
             discard_effect_origin=DiscardEffectOrigin.from_dict(value["discard_effect_origin"]) if "discard_effect_origin" in value else None,
             battlefield_controller=(PublicBattlefieldController.OWNER if multiowner
-                else PublicBattlefieldController.ACTOR if "entry_life_payment_refs" in value else None),
+                else PublicBattlefieldController.ACTOR if grouped_return or "entry_life_payment_refs" in value else None),
+            battlefield_tapped=grouped_return,
             entry_life_payment_refs=tuple(value.get("entry_life_payment_refs", ())),
         )
     except (TypeError, ValueError) as exc:
@@ -1452,6 +1481,7 @@ def with_replacement_selections(
     | ResolvingExileLandPlayIntent
     | ResolvingSharedTypeLibraryPlayIntent
     | ResolveQualifiedLibraryCastIntent
+    | SettleNamedCardCopyIntent
     | ResolveCapturedDrawCastIntent
     | ResolveBoundedHandCastIntent
     | ResolveBudgetedCastIntent
@@ -1487,6 +1517,7 @@ def with_replacement_selections(
             ResolvingExileLandPlayIntent,
             ResolvingSharedTypeLibraryPlayIntent,
             ResolveQualifiedLibraryCastIntent,
+            SettleNamedCardCopyIntent,
             ResolveCapturedDrawCastIntent,
             ResolveBoundedHandCastIntent,
             ResolveBudgetedCastIntent,

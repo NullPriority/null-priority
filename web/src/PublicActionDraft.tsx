@@ -3,7 +3,7 @@ import { asList, asRecord } from "./CardSurface";
 import { projectedChoiceCards } from "./CardChoiceGrid";
 import { ChoiceFormView, TargetControl } from "./ChoiceForm";
 import {
-  activeFields, activeVariants, castsWithNoXTargets, list, record, selectedTargetCostLabel, targetGroupModes, targetGroups, type ChoiceValues,
+  activeFields, activeVariants, castsWithNoTargets, list, record, selectedTargetCostLabel, targetGroupModes, targetGroups, type ChoiceValues,
 } from "./choices";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
@@ -170,7 +170,7 @@ export function PublicActionDraft({
     <button type="submit" data-testid="submit-choice"
       disabled={disabled || commitBlocked || !modesReady || !targetsReady || steps.some((step) => step.selected.length < step.minimum)}>
       {action.action === "activate" ? "Pay and activate"
-        : castsWithNoXTargets(form, values) ? "Cast with no targets" : "Cast spell"}
+        : castsWithNoTargets(form, values) ? "Cast with no targets" : "Cast spell"}
     </button>
   </>;
   return <>

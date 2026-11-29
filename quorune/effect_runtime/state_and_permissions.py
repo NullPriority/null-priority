@@ -11,7 +11,7 @@ from ..rules.controller_private_top_exile_model import CONTROLLER_PRIVATE_TOP_EX
 from ..rules.private_opponent_top_exile import apply_controller_private_top_exile
 from ..opponent_library_exile import apply_each_opponent_top_exile, apply_opponent_library_exile_play
 from ..rules.target_graveyard_escape import apply_target_graveyard_escape
-from ..rules.target_graveyard_flashback import apply_target_graveyard_flashback
+from ..rules.target_graveyard_flashback import apply_graveyard_flashback_set, apply_target_graveyard_flashback
 from ..rules.owned_graveyard_turn_play import apply_owned_graveyard_turn_play
 from ..opponent_library_exile_model import EACH_OPPONENT_TOP_EXILE_OPERATION, OPPONENT_LIBRARY_EXILE_PLAY_OPERATION
 from ..permanent_designations import (
@@ -639,6 +639,7 @@ HANDLERS = {
     'grant_next_spell_cost_reduction': apply_next_spell_cost_reduction,
     'grant_target_graveyard_escape': apply_target_graveyard_escape,
     'grant_target_graveyard_flashback': apply_target_graveyard_flashback,
+    'grant_graveyard_spell_set_flashback': apply_graveyard_flashback_set,
     'grant_owned_graveyard_turn_play': apply_owned_graveyard_turn_play,
     'set_day_night': _apply_set_day_night,
     'increase_speed': apply_speed_increase,

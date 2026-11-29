@@ -11,6 +11,7 @@ SELF_MOVE_CAPABILITY = 'zone.self_move.activated'
 FORMER_ATTACHMENT_SACRIFICE_VERSION = 2
 CAST_PARTICIPANT_SACRIFICE_DRAW_VERSION = 3
 REFLEXIVE_SEARCH_SACRIFICE_VERSION = 4
+ESCAPE_ENTRY_SACRIFICE_VERSION = 5
 CAST_PARTICIPANT_FIELD = 'cast_participant'
 CAST_PARTICIPANT_BINDING = '$context.player'
 UNATTACHMENT_EVENT = 'attachment.unattached'
@@ -23,6 +24,10 @@ def fixed_source_sacrifice_effect():
     return {'op': 'self_zone_move', 'origin': 'battlefield',
             'destination': 'graveyard', 'tapped': False, 'source_form': 'permanent',
             SOURCE_SACRIFICE_FIELD: 1}
+
+
+def sacrifice_unless_escaped_effect():
+    return {**fixed_source_sacrifice_effect(), SOURCE_SACRIFICE_FIELD: ESCAPE_ENTRY_SACRIFICE_VERSION}
 
 
 def former_attachment_sacrifice_effect():
@@ -59,9 +64,12 @@ def fixed_source_sacrifice_dependencies(effect, *, resolved=False):
     version = effect[SOURCE_SACRIFICE_FIELD]
     from_unattachment = version == FORMER_ATTACHMENT_SACRIFICE_VERSION
     draw_after_cast = version == CAST_PARTICIPANT_SACRIFICE_DRAW_VERSION
+    escape_entry_guard = version == ESCAPE_ENTRY_SACRIFICE_VERSION
     expected = fixed_source_sacrifice_effect()
     reflexive_dependencies = ()
-    if from_unattachment:
+    if escape_entry_guard:
+        expected = sacrifice_unless_escaped_effect()
+    elif from_unattachment:
         expected = former_attachment_sacrifice_effect()
     elif draw_after_cast:
         if not resolved and '_replacement_selections' in effect:
@@ -92,7 +100,10 @@ def fixed_source_sacrifice_dependencies(effect, *, resolved=False):
     selections = effect.get('_replacement_selections', ())
     if not isinstance(selections, (list, tuple)):
         raise ValueError('Source sacrifice replacement selections must be an array')
+    from .source_entry_cast_information import SOURCE_ENTRY_ESCAPE_SACRIFICE_CAPABILITY
+
     return (SOURCE_SACRIFICE_CAPABILITY, SELF_MOVE_CAPABILITY, *reflexive_dependencies,
+        *((SOURCE_ENTRY_ESCAPE_SACRIFICE_CAPABILITY,) if escape_entry_guard else ()),
         *((UNATTACHMENT_TRIGGER_CAPABILITY, 'trigger.placement.apnap') if from_unattachment else ()),
         *(('trigger.event.normalized_spell_cast', 'zone.draw.library_to_hand') if draw_after_cast else ()))
 
@@ -108,11 +119,15 @@ class FixedSourceSacrificeIntent:
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     cast_participant: str | None = None
     reflexive_child: FrozenMap | None = None
+    escape_entry_guard: bool = False
 
     def __post_init__(self):
         if not all(map(_materialized_identity, (self.actor, self.source_stack_ref,
                 self.object_id, self.logical_object_id, self.card_ref, self.reason))):
             raise ValueError('Source sacrifice requires complete materialized source identities')
+        if type(self.escape_entry_guard) is not bool or (
+                self.escape_entry_guard and (self.cast_participant is not None or self.reflexive_child is not None)):
+            raise ValueError("Entry Escape sacrifice requires its sole original result")
         if self.cast_participant is not None and not _materialized_identity(self.cast_participant):
             raise ValueError('Source sacrifice draw needs its materialized cast participant')
         if self.reflexive_child is not None and (

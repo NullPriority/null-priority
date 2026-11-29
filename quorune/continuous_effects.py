@@ -34,6 +34,7 @@ from .replacement.immutable import thaw_value
 from .creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
 from .intrinsic_land_abilities import intrinsic_land_mana_abilities
 from .basic_land_types import LAND_SUBTYPES
+from .continuous_stat_operations import PowerToughness, advance_stat_baseline, is_expiring_resolution
 
 
 _SUBLAYER_ORDER = {
@@ -117,6 +118,7 @@ class ContinuousEvaluation:
     dependency_cycles: tuple[tuple[str, ...], ...]
     inapplicable_effects: tuple[str, ...]
     base_power: int | None
+    temporary_pt: PowerToughness | None = None
 
 
 def _live_query_keywords(condition: ObjectQuerySpec, state: CharacteristicState) -> tuple[str, ...]:
@@ -627,6 +629,7 @@ def evaluate_continuous_effects(
     *,
     context: Mapping[str, Any] | None = None,
     type_order=None,
+    track_temporary_pt: bool = False,
 ) -> ContinuousEvaluation:
     # Reusing a state must rebuild derived abilities at the layer boundary.
     # Remove only descriptors this evaluator actually created, preserving the
@@ -666,6 +669,8 @@ def evaluate_continuous_effects(
     intrinsic_ready=False
     before_power_modifiers = True
     base_power = None
+    stat_baseline = None
+    uncertain_stat_baseline = False
     for effect in effects_with_live_type_recipient_scopes(ordered, present, base, context, cycles, order):
         if not intrinsic_ready and effect.layer>Layer.TYPE:
             _materialize_intrinsic_mana(base)
@@ -715,22 +720,47 @@ def evaluate_continuous_effects(
         if not _matches_effect_recipient(effect, base, context, memberships):
             inapplicable.append(effect.effect_id)
             continue
+        advance_baseline = False
+        if track_temporary_pt:
+            expiring = is_expiring_resolution(effect)
+            if effect.layer is Layer.POWER_TOUGHNESS:
+                if expiring and stat_baseline is None:
+                    stat_baseline = (base.power, base.toughness)
+                advance_baseline = stat_baseline is not None and not expiring
+            elif expiring and (
+                effect.layer is not Layer.ABILITY
+                or any(operation.op != "add_ability" for operation in effect.operations)
+            ):
+                # An earlier transformation can change the available static
+                # stat abilities as well as the selected scalar operations.
+                uncertain_stat_baseline = True
         for operation in effect.operations:
             if operation.op == 'add_ability' and (
                 str(context.get('object_id') or ''), str(context.get('logical_object_id') or ''),
                 str(operation.value).casefold(),
             ) in effect.denied_keyword_grants:
                 continue
+            if advance_baseline:
+                before_stats = (base.power, base.toughness)
             _apply_operation(base, operation, context, effect_timestamp=effect.timestamp)
+            if advance_baseline:
+                stat_baseline = advance_stat_baseline(stat_baseline, operation, before_stats, (base.power, base.toughness))
         if effect.layer == Layer.COPY and effect.sublayer == "1a":
             base.copiable_values = base.snapshot()
         applied.append(effect.effect_id)
     if not intrinsic_ready:
         _materialize_intrinsic_mana(base)
+    temporary_pt = None
+    if stat_baseline is not None:
+        temporary_pt = (None, None) if uncertain_stat_baseline else (
+            base.power - stat_baseline[0] if base.power is not None and stat_baseline[0] is not None else None,
+            base.toughness - stat_baseline[1] if base.toughness is not None and stat_baseline[1] is not None else None,
+        )
     return ContinuousEvaluation(
         characteristics=base.snapshot(),
         applied_effects=tuple(applied),
         dependency_cycles=tuple(cycles),
         inapplicable_effects=tuple(inapplicable),
         base_power=base.power if before_power_modifiers else base_power,
+        temporary_pt=temporary_pt,
     )

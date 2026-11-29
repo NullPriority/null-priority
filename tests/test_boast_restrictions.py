@@ -52,7 +52,9 @@ class BoastRestrictionTests(unittest.TestCase):
         from quorune.oracle_ir import compile_oracle_card
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.scalar_effect_amount_model import (
-            PAID_ACTIVATION_DAMAGE_MANA_VALUE_CAPABILITY, ScalarAmountOrigin, ScalarEffectAmountSpec,
+            PAID_ACTIVATION_DAMAGE_MANA_VALUE_CAPABILITY,
+            PAID_ACTIVATION_DAMAGE_MANA_VALUE_VERSION,
+            ScalarAmountOrigin, ScalarEffectAmountSpec,
         )
         from test_fixed_mana_abilities import record
 
@@ -66,7 +68,10 @@ class BoastRestrictionTests(unittest.TestCase):
         node = ir.faces[0].nodes[-1]
         effect, = node.effects
         self.assertEqual(("damage", "$source", "$target.0"), (effect["op"], effect["source"], effect["target"]))
-        self.assertEqual((19, 2), (effect["amount"]["schema_version"], effect["amount"]["offset"]))
+        self.assertEqual(
+            (PAID_ACTIVATION_DAMAGE_MANA_VALUE_VERSION, 2),
+            (effect["amount"]["schema_version"], effect["amount"]["offset"]),
+        )
         self.assertIn(PAID_ACTIVATION_DAMAGE_MANA_VALUE_CAPABILITY, node.capability_dependencies)
         for bad in (
             {**effect["amount"], "offset": True}, {**effect["amount"], "offset": 3},

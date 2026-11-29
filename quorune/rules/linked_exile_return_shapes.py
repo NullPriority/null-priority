@@ -12,6 +12,7 @@ from ..linked_exile_return_model import (
     CONDITIONAL_EXILE_CAPABILITY, LINKED_ABILITY_BINDING_PREFIX, LINKED_ABILITY_TIMING, LINKED_EXILE_RETURN_CAPABILITY,
     LINKED_EXILE_RETURN_MECHANIC, LINKED_EXILE_RETURN_OPERATION, LinkedExileReturnSpec, validate_linked_instruction,
     ANNOUNCED_OPPONENT_EXILE_CAPABILITY, LINKED_TRANSFORMED_RETURN_CAPABILITY,
+    LINKED_FRONT_FACE_UP_RETURN_BINDING, LINKED_FRONT_FACE_UP_RETURN_VERSION,
     LINKED_BATCH_DEPARTURE_RETURN_CAPABILITY, LINKED_FADING_EXILE_CAPABILITY, LINKED_FADING_EXILE_VERSION,
     LINKED_FADING_HAND_BINDING, LinkedFadingScope, validate_linked_ability_binding,
     SAME_NAME_CONDITIONAL_EXILE_CAPABILITY, SAME_NAME_CONDITIONAL_EXILE_VERSION,
@@ -377,6 +378,8 @@ def linked_ability_exile_runtime_dependencies(program):
 
     if linked_death_upkeep.uses_instruction(program):
         return linked_death_upkeep.program_dependencies(program)
+    if saga_return := _saga_opponent_land_tap_runtime_dependencies(program):
+        return saga_return
     from .effect_shape_walkers import nested_effects
     from .linked_return_subtype_counter import linked_subtype_counter_runtime_dependencies
     from .linked_exile_owner_tokens import linked_exile_owner_token_dependencies
@@ -532,6 +535,68 @@ def is_owned_creature_end_step_return(spec, target_schema):
             and spec == LinkedExileReturnSpec(timing="next_end_step", controller="actor", schema_version=1))
 
 
+SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY = "zone.linked_exile_return.saga_opponent_land_tap"
+_SAGA_TAP_MECHANICS = ("tap-and-untap", "fixed-public-tap-state-set")
+
+
+def saga_opponent_land_tap_return_effects():
+    from ..affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation
+    from ..object_predicate import ObjectQuerySpec
+
+    lands = AffectedPermanentSetSpec(
+        query=ObjectQuerySpec(zones=("battlefield",), types_all=("land",)),
+        controller_relation=PermanentControllerRelation.OPPONENTS,
+    )
+    linked = {
+        "op": LINKED_EXILE_RETURN_OPERATION,
+        "binding_id": LINKED_FRONT_FACE_UP_RETURN_BINDING,
+        "spec": LinkedExileReturnSpec(
+            controller="actor", schema_version=LINKED_FRONT_FACE_UP_RETURN_VERSION,
+        ).to_dict(),
+    }
+    return (
+        {"op": "set_public_tap_state", "source": "$source", "set": lands.to_dict(), "tapped": True},
+        {**linked, "phase": "exile", "cards": "$source.zone_object"},
+        {**linked, "phase": "return"},
+    )
+
+
+def saga_opponent_land_tap_return_capabilities(effects, target_schema):
+    from .public_zone_move_capability_shapes import fixed_public_tap_state_set_node_capabilities
+
+    if target_schema is not None or thaw_value(effects) != list(saga_opponent_land_tap_return_effects()):
+        return ()
+    tap = fixed_public_tap_state_set_node_capabilities(
+        effects=effects[:1], target_schema=None, mechanic_ids=_SAGA_TAP_MECHANICS,
+    )
+    linked = linked_exile_return_node_capabilities(
+        effects=effects[1:], target_schema=None, mechanic_ids=(LINKED_EXILE_RETURN_MECHANIC,),
+    )
+    if not tap or not linked:
+        return ()
+    return (SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY, *tap, *linked)
+
+
+def _saga_opponent_land_tap_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .effect_shape_walkers import nested_effects
+
+    def uses_front_return(effect):
+        spec = effect.get("spec")
+        return (effect.get("binding_id") == LINKED_FRONT_FACE_UP_RETURN_BINDING or
+                isinstance(spec, Mapping) and spec.get("schema_version") == LINKED_FRONT_FACE_UP_RETURN_VERSION)
+
+    if (SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY not in program.capability_dependencies
+            and not any(uses_front_return(effect) for effect in nested_effects((program.effects, program.handlers)))):
+        return ()
+    required = saga_opponent_land_tap_return_capabilities(program.effects, program.target_schema)
+    if (not required or (program.event, program.active_zone) != ("saga.chapter.3", "battlefield")
+            or program.handlers or program.cost_schema is not None or program.event_condition is not None
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("The ordered land tap and linked front return require a complete third Saga chapter")
+    return required
+
+
 def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]], target_schema: Mapping[str, Any] | None, mechanic_ids: Iterable[str]) -> tuple[str, ...]:
     from .graveyard_exchange_model import (
         GRAVEYARD_EXCHANGE_CAPABILITY, GRAVEYARD_EXCHANGE_FIELD, is_exact_graveyard_exchange_sequence,
@@ -568,6 +633,9 @@ def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]
         return ()
     try:
         spec = LinkedExileReturnSpec.from_dict(first["spec"])
+        if spec.front_face_up and (target_schema is not None or first["cards"] != "$source.zone_object"
+                or first["binding_id"] != LINKED_FRONT_FACE_UP_RETURN_BINDING):
+            return ()
         if spec.schema_version == CONDITIONAL_EXILE_CAST_VERSION:
             if (first["cards"] != "$targets" or first["binding_id"] != CONDITIONAL_EXILE_CAST_BINDING
                     or thaw_value(target_schema) != conditional_exile_cast_target_schema()

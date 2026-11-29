@@ -75,6 +75,7 @@ FIXTURE_PATH = (
     / "fixtures"
     / "fixed-combat-entry-keyword-lifecycle-cards.json"
 )
+HENZIE = 'Henzie "Toolbox" Torre'
 EXPECTED_TEMPLATES = {
     "Generic Ninjutsu Adept": "fixed-ninjutsu-activation-v1",
     "Generic Commander Ninjutsu Adept": "fixed-commander-ninjutsu-activation-v1",
@@ -265,6 +266,48 @@ class FixedCombatEntryKeywordLifecycleCompilerTests(unittest.TestCase):
                 self.assertFalse(ir.faces[0].nodes[0].exact)
                 self.assertTrue(ir.material_residuals)
 
+
+    def test_henzie_blitz_requires_each_grant_authority_and_compiler_route(self):
+        from quorune.rules.capabilities import DEFAULT_CAPABILITY_REGISTRY, CapabilityRegistry
+        from quorune.semantic_runtime.battlefield_blitz import (
+            BLITZ_GRANT_CAPABILITY,
+            BLITZ_REDUCTION_CAPABILITY,
+        )
+
+        grant = "Each creature spell you cast with mana value 4 or greater has blitz."
+        reduction = "Blitz costs you pay cost {1} less for each time you've cast your commander"
+        source = token_multiplier_record(
+            grant + " The blitz cost is equal to its mana cost.\n"
+            + reduction + " from the command zone this game.",
+            17387,
+        )
+
+        def compile_source(registry):
+            return compile_oracle_card(
+                source, capability_registry=registry, capability_profile="commander_review",
+            )
+
+        compiled = compile_source(self.capabilities)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        for capability, prefix in (
+            (BLITZ_GRANT_CAPABILITY, grant),
+            (BLITZ_REDUCTION_CAPABILITY, reduction),
+        ):
+            with self.subTest(capability=capability):
+                raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+                declaration = next(row for row in raw["capabilities"] if row["id"] == capability)
+                declaration.update(status="blocked", blockers=["Test withdraws this casting authority"])
+                withdrawn = CapabilityRegistry(raw)
+                withdrawn.mark_evidence_verified("0" * 64)
+                result = compile_source(withdrawn)
+                scope, = (node for node in result.faces[0].nodes if node.text.startswith(prefix))
+                self.assertFalse(scope.exact)
+                self.assertTrue(result.material_residuals)
+
+        with patch("quorune.compiler.blitz_grant_templates.battlefield_blitz_handler", return_value=None):
+            result = compile_source(self.capabilities)
+        self.assertNotEqual("exact", result.status)
+        self.assertTrue(result.material_residuals)
 
 class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
     @classmethod
@@ -2024,6 +2067,194 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
                 for card in engine.state.cards.values()
             )
         )
+
+    def henzie_cast_options(self, session, card, principal="pilot:A"):
+        decision = session.packet(principal, full=True)["decision"]
+        action = next(
+            row for row in decision["ctx"]["legal"]["actions"]
+            if row.get("action") == "cast" and row.get("card") == card.ref
+        )
+        return action, {
+            option["id"]: {symbol: amount for symbol, amount in option["requirements"].items() if amount}
+            for option in action["cost_options"]
+        }
+
+    def henzie_cast(self, session, card, *, principal="pilot:A", **choices):
+        action, _ = self.henzie_cast_options(session, card, principal)
+        result = session.act(principal, {"action_id": action["id"], "pay": "auto", **choices})
+        self.assertTrue(result.ok, result.summary)
+
+    def henzie_fixture(self, seed, *, mana, players=4):
+        session = self.session(seed, players=players)
+        engine = session.engine
+        henzie = self.add_card(
+            engine, name=HENZIE, ref="henzie-commander", zone="command", is_commander=True,
+        )
+        engine.state.players["A"].mana_pool.update({"B": 1, "R": 1, "G": 1})
+        for symbol, amount in mana.items():
+            engine.state.players["A"].mana_pool[symbol] += amount
+        return session, henzie
+
+    def henzie_cast_commander(self, session, henzie):
+        _, options = self.henzie_cast_options(session, henzie)
+        self.assertEqual({"normal": {"B": 1, "R": 1, "G": 1}}, options)
+        self.henzie_cast(session, henzie)
+        self.resolve_stack_with_passes(session)
+        self.assertEqual("battlefield", session.state.cards[henzie.object_id].zone)
+        self.assertEqual({henzie.oracle_id: 1}, session.state.players["A"].commander_casts)
+
+    def test_actual_henzie_paid_blitz_survives_its_source_and_replays(self):
+        from quorune.engine import TURN_STEPS
+
+        session, henzie = self.henzie_fixture(17387012, mana={"C": 5, "R": 2, "U": 1})
+        engine = session.engine
+        giant = self.add_card(engine, name="Hill Giant", ref="henzie-granted-giant")
+        next_giant = self.add_card(engine, name="Hill Giant", ref="henzie-no-longer-granted")
+        small = self.add_card(engine, name="Generic Returning Attacker", ref="henzie-low-mv")
+        bounce = self.add_card(engine, name="Unsummon", ref="henzie-removal", seat="B")
+        murder = self.add_card(engine, name="Murder", ref="henzie-giant-removal", seat="B")
+        for index in range(3):
+            self.add_card(engine, name="Swamp", ref=f"henzie-response-mana-{index}", seat="B", zone="battlefield")
+        engine.state.players["B"].mana_pool["U"] = 1
+        engine.state.phase_index = TURN_STEPS.index(("precombat_main", "main"))
+        self.prepare_main(session)
+        session.initial_checkpoint = checkpoint_envelope(session.state)
+        self.assertEqual({"normal": {"GENERIC": 3, "R": 1}}, self.henzie_cast_options(session, giant)[1])
+        self.henzie_cast_commander(session, henzie)
+
+        self.assertEqual({"normal": {"GENERIC": 1, "U": 1}}, self.henzie_cast_options(session, small)[1])
+        action, options = self.henzie_cast_options(session, giant)
+        self.assertEqual(
+            {"normal": {"GENERIC": 3, "R": 1}, "blitz": {"GENERIC": 2, "R": 1}},
+            options,
+        )
+        forged = {"action_id": action["id"], "cost_option": "blitz:forged", "pay": "auto"}
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act("pilot:A", forged).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assertFalse(session.act("pilot:B", {**forged, "cost_option": "blitz"}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+
+        mana_before = sum(session.state.players["A"].mana_pool.values())
+        self.henzie_cast(session, giant, cost_option="blitz")
+        self.assertEqual(mana_before - 3, sum(session.state.players["A"].mana_pool.values()))
+        self.assertEqual("stack", session.state.cards[giant.object_id].zone)
+        original_ref = session.state.stack[-1].ref
+        if session.pending_principals()[0] == "pilot:A":
+            passed = session.act("pilot:A", {"action_id": "pass"})
+            self.assertTrue(passed.ok, passed.summary)
+        self.assertEqual(["pilot:B"], list(session.pending_principals()))
+        self.henzie_cast(session, bounce, principal="pilot:B", targets=[henzie.ref])
+        for _ in range(10):
+            if session.state.pending_decision.kind == "replacement.order":
+                break
+            passed = session.act(session.pending_principals()[0], {"action_id": "pass"})
+            self.assertTrue(passed.ok, passed.summary)
+        self.assertEqual("replacement.order", session.state.pending_decision.kind)
+        choice = session.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        decline, = (entry for entry in choice if entry.get("decline"))
+        selected = session.act("pilot:A", {"action_id": "choose", "replacement": decline["id"]})
+        self.assertTrue(selected.ok, selected.summary)
+        self.assertEqual("hand", session.state.cards[henzie.object_id].zone)
+        self.assertEqual([original_ref], [item.ref for item in session.state.stack])
+
+        self.resolve_stack_with_passes(session)
+        giant = session.state.cards[giant.object_id]
+        self.assertEqual("battlefield", giant.zone)
+        self.assertIn("haste", engine._combat_keywords(giant))
+        self.assertFalse(engine.state.delayed_triggers)
+        self.assertEqual(
+            {"normal": {"GENERIC": 3, "R": 1}}, self.henzie_cast_options(session, next_giant)[1]
+        )
+        hands_before = {seat: len(player.zones["hand"]) for seat, player in session.state.players.items()}
+        for _ in range(40):
+            if engine.state.step == "end_step":
+                break
+            decision = session.state.pending_decision
+            if decision.kind == "combat.attackers":
+                command = {"action_id": "attack", "attackers": {}}
+            else:
+                self.assertEqual("priority", decision.kind)
+                command = {"action_id": "pass"}
+            res = session.act(session.pending_principals()[0], command)
+            self.assertTrue(res.ok, res.summary)
+        self.assertEqual("end_step", engine.state.step)
+        self.assertFalse(engine.state.stack)
+        self.assertEqual("battlefield", session.state.cards[giant.object_id].zone)
+        self.assertEqual(["pilot:A"], list(session.pending_principals()))
+        passed = session.act("pilot:A", {"action_id": "pass"})
+        self.assertTrue(passed.ok, passed.summary)
+        self.assertEqual(["pilot:B"], list(session.pending_principals()))
+        self.henzie_cast(session, murder, principal="pilot:B", targets=[giant.ref])
+        self.resolve_stack_with_passes(session)
+        self.assertEqual("graveyard", session.state.cards[giant.object_id].zone)
+        self.assertFalse(engine.state.delayed_triggers)
+        hands_before["B"] -= 1
+        for seat, hand_before in hands_before.items():
+            self.assertEqual(hand_before + (seat == "A"), len(engine.state.players[seat].zones["hand"]))
+        drawn = session.state.cards[session.state.players["A"].zones["hand"][-1]]
+        for seat in "BCD":
+            self.assertNotIn(drawn.ref, json.dumps(session.packet(f"pilot:{seat}", full=True)))
+        with tempfile.TemporaryDirectory() as temporary:
+            record_dir = Path(temporary) / "henzie-granted-blitz"
+            session.save(record_dir)
+            replay = replay_record(record_dir, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
+
+    def test_actual_henzie_separates_printed_and_granted_blitz_prices(self):
+        session, henzie = self.henzie_fixture(17387013, mana={"C": 3, "R": 1}, players=2)
+        engine = session.engine
+        body = self.add_card(engine, name="Generic Blitz Adept", ref="henzie-two-blitz-instances")
+        self.prepare_main(session)
+        self.henzie_cast_commander(session, henzie)
+        self.assertEqual(
+            {
+                "normal": {"GENERIC": 3, "R": 1},
+                "blitz": {"R": 1},
+                "blitz-granted": {"GENERIC": 2, "R": 1},
+            },
+            self.henzie_cast_options(session, body)[1],
+        )
+        self.henzie_cast(session, body, cost_option="blitz")
+        self.assertEqual(3, session.state.players["A"].mana_pool["C"])
+        self.resolve_stack_with_passes(session)
+        self.assertEqual("battlefield", session.state.cards[body.object_id].zone)
+        self.assertEqual(1, len(engine.state.delayed_triggers))
+        hand_before = len(session.state.players["A"].zones["hand"])
+        self.begin_end_step(engine)
+        self.resolve_stack_with_passes(session)
+        self.assertEqual("graveyard", session.state.cards[body.object_id].zone)
+        self.assertEqual(hand_before + 1, len(session.state.players["A"].zones["hand"]))
+
+    def test_actual_henzie_blitz_uses_walking_ballista_announced_mana_value(self):
+        session, henzie = self.henzie_fixture(17387014, mana={"C": 3}, players=2)
+        engine = session.engine
+        ballista = self.add_card(engine, name="Walking Ballista", ref="henzie-variable-price")
+        self.prepare_main(session)
+        self.henzie_cast_commander(session, henzie)
+
+        action, options = self.henzie_cast_options(session, ballista)
+        self.assertIn("blitz", options)
+        command = {"action_id": action["id"], "cost_option": "blitz", "pay": "auto"}
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act("pilot:A", {**command, "x": 1}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+
+        result = session.act("pilot:A", {**command, "x": 2})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, session.state.players["A"].mana_pool["C"])
+        self.resolve_stack_with_passes(session)
+        ballista = session.state.cards[ballista.object_id]
+        self.assertEqual("battlefield", ballista.zone)
+        self.assertEqual({"+1/+1": 2}, ballista.counters)
+        self.assertIn("haste", engine._combat_keywords(ballista))
+        self.assertEqual(1, len(engine.state.delayed_triggers))
+        hand_before = len(session.state.players["A"].zones["hand"])
+        self.begin_end_step(engine)
+        self.resolve_stack_with_passes(session)
+        self.assertEqual("graveyard", session.state.cards[ballista.object_id].zone)
+        self.assertEqual(hand_before + 1, len(session.state.players["A"].zones["hand"]))
 
     def test_blitz_cast_grants_haste_and_graveyard_trigger_draws(self):
         session = self.session(260004)

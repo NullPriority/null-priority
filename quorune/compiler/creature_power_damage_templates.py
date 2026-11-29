@@ -99,6 +99,37 @@ class FixedCreaturePowerDamageTemplate:
         return self.template_id, self.effects, self.target_schema, self.mechanics
 
 
+def source_tap_optional_power_damage_template(binding, body):
+    from ..rules.untap_tap_damage_grant import CHILD_CONDITION, CHILD_TARGET, CHILD_TEMPLATE, source_tap_power_damage_effect
+
+    if ((binding.event.value, binding.active_zone, binding.variant) !=
+            ("permanent.tap", "battlefield", "source_public_tap_state_transition")
+            or binding.event_condition != CHILD_CONDITION or body != binding.body
+            or not re.fullmatch(r"It deals damage equal to its power to up to one target creature[.]", body, re.I)):
+        return None
+    return FixedCreaturePowerDamageTemplate(
+        CHILD_TEMPLATE, (source_tap_power_damage_effect(),), CHILD_TARGET,
+        (CREATURE_POWER_DAMAGE_MECHANIC, "cr-115-targets", "cr-120-damage"),
+    ).compiled()
+
+
+def is_optional_opposing_source_fight(text: str) -> bool:
+    normalized = " ".join(text.casefold().replace("’", "'").split()).removesuffix(".")
+    return normalized == "it fights up to one target creature you don't control"
+
+
+def source_damage_optional_opposing_fight_result(binding, body: str, *, card_name: str):
+    """Lower the optional opposing fight from the original source damage event."""
+    if binding.variant != "source_dealt_damage" or not is_optional_opposing_source_fight(body):
+        return None
+    fight = fixed_creature_power_damage_effect_template(
+        body.replace("’", "'"), card_name=card_name, allow_source_pronoun=True,
+    )
+    if fight is None:
+        return None
+    return fight.compiled(), True
+
+
 def _quality_fields(text: str) -> dict[str, Any] | None:
     normalized = " ".join(text.casefold().split())
     if not normalized.endswith("creature"):

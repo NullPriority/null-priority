@@ -1,0 +1,33 @@
+.social-inbox { padding: 1rem 1.15rem; }
+.social-inbox-heading, .social-list li, .social-toast-content { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem .8rem; }
+.social-inbox-heading h2 { margin: 0; font-size: 1.1rem; }
+.social-inbox p { margin: .5rem 0 0; }
+.social-availability { display: flex; align-items: center; text-transform: none; }
+.social-availability input { width: auto; }
+.social-list { list-style: none; margin: .8rem 0 0; padding: 0; }
+.social-list li { padding: .6rem 0; border-top: 1px solid var(--line); }
+.social-list small { display: block; margin-top: .2rem; color: var(--muted); }
+.social-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; }
+.social-invite-toast {
+  position: fixed;
+  z-index: 40;
+  top: 4.5rem;
+  right: 1.3rem;
+  width: min(26rem, calc(100vw - 2.6rem));
+  padding: .85rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+.social-invite-toast p { margin: 0; }
+.social-invite-toast > .social-actions { margin-top: .55rem; }
+.room-player-invites { margin: 0 0 1rem; padding: .65rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.room-player-invites > summary { cursor: pointer; font-weight: 650; }
+.room-player-invite-body { display: grid; justify-items: start; gap: .6rem; margin-top: .65rem; }
+.room-player-invite-body p { margin: 0; }
+.room-player-invite-form { display: flex; align-items: end; flex-wrap: wrap; gap: .55rem; }
+.room-player-invite-form label { min-width: min(12rem, 100%); }
+.match-menu-actions .room-player-invites { margin: 0; }
+.match-menu-actions .room-player-invite-form { display: grid; justify-items: start; }

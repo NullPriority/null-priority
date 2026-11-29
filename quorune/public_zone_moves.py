@@ -30,6 +30,7 @@ from .rules.single_object_zone_transition import (
     prepare_single_object_zone_transition,
     request_for_card,
 )
+from .targets import owned_permanent_target_schema
 from .util import stable_json
 
 
@@ -43,7 +44,7 @@ GRAVEYARD_LIBRARY_TARGET_FIELD = "graveyard_library_target_version"
 
 
 def owned_permanent_library_bottom_target_schema() -> dict[str, Any]:
-    return {"zones": ["battlefield"], "categories": ["permanent"], "count": 1, "owner_relation": "you"}
+    return owned_permanent_target_schema()
 
 
 STACK_SPELL_EXILE_FIELD = "stack_spell_exile"
@@ -299,6 +300,8 @@ ANNOUNCED_MANA_VALUE_MAX_FIELD = "announced_mana_value_max"
 PUBLIC_GRAVEYARD_POWER_RETURN_VERSION = 4
 PUBLIC_SAME_NAME_MOVE_VERSION = 6
 PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION = 12
+PUBLIC_LOYALTY_COLORED_EXILE_VERSION = 13
+LOYALTY_COLORED_EXILE_QUERY = ObjectQuerySpec(zones=("battlefield",), colors_any=tuple("WUBRG"))
 NONHISTORIC_NONLAND_RETURN_CAPABILITY = "zone.move.nonhistoric_nonland_to_owner_hand"
 PUBLIC_SAME_NAME_MOVE_TARGET_FIELD = "same_name_target"
 PUBLIC_GRAVEYARD_POWER_RETURN_CAPABILITY = "zone.return.own_graveyard_creature_power_set"
@@ -384,6 +387,7 @@ _SET_FIELDS_V2 = _SET_FIELDS_V1 | frozenset(
 )
 _SET_FIELDS_POWER_RETURN = _SET_FIELDS_V2 | {"graveyard_power"}
 _SET_FIELDS_ANNOUNCED_RETURN = _SET_FIELDS_V2 | {ANNOUNCED_MANA_VALUE_MAX_FIELD}
+_SET_FIELDS_ANNOUNCED_EXILE = _SET_FIELDS_V1 | {ANNOUNCED_MANA_VALUE_MAX_FIELD}
 _SET_FIELDS_SAME_NAME = _SET_FIELDS_V1 | {PUBLIC_SAME_NAME_MOVE_TARGET_FIELD}
 _SET_FIELDS_TARGETED_SAME_TURN = _SET_FIELDS_V2 | {"target_refs"}
 _SET_FIELDS_CHOSEN_RETURN = _SET_FIELDS_V2 | {"chosen_cards"}
@@ -422,7 +426,7 @@ class PublicZoneMoveSetSpec:
     def __post_init__(self) -> None:
         if type(self.schema_version) is not int or self.schema_version not in {
             1, 2, *PUBLIC_AURA_ENTRY_VERSIONS, PUBLIC_GRAVEYARD_POWER_RETURN_VERSION, PUBLIC_SAME_NAME_MOVE_VERSION,
-            PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION,
+            PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_LOYALTY_COLORED_EXILE_VERSION,
         }:
             raise PublicZoneMoveError(
                 "Unsupported public zone-move set schema version"
@@ -498,8 +502,10 @@ class PublicZoneMoveSetSpec:
             raise PublicZoneMoveError("Graveyard power return requires its explicit set version")
         if self.schema_version == ANNOUNCED_GRAVEYARD_RETURN_VERSION:
             self._validate_announced_graveyard_return()
+        elif self.schema_version == PUBLIC_LOYALTY_COLORED_EXILE_VERSION:
+            self._validate_loyalty_colored_exile()
         elif self.announced_mana_value_max is not None:
-            raise PublicZoneMoveError("An announced mana-value return requires its explicit set version")
+            raise PublicZoneMoveError("An announced mana-value bound requires its explicit set version")
         if self.schema_version == PUBLIC_AURA_ENTRY_VERSION and self.destination is not PublicZoneDestination.BATTLEFIELD:
             raise PublicZoneMoveError("Public zone-move version three is reserved for Aura-capable battlefield entry")
         if (
@@ -552,8 +558,17 @@ class PublicZoneMoveSetSpec:
         if self.cast_spell_names != CAST_NAMES_VALUE:
             object.__setattr__(self, "cast_spell_names", checked_spell_names(self.cast_spell_names))
 
+    @property
+    def is_different_name_graveyard_return(self) -> bool:
+        # Both retained chosen-return descriptors use version 11. Their seat relations are disjoint.
+        return (self.schema_version == PUBLIC_CHOSEN_DIFFERENT_NAME_RETURN_VERSION
+                and self.seat_relation is PublicZoneSeatRelation.ACTOR)
+
     def _validate_chosen_graveyard_return(self):
         cards = self.chosen_cards
+        if self.is_different_name_graveyard_return:
+            self._validate_different_name_graveyard_return(cards)
+            return
         if self.schema_version == PUBLIC_EACH_GRAVEYARD_CHOSEN_RETURN_VERSION:
             if (
                 self.origin is not PublicZoneOrigin.GRAVEYARD or self.destination is not PublicZoneDestination.BATTLEFIELD
@@ -567,9 +582,6 @@ class PublicZoneMoveSetSpec:
             ):
                 raise PublicZoneMoveError("Choose one creature or planeswalker card per represented graveyard")
             object.__setattr__(self, "chosen_cards", tuple(cards))
-            return
-        if self.schema_version == PUBLIC_CHOSEN_DIFFERENT_NAME_RETURN_VERSION:
-            self._validate_different_name_graveyard_return(cards)
             return
         tapped_land = self.schema_version == PUBLIC_CHOSEN_GRAVEYARD_TAPPED_LAND_VERSION
         query = _CHOSEN_LAND_CARD_QUERY if tapped_land else _CHOSEN_CREATURE_CARD_QUERY
@@ -667,6 +679,18 @@ class PublicZoneMoveSetSpec:
         ):
             raise PublicZoneMoveError("An announced return requires the exact owned creature and planeswalker set")
 
+    def _validate_loyalty_colored_exile(self) -> None:
+        if (
+            self.query != LOYALTY_COLORED_EXILE_QUERY
+            or self.origin is not PublicZoneOrigin.BATTLEFIELD
+            or self.destination is not PublicZoneDestination.EXILE
+            or self.relation_axis is not PublicZoneRelationAxis.CONTROLLER
+            or self.seat_relation is not PublicZoneSeatRelation.ANY
+            or self.exclude_source
+            or type(self.announced_mana_value_max) is not int
+            or self.announced_mana_value_max < 0
+        ):
+            raise PublicZoneMoveError("Loyalty exile requires the exact colored battlefield set and announced bound")
 
     def to_dict(self) -> dict[str, Any]:
         value = {
@@ -711,13 +735,16 @@ class PublicZoneMoveSetSpec:
             _SET_FIELDS_V2,
             _SET_FIELDS_POWER_RETURN,
             _SET_FIELDS_ANNOUNCED_RETURN,
+            _SET_FIELDS_ANNOUNCED_EXILE,
             _SET_FIELDS_SAME_NAME,
             _SET_FIELDS_TARGETED_SAME_TURN,
             _SET_FIELDS_CHOSEN_RETURN,
             _SET_FIELDS_CAST_NAME_RETURN,
         } or ("graveyard_power" in value) != (value["schema_version"] == PUBLIC_GRAVEYARD_POWER_RETURN_VERSION) or (
             ANNOUNCED_MANA_VALUE_MAX_FIELD in value
-        ) != (value["schema_version"] == ANNOUNCED_GRAVEYARD_RETURN_VERSION) or (
+        ) != (value["schema_version"] in (ANNOUNCED_GRAVEYARD_RETURN_VERSION, PUBLIC_LOYALTY_COLORED_EXILE_VERSION)) or (
+            (frozenset(value) == _SET_FIELDS_ANNOUNCED_EXILE) != (value["schema_version"] == PUBLIC_LOYALTY_COLORED_EXILE_VERSION)
+        ) or (
             (frozenset(value) == _SET_FIELDS_SAME_NAME) != (value["schema_version"] == PUBLIC_SAME_NAME_MOVE_VERSION)
         ) or (
             (frozenset(value) == _SET_FIELDS_TARGETED_SAME_TURN)
@@ -1020,7 +1047,7 @@ def snapshot_public_zone_move_set(
         apnap_order=query.public_zone_move_apnap_order(),
         source_ref=source_ref,
     )
-    if spec.schema_version == PUBLIC_CHOSEN_DIFFERENT_NAME_RETURN_VERSION and (
+    if spec.is_different_name_graveyard_return and (
             len(selected) != len(spec.chosen_cards) or any(not row.physical_card for row in selected)
             or not chosen_permanents_have_different_names(tuple(
                 (row.ref, query.public_zone_move_rules_names(row)) for row in selected))):
@@ -1048,14 +1075,14 @@ def snapshot_public_zone_move_set(
 
 
 def _exile_followup_rows(host, actor, spec, followup):
-    from .characteristic_query_boundary_model import PUBLIC_ZONE_FRONT_FACE_VERSION
+    from .characteristic_query_boundary_model import public_zone_front_faces_enabled
 
     if not isinstance(followup, PublicExileFollowup):
         raise PublicZoneMoveError("Graveyard exile follow-up requires the current public face view")
     followup.validate_move(spec)
     if followup.schema_version in {2, 3}:
         return tuple(row for row in host.public_zone_move_object_rows(actor) if row.zone == "battlefield")
-    if getattr(host.state, "characteristic_query_boundary_version", None) != PUBLIC_ZONE_FRONT_FACE_VERSION:
+    if not public_zone_front_faces_enabled(getattr(host.state, "characteristic_query_boundary_version", None)):
         raise PublicZoneMoveError("Graveyard exile follow-up requires the current public face view")
     return tuple(
         row for row in host.public_zone_move_object_rows(actor)
@@ -1197,8 +1224,7 @@ def resolve_public_zone_move_set(
             if spec.destination is PublicZoneDestination.BATTLEFIELD
             else None
         )
-        front_faces = (graveyard_front_faces(host, snapshot.objects)
-                       if spec.schema_version == PUBLIC_CHOSEN_DIFFERENT_NAME_RETURN_VERSION else {})
+        front_faces = graveyard_front_faces(host, snapshot.objects) if spec.is_different_name_graveyard_return else {}
         putters = None if controllers is None else (
             controllers if spec.cast_spell_names is not None else dict.fromkeys(controllers, actor)
         )

@@ -507,7 +507,13 @@ def prospective_creature_type_characteristics(
                 source_logical_object_id=card.logical_object_id, component_id=f'{program.key}:{index}',
                 public_state=resolver.snapshot(prospective, condition))
             effects.extend(handler.lower(descriptor, context))
-    return (evaluate_card_characteristics(prospective, characteristics, runtime_effects=effects,
+    if not effects:
+        return characteristics
+    # The input is already an effective snapshot. This second type-layer pass
+    # must not treat its derived mana abilities as a printed activation catalog.
+    type_inputs = {**characteristics, "activated_abilities": ()}
+    typed = evaluate_card_characteristics(prospective, type_inputs, runtime_effects=effects,
         maximum_layer=Layer.TYPE,
         dependency_order_version=getattr(host.state, 'continuous_dependency_order_version', None),
-    ) if effects else characteristics)
+    )
+    return {**characteristics, "type_line": typed["type_line"]}

@@ -14,7 +14,7 @@ from .trigger_processing import enqueue_trigger_batch
 from .zone_trigger_events import sealed_public_characteristic_facts
 
 if TYPE_CHECKING:
-    from .counter_placement import PreparedCounterPlacements
+    from .counter_placement import CounterPlacementResult, PreparedCounterPlacements
     from .token_creation import TokenCreationHost
 
 
@@ -125,6 +125,7 @@ def publish_token_creations(
     *,
     reason: str,
     prepared_counters: PreparedCounterPlacements | None = None,
+    counter_results: Sequence[CounterPlacementResult] = (),
 ) -> None:
     """Seal every creator's history and entry facts before dispatch."""
     previous_quantities = tuple(_record_creation(host, creation, reason) for creation in creations)
@@ -134,7 +135,7 @@ def publish_token_creations(
     unpaid_members = token_members(host, contexts)
     trigger_batch: list[Any] = []
     if prepared_counters is not None:
-        dispatch_prepared_counter_events(host, prepared_counters, reason=reason, trigger_batch=trigger_batch)
+        dispatch_prepared_counter_events(host, prepared_counters, reason=reason, trigger_batch=trigger_batch, results=counter_results)
     for creation, entries, previous_quantity in zip(creations, contexts, previous_quantities, strict=True):
         for context in entries:
             host._dispatch_semantic_event("token.created", context, trigger_batch=trigger_batch)

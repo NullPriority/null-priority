@@ -1,7 +1,7 @@
 from __future__ import annotations
 from .event_counter_reference import event_counter_recipient_context
 from .rules.block_trigger_multiplicity import block_trigger_already_collected
-from .rules.opposing_end_step_advantage import FIELD as END_STEP_ADVANTAGE_FIELD, opposing_end_step_advantage_value
+from .rules.opposing_end_step_advantage import FIELD as END_STEP_ADVANTAGE_FIELD
 from .entry_copy import copiable_oracle_id
 from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method
 from .evoke import is_evoked_annotation
@@ -11,7 +11,7 @@ from .keyword_abilities import normalized_characteristic_keywords
 
 import copy
 from collections.abc import Mapping, Sequence
-from typing import Any, Protocol
+from typing import Any, Protocol, TYPE_CHECKING
 
 from .ability_fragments import (
     CURRENT_ABILITY_FRAGMENT_COVERAGE,
@@ -20,6 +20,7 @@ from .ability_fragments import (
     canonical_ability_fragments,
     granted_triggered_specs,
     GrantedTriggeredAbilitySpec,
+    GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION,
     GRANTED_TRIGGER_PROVIDER_VERSION,
 )
 from .semantic_runtime.current_ability_components import (
@@ -33,7 +34,6 @@ from .creature_power_damage import (
 from .errors import GameRuleError
 from .granted_activation_model import GRANTING_ATTACHMENT_PAYMENT_FIELD
 from .increment_model import CONDITION_FIELD as INCREMENT_CONDITION_FIELD
-from .rules.increment_condition import current_increment_condition
 from .continuous_conditions import (
     FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
     FIXED_PUBLIC_STATE_INTERVENING_COVERAGE,
@@ -42,14 +42,21 @@ from .continuous_conditions import (
 from .rules.event_subscriptions import (
     DRAW_EXCEPT_FIRST_OWN_STEP_EVENT, LAND_PLAY_EVENT, LEGACY_GREATEST_ARTIFACT_MANA_VALUE_FIELD,
     PLAYED_LAND_REFERENCE_FIELD, FixedEventSubscriptionSet,
-    intervening_recheck_condition, public_state_intervening_actual,
+    combat_draw_count_intervening_recheck, intervening_recheck_condition,
+    public_state_intervening_actual,
     source_event_intervening_recheck,
 )
 from .evolve import EVOLVE_EVENT_CONDITION_FIELD
-from .rules.evolve_entrant import evolve_entrant_trigger_context, evolve_event_condition_holds
+from .rules.evolve_entrant import evolve_entrant_trigger_context
 from .soulbond_model import SOULBOND_PARTNER_LOGICAL_ID
 from .rules.target_announcements import TARGET_ANNOUNCEMENT_EVENT
 from .rules.trigger_source_information import trigger_attachment_context
+from .rules.trigger_condition_values import (
+    _extended_action_condition_actual,
+    _keyword_intervening_condition_actual,
+    _source_attachment_condition_actual,
+    source_controller_characteristic_count,
+)
 from .echo import (
     ECHO_CONTROL_CONDITION_FIELD,
     EchoError,
@@ -63,11 +70,7 @@ from .death_return import (
 )
 from .model import CardInstance, StackItem
 from .activation_usage import commit_trigger_usage
-from .renown import (
-    RENOWN_EVENT_CONDITION_FIELD,
-    RenownError,
-    renown_condition_holds,
-)
+from .renown import RENOWN_EVENT_CONDITION_FIELD
 from .modular import (
     MODULAR_COUNTER_COUNT_FIELD,
     MODULAR_COUNTER_SNAPSHOT_FIELD,
@@ -92,6 +95,9 @@ from .trigger_participation import (
 
 
 from .discard_effect_origin import OPPONENT_SOURCE_DISCARD_EVENT, event_source_zone
+
+if TYPE_CHECKING:
+    from .rules.trigger_limits import TriggerUsagePlan
 
 _DEPARTURE_EVENTS = frozenset(
     {
@@ -210,137 +216,18 @@ def semantic_event_value(
     return value
 
 
-def _keyword_intervening_condition_actual(
-    host: TriggerDiscoveryHost,
-    field: str,
-    *,
-    source: CardInstance,
-    context: Mapping[str, Any],
-) -> bool:
-    """Evaluate typed keyword conditions outside the generic dispatcher."""
-    if field==INCREMENT_CONDITION_FIELD:
-        try:return current_increment_condition(host,source,context)
-        except ValueError as exc:raise GameRuleError(str(exc)) from exc
-    from .soulbond_model import SOULBOND_SELF_CONDITION, SOULBOND_OTHER_CONDITION
-    if field in {SOULBOND_SELF_CONDITION, SOULBOND_OTHER_CONDITION}:
-        from .soulbond_state import intervening_pair_available
-        return intervening_pair_available(host, source, context, other_entry=field == SOULBOND_OTHER_CONDITION)
+def _entry_condition_actual(host, field, condition, *, source, context):
+    from .rules.unpaid_creature_entry import GRAVEYARD_COPY_CONDITION, graveyard_copy_condition_actual
+    from .rules.nonhand_cast_entry_haste import CONDITION as ENTRY_HASTE_CONDITION
 
-    if field == RENOWN_EVENT_CONDITION_FIELD:
-        try:
-            return renown_condition_holds(source, context)
-        except RenownError as exc:
-            raise GameRuleError(str(exc)) from exc
-    if field != EVOLVE_EVENT_CONDITION_FIELD:
-        raise GameRuleError(
-            f"Unsupported typed keyword condition field {field!r}"
-        )
-    return evolve_event_condition_holds(host, source, context)
+    if field == GRAVEYARD_COPY_CONDITION:
+        return graveyard_copy_condition_actual(condition, context, source)
+    if field in {'unpaid_creature_entry_group_has_first_member', 'source_entry_cast_by_controller',
+                 'entrant_cast_by_controller_from_nonhand', ENTRY_HASTE_CONDITION}:
+        from .rules.entry_cast_information import entry_condition_actual
 
-
-def _extended_action_condition_actual(host,condition,*,source,context):
-    field=condition.get('field')
-    from .fixed_counter_movement_model import SOURCE_HAS_COUNTERS
-
-    if field == SOURCE_HAS_COUNTERS:
-        from .counter_snapshot import permanent_counter_total
-
-        return True, source.zone == "battlefield" and not source.phased_out and permanent_counter_total(source.counters) > 0
-    from .attack_batch_model import ATTACK_BATCH_CONDITION, DECLARED_ATTACK_POWER_FIELD
-    from .land_entry_condition_model import (
-        ENTRANT_LAND_ADVANTAGE_FIELD, OTHER_LAND_ARRIVAL_FIELD,
-        entrant_land_advantage_leaf_is_closed, other_land_arrival_leaf_is_closed,
-    )
-    from .block_characteristic_model import BLOCK_CHARACTERISTIC_CONDITION
-    from .qualified_attack_model import ATTACK_FACT_EQUAL_POWER_TOUGHNESS, declared_attacker_has_equal_power_and_toughness
-    from .rules.attacked_player_life import ATTACKED_PLAYER_LIFE_FIELD, attacked_player_life_holds
-    from .rules.entrant_name_absence import ENTRANT_NAME_ABSENCE_FIELD, entrant_name_absence_actual
-    from .spell_history_ordinal_model import QUALIFIED_SPELL_ORDINAL_FIELD
-    from .entry_designations import LINKED_OPPONENT_UPKEEP_FIELD, LINKED_PLAYER_CAST_FIELD
-    from .rules.cast_target_copy import CAST_TARGET_COPY_CONDITION_FIELD, cast_target_copy_condition_holds
-    from .rules.cast_source_spell_copy import SOURCE_CAST_COPY_CONDITION_FIELD, source_cast_copy_condition_holds
-    from .rules.event_spell_copy import ATTACK_CAST_COPY_FIELD, attacking_cast_copy_condition_holds
-    from .rules.cast_creature_set_spell_copy import (
-        CAST_CREATURE_SET_COPY_CONDITION, cast_creature_set_copy_condition_value,
-    )
-    try:
-        if field == END_STEP_ADVANTAGE_FIELD:
-            return True, opposing_end_step_advantage_value(host, condition, context, source.controller)
-        if field == ENTRANT_LAND_ADVANTAGE_FIELD:
-            from .rules.event_subscriptions import entrant_land_advantage_holds
-
-            if not entrant_land_advantage_leaf_is_closed(condition):
-                raise ValueError("Invalid entering-opponent land advantage condition")
-            return True, entrant_land_advantage_holds(host, context, trigger_controller=source.controller)
-        if field == OTHER_LAND_ARRIVAL_FIELD:
-            from .rules.event_subscriptions import other_land_arrival_holds
-
-            if not other_land_arrival_leaf_is_closed(condition):
-                raise ValueError("Invalid opponent land history condition")
-            return True, other_land_arrival_holds(host.state, context)
-        if field == ENTRANT_NAME_ABSENCE_FIELD:
-            return True, entrant_name_absence_actual(host, condition, context, source.controller)
-        if field == CAST_CREATURE_SET_COPY_CONDITION:
-            return True, cast_creature_set_copy_condition_value(host, condition, context, source)
-        if field == CAST_TARGET_COPY_CONDITION_FIELD:
-            return True, cast_target_copy_condition_holds(host, condition, context, source)
-        if field == SOURCE_CAST_COPY_CONDITION_FIELD:
-            return True, source_cast_copy_condition_holds(host, condition, context, source)
-        if field == ATTACK_CAST_COPY_FIELD:
-            return True, attacking_cast_copy_condition_holds(host, condition, context, source)
-        if field in {LINKED_OPPONENT_UPKEEP_FIELD, LINKED_PLAYER_CAST_FIELD}:
-            from .rules.linked_entry_opponent import current_linked_entry_opponent, current_linked_entry_player
-
-            if set(condition) != {"field", "op", "value"} or condition["op"] != "truthy" or condition["value"] is not True:
-                raise ValueError("A linked entry seat condition requires its closed event comparison")
-            resolve_seat = current_linked_entry_player if field == LINKED_PLAYER_CAST_FIELD else current_linked_entry_opponent
-            seat = resolve_seat(host, source)
-            return True, seat is not None and context.get("player") == seat
-        from .rules.spell_cast_events import SOURCE_POWER_CAST_FIELD, opposing_noncreature_cast_below_source_power
-        if field == SOURCE_POWER_CAST_FIELD:
-            return True, opposing_noncreature_cast_below_source_power(host, condition, context, source)
-        if field == 'cast_mana_value_matches_source_counter':
-            from .rules.source_counter_cast_value import SourceCounterCastValueSpec
-            return True,SourceCounterCastValueSpec.from_condition(condition).matches(source,context)
-        if field == ATTACKED_PLAYER_LIFE_FIELD:
-            return True, attacked_player_life_holds(host, context, source_object_id=source.object_id, controller=source.controller)
-        if field==BLOCK_CHARACTERISTIC_CONDITION:
-            from .rules.block_characteristics import block_counterpart_matches
-            return True,block_counterpart_matches(condition,context)
-        if field==QUALIFIED_SPELL_ORDINAL_FIELD:
-            from .rules.spell_history_ordinals import qualified_spell_cast_number
-            return True,qualified_spell_cast_number(host.state,condition,context)
-        if field == ATTACK_FACT_EQUAL_POWER_TOUGHNESS:
-            return True, declared_attacker_has_equal_power_and_toughness(context)
-        if field==ATTACK_BATCH_CONDITION:
-            from .rules.attack_batches import qualified_attack_match_count
-            return True,qualified_attack_match_count(source,condition,context)
-        if field == DECLARED_ATTACK_POWER_FIELD:
-            from .rules.attack_batches import declared_attack_power_total
-            return True, declared_attack_power_total(
-                context, source_object_id=source.object_id,
-                source_logical_object_id=source.logical_object_id, controller=source.controller,
-            )
-    except (ValueError,TypeError,KeyError) as exc:raise GameRuleError(str(exc)) from exc
-    return False,None
-
-
-def _source_attachment_condition_actual(
-    host: TriggerDiscoveryHost,
-    field: str,
-    condition: Mapping[str, Any],
-    source: CardInstance,
-) -> str | None:
-    if field == "source_attachment_target_ref":
-        attached = host.state.cards.get(source.attached_to or "")
-        return attached.ref if attached is not None else None
-    if field == "source_attached_player":
-        from .attachments import current_attached_player_seat
-
-        return current_attached_player_seat(source, host.state.players)
-    from .scheduled_player import current_attachment_controller
-
-    return current_attachment_controller(host, source, condition)
+        return entry_condition_actual(host, field, condition, source=source, context=context)
+    return None
 
 
 def _semantic_condition_actual(
@@ -353,6 +240,17 @@ def _semantic_condition_actual(
     field = str(condition.get("field") or "")
     if not field:
         raise GameRuleError("Semantic event condition requires a field")
+    from .rules.chosen_creature_departure import LINKED_CREATURE_CONDITION, chosen_creature_departure_matches
+
+    if field == LINKED_CREATURE_CONDITION:
+        return chosen_creature_departure_matches(source, context)
+    from .rules.transform_opponent_win import FIELD as TRANSFORM_OPPONENT_LOST_FIELD, chosen_transform_opponent_lost
+
+    if field == TRANSFORM_OPPONENT_LOST_FIELD:
+        try:
+            return chosen_transform_opponent_lost(host.state, source, condition, context)
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
     from .rules.linked_landfall_play import EXPLORE_CONDITION_FIELD, exploration_links
     if field == EXPLORE_CONDITION_FIELD:
         return bool(exploration_links(host,source.object_id,source.logical_object_id))
@@ -360,11 +258,9 @@ def _semantic_condition_actual(
         from .rules.ravenous import ravenous_condition_value
         try:return ravenous_condition_value(condition,source,context)
         except (ValueError,TypeError) as exc:raise GameRuleError(str(exc)) from exc
-    if field in {'unpaid_creature_entry_group_has_first_member', 'source_entry_cast_by_controller',
-                 'entrant_cast_by_controller_from_nonhand'}:
-        from .rules.entry_cast_information import entry_condition_actual
-
-        return entry_condition_actual(host, field, condition, source=source, context=context)
+    entry = _entry_condition_actual(host, field, condition, source=source, context=context)
+    if entry is not None:
+        return entry
     handled,actual=_extended_action_condition_actual(host,condition,source=source,context=context)
     if handled:return actual
     from .rules.opponent_off_turn_draw import OFF_TURN_DRAW_FIELD, off_turn_draw_holds
@@ -395,32 +291,12 @@ def _semantic_condition_actual(
         subtype = str(condition.get("subtype") or "").casefold()
         if not subtype:
             raise GameRuleError("Subtype-count condition requires a subtype")
-        return sum(
-            1
-            for object_id in host.state.players[source.controller].zones[
-                "battlefield"
-            ]
-            if host.state.cards[object_id].controller == source.controller
-            and subtype
-            in host._type_parts(
-                str(host._effective_card_data(object_id).get("type_line") or "")
-            )[1]
-        )
+        return source_controller_characteristic_count(host, source, subtype, 1)
     if field == "source_controller_type_count":
         card_type = str(condition.get("type") or "").casefold()
         if not card_type:
             raise GameRuleError("Type-count condition requires a card type")
-        return sum(
-            1
-            for object_id in host.state.players[source.controller].zones[
-                "battlefield"
-            ]
-            if host.state.cards[object_id].controller == source.controller
-            and card_type
-            in host._type_parts(
-                str(host._effective_card_data(object_id).get("type_line") or "")
-            )[0]
-        )
+        return source_controller_characteristic_count(host, source, card_type, 0)
     if field == LEGACY_GREATEST_ARTIFACT_MANA_VALUE_FIELD:
         # Historical serialized reviewed programs retain this field.
         from .continuous_conditions import greatest_artifact_mana_value_condition
@@ -670,6 +546,11 @@ def semantic_intervening_condition_matches(
     )
     if source_event_result is not None:
         return source_event_result
+    draw_count_result = combat_draw_count_intervening_recheck(
+        host, program, context=context, controller=controller,
+    )
+    if draw_count_result is not None:
+        return draw_count_result
     return bool(
         source is not None
         and program.event_condition is not None
@@ -1041,6 +922,8 @@ def _semantic_trigger_context(
     from .rules.stack_damage_sources import cycled_damage_trigger_source, linked_receiving_player_context
     source, active_zone, source_characteristics = cycled_damage_trigger_source(
         host, source, program, event, active_zone, source_characteristics)
+    from .rules.nonhand_cast_entry_haste import CONDITION as ENTRY_HASTE_CONDITION
+
     _matches, _self_event, selected_condition = _selected_event_subscription(
         program,
         event,
@@ -1069,6 +952,7 @@ def _semantic_trigger_context(
                 selected_condition,
                 FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
             ) or _condition_mentions_field(selected_condition, END_STEP_ADVANTAGE_FIELD)
+            or _condition_mentions_field(selected_condition, ENTRY_HASTE_CONDITION)
             else {}
         ),
         **(
@@ -1094,8 +978,13 @@ def _semantic_trigger_context(
     from .rules.linked_exile_activations import linked_exile_activation_trigger_context
 
     stack_context.update(linked_exile_activation_trigger_context(source, program))
+    from .rules.source_death_delayed_hand_return import capture_controlled_death_observer
+    stack_context.update(capture_controlled_death_observer(source, program))
     from .effect_runtime.temporary_ability_bundle import printed_backup_source_context
     stack_context.update(trigger_occurrence_observations(host, program, event, context))
+    from .token_copy_references import grouped_graveyard_copy_reference_context
+
+    stack_context.update(grouped_graveyard_copy_reference_context(host, program, source, context))
     stack_context.update(printed_backup_source_context(source,program))
     from .rules.trigger_limits import event_source_incarnation_context, event_source_usage_context
     stack_context.update(event_source_usage_context(source,program,host.state.turn_sequence))
@@ -1261,22 +1150,10 @@ def _shared_blitz_trigger_item(
     ):
         return None
     if not legacy:
+        from .rules.casting.blitz import blitz_draw_ability_is_current
+
         ability_key = marker.get("ability_semantic_key")
-        program = (
-            host.semantics.get(ability_key)
-            if type(ability_key) is str
-            else None
-        )
-        if (
-            schema_version != 2
-            or program is None
-            or program.oracle_id != source.oracle_id
-            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-            or not program_has_current_ability_fragments(
-                program,
-                characteristics,
-            )
-        ):
+        if not blitz_draw_ability_is_current(host, source, schema_version, ability_key, characteristics):
             return None
     controller = str(context.get("previous_controller") or source.controller)
     if controller not in host.active_seats:
@@ -1360,7 +1237,8 @@ def _program_trigger_ability_is_present(program, characteristics):
 
 
 def _new_semantic_trigger_item(host, *, source, program, event, context, active_zone, characteristics,
-                               departure_characteristics=None, granting_attachment_payment=None):
+                               departure_characteristics=None, granting_attachment_payment=None,
+                               granted_attachment_trigger=None):
     """Construct one occurrence with source-pinned context before batching."""
     ref = host._next_ref("S")
     stack_context = _semantic_trigger_context(
@@ -1369,6 +1247,16 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
     )
     if granting_attachment_payment is not None:
         stack_context[GRANTING_ATTACHMENT_PAYMENT_FIELD] = granting_attachment_payment.to_dict()
+    if granted_attachment_trigger is not None:
+        from .rules.granted_attack_attachment_counters import (
+            ATTACK_ATTACHMENT_CONTEXT, granted_attack_attachment_context,
+        )
+        try:
+            stack_context[ATTACK_ATTACHMENT_CONTEXT] = granted_attack_attachment_context(
+                host, source, program, granted_attachment_trigger.granting_source,
+            )
+        except ValueError as exc:
+            raise GameRuleError(str(exc)) from exc
     from .rules.event_counter_threshold import initial_event_counter_threshold
     stack_context.update(initial_event_counter_threshold(program.effects, source=source,
         current=host.state.cards.get(source.object_id)))
@@ -1377,8 +1265,10 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
     from .reflexive_trigger_model import bound_reflexive_has_targets
     from .relative_power_target import bind_relative_mana_value_trigger_schema
     from .rules.artifact_graveyard_departure import bind_departure_artifact_return_target
+    from .rules.cast_x_half_life_draw import capture_cast_x_half_life_draw_amount
     from .target_source import BOUND_TARGETING_SOURCE_VERSION, capture_targeting_source, TARGETING_SOURCE_CONTEXT
     try:
+        cast_x = capture_cast_x_half_life_draw_amount(host, source, program, event, context)
         stack_context.update(creature_role_trigger_context(program.target_schema, host, source))
         stack_context.update(bind_departure_artifact_return_target(program, context))
         stack_context.update(bind_relative_mana_value_trigger_schema(
@@ -1404,7 +1294,7 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
         stack_id=host._stable_runtime_id("stack", ref), ref=ref, kind="triggered_ability",
         controller=_trigger_controller(program, source, event, context), label=program.label,
         source_object_id=source.object_id, semantic_key=program.key,
-        visibility=list(host.seats), context=stack_context,
+        visibility=list(host.seats), context=stack_context, x_value=cast_x,
     )
 
 
@@ -1451,6 +1341,48 @@ def _iter_event_observers(host, sources, event, read_programs, *, context=None, 
         # Prevention is read-only. Processing the observer can change trigger usage or source markers.
         if not prevented:
             yield source, (active_zone, characteristics, programs)
+
+
+def _collect_admitted_trigger(
+    host: TriggerDiscoveryHost,
+    triggered: list[StackItem],
+    *,
+    item: StackItem,
+    source: CardInstance,
+    program: SemanticProgram,
+    event: str,
+    context: Mapping[str, Any],
+    participation_sources: Sequence[CardInstance],
+    source_characteristics: Mapping[str, Mapping[str, Any]] | None,
+    characteristics: Mapping[str, Any],
+    active_zone: str,
+    usage: TriggerUsagePlan | None,
+) -> None:
+    """Commit an admitted trigger's pending effects and collect it before its copies."""
+    from .control_effects import pin_pending_control_duration
+
+    pin_pending_control_duration(host, item)
+    if usage is not None and usage.live_source is not None:
+        commit_trigger_usage(
+            usage.live_source,
+            ability_id=usage.ability_id or program.ability_id,
+            turn_sequence=host.state.turn_sequence,
+        )
+    triggered.append(item)
+    if usage is None or usage.allows_multipliers:
+        triggered.extend(
+            trigger_multiplier_copies(
+                host,
+                item=item,
+                source=source,
+                event=event,
+                context=context,
+                participation_sources=participation_sources,
+                participation_characteristics=source_characteristics,
+                ability_characteristics=characteristics,
+                active_zone=active_zone,
+            )
+        )
 
 
 def dispatch_semantic_event(
@@ -1532,12 +1464,27 @@ def dispatch_semantic_event(
                 continue
             from .rules.state_triggers import state_trigger_available
             if not state_trigger_available(host,source,program,trigger_batch):continue
+            match_context = discovery_context
+            occurrence_context = context
+            if event == "spell.cast" and source.object_kind == "emblem":
+                from .rules.emblem_cast_target_control import (
+                    CAPABILITY, ORIGINAL_TARGETS, capture_emblem_cast_permanent_targets,
+                )
+                if CAPABILITY in program.capability_dependencies:
+                    try:
+                        targets = capture_emblem_cast_permanent_targets(host, source, context)
+                    except (TypeError, ValueError) as exc:
+                        raise GameRuleError(str(exc)) from exc
+                    if not targets:
+                        continue
+                    occurrence_context = {**context, ORIGINAL_TARGETS: list(targets)}
+                    match_context = occurrence_context
             if not semantic_event_matches(
                 host,
                 program,
                 source,
                 event,
-                discovery_context,
+                match_context,
                 source_zone=active_zone,
             ):
                 continue
@@ -1554,16 +1501,19 @@ def dispatch_semantic_event(
                     source=source,
                 )
                 return [item.ref for item in triggered]
+            usage = None
             if program.trigger_limit is not None:
                 from .rules.trigger_limits import trigger_usage_plan
                 try:usage=trigger_usage_plan(host.state,source,program,(*(trigger_batch or ()),*triggered),grant=grant)
                 except (ValueError,TypeError) as exc:raise GameRuleError(str(exc)) from exc
                 if usage is None:continue
             item = _new_semantic_trigger_item(
-                host, source=source, program=program, event=event, context=context,
+                host, source=source, program=program, event=event, context=occurrence_context,
                 active_zone=active_zone, characteristics=characteristics,
                 departure_characteristics=source_characteristics,
                 granting_attachment_payment=grant.granting_attachment_payment if grant is not None else None,
+                granted_attachment_trigger=(grant if grant is not None and
+                    grant.schema_version == GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION else None),
             )
             if trigger_batch is not None and "one_or_more_event_batch" in program.coverage:
                 from .rules.aggregated_arrival_counters import coalesce_trigger_aggregation
@@ -1573,24 +1523,11 @@ def dispatch_semantic_event(
                         continue
                 except ValueError as exc:
                     raise GameRuleError(str(exc)) from exc
-            from .control_effects import pin_pending_control_duration
-            pin_pending_control_duration(host, item)
-            if program.trigger_limit is not None and usage.live_source is not None:
-                commit_trigger_usage(usage.live_source, ability_id=usage.ability_id or program.ability_id,
-                                     turn_sequence=host.state.turn_sequence)
-            triggered.append(item)
-            if program.trigger_limit is None or usage.allows_multipliers:
-                triggered.extend(
-                    trigger_multiplier_copies(
-                        host,
-                        item=item,
-                        source=source,
-                        event=event,
-                        context=context,
-                        participation_sources=participation_sources,participation_characteristics=source_characteristics,
-                        ability_characteristics=characteristics,active_zone=active_zone,
-                    )
-                )
+            _collect_admitted_trigger(
+                host, triggered, item=item, source=source, program=program, event=event, context=context,
+                participation_sources=participation_sources, source_characteristics=source_characteristics,
+                characteristics=characteristics, active_zone=active_zone, usage=usage,
+            )
             if "consume_evoked_marker" in program.coverage:
                 source.annotations.pop("evoked", None)
     if trigger_batch is not None:

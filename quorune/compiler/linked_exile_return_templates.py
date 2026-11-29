@@ -13,7 +13,7 @@ from ..linked_exile_return_model import (
     LINKED_PUBLIC_ALL_CREATURES_END_STEP_VERSION, LINKED_PUBLIC_SET_END_STEP_VERSION,
     LINKED_PUBLIC_SET_NEXT_COMBAT_VERSION, LinkedPublicSetScope,
     LINKED_EXILE_RETURN_MECHANIC, LINKED_EXILE_RETURN_OPERATION, LINKED_TYPE_ENTRY_COUNTERS_VERSION,
-    LINKED_CREATURE_ENTRY_COUNTER_VERSION,
+    LINKED_CREATURE_ENTRY_COUNTER_VERSION, LINKED_TRANSFORMED_OWNER_RETURN_VERSION,
     linked_type_entry_counter_target_schema,
 )
 from ..rules.linked_batch_departure_return import linked_batch_departure_target_schema
@@ -320,7 +320,8 @@ def canonical_optional_enchantment_return(text: str) -> str | None:
 
 
 def linked_exile_return_effect_template(text: str, *, card_name: str,
-                                      source_is_permanent: bool | None = None) -> tuple[str, tuple[Mapping[str, Any], ...], Mapping[str, Any] | None, tuple[str, ...]] | None:
+                                      source_is_permanent: bool | None = None,
+                                      allow_owner_transform: bool = False) -> tuple[str, tuple[Mapping[str, Any], ...], Mapping[str, Any] | None, tuple[str, ...]] | None:
     normalized = " ".join(text.strip().removeprefix("• ").split())
     from ..rules.linked_return_subtype_counter import linked_subtype_counter_effects, linked_subtype_counter_target
 
@@ -408,9 +409,15 @@ def linked_exile_return_effect_template(text: str, *, card_name: str,
         keywords = _keyword_list(keyword["keywords"]) or ()
         if not keywords:
             return None
+    controller = "actor" if (match["controller"] or "").casefold() == "your" else "owner"
+    version = 1
+    if transformed:
+        if controller == "owner" and not allow_owner_transform:
+            return None
+        version = LINKED_TRANSFORMED_OWNER_RETURN_VERSION if controller == "owner" else 4
     try:
-        spec = LinkedExileReturnSpec(timing=timing, controller="actor" if (match["controller"] or "").casefold() == "your" else "owner",
-                                    transformed=transformed, schema_version=4 if transformed else 1,
+        spec = LinkedExileReturnSpec(timing=timing, controller=controller,
+                                    transformed=transformed, schema_version=version,
                                     tapped=bool(match["tapped"]), keywords=keywords,
                                     entry_counters=((match["counter"].casefold(), {"a":1,"one":1,"two":2,"three":3}[match["count"].casefold()]),) if match["counter"] else ())
     except ValueError:

@@ -31,9 +31,9 @@ from ..impulse_access import apply_single_card_cast_permission
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
 from ..permanent_transform import commit_transform_batch
 from ..util import unique_preserving_order
-from ..trigger_processing import schedule_delayed_trigger
 from ..delayed_object_actions import apply_delayed_object_action
 from ..token_creation import TokenCreationError, create_token_batch
+from .delayed_trigger_results import _apply_delayed_trigger
 from .temporary_target_interactions import (
     temporary_keyword_operations, temporary_target_condition_matches,
 )
@@ -290,116 +290,6 @@ def _apply_source_characteristics_until_end_of_turn(
         changed_objects=[card.object_id],
     )
     return card.ref
-
-
-def _apply_delayed_trigger(
-    host: Any,
-    effect: Mapping[str, Any],
-    *,
-    actor: str,
-    operation: str,
-    reason: str,
-) -> Any:
-    op = operation
-    from ..rules.destruction_result_model import NEXT_END_STEP_DESTRUCTION_FIELD, validate_next_end_step_destruction
-    from ..event_spell_copy_model import NEXT_CAST_COPY_FIELD, SAME_TURN_CAST_KEYWORD_FIELD
-
-    if SAME_TURN_CAST_KEYWORD_FIELD in effect:
-        from ..rules.event_spell_copy import schedule_same_turn_cast_keyword
-
-        try:
-            return schedule_same_turn_cast_keyword(host, effect, actor=actor)
-        except (TypeError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    from ..rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD, validate_bound_watched_combat_draw
-
-    condition = effect.get("condition")
-    if isinstance(condition, Mapping) and WATCHED_COMBAT_DRAW_FIELD in condition:
-        try:
-            validate_bound_watched_combat_draw(host, effect, actor)
-        except (TypeError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    from ..rules.controlled_combat_tokens import COMBAT_TOKEN_FIELD, validate_bound_controlled_combat_token
-
-    condition = effect.get("condition")
-    if isinstance(condition, Mapping) and COMBAT_TOKEN_FIELD in condition:
-        try:
-            validate_bound_controlled_combat_token(host, effect, actor)
-        except (TypeError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    from ..rules.main_phase_combat_model import MAIN_COMBAT_FIELD
-
-    if MAIN_COMBAT_FIELD in effect:
-        from ..rules.main_phase_combat_runtime import schedule_main_phase_combats_and_untap
-
-        return schedule_main_phase_combats_and_untap(host, effect, actor=actor)
-    from ..received_damage_model import RECEIVED_DAMAGE_WATCH_FIELD
-    from ..turn_creature_cast_draw_model import TURN_CREATURE_CAST_DRAW_FIELD
-
-    if NEXT_END_STEP_DESTRUCTION_FIELD in effect:
-        try:
-            validate_next_end_step_destruction(effect, actor=actor)
-        except (TypeError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    if NEXT_CAST_COPY_FIELD in effect:
-        from ..rules.event_spell_copy import schedule_next_cast_copy
-
-        try:
-            return schedule_next_cast_copy(host, effect, actor=actor)
-        except (TypeError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    if RECEIVED_DAMAGE_WATCH_FIELD in effect:
-        from ..rules.received_damage_watch import schedule_watched_damage
-
-        try:
-            return schedule_watched_damage(host, effect, actor=actor)
-        except (TypeError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    if TURN_CREATURE_CAST_DRAW_FIELD in effect:
-        from ..delayed_triggers import schedule_turn_creature_cast_draw
-
-        try:
-            return schedule_turn_creature_cast_draw(host, effect, actor=actor)
-        except (TypeError, ValueError) as exc:
-            raise GameRuleError(str(exc)) from exc
-    source = effect.get("source")
-    source_id = None
-    binding = None
-    if 'source_binding' in effect:
-        from ..target_source import TargetingSourceBinding
-        try:
-            binding = TargetingSourceBinding.from_dict(effect['source_binding'])
-        except (ValueError, TypeError) as exc:
-            raise GameRuleError(str(exc)) from exc
-        if source is not None and source != binding.object_ref:
-            raise GameRuleError('Delayed source reference conflicts with its captured binding')
-        source_id = binding.object_id
-    elif source:
-        source_id = host._resolve_object(actor, str(source)).object_id
-    template = copy.deepcopy(dict(effect.get('stack') or {}))
-    if binding is not None:
-        from ..target_source import TARGETING_SOURCE_CONTEXT
-        context = dict(template.get('context') or {})
-        if (context.get('source_logical_object_id', binding.logical_object_id) != binding.logical_object_id
-                or context.get(TARGETING_SOURCE_CONTEXT, binding.to_dict()) != binding.to_dict()):
-            raise GameRuleError('Delayed template conflicts with its captured source')
-        context.update({TARGETING_SOURCE_CONTEXT:binding.to_dict(),
-                        'source_logical_object_id':binding.logical_object_id})
-        template['context'] = context
-    return schedule_delayed_trigger(
-        host,
-        controller=str(effect.get("controller") or actor),
-        label=str(effect["label"]),
-        event_kind=str(effect.get("event") or "step.begin"),
-        condition=dict(effect.get("condition") or {}),
-        stack_template=template,
-        source_object_id=source_id,
-        source_logical_object_id=binding.logical_object_id if binding is not None else None,
-        referred_object_ids=tuple(effect.get('referred_object_ids') or ()),
-        once=bool(effect.get("once", True)),
-        expires_turn_sequence=effect.get("expires_turn_sequence"),
-    ).ref
-
 
 
 def _apply_created_token_haste(host, effect, *, actor, reason):
@@ -997,6 +887,22 @@ def _apply_add_subtype(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..zone_object_subtype_grants import TARGET_CREATURE_SUBTYPE_VERSION, targeted_creature_subtype_from_effect
+
+    if effect.get("schema_version") == TARGET_CREATURE_SUBTYPE_VERSION:
+        from ..semantic_runtime.context import SemanticSourceContext
+        from ..semantic_runtime.intents import AddSubtypeIntent
+
+        try:
+            values = {key: value for key, value in effect.items() if key not in {"_runtime_source", "reason"}}
+            subtype = targeted_creature_subtype_from_effect(values, resolved=True)
+            intent = AddSubtypeIntent(
+                actor=actor, object_ref=values["card"], subtype=subtype,
+                source=SemanticSourceContext(**effect["_runtime_source"]), reason=reason,
+            )
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        return host.add_subtype_intent(intent)
     if "schema_version" in effect:
         from ..zone_object_subtype_grants import (
             commit_controlled_creature_subtype_addition, locked_creature_subtype_from_effect,
@@ -1242,6 +1148,10 @@ def _apply_grant_cast_permission(
     from ..rules.temporary_cast_timing import TEMPORARY_CAST_TIMING_FIELD, apply_temporary_cast_timing
     from ..rules.land_play_permissions import TURN_LAND_PLAY_ALLOWANCE_FIELD, grant_turn_land_plays
 
+    from ..rules.resolved_graveyard_creature_cast import FIELD as GRAVEYARD_CREATURE_CAST_FIELD, grant_one_graveyard_creature_cast
+
+    if GRAVEYARD_CREATURE_CAST_FIELD in effect:
+        return grant_one_graveyard_creature_cast(host, effect, actor=actor, reason=reason)
     if TURN_LAND_PLAY_ALLOWANCE_FIELD in effect:
         return grant_turn_land_plays(host, effect, actor=actor, reason=reason)
     if CHOSEN_IMPULSE_GRANT_FIELD in effect:

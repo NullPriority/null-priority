@@ -291,7 +291,7 @@ def _activated_next_turn_protection(current, old):
 
 def _paid_artifact_search_replaces_reviewed(current, old):
     """Prefer the typed payment and required shuffle over this reviewed search."""
-    from ..rules.paid_artifact_library_search import is_closed_paid_artifact_search_program
+    from ..rules.paid_artifact_library_search import is_closed_paid_artifact_search_program, paid_artifact_search_effect
 
     legacy = {
         "op": "search", "searching_player": "$controller", "zone": "library",
@@ -299,4 +299,8 @@ def _paid_artifact_search_replaces_reviewed(current, old):
         "count": {"minimum": 0, "maximum": 1}, "destination": "battlefield",
         "reveal": False, "shuffle_after": True, "optional": True,
     }
-    return len(old.effects) == 1 and thaw_value(old.effects[0]) == legacy and is_closed_paid_artifact_search_program(current)
+    return (
+        len(old.effects) == 1 and thaw_value(old.effects[0]) == legacy
+        and is_closed_paid_artifact_search_program(current)
+        and thaw_value(current.effects[0]) == paid_artifact_search_effect()
+    )

@@ -16,6 +16,8 @@ PAID_ATTACKING_COMBAT_CAPABILITY = "turn.phase.extra_combat_after_paid_attacker_
 CONTROLLED_UNTAP_COMBAT_CAPABILITY = "turn.phase.combat_and_main_after_controlled_creature_untap"
 CONTROLLED_UNTAP_COMBAT_MECHANIC = "fixed-combat-and-main-after-controlled-creature-untap"
 ATTACKING_CREATURES_VERSION = 4
+MOST_LIFE_ATTACKING_CREATURES_VERSION = 6
+MOST_LIFE_ATTACK_COMBAT_CAPABILITY = "turn.phase.extra_combat_after_first_most_life_attack"
 CONTROLLED_CREATURES_MAIN_PAIR_VERSION = 5
 INSERTED_MAIN_COUNT_FIELD = "inserted_main_phase_count"
 LATER_MAIN_PHASE_FIELD = "later_than_second_main_phase"
@@ -42,6 +44,7 @@ class ExtraCombatUntap(StrEnum):
     OTHER_CONTROLLED_CREATURES = "other_controlled_creatures"
     CONTROLLED_CREATURES_IF_OWN_COMBAT = "controlled_creatures_if_own_combat"
     ATTACKING_CREATURES = "attacking_creatures"
+    MOST_LIFE_ATTACKING_CREATURES = "attacking_creatures_after_most_life_attack"
     CONTROLLED_CREATURES_MAIN_PAIR = "controlled_creatures_main_pair"
 
 
@@ -78,6 +81,14 @@ def extra_combat_effect(untap: ExtraCombatUntap) -> dict[str, Any]:
         return {
             "op": "set_public_tap_state", "tapped": False,
             EXTRA_COMBAT_FOLLOWUP_FIELD: {"schema_version": ATTACKING_CREATURES_VERSION, "attacking_creatures": True},
+        }
+    if untap is ExtraCombatUntap.MOST_LIFE_ATTACKING_CREATURES:
+        return {
+            "op": "set_public_tap_state",
+            "tapped": False,
+            EXTRA_COMBAT_FOLLOWUP_FIELD: {
+                "schema_version": MOST_LIFE_ATTACKING_CREATURES_VERSION, untap.value: True,
+            },
         }
     if untap is ExtraCombatUntap.CONTROLLED_CREATURES_MAIN_PAIR:
         return {
@@ -122,6 +133,9 @@ def decode_extra_combat_effect(
         return ExtraCombatUntap.TARGET_CREATURE
     if uses_paid_attacking_combat(value):
         return _decode_immediate_combat_untap(value, followup, ExtraCombatUntap.ATTACKING_CREATURES, "attacking_creatures")
+    most_life = ExtraCombatUntap.MOST_LIFE_ATTACKING_CREATURES
+    if _uses_combat_untap_result(value, MOST_LIFE_ATTACKING_CREATURES_VERSION, most_life.value):
+        return _decode_immediate_combat_untap(value, followup, most_life, most_life.value)
     if uses_controlled_main_combat(value):
         return _decode_immediate_combat_untap(value, followup, ExtraCombatUntap.CONTROLLED_CREATURES_MAIN_PAIR,
                                               "controlled_creatures_main_pair")
@@ -184,6 +198,8 @@ def extra_combat_effect_capabilities(value: Mapping[str, Any]) -> tuple[str, ...
         return EXTRA_COMBAT_CAPABILITY, MAIN_PHASE_EXTRA_COMBAT_CAPABILITY, tap_capability
     if untap is ExtraCombatUntap.ATTACKING_CREATURES:
         return EXTRA_COMBAT_CAPABILITY, tap_capability, PAID_ATTACKING_COMBAT_CAPABILITY, "state_query.permanent.public_state_predicate"
+    if untap is ExtraCombatUntap.MOST_LIFE_ATTACKING_CREATURES:
+        return EXTRA_COMBAT_CAPABILITY, tap_capability, MOST_LIFE_ATTACK_COMBAT_CAPABILITY, "state_query.permanent.public_state_predicate"
     if untap is ExtraCombatUntap.CONTROLLED_CREATURES_MAIN_PAIR:
         return EXTRA_COMBAT_CAPABILITY, tap_capability, CONTROLLED_UNTAP_COMBAT_CAPABILITY
     additional = ((EXTRA_COMBAT_OTHER_CREATURES_CAPABILITY,)

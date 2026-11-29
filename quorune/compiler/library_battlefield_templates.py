@@ -7,7 +7,7 @@ from . import regex_working_set as re
 from ..mana_value_limit import ManaValueLimitSpec
 from ..library_battlefield_model import (
     LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, LIBRARY_SHUFFLE_REMAINDER, validate_library_battlefield_effect,
-    random_revealed_creature_entry_effect,
+    land_count_creature_entry_effect, random_revealed_creature_entry_effect,
 )
 from .fixed_library_selection_templates import fixed_library_selection_effect_template
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
@@ -20,10 +20,20 @@ _RANDOM_REVEALED_CREATURE = re.compile(
     r"Put the rest on the bottom of your library in a random order\.?", re.I,
 )
 
+_LAND_COUNT_CREATURE = re.compile(
+    r"Look at the top (?:six|6) cards of your library\. "
+    r"You may reveal a creature card with mana value less than or equal to the number of lands you control "
+    r"from among them and put it onto the battlefield\. Put the rest on the bottom in a random order\.",
+    re.I,
+)
+
 
 def library_battlefield_selection_effect_template(text):
     material=without_ability_word_label(' '.join(text.strip().split()))
     if material is None or re.search(r'\btapped and attacking\b',material,re.I):return None
+    if _LAND_COUNT_CREATURE.fullmatch(material):
+        return ("private-land-count-creature-entry-v30", (land_count_creature_entry_effect(),), None,
+                ("fixed-library-selection",))
     if random_entry := _RANDOM_REVEALED_CREATURE.fullmatch(material):
         count_text = random_entry["count"].casefold()
         count = 13 if count_text == "thirteen" else fixed_number(count_text)

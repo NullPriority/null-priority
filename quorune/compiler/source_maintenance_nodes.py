@@ -14,8 +14,9 @@ from ..continuous_conditions import (
 from ..public_history_query_model import public_history_query_dependencies
 from ..rules.capabilities import CapabilityRegistry
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
-from ..source_maintenance import SourceMaintenanceSpec, SOURCE_MAINTENANCE_MECHANIC
-from ..fixed_effect_payment import FIXED_EFFECT_PAYMENT_MECHANIC
+from ..source_maintenance import SourceMaintenanceSpec, SOURCE_MAINTENANCE_MECHANIC, controller_upkeep_condition
+from ..fixed_effect_payment import ENTRY_PERMANENT_TAP_PAYMENT_VERSION, FIXED_EFFECT_PAYMENT_MECHANIC, FixedEffectPaymentSpec
+from ..object_predicate import ObjectQuerySpec
 from .fixed_effect_payment_templates import fixed_effect_payment_spec
 from .dependency_gate import explicit_capabilities_gate
 from .fixed_counter_trigger_nodes import FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY
@@ -28,6 +29,7 @@ _ENTRY = re.compile(r"When (?P<subject>.+?) enters, (?P<body>.+)", re.I)
 _CONDITIONAL_BODY = re.compile(r"if (?P<condition>[^,]+), (?P<body>sacrifice .+)", re.I)
 _BODY = re.compile(r"sacrifice (?P<subject>.+?)(?: unless you (?P<payment>.+?))?\.?$", re.I)
 _UPKEEP_TAP = re.compile(r"tap this creature unless you (?P<payment>pay [1-9][0-9]* life)\.?$", re.I)
+_REQUIRED_CREATURE = re.compile(r"sacrifice a creature[.] If you can['’]t, sacrifice (?P<source>.+?)[.]$", re.I)
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +52,12 @@ def source_maintenance_template(text: str, *, card_name: str) -> SourceMaintenan
     if entry is not None and not is_source(entry["subject"]):
         return None
     body_text = match["body"]
+    if step is not None and step["step"].casefold() == "your upkeep":
+        required = _REQUIRED_CREATURE.fullmatch(body_text)
+        if required is not None and is_source(required["source"]):
+            return SourceMaintenanceTemplate(
+                SourceMaintenanceSpec.creature_sacrifice_with_source_fallback(), "step.begin", controller_upkeep_condition(),
+            )
     tap = _UPKEEP_TAP.fullmatch(body_text) if step is not None and step["step"].casefold() == "your upkeep" else None
     if tap is not None:
         price = fixed_effect_payment_spec(tap["payment"])
@@ -67,7 +75,12 @@ def source_maintenance_template(text: str, *, card_name: str) -> SourceMaintenan
     body = _BODY.fullmatch(body_text)
     if body is None or not (is_source(body["subject"]) or entry is not None and body["subject"].casefold() == "it"):
         return None
-    payment = fixed_effect_payment_spec(body["payment"]) if body["payment"] is not None else None
+    payment_text = body["payment"]
+    if entry is not None and payment_text is not None and payment_text.casefold() == "tap an untapped permanent you control":
+        payment = FixedEffectPaymentSpec("tap", schema_version=ENTRY_PERMANENT_TAP_PAYMENT_VERSION,
+            predicate=ObjectQuerySpec(zones=("battlefield",), controller="$controller", tapped=False))
+    else:
+        payment = fixed_effect_payment_spec(payment_text) if payment_text is not None else None
     if body["payment"] is not None and (payment is None or history_condition is not None):
         return None
     spec = SourceMaintenanceSpec(payment)
@@ -98,6 +111,8 @@ def source_maintenance_node(*, node_id: str, line: str, material_line: str,
         return None
     dependencies = template.spec.capabilities
     coverage = ()
+    if template.spec.payment is not None and template.spec.payment.schema_version == ENTRY_PERMANENT_TAP_PAYMENT_VERSION:
+        coverage = (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
     if template.history_condition is not None:
         dependencies = (*dependencies, FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY,
                         *public_history_query_dependencies(template.history_condition.to_dict()))

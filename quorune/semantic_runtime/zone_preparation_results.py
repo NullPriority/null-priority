@@ -102,4 +102,5 @@ def prepared_from_zone_event(
         journal=journal,
         devour_sacrifices=devour_sacrifices,
         graveyard_copy_exiles=graveyard_copy_exiles,
+        entry_admission=subject.entry_admission,
     )

@@ -335,9 +335,10 @@ def _event_is_closed(program):
 def event_optional_draw_runtime_dependencies(program):
     from .event_creature_controller_results import death_controller_draw_program_dependencies
     from .effect_shape_walkers import nested_effects
-    from ..next_turn_attack_restriction_model import ATTACK_RESTRICTION_OPERATION
+    from ..next_turn_attack_restriction_model import ATTACK_RESTRICTION_OPERATION, DIRECTIONAL_ATTACK_VERSION
 
     if any(effect.get("op") == ATTACK_RESTRICTION_OPERATION
+           and effect.get("schema_version") != DIRECTIONAL_ATTACK_VERSION
            for effect in nested_effects((program.effects, program.handlers))):
         raise ValueError("Next-turn attack restrictions must come from the committed optional draw choices")
     from .target_entry_draw import target_entry_draw_program_dependencies

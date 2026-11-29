@@ -5,7 +5,7 @@ from functools import lru_cache
 from ..discover_model import (NONLAND_SCAN_CAPABILITY, NONLAND_SCAN_OPERATION,
                               NONLAND_SCAN_STEP_OPERATION, NONLAND_SCAN_CAST_OPERATION)
 from .artifact_search_exchange import ArtifactSearchExchangeChoiceHandler
-from .library_creature_arrival import LibraryCreatureArrivalChoiceHandler
+from .library_creature_arrival import LibraryCreatureArrivalChoiceHandler, LibraryLandArrivalReturnHandler
 from .registry import SemanticChoiceRegistry
 from ..rules.bargain_search import BARGAIN_SEARCH_CAPABILITIES, BARGAIN_SEARCH_CAST_OPERATION
 from .composition_order import CompositionOrderHandler
@@ -82,7 +82,7 @@ from .conditional_draw import CONDITIONAL_DRAW_CHOICE_HANDLERS
 from .resolution_condition import PUBLIC_RESOLUTION_CONDITION_HANDLERS
 from .ordered_type_sacrifice import OrderedTypeSacrificeHandler
 from .event_counter_threshold import EventCounterThresholdHandler
-from .life_gain_counter_reset import LifeGainCounterResetHandler
+from .life_gain_counter_reset import LifeGainCounterResetHandler, SourceCounterTokenReleaseHandler
 from .stack_counter_followup import STACK_COUNTER_FOLLOWUP_HANDLERS
 from .optional_draw import OPTIONAL_DRAW_CHOICE_HANDLERS
 from .optional_counter_placement import (
@@ -118,7 +118,8 @@ from .cipher import CipherEncodingChoiceHandler
 from .discard_results import DiscardResultDrawHandler
 from .hand_library_redraw import HandLibraryRedrawHandler
 from .fixed_hand_putback import FixedHandPutbackHandler
-from .linked_hand_mana import LinkedHandImprintChoice
+from .linked_exile_copy import LINKED_COPY_HANDLERS
+from .linked_hand_mana import LinkedHandImprintChoice, LinkedInstantImprintChoice
 from .colored_hand_reveals import ColoredHandRevealChoiceHandler
 from .graveyard_return import GraveyardReturnChoiceHandler
 from .targeted_graveyard_exile import TargetedGraveyardExileChoiceHandler
@@ -173,6 +174,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             HandLibraryRedrawHandler(),
             FixedHandPutbackHandler(),
             LinkedHandImprintChoice(),
+            LinkedInstantImprintChoice(),
             ColoredHandRevealChoiceHandler(),
             GraveyardReturnChoiceHandler(),
             TargetedGraveyardExileChoiceHandler(),
@@ -213,6 +215,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             *ARTIFACT_EXCHANGE_CHOICE_HANDLERS,
             ArtifactSearchExchangeChoiceHandler(),
             LibraryCreatureArrivalChoiceHandler(),
+            LibraryLandArrivalReturnHandler(),
             *SCALAR_CHOICE_HANDLERS,
             *OBJECT_SELECTION_HANDLERS,
             PrivateHandCollectionHandler(),
@@ -227,6 +230,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             TargetedGraveyardCastChoiceHandler(),
             DiscardedCardCastChoiceHandler(),
             *GRAVEYARD_COPY_HANDLERS,
+            *LINKED_COPY_HANDLERS,
             FixedLandUntapChoiceHandler(),
             TapAttackResultChoiceHandler(),
             ControlRecipientChoiceHandler(),
@@ -254,6 +258,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             OrderedTypeSacrificeHandler(),
             EventCounterThresholdHandler(),
             LifeGainCounterResetHandler(),
+            SourceCounterTokenReleaseHandler(),
             *STACK_COUNTER_FOLLOWUP_HANDLERS,
             *OPTIONAL_DRAW_CHOICE_HANDLERS,
             *OPTIONAL_COUNTER_PLACEMENT_CHOICE_HANDLERS,

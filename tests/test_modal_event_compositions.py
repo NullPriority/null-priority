@@ -296,3 +296,167 @@ class ModalEventNativeTests(actions.InheritedNativeFixture,unittest.TestCase):
                     self.assertEqual((3, 3), tuple(session.engine._numeric_stat(token.object_id, field)
                                                   for field in ("power", "toughness")))
                 self.replay(session, load=True)
+
+class GlissaCombatModesTests(actions.InheritedNativeFixture, unittest.TestCase):
+    choose_mode = ModalEventNativeTests.choose_mode
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "glissa-combat-counter-modes.sqlite3"
+        fixture = ROOT / "tests/fixtures/combat-damage-modal-counter-removal-cards.json"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Glissa combat choices", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def position(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Glissa Sunslayer")
+        source.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.assertTrue({"first strike", "deathtouch"}.issubset(game.engine._combat_keywords(source)))
+        return game, source
+
+    def ready_attack(self, game, source):
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+
+    def reject(self, game, seat, command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + seat, command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_glissa_counter_mode_chooses_mixed_existing_amounts_then_commits_one_batch_or_zero(self):
+        game, source = self.position(103007001)
+        target = self.add(game.engine, "Sol Ring", seat="B")
+        target.counters.update({"charge": 2, "oil": 1, "shield": 2})
+        original = dict(target.counters)
+        hidden = self.add(game.engine, "Fog", seat="D", zone="hand", ref="glissa-private-fog")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        self.assert_closed(game, bounce)
+        self.ready_attack(game, source)
+        self.choose_mode(game, "A", "mode_3", [target.ref])
+        self.assertEqual(37, game.state.players["B"].life)
+        ability, = (item for item in game.state.stack if item.source_object_id == source.object_id)
+        self.assertEqual((["mode_3"], [target.ref]), (ability.modes, ability.targets))
+        self.assertEqual(("damage.dealt", True, 3),
+                         (ability.context["event"], ability.context["combat"], ability.context["amount"]))
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        game = self.replay(game, load=True)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, list(pending.actors)))
+        context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        action, = context["legal_actions"]
+        schema = action["choice_schema"]
+        self.assertEqual(("counter_amounts", "quantity_map", 3),
+                         (schema["field"], schema["shape"], schema["maximum_total"]))
+        self.assertEqual(set(original), set(schema["legal_refs"]))
+        self.assertNotIn(hidden.ref, json.dumps(context))
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        self.assertEqual(original, game.state.cards[target.object_id].counters)
+        selection = {"action_id": "choose", "counter_amounts": {"charge": 1, "shield": 2}}
+        self.reject(game, "B", selection)
+        for invalid in ({"charge": 3}, {"charge": 2, "shield": 2}, {"loyalty": 1}, {"charge": True}):
+            self.reject(game, "A", {**selection, "counter_amounts": invalid})
+        decline = self.replay(game, load=True)
+        applied = game.act("pilot:A", selection)
+        self.assertTrue(applied.ok, applied.summary)
+        self.assertEqual({"charge": 1, "oil": 1}, game.state.cards[target.object_id].counters)
+        removal, = (row for row in game.state.events if row.code == "permanent.counters_removed")
+        self.assertEqual({"charge": 1, "shield": 2}, removal.details["removed"])
+        self.assertEqual(3, removal.details["total_removed"])
+        zero = decline.act("pilot:A", {**selection, "counter_amounts": {}})
+        self.assertTrue(zero.ok, zero.summary)
+        self.assertEqual(original, decline.state.cards[target.object_id].counters)
+        self.assertFalse(any(row.code == "permanent.counters_removed" for row in decline.state.events))
+        self.replay(game, load=True)
+        self.replay(decline, load=True)
+
+    def test_glissa_draw_and_destroy_modes_keep_their_independent_results_and_targets(self):
+        for index, mode in enumerate(("mode_1", "mode_2")):
+            with self.subTest(mode=mode):
+                game, source = self.position(103007010 + index)
+                enchantment = self.add(game.engine, "Fervor", seat="B")
+                artifact = self.add(game.engine, "Sol Ring", seat="B")
+                self.ready_attack(game, source)
+                self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")
+                self.reject(game, "A", {"action_id": "choose", "modes": [mode], "targets": [artifact.ref]})
+                hand = len(game.state.players["A"].zones["hand"])
+                self.choose_mode(game, "A", mode, [enchantment.ref] if index else [])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((40 if index else 39, hand if index else hand + 1),
+                                 (game.state.players["A"].life, len(game.state.players["A"].zones["hand"])))
+                self.assertEqual("graveyard" if index else "battlefield", game.state.cards[enchantment.object_id].zone)
+                self.assertEqual("battlefield", game.state.cards[artifact.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_glissa_an_illegal_counter_mode_permanent_yields_no_quantity_choice(self):
+        game, source = self.position(103007020)
+        target = self.add(game.engine, "Sol Ring", seat="B")
+        target.counters["charge"] = 2
+        remove = self.add(game.engine, "Disperse", seat="B", zone="hand")
+        for i in range(2):
+            self.add(game.engine, "Island", seat="B", ref=f"glissa-removal-island-{i}")
+        self.assert_closed(game, remove)
+        self.ready_attack(game, source)
+        self.choose_mode(game, "A", "mode_3", [target.ref])
+        self.cast_for(game, "B", remove, [target.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[target.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(any(row.code == "permanent.counters_removed" for row in game.state.events))
+        self.replay(game, load=True)
+
+    def test_glissa_noncombat_and_fully_prevented_combat_do_not_offer_modes(self):
+        game, source = self.position(103007030)
+        ignition = self.add(game.engine, "Chandra's Ignition", zone="hand")
+        fog = self.add(game.engine, "Fog", seat="B", zone="hand")
+        self.add(game.engine, "Forest", seat="B")
+        for card in (ignition, fog):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 3, "R": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", ignition, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 37, 37, 37], [game.state.players[p].life for p in "ABCD"])
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.attack(game, [(source, "B")])
+        self.cast_for(game, "B", fog)
+        self.resolve_top(game)
+        self.until(game, lambda current: current.state.step == "combat_damage"
+                   and current.state.pending_decision.kind == "priority")
+        self.assertEqual(37, game.state.players["B"].life)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.replay(game, load=True)
+
+    def test_glissa_requires_its_exact_capped_branch_and_positive_combat_context(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.chosen_counter_removal_model import CHOSEN_COUNTER_QUANTITIES_CAPABILITY
+
+        game, source = self.position(103007040)
+        program, = (row for row in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if CHOSEN_COUNTER_QUANTITIES_CAPABILITY in row.capability_dependencies)
+        broken = deepcopy(program.target_schema)
+        broken["modes"]["mode_3"]["effects"][0]["maximum"] = 4
+        deps = [cap for cap in program.capability_dependencies if cap != CHOSEN_COUNTER_QUANTITIES_CAPABILITY]
+        for mutation in (
+            replace(program, target_schema=broken),
+            replace(program, capability_dependencies=deps,
+                    capability_closure=self.registry.closure(deps, profile="commander_review").to_dict()),
+            replace(program, event_condition={"field": "combat", "op": "truthy", "value": True}),
+        ):
+            self.assertFalse(bind_semantic_program_runtime(
+                mutation, capability_registry=self.registry, profile="commander_review",
+            )["strict"])
+        original = self.db.lookup(source.printed_name)
+        altered = replace(original, oracle_text=original.oracle_text.replace("up to three counters", "up to four counters"))
+        self.assertTrue(compile_oracle_card(altered, capability_registry=self.registry).material_residuals)

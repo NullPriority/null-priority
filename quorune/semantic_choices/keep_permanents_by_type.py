@@ -6,22 +6,28 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.keep_permanents_by_type import (
     KEEP_PERMANENTS_BY_TYPE_CAPABILITY, KEEP_PERMANENTS_BY_TYPE_OPERATION,
-    KeepPermanentsByType, keep_by_type_plan, unkept_type_choice_refs, validate_keep_by_type_choices,
+    KeepPermanentsByType, keep_by_type_choice_progress, keep_by_type_plan, unkept_type_choice_refs,
 )
 from .apnap_commit import APNAP_OBJECT_COMMIT_OPERATION
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
+    AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceCompletion,
+    SemanticChoiceError, SemanticChoicePreparation, SemanticChoiceRequest,
 )
 
 
 _ROOT_FIELDS = {"op", "schema_version", "mode", "player"}
 _STAGE_FIELDS = _ROOT_FIELDS | {"controller", "order", "plan", "chosen"}
+_OPPONENT_STAGE_FIELDS = _STAGE_FIELDS | {"category"}
 
 
 def _choice_state(effect, controller, query):
-    if (set(effect) not in (_ROOT_FIELDS, _STAGE_FIELDS) or effect["op"] != KEEP_PERMANENTS_BY_TYPE_OPERATION
-            or type(effect["schema_version"]) is not int or effect["schema_version"] != 1
-            or controller not in query.active_seats):
+    try:
+        scope = KeepPermanentsByType.from_effect({**{key: effect[key] for key in _ROOT_FIELDS},
+                                                  "player": "$controller"})
+    except (KeyError, TypeError, ValueError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    stage_fields = _OPPONENT_STAGE_FIELDS if scope.opponents_only else _STAGE_FIELDS
+    if set(effect) not in (_ROOT_FIELDS, stage_fields) or controller not in query.active_seats:
         raise SemanticChoiceError("The keep-by-type choice lost its original resolving controller")
     order = tuple(query.apnap_order)
     if "plan" in effect:
@@ -31,20 +37,35 @@ def _choice_state(effect, controller, query):
     elif effect["player"] != controller:
         raise SemanticChoiceError("Keep-by-type choice must start with its resolving controller")
     try:
-        scope = KeepPermanentsByType(effect["mode"])
-        plan = keep_by_type_plan(scope, query, order)
+        plan = keep_by_type_plan(scope, query, order, controller=controller)
         if "plan" in effect and (not isinstance(effect["plan"], Mapping) or FrozenMap(effect["plan"]) != plan):
             raise ValueError("The public permanent domains changed during the type choices")
         chosen = effect.get("chosen", ())
-        validate_keep_by_type_choices(plan, chosen)
+        completed, remaining = keep_by_type_choice_progress(scope, plan, chosen)
+        category = effect.get("category")
+        if category is not None and (type(category) is not str or category not in _available_types(remaining)):
+            raise ValueError("The pending type is unavailable to the next affected opponent")
     except (KeyError, TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
-    return scope, plan, tuple(chosen), order
+    return scope, plan, tuple(chosen), order, completed, remaining
 
 
-def _commit_effects(plan, chosen, controller):
+def _available_types(remaining):
+    return tuple(slot["category"] for slot in remaining if slot["affected"] == remaining[0]["affected"])
+
+
+def _object_slot(scope, remaining, category):
+    if not scope.opponents_only:
+        return remaining[0]
+    types = _available_types(remaining)
+    if category is None and len(types) != 1:
+        return None
+    return next(slot for slot in remaining if slot["category"] == (category or types[0]))
+
+
+def _commit_effects(scope, plan, chosen, controller):
     try:
-        refs = unkept_type_choice_refs(plan, chosen)
+        refs = unkept_type_choice_refs(scope, plan, chosen)
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
     if not refs:
@@ -57,12 +78,35 @@ def _commit_effects(plan, chosen, controller):
     }),)
 
 
-def _stage(effect, scope, plan, chosen, controller, order):
-    slot = plan["slots"][len(chosen)]
+def _stage(effect, scope, plan, chosen, controller, order, remaining, *, category=None):
     return FrozenMap({
         **effect, "plan": plan, "chosen": chosen, "controller": controller, "order": order,
-        "player": scope.chooser(controller, slot["affected"]),
+        "player": scope.chooser(controller, remaining[0]["affected"]),
+        **({"category": category} if scope.opponents_only else {}),
     })
+
+
+def _choice_request(scope, completed, remaining, actor, category):
+    affected = remaining[0]["affected"]
+    slot = _object_slot(scope, remaining, category)
+    previous = [{"affected": prior["affected"], "category": prior["category"], "permanent": ref}
+                for prior, ref in completed]
+    public = {"affected": affected, "category": slot["category"] if slot is not None else None,
+              "prior_public_choices": previous}
+    if slot is None:
+        return SemanticChoiceRequest(
+            prompt="Choose the next permanent type to keep.",
+            choice=ScalarChoice("choice", _available_types(remaining)), public_context=FrozenMap(public),
+        )
+    return SemanticChoiceRequest(
+        prompt=f"Choose one {slot['category']} controlled by {affected} to keep.",
+        choice=ObjectChoice(
+            field_name="cards", legal_refs=tuple(slot["options"]), zones=("battlefield",),
+            minimum=1, maximum=1, visibility="public",
+            controller_relation="actor" if affected == actor else "any",
+        ),
+        public_context=FrozenMap(public),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,7 +116,7 @@ class KeepPermanentsByTypeHandler:
     schema_version: int = 1
     rule_references: tuple[str, ...] = ("101.4", "101.4b", "608.2c", "701.21a")
     capability_dependencies: tuple[str, ...] = (KEEP_PERMANENTS_BY_TYPE_CAPABILITY,)
-    continuation_fields: tuple[str, ...] = tuple(sorted(_STAGE_FIELDS - {"op"}))
+    continuation_fields: tuple[str, ...] = tuple(sorted(_OPPONENT_STAGE_FIELDS - {"op"}))
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ("affected", "category", "prior_public_choices")
     mutation_path: tuple[str, ...] = ("choice.apnap.object-commit.v1",)
@@ -80,16 +124,17 @@ class KeepPermanentsByTypeHandler:
     test_modules: tuple[str, ...] = ("tests.test_keep_permanents_by_type",)
 
     def prepare(self, effect, context):
-        scope, plan, chosen, order = _choice_state(effect, context.stack_controller, context.query)
+        scope, plan, chosen, order, completed, remaining = _choice_state(effect, context.stack_controller, context.query)
         if effect["player"] != context.actor:
             raise SemanticChoiceError("The keep-by-type chooser changed")
-        if len(chosen) == len(plan["slots"]):
-            followup = _commit_effects(plan, chosen, context.stack_controller)
+        if not remaining:
+            followup = _commit_effects(scope, plan, chosen, context.stack_controller)
             return SemanticChoicePreparation(
                 request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue("Finish the complete public choice.", prepend_effects=followup),
             )
-        stage = _stage(effect, scope, plan, chosen, context.stack_controller, order)
+        category = effect.get("category")
+        stage = _stage(effect, scope, plan, chosen, context.stack_controller, order, remaining, category=category)
         if stage["player"] != context.actor:
             if "plan" in effect:
                 raise SemanticChoiceError("The pending type choice changed its chooser")
@@ -97,43 +142,35 @@ class KeepPermanentsByTypeHandler:
                 request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue("Start with the first available type choice.", prepend_effects=(stage,)),
             )
-        slot = plan["slots"][len(chosen)]
-        previous = [
-            {"affected": prior["affected"], "category": prior["category"], "permanent": ref}
-            for prior, ref in zip(plan["slots"], chosen)
-        ]
         return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=f"Choose one {slot['category']} controlled by {slot['affected']} to keep.",
-                choice=ObjectChoice(
-                    field_name="cards", legal_refs=tuple(slot["options"]), zones=("battlefield",),
-                    minimum=1, maximum=1, visibility="public",
-                    controller_relation="actor" if slot["affected"] == context.actor else "any",
-                ),
-                public_context=FrozenMap({
-                    "affected": slot["affected"], "category": slot["category"], "prior_public_choices": previous,
-                }),
-            ),
+            request=_choice_request(scope, completed, remaining, context.actor, category),
             continuation_effect=stage,
         )
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
-        if set(effect) != _STAGE_FIELDS:
+        if "plan" not in effect:
             raise SemanticChoiceError("The pending type choice is incomplete")
         controller = continuation.semantic_frame.controller
-        scope, plan, chosen, order = _choice_state(effect, controller, query)
-        if len(chosen) >= len(plan["slots"]):
+        scope, plan, chosen, order, _, remaining = _choice_state(effect, controller, query)
+        if not remaining:
             raise SemanticChoiceError("All printed type choices are already complete")
-        slot = plan["slots"][len(chosen)]
-        if effect["player"] != scope.chooser(controller, slot["affected"]):
+        if effect["player"] != scope.chooser(controller, remaining[0]["affected"]):
             raise SemanticChoiceError("This player cannot choose for the affected permanent")
+        slot = _object_slot(scope, remaining, effect.get("category"))
+        if slot is None:
+            category = response.get("choice")
+            if category not in _available_types(remaining):
+                raise SemanticChoiceError("Choose one of your remaining permanent types")
+            return SemanticChoiceCompletion(prepend_effects=(
+                _stage(effect, scope, plan, chosen, controller, order, remaining, category=category),
+            ))
         submitted = response.get("cards")
         if (not isinstance(submitted, (list, tuple)) or len(submitted) != 1
                 or type(submitted[0]) is not str or submitted[0] not in slot["options"]):
             raise SemanticChoiceError("Choose the exact one legal permanent for this type")
-        chosen = (*chosen, submitted[0])
-        followup = (_stage(effect, scope, plan, chosen, controller, order),) if len(chosen) < len(plan["slots"]) else _commit_effects(
-            plan, chosen, controller,
-        )
+        chosen = (*chosen, (slot["category"], submitted[0]) if scope.opponents_only else submitted[0])
+        _, remaining = keep_by_type_choice_progress(scope, plan, chosen)
+        followup = ((_stage(effect, scope, plan, chosen, controller, order, remaining),)
+                    if remaining else _commit_effects(scope, plan, chosen, controller))
         return SemanticChoiceCompletion(prepend_effects=followup)

@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Mapping
 from .errors import GameRuleError
 from .mana import ManaPlanError, auto_plan_payment, mana_modes_preserving_source
+from .mana_source_counter_payment_model import MANA_AUTO_PAYMENT_PREFERENCE_VERSION
 from .rules.mana_pool_payment import MANA_POOL_PAYMENT_FIELD, ManaPoolAllocation, decode_pool_payment
 from .util import normalize_mana_bundle, pay_mana_from_pool
 from .semantic_runtime.mana_spending import current_mana_spending_policy
@@ -103,7 +104,7 @@ def mana_step_replacement_event_id(required, seat, source, payment_id):
     from .mana_mode_effects import mana_result_event_belongs_to_payment, mana_sacrifice_payment_event_id
     from .replacement_decisions import _mana_damage_event_id
     from .rules.mana_life_result import mana_life_replacement_event
-    from .rules.mana_point_result import mana_point_replacement_event
+    from .rules.mana_point_result import mana_counter_replacement_event
 
     response = {"_mana_payment_id": payment_id}
     life = mana_life_replacement_event(required.batch, response, seat)
@@ -111,11 +112,11 @@ def mana_step_replacement_event_id(required, seat, source, payment_id):
         if life.payload.get("source") != source:
             raise GameRuleError("Mana life replacement changed its original source")
         return life.event_id
-    point = mana_point_replacement_event(required.batch, response, seat)
-    if point is not None:
-        if point.payload.get("source") != source:
-            raise GameRuleError("Mana point placement changed its original source")
-        return point.event_id
+    counter = mana_counter_replacement_event(required.batch, response, seat)
+    if counter is not None:
+        if counter.payload.get("source") != source:
+            raise GameRuleError("Mana counter placement changed its original source")
+        return counter.event_id
     events = required.batch.events
     if len(events) == 1 and events[0].kind == "zone.change":
         event = events[0]
@@ -254,6 +255,8 @@ def pay_for_cost(
             starting_pool=host._spendable_mana_pool(seat,spend_context),
             snow_required=snow_required,starting_snow_pool=host._snow_mana_pool(seat,spend_context),
             spending_policy=spending_policy,funding=_plan_funding(host,seat,sources,spend_context),
+            prefer_lower_life_cost=(getattr(host.state, "mana_auto_payment_preference_version", None)
+                                    == MANA_AUTO_PAYMENT_PREFERENCE_VERSION),
         )
         _activate_payment_sources(host, seat, plan.activations, response, spend_context, preserve_source_id)
         activations.extend(plan.activations)

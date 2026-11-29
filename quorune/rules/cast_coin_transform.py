@@ -66,9 +66,13 @@ def coin_node_capabilities(effects, target_schema, mechanics, cost_schema):
 
 def random_result_node_capabilities(effects, target_schema, mechanics, cost_schema):
     from .die_roll_draw import declared_die_draw_node_capabilities
+    from .die_roll_token_count import die_token_count_node_capabilities
 
-    coin = coin_node_capabilities(effects, target_schema, mechanics, cost_schema)
-    return declared_die_draw_node_capabilities(effects, target_schema, mechanics, cost_schema) if coin is None else coin
+    for resolver in (coin_node_capabilities, declared_die_draw_node_capabilities, die_token_count_node_capabilities):
+        result = resolver(effects, target_schema, mechanics, cost_schema)
+        if result is not None:
+            return result
+    return None
 
 
 def coin_runtime_dependencies(program):

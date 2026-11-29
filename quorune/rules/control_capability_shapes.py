@@ -17,7 +17,8 @@ from ..replacement.immutable import thaw_value
 from ..util import stable_json
 from ..object_predicate import ObjectQuerySpec
 from ..recipient_control_model import (
-    TWO_CONTROLLER_CREATURE_TRANSFER_FIELD, two_controller_creature_transfer_target,
+    DAMAGED_PLAYER_ARTIFACT_CONTROL_VERSION, TWO_CONTROLLER_CREATURE_TRANSFER_FIELD,
+    two_controller_creature_transfer_target, validate_damaged_player_artifact_control,
     validate_two_controller_creature_transfer,
 )
 from .permanent_predicate_capability_shapes import (
@@ -91,6 +92,21 @@ def two_controller_creature_transfer_runtime_dependencies(program):
     return result
 
 
+def damaged_player_artifact_control_runtime_dependencies(program):
+    from .effect_shape_walkers import nested_effects
+    from .event_player_targets import is_source_combat_damage_player_binding
+
+    if not any(DAMAGED_PLAYER_ARTIFACT_CONTROL_VERSION in effect
+               for effect in nested_effects((program.effects, program.handlers))):
+        return ()
+    required = fixed_control_node_capabilities(effects=program.effects, target_schema=program.target_schema,
+                                               mechanic_ids=program.coverage)
+    if (not required or program.active_zone != "battlefield" or program.handlers or program.cost_schema is not None
+            or program.trigger_limit is not None or not is_source_combat_damage_player_binding(program.event, program.event_condition)):
+        raise ValueError("Artifact control requires the source's complete combat-damage-to-player trigger")
+    return required
+
+
 def resolution_control_node_capabilities(*,effects,target_schema,mechanic_ids):
     """Keep strictly shaped control effects on the shared control owner."""
     exchange = permanent_control_exchange_node_capabilities(
@@ -119,6 +135,14 @@ def fixed_control_node_capabilities(
         ATTACHED_TEMPORARY_CONTROL_VERSION, attached_temporary_control_node_capabilities,
     )
 
+    if len(effects) == 1 and DAMAGED_PLAYER_ARTIFACT_CONTROL_VERSION in effects[0]:
+        if target_schema is not None:
+            return ()
+        try:
+            validate_damaged_player_artifact_control(effects[0])
+        except (TypeError, ValueError):
+            return ()
+        return (FIXED_CONTROL_CAPABILITY, "trigger.event.normalized_damage", "trigger.placement.apnap")
     if len(effects) == 1 and ATTACHED_TEMPORARY_CONTROL_VERSION in effects[0]:
         return attached_temporary_control_node_capabilities(effects=effects, target_schema=target_schema)
     if len(effects) == 1 and isinstance(effects[0], Mapping) and TWO_CONTROLLER_CREATURE_TRANSFER_FIELD in effects[0]:

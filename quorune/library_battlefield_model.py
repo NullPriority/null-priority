@@ -13,6 +13,8 @@ LIBRARY_BATTLEFIELD_CAPABILITY='library.select.battlefield_controller'
 LIBRARY_REVEALED_ENTRY_FOLLOWUP_CAPABILITY = "library.select.revealed_entry_followup"
 LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION = 4
 RANDOM_REVEALED_CREATURE_ENTRY_VERSION = 28
+LAND_COUNT_CREATURE_ENTRY_VERSION = 30
+LAND_COUNT_CREATURE_ENTRY_CAPABILITY = "library.select.creature_up_to_controlled_lands"
 PRIVATE_TOP_LAND_ENTRY_VERSION = 7
 PRIVATE_TOP_LAND_OPTIONAL_BOTTOM_VERSION = 8
 PRIVATE_TOP_LAND_OR_HAND_VERSION = 9
@@ -101,8 +103,30 @@ def validate_random_revealed_creature_entry(effect, *, player="$controller"):
     return value["look_count"]
 
 
+def land_count_creature_entry_effect(*, player="$controller"):
+    return {
+        **random_revealed_creature_entry_effect(6, player=player),
+        "schema_version": LAND_COUNT_CREATURE_ENTRY_VERSION,
+        "public_reveal": False, "selected_reveal": True,
+        "selection_policy": "up_to_matching", "minimum": 0,
+        "mana_value_limit": "controlled_land_count",
+    }
+
+
+def validate_land_count_creature_entry(effect, *, player="$controller"):
+    value = thaw_value(effect)
+    if (not isinstance(value, Mapping)
+            or any(type(value.get(key)) is not int for key in ("schema_version", "look_count", "minimum", "maximum"))
+            or value.get("public_reveal") is not False or value.get("selected_reveal") is not True
+            or value.get("entry_tapped") is not False or value != land_count_creature_entry_effect(player=player)):
+        raise ValueError("Land-count creature entry requires the complete private look and optional public selection")
+
+
 def validate_library_battlefield_effect(effect):
     version = effect.get("schema_version") if isinstance(effect, Mapping) else None
+    if version == LAND_COUNT_CREATURE_ENTRY_VERSION:
+        validate_land_count_creature_entry(effect, player=effect.get("player"))
+        return
     if (not isinstance(effect,Mapping) or type(effect.get('schema_version')) is not int
             or version not in (3, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION) or effect.get('selected_destination')!='battlefield'
             or type(effect.get('entry_tapped')) is not bool or 'mana_value_limit' not in effect
@@ -132,7 +156,9 @@ def _entry_query_is_owned(value):
             or bool(set(query.types_all)&kinds or query.types_any and set(query.types_any)<=kinds))
 
 
-def library_mana_value_permits(effect,row):
+def library_mana_value_permits(effect, row, *, land_count=None):
+    if effect.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION:
+        return ManaValueLimitSpec(land_count).permits(row.mana_value)
     limit=effect.get('mana_value_limit')
     return limit is None or ManaValueLimitSpec.from_dict(limit).permits(row.mana_value)
 
@@ -212,6 +238,9 @@ def library_battlefield_payload_dependencies(value):
     if value.get("schema_version") == RANDOM_REVEALED_CREATURE_ENTRY_VERSION:
         validate_random_revealed_creature_entry(value)
         return (LIBRARY_BATTLEFIELD_CAPABILITY, "library.select.fixed_controller")
+    if value.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION:
+        validate_land_count_creature_entry(value)
+        return (LIBRARY_BATTLEFIELD_CAPABILITY, "library.select.fixed_controller", LAND_COUNT_CREATURE_ENTRY_CAPABILITY)
     if value.get('schema_version') not in (3, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION):
         return ()
     validate_library_battlefield_effect(value)

@@ -21,8 +21,52 @@ def _bind_opponent_draw_result(host, item, raw_effect):
     return begin_opponent_draw(item) if raw_effect == opening else opponent_draw_reward(item)
 
 
+def _prepare_source_bound_set(host, item, raw_effect):
+    from ..rules.qualified_destruction import (
+        bind_combat_damaged_controller_destruction, is_combat_damaged_controller_destruction_set,
+    )
+
+    if is_combat_damaged_controller_destruction_set(raw_effect.get("set")):
+        try:
+            return True, bind_combat_damaged_controller_destruction(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    if regeneration.is_controlled_creature_regeneration(raw_effect):
+        return True, regeneration.bind_controlled_creature_regeneration(host, item, raw_effect)
+    return False, None
+
+
+
+def _prepare_cast_and_discard_instruction(host, item, raw_effect):
+    from ..rules.cast_hand_refill import FIELD as CAST_HAND_REFILL, bind_refill
+    from ..rules.matching_discard_counter import FIELD as MATCHING_DISCARD_COUNTER, bind_counter
+
+    try:
+        if CAST_HAND_REFILL in raw_effect:
+            return True, bind_refill(host, item, raw_effect)
+        if MATCHING_DISCARD_COUNTER in raw_effect:
+            return True, bind_counter(host, item, raw_effect)
+    except (ValueError, TypeError) as exc:
+        raise SemanticNodeError(str(exc)) from exc
+    return None
+
+
 def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer):
     """Resolve typed source-bound instructions before generic resolution binding."""
+    cast_or_discard = _prepare_cast_and_discard_instruction(host, item, raw_effect)
+    if cast_or_discard is not None:
+        return cast_or_discard
+    from ..rules.conditional_artifact_results import uses_artifact_target_branch
+
+    if uses_artifact_target_branch(raw_effect):
+        from ..selection.target_query import target_identity_matches_snapshot
+
+        target = host._semantic_value(raw_effect["condition_target"], item)
+        snapshot = item.context.get("target_snapshots", {}).get(target, {})
+        if (not isinstance(target, str) or snapshot.get("object_id") is None
+                or snapshot.get("zone_change_counter") is None
+                or not target_identity_matches_snapshot(host, target, snapshot)):
+            return True, None
     from ..rules.die_damage_table import (
         SPARED_OUTCOME_FIELD, TABLE_FIELD, bind_die_damage_spared_outcome, bind_die_damage_table,
     )
@@ -41,6 +85,13 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
 
         try:
             return True, bind_attached_copy_payment(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.upkeep_game_win import SHARED_ARTIFACT_NAME_WIN_FIELD, bind_shared_artifact_name_win
+
+    if SHARED_ARTIFACT_NAME_WIN_FIELD in raw_effect:
+        try:
+            return True, bind_shared_artifact_name_win(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
     from ..rules.upkeep_power_counter_balance import bind_upkeep_power_counter_balance, has_upkeep_power_counter_effect
@@ -143,6 +194,13 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
             return True, bind_die_draw(host, item, raw_effect, instruction_pointer=instruction_pointer)
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.die_roll_token_count import bind_die_token_count, uses_die_token_count
+
+    if uses_die_token_count(raw_effect.get("quantity")):
+        try:
+            return True, bind_die_token_count(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     from ..rules.black_devotion_library_search import BOUND_FIELD, bind_black_devotion_search
 
     if BOUND_FIELD in raw_effect:
@@ -169,6 +227,4 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
             return True, bind_power_adjusted_retarget_roll(host, item, raw_effect, instruction_pointer=instruction_pointer)
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc
-    if regeneration.is_controlled_creature_regeneration(raw_effect):
-        return True, regeneration.bind_controlled_creature_regeneration(host, item, raw_effect)
-    return False, None
+    return _prepare_source_bound_set(host, item, raw_effect)

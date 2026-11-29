@@ -43,7 +43,8 @@ class TargetPairPrivateLibrarySearchTests(InheritedNativeFixture, unittest.TestC
         effects = folder / "target-pair-search-restrictions.json"
         effects.write_text(json.dumps(rules), encoding="utf-8")
         database = folder / "target-pair-search.sqlite3"
-        build_fixture_database([support, effects, fixtures / "target-pair-private-search-cards.json"], database)
+        build_fixture_database([support, effects, fixtures / "target-pair-private-search-cards.json",
+                                fixtures / "entry-x-result-cards.json"], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Private library search targets", [
@@ -166,6 +167,43 @@ class TargetPairPrivateLibrarySearchTests(InheritedNativeFixture, unittest.TestC
             self.chooses(game, seat, [own])
         self.check_top(game, {seat: found[seat] for seat in "BD"})
         self.replay(game, load=True)
+
+    def test_committed_round_publishes_each_search_including_empty(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                game, source, found = self.scene(70123141, markers="A")
+                if legacy:
+                    game.state.committed_library_search_version = None
+                watcher = self.add(game.engine, "Wan Shi Tong, Librarian", seat="D")
+                self.assert_closed(game, watcher)
+                for oid in tuple(game.state.players["B"].zones["library"]):
+                    game.engine.move_card(oid, "outside", log=False, semantic_events=False)
+                self.prepare_cast(game)
+                self.cast_for(game, "A", source, ["B", "A"])
+                self.resolve(game)
+                self.assertNotIn(found["A"].ref, json.dumps(game.packet("pilot:D", full=True)))
+                self.chooses(game, "A", [found["A"].ref])
+                self.assertFalse(game.state.pending_trigger_batches)
+                self.assertEqual([], self.looks(game, actor="B"))
+                game = self.replay(game, load=True)
+                self.chooses(game, "B", [])
+                if not legacy:
+                    decision = game.state.pending_decision
+                    self.assertEqual(("trigger.order", ["D"]), (decision.kind, decision.actors))
+                    batch, = game.state.pending_trigger_batches
+                    group, = batch.groups
+                    self.assertEqual(["A", "B"], [item.event_facts["player"] for item in group.items])
+                    refs = [item.ref for item in group.items]
+                    self.assertEqual(2, len(set(refs)))
+                    game = self.replay(game, load=True)
+                    result = game.act("pilot:D", {"action_id": "order", "triggers": refs})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertEqual(refs, [item.ref for item in game.state.stack if item.context.get("event") == "library.searched"])
+                    for _ in refs:
+                        self.resolve_top(game)
+                self.assertEqual(0 if legacy else 2, game.state.cards[watcher.object_id].counters.get("+1/+1", 0))
+                self.check_top(game, found)
+                self.replay(game, load=True)
 
     def test_conceded_targets_never_search_or_shuffle_while_a_surviving_target_does(self):
         for departures in ("C", "BC"):

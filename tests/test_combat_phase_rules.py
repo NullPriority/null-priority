@@ -581,5 +581,142 @@ class PrintedCombatRemovalTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(bind_semantic_program_runtime(malformed, capability_registry=self.registry, profile=profile)['strict'])
 
 
+class DefendedAttackDrawTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "defended-attack-draw.sqlite3"
+        fixtures = ("bound-effect-program-cards", "combat-removal-cards", "qualified-spell-ordinal-cards",
+                    "combat-surveil-land-return-cards", "counter-qualified-zone-cards", "ability-source-counter-cards")
+        build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Defended attack draw", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def scene(self, seed, *, count=2):
+        game = self.session(seed)
+        mangara = self.add(game.engine, "Mangara, the Diplomat", seat="B")
+        walker = self.add(game.engine, "Jace Beleren", seat="B")
+        walker.counters["loyalty"] = 3
+        attackers = [self.add(game.engine, "Grizzly Bears", ref=f"defended-attacker-{index}") for index in range(count)]
+        for card in attackers:
+            card.acquired_control_turn_count = -1
+        for card in (mangara, walker, *attackers):
+            self.assert_closed(game, card)
+        return game, mangara, walker, attackers
+
+    @staticmethod
+    def watch(game, mangara):
+        from quorune.rules.attack_recipient_continuity import ATTACK_RECIPIENT_DEPARTURES
+
+        item, = (item for item in game.state.stack if item.source_object_id == mangara.object_id)
+        return item.context[ATTACK_RECIPIENT_DEPARTURES]["departures"]
+
+    def test_grouped_mixed_recipients_draw_once_and_keep_the_card_private(self):
+        game, mangara, walker, attackers = self.scene(508603401, count=4)
+        drawn = self.add(game.engine, "Unsummon", seat="B", zone="library", ref="defended-private-draw")
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, list(zip(attackers, ("B", walker.ref, walker.ref, "C"), strict=True)))
+        self.assertEqual(1, self.trigger_count(game, mangara))
+        self.assertEqual({}, self.watch(game, mangara))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[drawn.object_id].zone)
+        self.assertIn(drawn.ref, json.dumps(game.packet("pilot:B", full=True)))
+        for principal in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(drawn.ref, json.dumps(game.packet(principal, full=True)))
+        self.replay(game, load=True)
+
+    def test_simultaneous_departure_keeps_exact_defenders_after_mangara_leaves(self):
+        game, mangara, walker, attackers = self.scene(508603402)
+        wrath = self.add(game.engine, "Day of Judgment", seat="B", zone="hand")
+        self.add(game.engine, "Vedalken Orrery", seat="B")
+        for index in range(4):
+            self.add(game.engine, "Generic Bound Plains", seat="B", ref=f"defended-wrath-payment-{index}")
+        self.assert_closed(game, wrath)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, list(zip(attackers, ("B", walker.ref), strict=True)))
+        identities = [attacker.logical_object_id for attacker in attackers]
+        self.cast_for(game, "B", wrath)
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[mangara.object_id].zone)
+        self.assertEqual({"player", "planeswalker"},
+                         {entry["kind"] for entry in self.watch(game, mangara).values()})
+        self.assertEqual(set(identities), set(self.watch(game, mangara)))
+        self.assertEqual(walker.logical_object_id, self.watch(game, mangara)[identities[1]]["logical_object_id"])
+        game = self.replay(game, load=True)
+        before = len(game.state.players["B"].zones["hand"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before + 1, len(game.state.players["B"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_prior_combat_removal_does_not_restore_a_defender_on_later_departure(self):
+        for bounce_after_removal in (False, True):
+            with self.subTest(bounce_after_removal=bounce_after_removal):
+                game, mangara, walker, (first, other) = self.scene(508603403 + bounce_after_removal)
+                labyrinth = self.add(game.engine, "Labyrinth of Skophos", seat="B")
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                for index in range(5):
+                    self.add(game.engine, "Island", seat="B", ref=f"defended-labyrinth-payment-{index}")
+                self.assert_closed(game, labyrinth)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(first, "B"), (other, walker.ref)])
+                self.assertEqual(1, self.trigger_count(game, mangara))
+                self.priority(game, "B")
+                offered = next(action for action in game.packet("pilot:B", full=True)["decision"]["legal_actions"]
+                               if action["id"].startswith(f"activate:{labyrinth.ref}:") and action.get("target_schema"))
+                result = game.act("pilot:B", {"action_id": offered["id"], "targets": [first.ref], "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                self.resolve_top(game)
+                self.assertNotIn(first.object_id, game.state.combat.attackers)
+                self.assertEqual({}, self.watch(game, mangara))
+                original = first.logical_object_id
+                if bounce_after_removal:
+                    self.cast_for(game, "B", bounce, [first.ref])
+                    self.resolve_top(game)
+                    self.assertEqual({original: None}, self.watch(game, mangara))
+                game = self.replay(game, load=True)
+                before = len(game.state.players["B"].zones["hand"])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(before, len(game.state.players["B"].zones["hand"]))
+                self.replay(game, load=True)
+
+    def test_protected_battle_and_other_seat_are_outside_the_declared_group(self):
+        game, mangara, _walker, attackers = self.scene(508603405, count=3)
+        battle = self.add(game.engine, "Invasion of Zendikar")
+        battle.battle_protector = "B"
+        battle.counters["defense"] = 3
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, list(zip(attackers, ("B", battle.ref, "C"), strict=True)))
+        self.assertEqual(0, self.trigger_count(game, mangara))
+        self.replay(game, load=True)
+
+    def test_original_grammar_and_authority_withdrawal_fail_closed(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.defended_attack_draw import DEFENDED_ATTACK_DRAW_CAPABILITY
+
+        game, mangara, _walker, _attackers = self.scene(508603406)
+        card = self.db.lookup("Mangara, the Diplomat", fuzzy=False)
+        profile = "commander_review"
+        self.assertEqual("exact", compile_oracle_card(
+            card, capability_registry=self.registry, capability_profile=profile).status)
+        with patch("quorune.compiler.public_trigger_conditions._defended_attack_draw_binding", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(
+                card, capability_registry=self.registry, capability_profile=profile).status)
+        program, = (program for program in game.engine.semantics.programs_for_oracle(mangara.oracle_id)
+                    if DEFENDED_ATTACK_DRAW_CAPABILITY in program.capability_dependencies)
+        retained = tuple(cap for cap in program.capability_dependencies if cap != DEFENDED_ATTACK_DRAW_CAPABILITY)
+        withdrawn = replace(program, capability_dependencies=retained,
+                            capability_closure=self.registry.closure(retained, profile=profile).to_dict())
+        result = bind_semantic_program_runtime(withdrawn, capability_registry=self.registry, profile=profile)
+        self.assertIn("capability:undeclared_runtime_dependency:" + DEFENDED_ATTACK_DRAW_CAPABILITY, result["blockers"])
+
+
 if __name__ == "__main__":
     unittest.main()

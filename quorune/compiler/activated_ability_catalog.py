@@ -287,7 +287,9 @@ def _ability_id(program: SemanticProgram) -> str | None:
         return None
     if program.provenance.get("template_id") == "loot-graveyard-owner-transform-v1":
         return value.removesuffix(":loot-transform")
-    if _is_printed_source_characteristic_activation(program):
+    from .source_transform_program_closure import is_closed_source_transform_program
+
+    if _is_printed_source_characteristic_activation(program) or is_closed_source_transform_program(program):
         face = program.provenance.get("face_id")
         if type(face) is str and face:
             slot = value.removesuffix(f":face:{face}")

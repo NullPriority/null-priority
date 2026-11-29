@@ -52,9 +52,12 @@ class DungeonProgressTests(unittest.TestCase):
         bundled = replace(forged, event="creature.attacks", event_condition=fixed_event_subscription_condition((
             FixedEventSubscription("creature.attacks"), FixedEventSubscription(spec.event, spec.condition),
         )))
-        self.assertTrue(any("requires a single event subscription" in value for value in
-                            bind_semantic_program_runtime(bundled, capability_registry=registry,
-                                                          profile="commander_review")["blockers"]))
+        bound = bind_semantic_program_runtime(bundled, capability_registry=registry, profile="commander_review")
+        self.assertFalse(bound["strict"])
+        self.assertIn(
+            "runtime_qualified_attack_batch:invalid:Direct player attack requires one closed event subscription",
+            bound["blockers"],
+        )
         with patch("quorune.compiler.fixed_public_action_event_bindings.re.fullmatch", return_value=None):
             with self.assertRaises(AssertionError):
                 self.assertIsNotNone(direct_player_attack_binding_spec(text))

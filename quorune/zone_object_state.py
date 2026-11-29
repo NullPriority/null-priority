@@ -36,6 +36,9 @@ from .nonmana_morph_model import FixedNonmanaMorphSpec
 from .rules.graveyard_copy_cast_model import GRAVEYARD_COPY_PARENT_FIELD
 
 
+NAMED_COPY_CAST_PARENT_FIELD = "cast_named_outside_copy_parent_v1"
+
+
 class ZoneObjectStateError(ValueError):
     """A zone-object reset request is malformed."""
 
@@ -54,6 +57,23 @@ def mark_resolving_graveyard_copy(card: CardInstance, parent_ref: str, *, zone: 
             or type(parent_ref) is not str or not parent_ref):
         raise ZoneObjectStateError("A resolving copy requires its expected zone and parent")
     card.annotations[GRAVEYARD_COPY_PARENT_FIELD] = parent_ref
+
+
+def mark_resolving_linked_exile_copy(card: CardInstance, receipt) -> None:
+    from .rules.linked_exile_copy_cast import LINKED_EXILE_COPY_AUTHORITY, LinkedCopyReceipt
+
+    if (not isinstance(receipt, LinkedCopyReceipt) or not card.is_card_copy
+            or card.owner != receipt.resolution.actor or not receipt.copy.matches_exiled_card(card)
+            or LINKED_EXILE_COPY_AUTHORITY in card.annotations):
+        raise GameRuleError("Linked cast authority requires the newly created copy incarnation")
+    card.annotations[LINKED_EXILE_COPY_AUTHORITY] = receipt.to_dict()
+
+
+def mark_cast_named_outside_copy(card: CardInstance, parent_ref: str) -> None:
+    if (not card.is_card_copy or card.zone != "stack"
+            or type(parent_ref) is not str or not parent_ref):
+        raise ZoneObjectStateError("A cast named copy requires its actual stack incarnation and parent")
+    card.annotations[NAMED_COPY_CAST_PARENT_FIELD] = parent_ref
 
 
 def mark_resolving_paid_entry_copy(card: CardInstance, context) -> None:
@@ -497,6 +517,7 @@ def reset_card_after_zone_change(
     card.suspected_at = None
     card.monstrous_value = None
     card.renowned = False
+    card.harnessed = False
     card.class_level = None
     card.unearthed = False
     if not stack_to_battlefield:
@@ -514,7 +535,9 @@ def reset_card_after_zone_change(
     if not stack_to_battlefield:
         card.battle_protector = None
 
-    if stack_to_battlefield and card.is_card_copy and GRAVEYARD_COPY_PARENT_FIELD in card.annotations:
+    if stack_to_battlefield and card.is_card_copy and (
+        GRAVEYARD_COPY_PARENT_FIELD in card.annotations or NAMED_COPY_CAST_PARENT_FIELD in card.annotations
+    ):
         # CR 608.3f changes this same copy into a token without a creation event.
         card.object_kind = "token"
         card.is_token = True

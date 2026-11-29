@@ -248,3 +248,192 @@ class CombatPointCounterTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.rules.combat_point_counters.point_game_loss_bound_results", return_value=()):
             with self.assertRaises(AssertionError):
                 self.proof_combat_crossing()
+
+
+class NestManaAndSacrificedCounterTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "nest-mana-and-sacrificed-counters.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/nest-mana-sacrificed-counter-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Nest and sacrificed counters", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def doll(self, game, *, ref="original-doll", ready=True):
+        doll = self.add(game.engine, "Twitching Doll", ref=ref)
+        if ready:
+            doll.acquired_control_turn_count = -1
+        self.assert_closed(game, doll)
+        return doll
+
+    def start(self, game, *, mana=None):
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana=mana)
+        self.checkpoint(game)
+
+    def doll_actions(self, game, doll):
+        decision = game.packet("pilot:A", full=True)["decision"]
+        return [row for row in decision["ctx"]["legal"]["actions"]
+                if row["id"].startswith("activate:" + doll.ref + ":")]
+
+    def doll_action(self, game, doll, *, mana):
+        action, = (row for row in self.doll_actions(game, doll) if bool(row.get("mana_ability")) is mana)
+        return action["id"]
+
+    def submit_doll(self, game, action, **fields):
+        result = game.act("pilot:A", {"action_id": action, **fields})
+        self.assertTrue(result.ok, result.summary)
+
+    def assert_spiders(self, game, count):
+        spiders = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertEqual(count, len(spiders))
+        for card in spiders:
+            data = game.engine._effective_card_data(card)
+            self.assertEqual(("A", "Creature — Spider", ["G"], "2", "2"),
+                             (card.controller, data["type_line"], list(data["colors"]), str(data["power"]), str(data["toughness"])))
+            self.assertEqual({"reach"}, set(game.engine._combat_keywords(card)))
+
+    def test_doll_both_mana_paths_keep_tap_mana_and_nest_replacements_atomic_and_replay(self):
+        for automatic in (False, True):
+            with self.subTest(automatic=automatic):
+                game = self.session(112608601 + automatic)
+                doll = self.doll(game)
+                spell = self.add(game.engine, "Llanowar Elves", zone="hand")
+                for index in range(2):
+                    season = self.add(game.engine, "Doubling Season", ref=f"nest-mana-doubler-{index}")
+                    self.assert_closed(game, season)
+                self.start(game)
+                if automatic:
+                    self.cast_for(game, "A", spell)
+                else:
+                    self.submit_doll(game, self.doll_action(game, doll, mana=True), mana_output={"U": 1})
+                self.assertEqual("replacement.order", game.state.pending_decision.kind)
+                self.assertFalse(game.state.cards[doll.object_id].tapped)
+                self.assertFalse(game.state.cards[doll.object_id].counters)
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                self.assertEqual("hand", game.state.cards[spell.object_id].zone)
+                self.assertFalse(game.state.stack)
+                game = self.replay(game, load=True)
+                choice = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"][0]["id"]
+                before = authoritative_state_hash(game.state)
+                bad = game.act("pilot:B", {"action_id": "choose", "replacement": choice})
+                self.assertFalse(bad.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.submit_doll(game, "choose", replacement=choice)
+                self.assertTrue(game.state.cards[doll.object_id].tapped)
+                self.assertEqual({"nest": 4}, game.state.cards[doll.object_id].counters)
+                self.assertEqual(0 if automatic else 1, game.state.players["A"].mana_pool["U"])
+                if automatic:
+                    self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                    item, = game.state.stack
+                    self.assertEqual(spell.object_id, item.card_object_id)
+                    self.resolve_top(game)
+                    self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
+                else:
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual("hand", game.state.cards[spell.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_doll_sacrifices_and_counts_all_counters_on_the_original_incarnation_after_return(self):
+        game = self.session(112608603)
+        doll = self.doll(game)
+        doll.counters.update({"nest": 2, "charge": 3, "shield": 1})
+        original = doll.logical_object_id
+        provision = self.add(game.engine, "Feign Death", zone="hand")
+        self.assert_closed(game, provision)
+        self.start(game, mana={"B": 1})
+        self.cast(game, "A", provision, [doll.ref])
+        self.resolve_top(game)
+        self.submit_doll(game, self.doll_action(game, doll, mana=False), pay="auto")
+        self.assertEqual("graveyard", game.state.cards[doll.object_id].zone)
+        self.assertFalse(game.state.cards[doll.object_id].counters)
+        stack = next(item for item in game.state.stack if item.kind == "activated_ability")
+        self.assertEqual(original, stack.context["source_logical_object_id"])
+        self.resolve_top(game)
+        returned = game.state.cards[doll.object_id]
+        self.assertEqual(("battlefield", {"+1/+1": 1}), (returned.zone, returned.counters))
+        self.assertNotEqual(original, returned.logical_object_id)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assert_spiders(game, 6)
+        self.replay(game, load=True)
+
+    def test_doll_counter_prevention_keeps_mana_and_zero_sacrifice_creates_no_spiders(self):
+        game = self.session(112608604)
+        doll = self.doll(game)
+        untap = self.add(game.engine, "Twiddle", zone="hand")
+        prohibition = self.add(game.engine, "Solemnity", seat="B")
+        self.assert_closed(game, prohibition)
+        self.start(game)
+        self.submit_doll(game, self.doll_action(game, doll, mana=True), mana_output={"U": 1})
+        self.assertEqual(1, game.state.players["A"].mana_pool["U"])
+        self.assertFalse(game.state.cards[doll.object_id].counters)
+        self.cast(game, "A", untap, [doll.ref])
+        pending = self.resolve(game)
+        self.assertEqual("semantic.choice", pending.kind)
+        self.submit_doll(game, "choose", choice="untap")
+        self.assertFalse(game.state.cards[doll.object_id].tapped)
+        self.submit_doll(game, self.doll_action(game, doll, mana=False), pay="auto")
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assert_spiders(game, 0)
+        self.assertEqual("graveyard", game.state.cards[doll.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_doll_tap_sacrifice_requires_a_ready_source_and_an_empty_main_stack(self):
+        game = self.session(112608605)
+        doll = self.doll(game)
+        sick = self.doll(game, ref="sick-doll", ready=False)
+        sick.acquired_control_turn_count = game.state.players["A"].turns_begun
+        already_tapped = self.doll(game, ref="tapped-doll")
+        already_tapped.tapped = True
+        instant = self.add(game.engine, "Feign Death", zone="hand")
+        self.start(game, mana={"B": 1})
+        self.assertFalse(self.doll_actions(game, already_tapped))
+        self.assertFalse(self.doll_actions(game, sick))
+        available = self.doll_action(game, doll, mana=False)
+        self.cast(game, "A", instant, [doll.ref])
+        self.priority(game, "A")
+        self.assertFalse(any(row["id"] == available for row in self.doll_actions(game, doll)))
+        self.assertTrue(self.doll_action(game, doll, mana=True))
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:A", {"action_id": available, "pay": "auto"})
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.replay(game, load=True)
+
+        off_turn = self.session(112608607)
+        off_turn_doll = self.doll(off_turn)
+        off_turn.state.config.semantic_policy = "trusted_only"
+        self.prepare(off_turn, active="B")
+        self.priority(off_turn, "A")
+        self.assertEqual([True], [bool(row.get("mana_ability")) for row in self.doll_actions(off_turn, off_turn_doll)])
+
+    def test_doll_rejects_changed_result_producers_and_sacrifice_timing(self):
+        from quorune.fixed_mana_results import FIXED_MANA_NEST_COUNTER_CAPABILITY
+        from quorune.scalar_effect_amount_model import SACRIFICED_SOURCE_COUNTER_TOTAL_CAPABILITY
+
+        game = self.session(112608606)
+        doll = self.doll(game)
+        card = self.db.lookup(doll.printed_name)
+        programs = game.engine.semantics.programs_for_oracle(doll.oracle_id)
+        for capability in (FIXED_MANA_NEST_COUNTER_CAPABILITY, SACRIFICED_SOURCE_COUNTER_TOTAL_CAPABILITY):
+            program, = (row for row in programs if capability in row.capability_dependencies)
+            deps = [cap for cap in program.capability_dependencies if cap != capability]
+            mutated = replace(program, capability_dependencies=deps,
+                              capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict())
+            self.assertFalse(bind_semantic_program_runtime(mutated, capability_registry=self.registry, profile=PROFILE)["strict"])
+        for old, new, capability in (
+            ("a nest counter", "a charge counter", FIXED_MANA_NEST_COUNTER_CAPABILITY),
+            ("any color", "any type", FIXED_MANA_NEST_COUNTER_CAPABILITY),
+            ("each counter", "each nest counter", SACRIFICED_SOURCE_COUNTER_TOTAL_CAPABILITY),
+            ("Activate only as a sorcery.", "", SACRIFICED_SOURCE_COUNTER_TOTAL_CAPABILITY),
+        ):
+            with self.subTest(new=new):
+                changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile=PROFILE)
+                self.assertFalse(any(capability in node.capability_dependencies for face in ir.faces for node in face.nodes))

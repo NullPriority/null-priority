@@ -184,16 +184,138 @@ CREATE TABLE IF NOT EXISTS idempotency_records (
 """
 
 
+_TABLE_SETTINGS_MIGRATION = """
+CREATE TABLE IF NOT EXISTS guest_table_settings (
+    guest_id TEXT PRIMARY KEY REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+    preferences_json TEXT,
+    colors_json TEXT,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+)
+"""
+
+
+_DISCORD_IDENTITY_MIGRATION = (
+    """
+    CREATE TABLE IF NOT EXISTS guest_discord_identities (
+        provider_id TEXT PRIMARY KEY,
+        guest_id TEXT UNIQUE NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS guest_extra_sessions (
+        token_hash TEXT PRIMARY KEY,
+        guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+        expires_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS discord_oauth_attempts (
+        state_hash TEXT PRIMARY KEY,
+        verifier TEXT NOT NULL,
+        tab_id TEXT NOT NULL,
+        link_guest_id TEXT REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+        expires_at TEXT NOT NULL
+    )
+    """,
+)
+
+
+_REPLAY_CLIP_MIGRATION = (
+    """
+    CREATE TABLE IF NOT EXISTS replay_clip_drafts (
+        clip_id TEXT PRIMARY KEY,
+        game_id TEXT NOT NULL REFERENCES games(game_id) ON DELETE CASCADE,
+        author_guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+        audience TEXT NOT NULL,
+        requester_json TEXT NOT NULL,
+        share_json TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS replay_clip_consents (
+        clip_id TEXT NOT NULL REFERENCES replay_clip_drafts(clip_id) ON DELETE CASCADE,
+        guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+        allowed INTEGER NOT NULL CHECK(allowed IN (0, 1)),
+        PRIMARY KEY(clip_id, guest_id)
+    )
+    """,
+)
+
+
+_DECK_LIBRARY_MIGRATION = "ALTER TABLE decks ADD COLUMN library_removed_at TEXT"
+_DECK_SHARE_MIGRATION = """
+CREATE TABLE IF NOT EXISTS deck_share_links (
+    deck_id TEXT PRIMARY KEY REFERENCES decks(deck_id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE
+)
+"""
+_DISCORD_LINK_PROOF_MIGRATION = (
+    "ALTER TABLE discord_oauth_attempts ADD COLUMN link_credential_hash TEXT",
+    # Old link attempts cannot establish which browser credential authorized them.
+    "DELETE FROM discord_oauth_attempts WHERE link_guest_id IS NOT NULL",
+)
+_CODEX_ROOM_SEATS_MIGRATION = """
+CREATE TABLE room_codex_seats (
+    room_id TEXT NOT NULL,
+    seat TEXT NOT NULL CHECK (seat IN ('B', 'C', 'D')),
+    model TEXT NOT NULL,
+    reasoning_effort TEXT NOT NULL,
+    ultrafast INTEGER NOT NULL CHECK (ultrafast IN (0, 1)),
+    call_limit INTEGER NOT NULL CHECK (call_limit BETWEEN 1 AND 1000),
+    instructions TEXT NOT NULL,
+    calls_used INTEGER NOT NULL DEFAULT 0 CHECK (calls_used BETWEEN 0 AND call_limit),
+    thread_id TEXT UNIQUE,
+    PRIMARY KEY (room_id, seat),
+    FOREIGN KEY (room_id, seat) REFERENCES room_seats(room_id, seat) ON DELETE CASCADE
+)
+"""
+
+_PROFILE_OUTCOMES_MIGRATION = (
+    """
+    CREATE TABLE IF NOT EXISTS profile_game_outcomes (
+        game_id TEXT PRIMARY KEY REFERENCES games(game_id) ON DELETE CASCADE,
+        state_revision INTEGER NOT NULL,
+        outcome TEXT CHECK(outcome IN ('A', 'B', 'C', 'D', 'draw')),
+        checked_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS profile_room_seats_by_guest ON room_seats(guest_id, room_id)",
+)
+
+
 def initialize_sqlite(path: str | Path) -> None:
     database = Path(path)
     database.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(database)
     try:
         connection.executescript(SQLITE_SCHEMA)
-        connection.execute(
-            "INSERT OR IGNORE INTO server_schema_migrations(version) VALUES (1)"
-        )
-        connection.commit()
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "INSERT OR IGNORE INTO server_schema_migrations(version) VALUES (1)"
+            )
+            for version, statements in (
+                (2, (_TABLE_SETTINGS_MIGRATION,)),
+                (3, _DISCORD_IDENTITY_MIGRATION),
+                (4, _REPLAY_CLIP_MIGRATION),
+                (5, (_DECK_LIBRARY_MIGRATION,)),
+                (6, (_DECK_SHARE_MIGRATION,)),
+                (7, _DISCORD_LINK_PROOF_MIGRATION),
+                (8, _PROFILE_OUTCOMES_MIGRATION),
+                (9, (_CODEX_ROOM_SEATS_MIGRATION,)),
+                (10, (
+                    "ALTER TABLE room_codex_seats ADD COLUMN ultrafast_available INTEGER NOT NULL DEFAULT 0",
+                    "UPDATE room_codex_seats SET ultrafast_available = ultrafast",
+                )),
+            ):
+                if connection.execute(
+                    "SELECT 1 FROM server_schema_migrations WHERE version = ?", (version,)
+                ).fetchone() is not None:
+                    continue
+                for statement in statements:
+                    connection.execute(statement)
+                connection.execute("INSERT INTO server_schema_migrations(version) VALUES (?)", (version,))
     finally:
         connection.close()
 

@@ -2362,3 +2362,178 @@ class IndefiniteAnimationNativeTests(InheritedNativeFixture, unittest.TestCase):
         with patch.object(owner, "_characteristic_effect_timing", side_effect=temporary):
             with self.assertRaisesRegex(AssertionError, "Animation must belong to the battlefield incarnation"):
                 self.test_indefinite_animation_rechecks_enchantment_survives_cleanup_and_ends_on_reentry()
+
+
+class ControlledArtifactSetAnimationTests(InheritedNativeFixture, unittest.TestCase):
+    name = "Cyberdrive Awakener"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        support = {
+            FIXTURE.name: {cls.name},
+            "bound-effect-program-cards.json": {"Generic Bound Commander", "Generic Bound Plains", "Grizzly Bears", "Unsummon"},
+            "distinct-sacrifice-cards.json": {"Darksteel Citadel"},
+            "temporary-controlled-artifact-copy-cards.json": {"Bonesplitter"},
+            "seize-the-spotlight-cards.json": {"Sol Ring", "Vedalken Orrery"},
+            "public-self-replacement-cards.json": {"Memnite"},
+            "linked-fading-exile-cards.json": {"Flicker of Fate"},
+            "grave-betrayal-native-cards.json": {"Karn's Touch"},
+        }
+        pieces = []
+        for filename, names in support.items():
+            data = json.loads((fixtures / filename).read_bytes())
+            data["cards"] = [row for row in data["cards"] if row["name"] in names]
+            assert {row["name"] for row in data["cards"]} == names
+            data["rulings"] = []
+            piece = folder / filename
+            piece.write_text(json.dumps(data), encoding="utf-8")
+            pieces.append(piece)
+        database = folder / "controlled-artifact-set-animation.sqlite3"
+        build_fixture_database(pieces, database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Artifact set animation", [DeckEntry(commander, 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], [commander])
+
+    def types(self, game, card):
+        return game.engine._effective_type_parts(game.state.cards[card.object_id])[:2]
+
+    def stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, key) for key in ("power", "toughness"))
+
+    def flying(self, game, card):
+        return "flying" in game.engine._combat_keywords(game.state.cards[card.object_id])
+
+    def cast_awakener(self, game, source):
+        self.cast_for(game, "A", source)
+        self.resolve_top(game)
+        trigger, = game.state.stack
+        self.assertEqual(("triggered_ability", "A", source.object_id, []),
+                         (trigger.kind, trigger.controller, trigger.source_object_id, trigger.targets))
+        return trigger
+
+    def test_actual_cyberdrive_samples_current_artifacts_and_replays_retention_and_expiry(self):
+        game = self.session(61120401)
+        engine = game.engine
+        for object_id in list(game.state.players["A"].zones["hand"])[4:]:
+            engine.move_card(object_id, "library", position="bottom", log=False)
+        source = self.add(engine, self.name, zone="hand")
+        land = self.add(engine, "Darksteel Citadel", ref="retained-artifact-land")
+        land.counters["+1/+1"] = 1
+        foreign = self.add(engine, "Darksteel Citadel", seat="B", ref="excluded-artifact-land")
+        creature = self.add(engine, "Memnite")
+        nonartifact = self.add(engine, "Grizzly Bears")
+        ring = self.add(engine, "Sol Ring")
+        flash = self.add(engine, "Vedalken Orrery")
+        early = self.add(engine, "Bonesplitter", zone="hand", ref="early-equipment")
+        late = self.add(engine, "Bonesplitter", zone="hand", ref="late-equipment")
+        animate = self.add(engine, "Karn's Touch", seat="B", zone="hand")
+        flicker = self.add(engine, "Flicker of Fate", seat="B", zone="hand")
+        bounce = self.add(engine, "Unsummon", seat="B", zone="hand")
+        for card in (source, flash, early, animate, flicker, bounce):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool.update({"U": 4, "W": 1, "C": 1})
+        self.prepare(game, mana={"C": 12, "U": 1})
+        self.checkpoint(game)
+        trigger = self.cast_awakener(game, source)
+        self.assertTrue(self.flying(game, source))
+        self.assertTrue(self.flying(game, creature))
+        self.assertFalse(self.flying(game, nonartifact))
+        self.cast_for(game, "B", animate, [ring.ref])
+        self.resolve_top(game)
+        self.assertEqual((1, 1), self.stats(game, ring))
+        self.cast_for(game, "A", early)
+        self.resolve_top(game)
+        self.assertEqual(({"artifact"}, {"equipment"}), self.types(game, early))
+        self.assertEqual(trigger.ref, game.state.stack[-1].ref)
+        self.resolve_top(game)
+
+        self.assertEqual(({"artifact", "land", "creature"}, set()), self.types(game, land))
+        self.assertEqual((5, 5), self.stats(game, land))
+        self.assertEqual(({"artifact", "creature"}, {"equipment"}), self.types(game, early))
+        self.assertEqual((4, 4), self.stats(game, early))
+        self.assertEqual((4, 4), self.stats(game, flash))
+        self.assertEqual((1, 1), self.stats(game, ring))
+        self.assertEqual((1, 1), self.stats(game, creature))
+        self.assertEqual({"artifact", "land"}, self.types(game, foreign)[0])
+        self.assertTrue(all(self.flying(game, card) for card in (land, early, flash, ring, creature)))
+        self.assertTrue(game.engine._activated_abilities(game.state.cards[land.object_id]))
+        journal = [effect for effect in game.state.continuous_effects if effect.source_id == source.object_id]
+        self.assertEqual({(Layer.TYPE, "4"), (Layer.POWER_TOUGHNESS, "7b")},
+                         {(effect.layer, effect.sublayer) for effect in journal})
+        self.assertEqual(1, len({effect.timestamp for effect in journal}))
+        expected = {land.object_id, early.object_id, flash.object_id}
+        self.assertTrue(all({identity.object_id for identity in effect.locked_objects} == expected for effect in journal))
+
+        game = self.replay(game, load=True)
+        self.cast_for(game, "A", late)
+        self.resolve_top(game)
+        self.assertEqual({"artifact"}, self.types(game, late)[0])
+        old = game.state.cards[early.object_id].logical_object_id
+        self.cast_for(game, "B", flicker, [early.ref])
+        self.resolve_top(game)
+        self.assertNotEqual(old, game.state.cards[early.object_id].logical_object_id)
+        self.assertEqual(({"artifact"}, {"equipment"}), self.types(game, early))
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertFalse(self.flying(game, land))
+        self.assertFalse(self.flying(game, creature))
+        self.assertEqual((5, 5), self.stats(game, land))
+        self.until(game, lambda current: current.state.active_player == "B")
+        self.assertEqual({"artifact", "land"}, self.types(game, land)[0])
+        self.assertEqual({"artifact"}, self.types(game, flash)[0])
+        self.assertEqual(1, game.state.cards[land.object_id].counters["+1/+1"])
+        self.replay(game, load=True)
+
+    def test_actual_cyberdrive_resolves_its_pending_animation_after_departure(self):
+        game = self.session(61120402)
+        source = self.add(game.engine, self.name, zone="hand")
+        land = self.add(game.engine, "Darksteel Citadel")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool["U"] = 1
+        self.prepare(game, mana={"C": 5, "U": 1})
+        self.checkpoint(game)
+        self.cast_awakener(game, source)
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((4, 4), self.stats(game, land))
+        self.assertFalse(self.flying(game, land))
+        self.replay(game, load=True)
+
+    def test_controlled_artifact_set_requires_its_exact_subject_and_retaining_form(self):
+        from test_qualified_zone_event_queries import query_record
+
+        body = "each noncreature artifact you control becomes a 4/4 artifact creature until end of turn."
+        text = "When this creature enters, " + body
+        ir = compile_oracle_card(query_record(text), capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(("permanent.enter.self", None), (node.event, node.target_schema))
+        spec, query = fixed_resolution_characteristic_instruction(node.effects[0])
+        self.assertEqual(("$controller", ("artifact",), ("creature",)), (query.controller, query.types_all, query.excluded_types))
+        self.assertEqual((True, 4, 4), (spec.retain_types, spec.base_power, spec.base_toughness))
+        type_ops = [operation.op for layer, _, operations in spec.layer_operations() if layer is Layer.TYPE
+                    for operation in operations]
+        self.assertEqual(["add_types"], type_ops)
+        already_supported = compile_oracle_card(query_record(text.replace("noncreature artifact", "artifact")),
+                                                capability_registry=self.registry)
+        self.assertEqual("exact", already_supported.status, already_supported.material_residuals)
+        _, existing_query = fixed_resolution_characteristic_instruction(already_supported.faces[0].nodes[0].effects[0])
+        self.assertEqual((), existing_query.excluded_types)
+        for changed in (
+            text.replace("you control", "an opponent controls"),
+            text.replace("noncreature artifact you control", "artifact spell in your graveyard"),
+            text.replace("4/4", "X/X"),
+            text.replace("until end of turn", "for as long as you control this creature"),
+        ):
+            result = compile_oracle_card(query_record(changed), capability_registry=self.registry)
+            self.assertTrue(result.material_residuals, changed)

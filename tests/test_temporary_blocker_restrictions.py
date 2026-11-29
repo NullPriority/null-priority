@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
@@ -625,3 +626,245 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
         for owner, method in cases:
             with patch(owner, return_value=None):
                 with self.assertRaises(AssertionError): getattr(type(self)(method), method)()
+
+
+class SkrelvChosenColorTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        source = ROOT / "tests" / "fixtures"
+        fixtures = [source / "temporary-blocker-restriction-cards.json"]
+        support = {
+            "ability-label-composition-cards.json": {"Humble", "Island", "Plains", "Unsummon"},
+            "activation-paid-creature-subtype-cards.json": {"Cloudshift", "Turn to Frog"},
+            "additional-beginning-originals-cards.json": {"Disenchant"},
+            "additional-continuous-carriers-cards.json": {"Silvercoat Lion"},
+            "announced-x-activation-cards.json": {"Merfolk of the Pearl Trident"},
+            "bound-effect-program-cards.json": {"Generic Bound Commander", "Generic Bound Plains"},
+            "damage-result-cards.json": {"Crawling Chorus"},
+        }
+        for name, selected in support.items():
+            document = json.loads((source / name).read_bytes())
+            rows = [row for row in document["cards"] if row["name"] in selected]
+            assert {row["name"] for row in rows} == selected, name
+            ids = {row["oracle_id"] for row in rows}
+            document["cards"] = rows
+            document["rulings"] = [row for row in document.get("rulings", ()) if row["oracle_id"] in ids]
+            piece = folder / name
+            piece.write_text(json.dumps(document), encoding="utf-8")
+            fixtures.append(piece)
+        path = folder / "skrelv-chosen-color.sqlite3"
+        build_fixture_database(fixtures, path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Skrelv", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_skrelv_compiles_exact_color_branches_and_keeps_printed_abilities(self):
+        from copy import deepcopy
+        from dataclasses import replace
+        import json
+        from unittest.mock import patch
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from quorune.rules.temporary_target_interactions import (
+            CHOSEN_COLOR_TARGET_GRANT_CAPABILITY, chosen_color_target_grant_effect,
+        )
+        from scripts.update_capability_evidence import build_index, discover_tests
+        from test_controller_creature_keyword_absence import register_card
+
+        name = "Skrelv, Defector Mite"
+        card = self.db.lookup(name, fuzzy=False)
+
+        def compile_card(original, registry=self.registry):
+            return compile_oracle_card(original, capability_registry=registry, capability_profile="commander_review")
+
+        ir = compile_card(card)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        toxic, cannot_block, activation = card.oracle_text.splitlines()
+        self.assertEqual({toxic.split(" (", 1)[0], cannot_block, activation},
+                         {node.text for node in ir.faces[0].nodes})
+        self.assertEqual({1, 2, 3}, {node.span.line for node in ir.faces[0].nodes})
+        grant, = [node for node in ir.faces[0].nodes if node.event == "activate"]
+        self.assertTrue(grant.cost["tap_source"])
+        self.assertIn(CHOSEN_COLOR_TARGET_GRANT_CAPABILITY, grant.capability_dependencies)
+        self.assertEqual(chosen_color_target_grant_effect(), grant.effects[0])
+
+        binding, semantics = register_card(self.db, self.registry, name)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        program, = [p for p in semantics.programs_for_oracle(card.oracle_id) if p.event == "activate"]
+        bad = deepcopy(chosen_color_target_grant_effect())
+        bad["then_by_choice"]["U"][1]["restriction"]["quality"] = "G"
+        broken = bind_semantic_program_runtime(replace(program, effects=(bad,)),
+            capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(broken["strict"])
+        for before, after in (
+            ("Another target creature you control", "Target creature you control"),
+            ("hexproof from that color", "protection from that color"),
+            ("of that color this turn", "controlled by that player this turn"),
+            ("gains toxic 1", "gains toxic 2"),
+        ):
+            with self.subTest(after=after):
+                changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
+                self.assertNotEqual("exact", compile_card(changed).status)
+        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        authority = next(row for row in raw["capabilities"] if row["id"] == CHOSEN_COLOR_TARGET_GRANT_CAPABILITY)
+        authority.update(status="blocked", blockers=["Withhold the exact chosen-color grant"])
+        registry = CapabilityRegistry(raw)
+        evidence = build_index(
+            registry_value=raw,
+            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
+            discovered_test_ids=set(discover_tests(ROOT).values()),
+        )
+        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        self.assertNotEqual("exact", compile_card(card, registry).status)
+        with patch("quorune.compiler.temporary_target_interactions._chosen_color_target_grants_template", return_value=None):
+            self.assertNotEqual("exact", compile_card(card).status)
+
+    def start(self, seed, *, mana=None):
+        game = self.session(seed)
+        source = self.add(game.engine, "Skrelv, Defector Mite")
+        source.acquired_control_turn_count = -1
+        ally = self.add(game.engine, "Crawling Chorus")
+        ally.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        return game, source, ally
+
+    def act(self, game, seat, command, *, valid=True):
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:" + seat, command)
+        self.assertIs(valid, result.ok, result.summary)
+        if not valid:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def activate_skrelv(self, game, source, ally, *, life_payment):
+        self.priority(game, "A")
+        options = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+        activate, = [row for row in options if row["id"].startswith(f"activate:{source.ref}:")]
+        self.assertIn(ally.ref, activate["target_schema"]["legal_refs"])
+        self.assertNotIn(source.ref, activate["target_schema"]["legal_refs"])
+        option, = [row for row in activate["cost_options"] if bool(row.get("life_payment")) == life_payment]
+        command = {"action_id": activate["id"], "targets": [ally.ref], "pay": "auto", "cost_option": option["id"]}
+        self.act(game, "A", {**command, "targets": [source.ref]}, valid=False)
+        life_before = game.state.players["A"].life
+        self.act(game, "A", command)
+        self.assertEqual(life_before - 2 * life_payment, game.state.players["A"].life)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual("priority", game.state.pending_decision.kind)
+
+    def blue_choice(self, game):
+        decision = self.resolve(game)
+        self.assertEqual("semantic.choice", decision.kind)
+        packet = game.packet("pilot:A", full=True)["decision"]
+        self.assertEqual({"W", "U", "B", "R", "G"}, {row["id"] for row in packet["ctx"]["options"]})
+        game = self.replay(game, load=True)
+        self.act(game, "A", {"action_id": "choose", "choice": "C"}, valid=False)
+        self.act(game, "B", {"action_id": "choose", "choice": "U"}, valid=False)
+        self.act(game, "A", {"action_id": "choose", "choice": "U"})
+        self.assertFalse(game.state.stack)
+        return game
+
+    def status(self, game, ally):
+        from quorune.ability_fragments import toxic_specs
+
+        live = game.state.cards[ally.object_id]
+        flags = set(game.engine._combat_keywords(live))
+        toxic = sum(spec.value for spec in toxic_specs(game.engine._effective_ability_fragments(live)))
+        return "hexproof from blue" in flags, toxic
+
+    def test_skrelv_choice_survives_source_departure_and_uses_live_colors_through_cleanup(self):
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+
+        game, source, ally = self.start(811001)
+        destroy = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        enemy_bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="opponent-blue-source")
+        own_bounce = self.add(game.engine, "Unsummon", zone="hand", ref="controlled-blue-source")
+        frog = self.add(game.engine, "Turn to Frog", zone="hand")
+        blue = self.add(game.engine, "Merfolk of the Pearl Trident", seat="B")
+        shifted = self.add(game.engine, "Silvercoat Lion", seat="B", ref="white-turned-blue")
+        white = self.add(game.engine, "Silvercoat Lion", seat="B", ref="still-white")
+        self.add(game.engine, "Island", seat="B", ref="skrelv-enemy-island")
+        self.add(game.engine, "Island", ref="skrelv-own-island")
+        self.add(game.engine, "Plains", ref="skrelv-own-generic-land")
+        self.prepare(game)
+        game.state.players["B"].mana_pool.update({"W": 1, "C": 1})
+        self.checkpoint(game)
+        self.activate_skrelv(game, source, ally, life_payment=True)
+        self.cast_for(game, "B", destroy, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        game = self.blue_choice(game)
+        self.assertEqual((True, 2), self.status(game, ally))
+
+        self.priority(game, "B")
+        enemy = self.action(game, "B", enemy_bounce)
+        self.assertNotIn(ally.ref, enemy["target_schema"]["legal_refs"])
+        self.assertIn(blue.ref, enemy["target_schema"]["legal_refs"])
+        self.act(game, "B", {"action_id": enemy["id"], "targets": [ally.ref], "pay": "auto"}, valid=False)
+        self.priority(game, "A")
+        own = self.action(game, "A", own_bounce)
+        self.assertIn(ally.ref, own["target_schema"]["legal_refs"])
+        self.cast_for(game, "A", frog, [shifted.ref])
+        self.resolve_top(game)
+        self.assertEqual(["U"], game.engine._effective_card_data(game.state.cards[shifted.object_id])["colors"])
+
+        self.attack(game, [(ally, "B")])
+        self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
+        legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal_blocks"]
+        self.assertNotIn(ally.ref, legal.get(blue.ref, ()))
+        self.assertNotIn(ally.ref, legal.get(shifted.ref, ()))
+        self.assertIn(ally.ref, legal.get(white.ref, ()))
+        self.act(game, "B", {"action_id": "block", "blocks": {shifted.ref: ally.ref}}, valid=False)
+        self.act(game, "B", {"action_id": "block", "blocks": {}})
+        self.until(game, lambda current: current.state.phase == "postcombat_main")
+        self.assertEqual((39, 2), (game.state.players["B"].life, game.state.players["B"].poison))
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        self.assertEqual((False, 1), self.status(game, ally))
+        self.assertFalse(game.state.continuous_effects)
+        self.replay(game, load=True)
+
+    def test_skrelv_white_payment_and_reincarnated_target_skip_the_color_choice(self):
+        game, source, ally = self.start(811002)
+        cloudshift = self.add(game.engine, "Cloudshift", zone="hand")
+        self.prepare(game, mana={"W": 2})
+        self.checkpoint(game)
+        old = ally.logical_object_id
+        self.activate_skrelv(game, source, ally, life_payment=False)
+        self.cast_for(game, "A", cloudshift, [ally.ref])
+        self.resolve_top(game)
+        self.assertNotEqual(old, game.state.cards[ally.object_id].logical_object_id)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual((False, 1), self.status(game, ally))
+        self.assertFalse(game.state.continuous_effects)
+        self.assertFalse(any(event.code == "semantic.option.chosen" for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_skrelv_block_rule_survives_loss_of_the_gained_abilities(self):
+        game, source, ally = self.start(811003)
+        humble = self.add(game.engine, "Humble", zone="hand")
+        blue = self.add(game.engine, "Merfolk of the Pearl Trident", seat="B")
+        eligible = self.add(game.engine, "Silvercoat Lion", seat="B")
+        self.prepare(game, mana={"W": 1, "C": 1})
+        self.checkpoint(game)
+        self.activate_skrelv(game, source, ally, life_payment=True)
+        game = self.blue_choice(game)
+        self.cast_for(game, "A", humble, [ally.ref])
+        self.resolve_top(game)
+        self.assertEqual((False, 0), self.status(game, ally))
+        self.attack(game, [(ally, "B")])
+        self.until(game, lambda current: current.state.pending_decision.kind == "combat.blockers")
+        self.act(game, "B", {"action_id": "block", "blocks": {blue.ref: ally.ref}}, valid=False)
+        self.act(game, "B", {"action_id": "block", "blocks": {eligible.ref: ally.ref}})
+        self.replay(game, load=True)

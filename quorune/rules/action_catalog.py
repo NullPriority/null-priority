@@ -135,6 +135,7 @@ def _land_candidates(
     host: ActionCatalogHost, seat: str
 ) -> list[tuple[Any, Mapping[str, Any] | None]]:
     from .land_play_permissions import land_play_timing_matches, land_play_timing_window
+    from ..semantic_runtime.entry_admission import creature_card_entry_is_prohibited
 
     timing = land_play_timing_window(host.state, seat)
     if timing is None or not land_play_permission_options(host, seat):
@@ -154,7 +155,8 @@ def _land_candidates(
         card = host.state.cards[object_id]
         record = host.card_record(card)
         faces = host._land_play_faces(record) if record else []
-        if not faces or not host._compiled_land_play_permission(seat, card):
+        if (not faces or not host._compiled_land_play_permission(seat, card)
+                or creature_card_entry_is_prohibited(host, card)):
             continue
         result.extend((card, face) for face in faces if land_play_timing_matches(timing, card, record, face))
     return result

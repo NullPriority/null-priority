@@ -126,10 +126,18 @@ def linked_loyalty_activation_capabilities(*, effects, target_schema, active_zon
 
 def linked_loyalty_exile_runtime_dependencies(program):
     from .loyalty_damage import LOYALTY_X_DAMAGE_FIELD, loyalty_damage_runtime_dependencies
+    from .loyalty_stun import announced_stun_runtime_dependencies
 
+    if announced_stun_runtime_dependencies(program):
+        return ()
     if (len(program.effects) == 1 and LOYALTY_X_DAMAGE_FIELD in program.effects[0]
             and loyalty_damage_runtime_dependencies(program)):
         return ()  # The ordinary damage result owns its complete price and allocation scope.
+    from .loyalty_spell_results import loyalty_spell_result_runtime_dependencies, uses_loyalty_colored_exile
+
+    if (len(program.effects) == 1 and uses_loyalty_colored_exile(program.effects[0])
+            and loyalty_spell_result_runtime_dependencies(program)):
+        return ()
     claimed = set(getattr(program, "capability_dependencies", ()))
     if (
         claimed.isdisjoint((

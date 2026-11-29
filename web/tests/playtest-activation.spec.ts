@@ -66,7 +66,7 @@ test("@browser-rules @mana-action @playtest-activation selected creature costs w
       advance: async () => {
         if (await submitSingleCleanupDiscard(pages)) return true;
         for (const page of pages) {
-          const emptyAttack = page.getByRole("button", { name: "Confirm attackers" });
+          const emptyAttack = page.getByRole("button", { name: "No attacks", exact: true });
           if (await emptyAttack.isVisible() && await emptyAttack.isEnabled()) {
             await submit(page, emptyAttack);
             return true;

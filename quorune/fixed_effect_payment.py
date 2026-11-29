@@ -30,7 +30,10 @@ MANDATORY_DISCARD_PAYMENT_CAPABILITY = "cost.discard.mandatory_fixed_resolution"
 MANDATORY_DISCARD_PAYMENT_VERSION = 8
 MANDATORY_ARTIFACT_SACRIFICE_CAPABILITY = "cost.sacrifice.mandatory_fixed_artifact_resolution"
 MANDATORY_ARTIFACT_SACRIFICE_PAYMENT_VERSION = 16
+MANDATORY_CREATURE_SOURCE_FALLBACK_CAPABILITY = "trigger.source.mandatory_creature_sacrifice_fallback"
+MANDATORY_CREATURE_SOURCE_FALLBACK_PAYMENT_VERSION = 19
 _MANDATORY_SACRIFICES = {
+    MANDATORY_CREATURE_SOURCE_FALLBACK_PAYMENT_VERSION: ("creature", MANDATORY_CREATURE_SOURCE_FALLBACK_CAPABILITY),
     MANDATORY_ARTIFACT_SACRIFICE_PAYMENT_VERSION: ("artifact", MANDATORY_ARTIFACT_SACRIFICE_CAPABILITY),
     MANDATORY_ARTIFACT_REANIMATION_VERSION: ("artifact", MANDATORY_ARTIFACT_SACRIFICE_CAPABILITY),
     MANDATORY_CREATURE_SACRIFICE_VERSION: ("creature", MANDATORY_SACRIFICE_REANIMATION_CAPABILITY),
@@ -39,6 +42,8 @@ EQUIPPED_DEATH_LIFE_PRICE_VERSION = 14
 OPPONENT_SOURCE_POWER_MANA_PRICE_VERSION = 15
 RETURN_PAYMENT_KIND = "return_owner_hand"
 RETURN_PAYMENT_VERSION = 11
+ENTRY_PERMANENT_TAP_PAYMENT_VERSION = 20
+ENTRY_PERMANENT_TAP_PAYMENT_CAPABILITY = "cost.tap.any_permanent_source_entry"
 _MANA_KEYS = frozenset({"GENERIC", "W", "U", "B", "R", "G", "C"})
 
 
@@ -136,6 +141,16 @@ class FixedEffectPaymentSpec:
                 self._validate_mandatory_sacrifice(_MANDATORY_SACRIFICES[self.schema_version][0])
             else:
                 self._validate_mandatory_discard()
+            return
+        if self.schema_version == ENTRY_PERMANENT_TAP_PAYMENT_VERSION:
+            predicate = self.predicate
+            if (type(self.schema_version) is not int or self.kind != "tap"
+                    or type(self.amount) is not int or self.amount != 1
+                    or any(value is not None for value in (self.requirements, self.counter_name, self.source_ref))
+                    or not isinstance(predicate, ObjectQuerySpec)
+                    or type(predicate.controller) is not str or not predicate.controller
+                    or predicate != ObjectQuerySpec(zones=("battlefield",), controller=predicate.controller, tapped=False)):
+                raise ValueError("The entry tap payment requires one current untapped permanent")
             return
         if self.kind == RETURN_PAYMENT_KIND:
             if (type(self.schema_version) is not int or self.schema_version != RETURN_PAYMENT_VERSION
@@ -269,6 +284,8 @@ class FixedEffectPaymentSpec:
     @classmethod
     def from_dict(
         cls, value: Mapping[str, Any], *, allow_mandatory: bool = False,
+        allow_source_fallback: bool = False,
+        allow_entry_permanent_tap: bool = False,
     ) -> "FixedEffectPaymentSpec":
         fields={"schema_version", "kind", "amount", "requirements", "predicate"}
         if isinstance(value,Mapping) and value.get('kind')=='remove_source_counter':fields|={'counter_name','source_ref'}
@@ -276,9 +293,15 @@ class FixedEffectPaymentSpec:
         if isinstance(value,Mapping) and value.get('kind')==HYBRID_RESOLUTION_PAYMENT_KIND:fields|={'hybrid_symbols'}
         if not isinstance(value, Mapping) or set(value) != fields:
             raise ValueError("Fixed effect payment fields are malformed")
+        if value["schema_version"] == ENTRY_PERMANENT_TAP_PAYMENT_VERSION and not allow_entry_permanent_tap:
+            raise ValueError("The entry tap payment requires its source maintenance effect")
         if value["schema_version"] == OPPONENT_SOURCE_POWER_MANA_PRICE_VERSION:
             raise ValueError("A source-power price requires its original opponent spell occurrence")
-        if value["schema_version"] in (MANDATORY_DISCARD_PAYMENT_VERSION, *_MANDATORY_SACRIFICES) and not allow_mandatory:
+        version = value["schema_version"]
+        if version == MANDATORY_CREATURE_SOURCE_FALLBACK_PAYMENT_VERSION:
+            if not allow_source_fallback:
+                raise ValueError("Mandatory creature sacrifice requires its original source fallback")
+        elif version in (MANDATORY_DISCARD_PAYMENT_VERSION, *_MANDATORY_SACRIFICES) and not allow_mandatory:
             raise ValueError("Mandatory object payment is outside this payment's resolution scope")
         predicate = thaw_value(value["predicate"])
         return cls(kind=value["kind"], amount=value["amount"], schema_version=value["schema_version"],
@@ -312,7 +335,8 @@ class FixedEffectPaymentSpec:
             *((MANDATORY_DISCARD_PAYMENT_CAPABILITY,) if self.mandatory and self.kind == "discard" else ()),
             *((_MANDATORY_SACRIFICES[self.schema_version][1],) if self.mandatory_sacrifice_type else ()),
             *((ANOTHER_SACRIFICE_PAYMENT_CAPABILITY,) if self.kind=='sacrifice' and self.schema_version==6 else ()),
-            *(('cost.object.repeated_resolution',) if self.schema_version==12 else ()))
+            *(('cost.object.repeated_resolution',) if self.schema_version==12 else ()),
+            *((ENTRY_PERMANENT_TAP_PAYMENT_CAPABILITY,) if self.schema_version == ENTRY_PERMANENT_TAP_PAYMENT_VERSION else ()))
 
 
 EQUIPPED_DEATH_LIFE_DRAW_FIELD = "equipped_death_life_draw"
@@ -474,6 +498,15 @@ def fixed_payment_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, .
     descriptor = value.get("payment")
     if not isinstance(descriptor, Mapping):
         return ()
+    if descriptor.get("schema_version") == ENTRY_PERMANENT_TAP_PAYMENT_VERSION:
+        from .source_maintenance import SOURCE_MAINTENANCE_MECHANIC, source_maintenance_node_capabilities
+
+        required = source_maintenance_node_capabilities(
+            value, target_schema=None, mechanic_ids={SOURCE_MAINTENANCE_MECHANIC},
+        )
+        if not required:
+            raise ValueError("The entry tap payment requires its exact source maintenance effect")
+        return required
     if descriptor.get("schema_version") == EQUIPPED_DEATH_LIFE_PRICE_VERSION:
         raise ValueError("An equipped-death life quote may only be generated at resolution")
     from .rules.entry_player_counter_payment import (
@@ -500,6 +533,15 @@ def fixed_payment_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, .
                 or "cost" in value or "declined_effects" in value):
             raise ValueError("Return payment requires its closed controller resolution scope")
         return payment.capabilities
+    if descriptor.get("schema_version") == MANDATORY_CREATURE_SOURCE_FALLBACK_PAYMENT_VERSION:
+        from .source_maintenance import SOURCE_MAINTENANCE_MECHANIC, source_maintenance_node_capabilities
+
+        required = source_maintenance_node_capabilities(
+            value, target_schema=None, mechanic_ids={SOURCE_MAINTENANCE_MECHANIC},
+        )
+        if not required:
+            raise ValueError("Mandatory creature sacrifice requires its exact source maintenance effect")
+        return required
     if descriptor.get("schema_version") == MANDATORY_ARTIFACT_SACRIFICE_PAYMENT_VERSION:
         payment, _ = mandatory_artifact_sacrifice_result_parts(value)
         return (*payment.capabilities, "counter.producer.fixed_effect")

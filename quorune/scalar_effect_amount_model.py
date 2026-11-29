@@ -41,6 +41,8 @@ SOURCE_MUTATION_COUNT_VERSION = 19
 SOURCE_MUTATION_COUNT_CAPABILITY = "quantity_expression.source_mutation_count"
 PAID_ACTIVATION_DAMAGE_MANA_VALUE_VERSION = 20
 PAID_ACTIVATION_DAMAGE_MANA_VALUE_CAPABILITY = "quantity_expression.paid_activation_damage_mana_value"
+SACRIFICED_SOURCE_COUNTER_TOTAL_VERSION = 21
+SACRIFICED_SOURCE_COUNTER_TOTAL_CAPABILITY = "quantity_expression.sacrificed_source_counter_total"
 
 
 class ScalarAmountOrigin(StrEnum):
@@ -69,8 +71,9 @@ class ScalarAmountOrigin(StrEnum):
 
 CHARACTERISTICS = frozenset({"power", "toughness", "mana_value"})
 CONTROLLER_DAMAGE_RECEIVED_FACT = "damage_received"
+CONTROLLER_EXCESS_DRAWS_FACT = "cards_drawn_after_first"
 HISTORY_FACTS = frozenset({
-    CONTROLLER_DAMAGE_RECEIVED_FACT,
+    CONTROLLER_DAMAGE_RECEIVED_FACT, CONTROLLER_EXCESS_DRAWS_FACT,
     "life_gained", "life_lost", "spells_cast", "cards_drawn",
     "permanents_sacrificed", "creatures_died", "creatures_entered",
     "cards_discarded",
@@ -95,7 +98,7 @@ class ScalarEffectAmountSpec:
     offset: int | None = None
 
     def __post_init__(self):
-        if type(self.schema_version) is not int or self.schema_version not in range(1, PAID_ACTIVATION_DAMAGE_MANA_VALUE_VERSION + 1):
+        if type(self.schema_version) is not int or self.schema_version not in range(1, SACRIFICED_SOURCE_COUNTER_TOTAL_VERSION + 1):
             raise PublicQueryAmountError("Unsupported scalar effect amount version")
         paid_damage = self.origin is ScalarAmountOrigin.PAID_ACTIVATION_DAMAGE_MANA_VALUE
         if (self.schema_version == PAID_ACTIVATION_DAMAGE_MANA_VALUE_VERSION) != paid_damage:
@@ -179,10 +182,10 @@ class ScalarEffectAmountSpec:
                 raise PublicQueryAmountError("Counter scalar requires a canonical counter name")
         elif self.counter_name is not None:
             raise PublicQueryAmountError("Legacy scalar amounts do not carry counters")
-        if self.schema_version == SOURCE_COUNTER_KIND_COUNT_VERSION:
+        if self.schema_version in {SOURCE_COUNTER_KIND_COUNT_VERSION, SACRIFICED_SOURCE_COUNTER_TOTAL_VERSION}:
             if (self.origin is not ScalarAmountOrigin.SOURCE or self.characteristic is not None
                     or type(self.coefficient) is not int or self.coefficient != 1 or self.binding_id is not None):
-                raise PublicQueryAmountError("Distinct counter kinds require an unscaled source count")
+                raise PublicQueryAmountError("Counter quantities require an unscaled source count")
             counter_origin = True
         if self.reads_source_mutation_count:
             _validate_source_mutation_count(self)
@@ -235,10 +238,13 @@ class ScalarEffectAmountSpec:
         from .public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
 
         damage_history = (PUBLIC_HISTORY_QUERY_CAPABILITY,) if self.history_fact == CONTROLLER_DAMAGE_RECEIVED_FACT else ()
-        return tuple(sorted({*self.history_count_capabilities, *damage_history,
+        draw_history = ("zone.draw.library_to_hand",) if self.history_fact == CONTROLLER_EXCESS_DRAWS_FACT else ()
+        return tuple(sorted({*self.history_count_capabilities, *damage_history, *draw_history,
             *((PAID_ACTIVATION_DAMAGE_MANA_VALUE_CAPABILITY,)
               if self.origin is ScalarAmountOrigin.PAID_ACTIVATION_DAMAGE_MANA_VALUE else ()),
             *((SOURCE_COUNTER_KIND_COUNT_CAPABILITY,) if self.schema_version == SOURCE_COUNTER_KIND_COUNT_VERSION else ()),
+            *((SACRIFICED_SOURCE_COUNTER_TOTAL_CAPABILITY,)
+              if self.schema_version == SACRIFICED_SOURCE_COUNTER_TOTAL_VERSION else ()),
             *((SOURCE_MUTATION_COUNT_CAPABILITY,) if self.reads_source_mutation_count else ()),
             *((GRAVEYARD_TARGET_MANA_VALUE_CAPABILITY,) if self.origin is ScalarAmountOrigin.TARGET_GRAVEYARD_MANA_VALUE else ()),
             *((TARGET_CREATURE_POWER_CAPABILITY,) if self.origin is ScalarAmountOrigin.TARGET_CREATURE_POWER else ()),
@@ -255,7 +261,9 @@ class ScalarEffectAmountSpec:
 
     @property
     def reads_source_counters(self) -> bool:
-        return self.counter_name is not None or self.schema_version == SOURCE_COUNTER_KIND_COUNT_VERSION
+        return self.counter_name is not None or self.schema_version in {
+            SOURCE_COUNTER_KIND_COUNT_VERSION, SACRIFICED_SOURCE_COUNTER_TOTAL_VERSION,
+        }
 
     @property
     def reads_source_mutation_count(self) -> bool:

@@ -28,7 +28,7 @@ from .control_history import record_battlefield_acquisition
 from .counter_placement import (
     commit_prepared_counter_placements,
     CounterPlacementError,
-    PreparedCounterPlacements,
+    CounterPlacementResult, PreparedCounterPlacements,
 )
 from .entry_counters import (
     EntryCounterError,
@@ -499,17 +499,27 @@ def _token_replacement_effects(
     created_subtypes: set[str],
     sources: Sequence[Any],
 ) -> tuple[Any, ...]:
+    from .semantic_runtime.token_replacements import GLOBAL_TOKEN_QUANTITY_HANDLER_ID
+
     registry = default_token_creation_replacement_registry()
     effects = []
     component_map = None
-    for source in sources:
+    foreign_sources = tuple(
+        source for source in host._semantic_event_sources(zones={"battlefield"})
+        if source.controller != controller
+    )
+    for source in (*sources, *foreign_sources):
         programs = host.semantics.runtime_handler_programs_for_oracle(
             copiable_oracle_id(source),
             active_zone="battlefield",
             event="token.create",
         )
         for program in programs:
-            if not host.semantic_program_is_current_trusted(program):
+            descriptors = tuple(
+                (index, descriptor) for index, descriptor in enumerate(program.handlers)
+                if source.controller == controller or descriptor.get("handler_id") == GLOBAL_TOKEN_QUANTITY_HANDLER_ID
+            )
+            if not descriptors or not host.semantic_program_is_current_trusted(program):
                 continue
             from .ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
             if CURRENT_ABILITY_FRAGMENT_COVERAGE in program.coverage:
@@ -517,7 +527,7 @@ def _token_replacement_effects(
                     component_map=host._effective_static_component_key_map()
                 if program.key not in component_map.get(source.object_id,()):
                     continue
-            for descriptor_index, descriptor in enumerate(program.handlers):
+            for descriptor_index, descriptor in descriptors:
                 runtime_descriptor = (
                     normalize_game_record_v3_runtime_handler(descriptor)
                     if host.semantics.runtime_handler_compatibility_enabled
@@ -906,7 +916,7 @@ def _commit_token_specs(
     prepared_entries: Mapping[str, PreparedZoneChange] | None = None,
     ordered_role_timestamps: bool = False,
     controllers: Mapping[str, str] | None = None,
-) -> tuple[list[str], list[dict[str, Any]]]:
+) -> tuple[list[str], list[dict[str, Any]], tuple[CounterPlacementResult, ...]]:
     if plans:
         allocated_timestamp = host._next_zone_timestamp()
         if allocated_timestamp != creation_timestamp:
@@ -952,9 +962,10 @@ def _commit_token_specs(
                     source_timestamp=plan.zone_timestamp if ordered_role_timestamps else None)
             except AuraRuleError as exc:
                 raise TokenCreationError(str(exc)) from exc
+    counter_results = ()
     try:
         if prepared_counters.events:
-            commit_prepared_counter_placements(
+            counter_results = commit_prepared_counter_placements(
                 host,
                 prepared_counters,
                 reason="intrinsic token entry counters",
@@ -982,7 +993,7 @@ def _commit_token_specs(
             )
     except (CounterPlacementError, EntryCounterError) as exc:
         raise TokenCreationError(str(exc)) from exc
-    return created, _committed_replacement_components(plans)
+    return created, _committed_replacement_components(plans), counter_results
 
 
 def _create_token_specs(
@@ -1043,7 +1054,7 @@ def _commit_prepared_token_entries(
     reason: str,
     ordered_role_timestamps: bool = False,
     controllers: Mapping[str, str] | None = None,
-) -> tuple[list[str], list[dict[str, Any]]]:
+) -> tuple[list[str], list[dict[str, Any]], tuple[CounterPlacementResult, ...]]:
     from .zone_devour import (
         commit_token_devour_sacrifices, prepare_token_devour_sacrifices, publish_token_devour_sacrifices,
     )
@@ -1136,7 +1147,7 @@ def _commit_resolved_token_specs(
         )
     except CounterPlacementError as exc:
         raise TokenCreationError(str(exc)) from exc
-    created, applied_components = _commit_prepared_token_entries(
+    created, applied_components, counter_results = _commit_prepared_token_entries(
         host, controller, plans,
         creation_timestamp=creation_timestamp,
         prepared_counters=prepared_counters,
@@ -1151,7 +1162,7 @@ def _commit_resolved_token_specs(
             controller, tuple(created), base_name, base_quantity, tuple(applied_components), resolved.journal,
         ),),
         reason=reason,
-        prepared_counters=prepared_counters,
+        prepared_counters=prepared_counters, counter_results=counter_results,
     )
     # A separate subsequent grant is not an entry modification. Discovery
     # remains deferred; this does not introduce priority or an SBA checkpoint.
@@ -1464,12 +1475,12 @@ def create_distributed_tokens(
         ) from required
     except CounterPlacementError as exc:
         raise TokenCreationError(str(exc)) from exc
-    created, _components = _commit_prepared_token_entries(
+    created, _components, counter_results = _commit_prepared_token_entries(
         host, creators[0], entry_plans, creation_timestamp=creation_timestamp,
         prepared_counters=prepared_counters, prepared_entries=prepared_entries,
         reason=reason, controllers=controllers,
     )
-    publish_token_creations(host, creations, reason=reason, prepared_counters=prepared_counters)
+    publish_token_creations(host, creations, reason=reason, prepared_counters=prepared_counters, counter_results=counter_results)
     for creation in creations:
         finish_copy_aftercare(host, creation.controller, creation.objects)
     return [host.state.cards[object_id].ref for object_id in created]

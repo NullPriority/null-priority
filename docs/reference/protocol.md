@@ -38,6 +38,11 @@ the same principal-scoped full and delta packets plus safe lifecycle metadata.
 The in-process and network paths share protocol and validation code; neither is
 a second rules interface.
 
+`GET /api/v1/me` reports whether the authenticated player has linked Discord.
+`POST /api/v1/auth/logout` revokes the credential presented by the request and
+clears its matching browser cookies. Cookie-authenticated callers submit the
+normal CSRF header. Logout preserves the player's identity and owned records.
+
 Matches that require a different saved rules build return HTTP `409` with
 `game_rules_build_required`. The stream sends the same code in a terminal
 message, and the browser offers a return to the lobby.
@@ -51,8 +56,41 @@ several players’ actions, so they are reported separately.
 The guest library exposes the authenticated guest's saved decks and games
 they can access. A saved deck is resolved and validated again when submitted
 to a table. The host of a completed match can prepare a fresh room for the
-previously seated players. The original room membership continues to govern
-access to that match and its projections.
+previously seated players who have an active guest or Discord sign-in. The
+original room membership continues to govern access to that match and its
+projections.
+
+`GET /api/v1/me/profile` preserves the recent seats and their counts. Its
+lifetime counts use the authenticated player's seats and recorded completed
+outcomes. A win belongs to the recorded winning seat. The other seats receive
+a loss, including a seat that conceded. A recorded draw counts for every
+participating seat. The database permits only one seat per player per room.
+The verified completed total is wins plus losses plus draws. Aborted,
+unfinished, pending, and unavailable results are reported separately.
+Recent entries associate an outcome with its saved format, occupied seats,
+and the requesting seat's submitted deck revision and commanders when
+available. Removing a deck from the library preserves its historic entry.
+
+The saved-deck artwork workspace addresses each card by Oracle ID and face
+index. Requests that create or select artwork carry the digest of the saved
+deck definition. An artwork revision contains only explicitly selected,
+approved candidate images. It remains available to the owner after candidate
+removal. Theme text and candidate and revision media use owner-only,
+noncacheable routes. Image responses include the selected face’s display
+fields from the pinned card database so the browser can compose the full card.
+The ordinary deck definition and match commands keep their original card and
+printing data. When a generation adapter is configured,
+an explicit generation or retry sends only the saved theme and the owner’s
+illustration description to that adapter.
+
+A seated player can select an immutable approved artwork revision for a match
+whose submitted deck definition matches the revision's deck digest. Match
+members can request art for an original face-up battlefield or command-zone
+card using its current public reference and face. The request verifies that
+face again before returning an image or confirming a previously authorized
+image hash. A hidden, stale, or unmatched face returns no artwork. The
+selection is a separate presentation preference and adds no game state or
+replay fields.
 
 If the card programs disagree with one another or with the active card data,
 deck submission saves an editable draft. The owner's preflight includes every
@@ -194,6 +232,12 @@ prepared permanent's current controller. The client submits an ordinary cast
 action; it never supplies a prepared designation, lifetime binding, or source
 controller.
 
+The authorized `combat.attackers` decision context includes
+`allows_empty_attack`. A true value means the issued restrictions and free
+requirements allow an empty attacker declaration. A false or absent value
+leaves the decision for the player. The normal attack response still submits
+an empty attacker mapping and the server validates it on receipt.
+
 The `combat.attackers` response may include an optional `enlist` mapping from
 declared attacker references to eligible nonattacking creature references.
 Multiple Enlist instances use a distinct donor list. The issued choice form
@@ -214,6 +258,14 @@ rules for in-process clients.
 Public battlefield objects with goad include `goad`, the sorted goading seats.
 Timed designations and currently applicable Aura or Equipment abilities both
 contribute to that list.
+
+Face-up creatures on the battlefield can include `temp_pt` with signed `p`
+and `q` differences from applied expiring power and toughness operations.
+Each member is optional. A zero or indeterminate difference is omitted.
+The comparison follows the existing stat order and retains static modifiers,
+counters, and copy or face values in the baseline. An expiring transformation
+that changes earlier characteristics can make the comparison indeterminate.
+Use ordinary `p` and `q` for the current values.
 
 Public battlefield objects include compact `regen` only while one or more
 regeneration shields exist. The omitted value means zero. It is projection of

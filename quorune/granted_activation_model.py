@@ -147,8 +147,23 @@ GRAVEYARD_UNEARTH_GRANT_CAPABILITY = "continuous.ability.graveyard_unearth_grant
 GRANTED_NINJUTSU_VERSION = 9
 HAND_NINJUTSU_GRANT_CAPABILITY = "continuous.ability.hand_ninjutsu_grant"
 GRANTOR_REDIRECTION_VERSION = 10
+GRANTED_LOYALTY_VERSION = 11
+CONTROLLED_PLANESWALKER_LOYALTY_GRANT_CAPABILITY = "continuous.ability.controlled_planeswalker_loyalty_grant"
+CONTROLLED_PLANESWALKER_RED_LOYALTY_GRANT_CAPABILITY = "continuous.ability.controlled_planeswalker_red_loyalty_grant"
+_LOYALTY_CHILD_TEXT = {0: "proliferate", -12: "take an extra turn after this one",
+                       1: "add {r}", -1: "surveil 1", -3: "draw a card"}
 GRANTOR_REDIRECTION_CAPABILITY = "activation.grantor_only.finite_damage_redirect"
 _INCARNATION_BOUND_GRANT_VERSIONS = (GRANTED_UNEARTH_VERSION, GRANTED_NINJUTSU_VERSION)
+
+
+def granted_loyalty_capability(delta):
+    if delta == 1:
+        return CONTROLLED_PLANESWALKER_RED_LOYALTY_GRANT_CAPABILITY
+    if delta in (-1, -3):
+        from .fixed_token_production import TYPED_TOKEN_ABILITY_CAPABILITY_ID
+
+        return TYPED_TOKEN_ABILITY_CAPABILITY_ID
+    return CONTROLLED_PLANESWALKER_LOYALTY_GRANT_CAPABILITY
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,9 +191,10 @@ class GrantedActivatedAbilitySpec:
     announced_x_symbols: int | None = None
     grant_incarnation: str | None = None
     activation_grantor: str | None = None
+    loyalty_delta: int | None = None
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, 6, 7, *_INCARNATION_BOUND_GRANT_VERSIONS, GRANTOR_REDIRECTION_VERSION}:
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, 6, 7, *_INCARNATION_BOUND_GRANT_VERSIONS, GRANTOR_REDIRECTION_VERSION, GRANTED_LOYALTY_VERSION}:
             raise AbilityFragmentError(
                 "Unsupported granted activated-ability schema version"
             )
@@ -285,6 +301,10 @@ class GrantedActivatedAbilitySpec:
             raise AbilityFragmentError("A source incarnation requires a versioned off-battlefield grant")
 
         self._validate_grantor_contract()
+        if self.schema_version == GRANTED_LOYALTY_VERSION:
+            self._validate_loyalty_grant()
+        elif self.loyalty_delta is not None:
+            raise AbilityFragmentError("A granted loyalty price requires its versioned fragment")
 
     def _validate_grantor_contract(self) -> None:
         if self.schema_version != GRANTOR_REDIRECTION_VERSION:
@@ -300,6 +320,22 @@ class GrantedActivatedAbilitySpec:
             or not self.ability_id.startswith("ability:granted:") or not self.semantic_key.endswith(":" + self.ability_id)
         ):
             raise AbilityFragmentError("Grantor-only redirection requires a closed free battlefield activation")
+
+    def _validate_loyalty_grant(self) -> None:
+        delta = self.loyalty_delta
+        if (
+            type(delta) is not int or delta not in _LOYALTY_CHILD_TEXT
+            or self.cost_text.replace("−", "-") != (f"+{delta}" if delta > 0 else str(delta))
+            or self.effect_text.casefold().rstrip(".") != _LOYALTY_CHILD_TEXT[delta]
+            or any((self.mana, self.tap_source, self.untap_source, self.sacrifice_source,
+                    self.sorcery_speed, self.mana_ability, self.fixed_mana_outputs, self.life_payment,
+                    self.choices, self.mana_spend_restriction, self.crew_threshold,
+                    self.granting_attachment_payment, self.source_counter_removal_cost,
+                    self.announced_x_symbols, self.grant_incarnation, self.activation_grantor))
+            or not self.ability_id.startswith("ability:granted:")
+            or not self.semantic_key.endswith(":" + self.ability_id)
+        ):
+            raise AbilityFragmentError("Granted loyalty requires a closed ordinary loyalty ability")
 
     def _validate_off_battlefield_grant(self) -> None:
         sorcery_speed = self.schema_version == GRANTED_UNEARTH_VERSION
@@ -333,6 +369,8 @@ class GrantedActivatedAbilitySpec:
 
     @property
     def capability_id(self) -> str | None:
+        if self.schema_version == GRANTED_LOYALTY_VERSION:
+            return granted_loyalty_capability(self.loyalty_delta)
         if self.schema_version == GRANTOR_REDIRECTION_VERSION:
             return GRANTOR_REDIRECTION_CAPABILITY
         if self.schema_version == GRANTED_UNEARTH_VERSION:
@@ -387,6 +425,8 @@ class GrantedActivatedAbilitySpec:
             result["grant_incarnation"] = self.grant_incarnation
         if self.activation_grantor is not None:
             result["activation_grantor"] = self.activation_grantor
+        if self.schema_version == GRANTED_LOYALTY_VERSION:
+            result["loyalty_delta"] = self.loyalty_delta
         return result
 
     @classmethod
@@ -419,12 +459,14 @@ class GrantedActivatedAbilitySpec:
         announced_x_fields = {*expected, "announced_x_symbols"}
         incarnation_bound_fields = {*expected, "grant_incarnation"}
         grantor_bound_fields = {*expected, "activation_grantor"}
+        loyalty_fields = {*expected, "loyalty_delta"}
         if (
             not isinstance(value, Mapping)
             or type(value.get("schema_version")) is not int
             or set(value) not in {frozenset(expected), frozenset(extended), frozenset(crew_extended),
                                   frozenset(attachment_extended), frozenset(source_counter_fields), frozenset(announced_x_fields),
-                                  frozenset(incarnation_bound_fields), frozenset(grantor_bound_fields)}
+                                  frozenset(incarnation_bound_fields), frozenset(grantor_bound_fields),
+                                  frozenset(loyalty_fields)}
             or (value.get("schema_version") == 1 and set(value) != expected)
             or (value.get("schema_version") == 2 and set(value) != extended)
             or (value.get("schema_version") == 3 and set(value) != crew_extended)
@@ -435,6 +477,7 @@ class GrantedActivatedAbilitySpec:
             or (value.get("schema_version") in _INCARNATION_BOUND_GRANT_VERSIONS
                 and set(value) != incarnation_bound_fields)
             or (value.get("schema_version") == GRANTOR_REDIRECTION_VERSION and set(value) != grantor_bound_fields)
+            or (value.get("schema_version") == GRANTED_LOYALTY_VERSION and set(value) != loyalty_fields)
         ):
             raise AbilityFragmentError(
                 "Granted activated-ability fragments have a closed schema"
@@ -479,6 +522,7 @@ class GrantedActivatedAbilitySpec:
             announced_x_symbols=value.get("announced_x_symbols"),
             grant_incarnation=value.get("grant_incarnation"),
             activation_grantor=value.get("activation_grantor"),
+            loyalty_delta=value.get("loyalty_delta"),
         )
 
 

@@ -1,9 +1,10 @@
-"""Freeze a selected artifact's battlefield mana value for one library result."""
+"""Freeze a selected permanent's battlefield mana value for one library result."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..activation_cost_choice import CostChoice
+from ..activation_mana_cost import ActivationManaCostOption, fixed_complex_activation_mana_options
 from ..errors import GameRuleError
 from ..library_search_model import PAID_ARTIFACT_SEARCH_VERSION
 from ..object_predicate import ObjectQuerySpec
@@ -15,30 +16,52 @@ from ..scalar_effect_amount_model import PaidSacrificeManaValueSnapshot
 PAID_ARTIFACT_SEARCH_CAPABILITY = "library.search.paid_artifact_mana_value_plus_one"
 PAID_ARTIFACT_SEARCH_MECHANIC = "paid-artifact-mana-value-library-search"
 PAID_ARTIFACT_SEARCH_TEMPLATE = "paid-artifact-mana-value-library-search-v1"
+PAID_CREATURE_PLUS_ONE_CAPABILITY = "library.search.paid_creature_mana_value_plus_one"
+_PAID_CREATURE_PLUS_ONE_MECHANIC = "paid-creature-mana-value-plus-one-library-search"
+_PAID_CREATURE_PLUS_ONE_TEMPLATE = f"{_PAID_CREATURE_PLUS_ONE_MECHANIC}-v1"
 PAID_ARTIFACT_SEARCH_CONTEXT = "paid_artifact_search"
 _SEARCH_WORDING = (
-    "search your library for an artifact card with mana value equal to 1 plus the sacrificed "
-    "artifact's mana value, put {object_pronoun} onto the battlefield, then shuffle."
+    "search your library for {article} {card_type} card with mana value equal to 1 plus the sacrificed "
+    "{card_type}'s mana value, put {object_pronoun} onto the battlefield, then shuffle."
 )
-_REQUIRED = (PAID_ARTIFACT_SEARCH_CAPABILITY, "library.search.fixed_counted", "activation.selected_zone_change.fixed")
-_ARTIFACT_QUERY = FrozenMap(
-    ObjectQuerySpec(zones=("battlefield",), controller="$actor", types_any=("artifact",), known_to_actor=True).to_dict()
-)
+_SEARCH_CAPABILITIES = {
+    "artifact": PAID_ARTIFACT_SEARCH_CAPABILITY, "creature": PAID_CREATURE_PLUS_ONE_CAPABILITY,
+}
+_SEARCH_MECHANICS = {
+    "artifact": PAID_ARTIFACT_SEARCH_MECHANIC, "creature": _PAID_CREATURE_PLUS_ONE_MECHANIC,
+}
+_SEARCH_TEMPLATES = {
+    "artifact": PAID_ARTIFACT_SEARCH_TEMPLATE, "creature": _PAID_CREATURE_PLUS_ONE_TEMPLATE,
+}
 
 
 @dataclass(frozen=True, slots=True)
-class _PaidArtifactSearchPrice:
+class _PaidSacrificeSearchPrice:
     mana_symbol: str
     mana_quantity: int
-    choice: CostChoice
-    wording: str
+    card_type: str
+    pronoun: str
+    another: bool = False
+    mana_options: tuple[ActivationManaCostOption, ...] = ()
+
+    @property
+    def choice(self) -> CostChoice:
+        predicate = ObjectQuerySpec(
+            zones=("battlefield",), controller="$actor", types_any=(self.card_type,), known_to_actor=True,
+        )
+        return CostChoice("sacrifice_one", another=self.another, predicate=FrozenMap(predicate.to_dict()))
+
+    @property
+    def wording(self) -> str:
+        article = "an" if self.card_type == "artifact" else "a"
+        return _SEARCH_WORDING.format(article=article, card_type=self.card_type, object_pronoun=self.pronoun)
 
 
-_PAID_ARTIFACT_SEARCH_PRICES = (
-    _PaidArtifactSearchPrice("GENERIC", 2, CostChoice("sacrifice_one", another=True, predicate=_ARTIFACT_QUERY),
-                             _SEARCH_WORDING.format(object_pronoun="that card")),
-    _PaidArtifactSearchPrice("W", 1, CostChoice("sacrifice_one", predicate=_ARTIFACT_QUERY),
-                             _SEARCH_WORDING.format(object_pronoun="it")),
+_SEARCH_PRICES = (
+    _PaidSacrificeSearchPrice("GENERIC", 2, "artifact", "that card", another=True),
+    _PaidSacrificeSearchPrice("W", 1, "artifact", "it"),
+    _PaidSacrificeSearchPrice("GENERIC", 1, "creature", "that card",
+                              mana_options=fixed_complex_activation_mana_options({"GENERIC": 1}, ("G/P",))),
 )
 
 
@@ -46,8 +69,8 @@ def is_paid_artifact_search(effect):
     return effect.get("op") == "search" and effect.get("schema_version") == PAID_ARTIFACT_SEARCH_VERSION
 
 
-def paid_artifact_search_effect(*, bound=None):
-    selector = {"types": ["artifact"]}
+def paid_artifact_search_effect(*, bound=None, card_type="artifact"):
+    selector = {"types": [card_type]}
     if bound is not None:
         selector["mana_value"] = {"equal": bound}
     return {
@@ -57,20 +80,34 @@ def paid_artifact_search_effect(*, bound=None):
     }
 
 
+def _search_card_type(effect):
+    selector = effect.get("selector")
+    types = selector.get("types") if isinstance(selector, Mapping) else None
+    if (not isinstance(types, (list, tuple)) or len(types) != 1 or type(types[0]) is not str
+            or types[0] not in _SEARCH_CAPABILITIES):
+        raise ValueError("Paid sacrifice search requires its exact artifact or creature selector")
+    return types[0]
+
+
+def paid_sacrifice_search_capability(effect):
+    return _SEARCH_CAPABILITIES[_search_card_type(effect)]
+
+
 def validate_paid_artifact_search_effect(effect, *, materialized=False):
+    card_type = _search_card_type(effect)
     if materialized:
-        selector = effect.get("selector")
-        condition = selector.get("mana_value") if isinstance(selector, Mapping) else None
+        condition = effect["selector"].get("mana_value")
         bound = condition.get("equal") if isinstance(condition, Mapping) else None
         if type(bound) is not int or bound <= 0:
-            raise ValueError("Artifact search requires an exact integer mana value after payment")
+            raise ValueError("Paid sacrifice search requires an exact integer mana value after payment")
     else:
         bound = None
-    if type(effect.get("schema_version")) is not int or thaw_value(effect) != paid_artifact_search_effect(bound=bound):
-        raise ValueError("Artifact search requires its fixed private library and battlefield result")
+    if (type(effect.get("schema_version")) is not int
+            or thaw_value(effect) != paid_artifact_search_effect(bound=bound, card_type=card_type)):
+        raise ValueError("Paid sacrifice search requires its fixed private library and battlefield result")
 
 
-def _fixed_artifact_price(cost) -> _PaidArtifactSearchPrice | None:
+def _fixed_search_price(cost) -> _PaidSacrificeSearchPrice | None:
     if not isinstance(cost, Mapping):
         return None
     fixed = {
@@ -78,7 +115,8 @@ def _fixed_artifact_price(cost) -> _PaidArtifactSearchPrice | None:
         "discard_source": False, "exile_source": False, "loyalty_delta": None, "source_counter_removal_cost": None,
         "life_payment": 0, "energy_payment": 0, "complex_symbols": [], "uncompiled_costs": [],
     }
-    if set(cost) != set(fixed) | {"text", "mana", "choices"} or not isinstance(cost["mana"], Mapping):
+    fields = set(fixed) | {"text", "mana", "choices"}
+    if set(cost) not in (fields, fields | {"mana_cost_options"}) or not isinstance(cost["mana"], Mapping):
         return None
     mana = cost["mana"]
     if (set(mana) != {"GENERIC", *"WUBRGC"}
@@ -88,19 +126,25 @@ def _fixed_artifact_price(cost) -> _PaidArtifactSearchPrice | None:
         return None
     quantity = {key: value for key, value in mana.items() if value}
     choices = thaw_value(cost["choices"])
-    return next((price for price in _PAID_ARTIFACT_SEARCH_PRICES
-                 if quantity == {price.mana_symbol: price.mana_quantity} and choices == [price.choice.compact()]), None)
+    options = thaw_value(cost.get("mana_cost_options"))
+    return next((
+        price for price in _SEARCH_PRICES
+        if quantity == {price.mana_symbol: price.mana_quantity} and choices == [price.choice.compact()]
+        and ("mana_cost_options" in cost) == bool(price.mana_options)
+        and options == ([option.to_dict() for option in price.mana_options] if price.mana_options else None)
+    ), None)
 
 
-def _ability_matches_paid_artifact_search(ability, price):
+def _ability_matches_paid_sacrifice_search(ability, price):
     return (
         ability.zones == ("battlefield",) and ability.sorcery_speed and not ability.mana_ability
         and ability.tap_source and {key: value for key, value in ability.mana.items() if value}
             == {price.mana_symbol: price.mana_quantity}
         and ability.choices == (price.choice,) and ability.target_schema is None
+        and ability.mana_cost_options == price.mana_options
         and ability.activation_limit is None and not ability.activation_conditions
         and not any((ability.untap_source, ability.sacrifice_source, ability.discard_source, ability.exile_source,
-                     ability.complex_symbols, ability.uncompiled_costs, ability.mana_cost_options,
+                     ability.complex_symbols, ability.uncompiled_costs,
                      ability.life_payment, ability.energy_payment, ability.source_counter_removal_cost,
                      ability.source_counter_placement_cost, ability.ability_local_mana_reduction,
                      ability.waterbend, ability.variable_colored_reveal_price, ability.mill_library_cost,
@@ -110,25 +154,35 @@ def _ability_matches_paid_artifact_search(ability, price):
 
 
 def paid_artifact_library_search_template(ability, text, *, public_timing, cost):
-    price = _fixed_artifact_price(cost)
+    price = _fixed_search_price(cost)
     if (public_timing is not None or price is None or text.casefold().replace("’", "'") != price.wording
-            or not _ability_matches_paid_artifact_search(ability, price)):
+            or not _ability_matches_paid_sacrifice_search(ability, price)):
         return None
-    return PAID_ARTIFACT_SEARCH_TEMPLATE, (paid_artifact_search_effect(),), None, (PAID_ARTIFACT_SEARCH_MECHANIC,)
+    card_type = price.card_type
+    return _SEARCH_TEMPLATES[card_type], (paid_artifact_search_effect(card_type=card_type),), None, (
+        _SEARCH_MECHANICS[card_type],
+    )
 
 
 def paid_artifact_search_node_capabilities(*, effects, target_schema, mechanics, active_zone, cost_schema):
-    if (PAID_ARTIFACT_SEARCH_MECHANIC not in mechanics or len(effects) != 1 or target_schema is not None
-            or active_zone != "battlefield" or not _fixed_artifact_price(cost_schema)):
+    if (len(effects) != 1 or target_schema is not None or active_zone != "battlefield"
+            or not any(mechanic in mechanics for mechanic in _SEARCH_MECHANICS.values())):
         return ()
-    validate_paid_artifact_search_effect(effects[0])
-    return _REQUIRED
+    effect = effects[0]
+    validate_paid_artifact_search_effect(effect)
+    card_type = _search_card_type(effect)
+    price = _fixed_search_price(cost_schema)
+    if price is None or price.card_type != card_type or _SEARCH_MECHANICS[card_type] not in mechanics:
+        return ()
+    dependencies = (paid_sacrifice_search_capability(effect), "library.search.fixed_counted",
+                    "activation.selected_zone_change.fixed")
+    return (*dependencies, "activation.mana_cost.fixed_complex") if price.mana_options else dependencies
 
 
 def paid_artifact_search_runtime_dependencies(program):
     from .effect_shape_walkers import nested_effects
 
-    if PAID_ARTIFACT_SEARCH_MECHANIC not in program.coverage and not any(
+    if not any(mechanic in program.coverage for mechanic in _SEARCH_MECHANICS.values()) and not any(
         is_paid_artifact_search(effect) for effect in nested_effects((*program.effects, *program.handlers))
     ):
         return ()
@@ -138,14 +192,14 @@ def paid_artifact_search_runtime_dependencies(program):
     )
     if (not required or program.event != "activate" or program.event_condition is not None
             or len(program.handlers) != 1):
-        raise ValueError("Paid artifact search requires the complete sorcery-speed nonmana activation")
+        raise ValueError("Paid sacrifice search requires the complete sorcery-speed nonmana activation")
     from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
 
     ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
-    price = _fixed_artifact_price(program.cost_schema)
+    price = _fixed_search_price(program.cost_schema)
     if (price is None or ability.builtin_semantic_key != program.key
-            or not _ability_matches_paid_artifact_search(ability, price)):
-        raise ValueError("Paid artifact search requires its original activation catalog")
+            or not _ability_matches_paid_sacrifice_search(ability, price)):
+        raise ValueError("Paid sacrifice search requires its original activation catalog")
     return required
 
 
@@ -183,15 +237,15 @@ def capture_paid_artifact_search_receipt(host, proposal, source, ability, respon
 
     required = paid_artifact_search_runtime_dependencies(program)
     if not required or not set(required) <= set(program.capability_dependencies):
-        raise ValueError("Artifact search lacks its trusted payment and result owner")
-    price = _fixed_artifact_price(program.cost_schema)
-    if (price is None or not _ability_matches_paid_artifact_search(ability, price)
+        raise ValueError("Paid sacrifice search lacks its trusted payment and result owner")
+    price = _fixed_search_price(program.cost_schema)
+    if (price is None or not _ability_matches_paid_sacrifice_search(ability, price)
             or "cost_cards" in response and "cost_objects" in response):
         raise ValueError("Paid artifact activation selection is unavailable or ambiguous")
     refs = response.get("cost_cards", response.get("cost_objects", ()))
     if (not isinstance(refs, (list, tuple)) or len(refs) != 1 or type(refs[0]) is not str
             or refs[0] not in activation_choice_candidates(host, proposal.seat, source, price.choice, ability=ability)):
-        raise ValueError("Pay with exactly one legal artifact you control for this price")
+        raise ValueError(f"Pay with exactly one legal {price.card_type} you control for this price")
     card = host._resolve_object(proposal.seat, refs[0], zones={"battlefield"})
     snapshot = PaidSacrificeManaValueSnapshot(card.logical_object_id, public_mana_value(host._effective_card_data(card)))
     receipt = PaidArtifactSearchReceipt(program.key, source.logical_object_id, proposal.seat, card.object_id, snapshot)
@@ -229,12 +283,15 @@ def materialize_paid_artifact_search(host, item, effect, *, already_materialized
         elif item.kind != "activated_ability" or item.controller != receipt.payer:
             raise ValueError("Paid artifact search lost its original payer")
         value = receipt.snapshot.mana_value + 1
-        bounded = paid_artifact_search_effect(bound=value)
+        original = program.effects[0]
+        bounded = paid_artifact_search_effect(bound=value, card_type=_search_card_type(original))
         if already_materialized:
             if thaw_value(effect) != bounded:
                 raise ValueError("Resumed artifact search differs from the committed sacrifice")
         else:
             validate_paid_artifact_search_effect(effect)
+            if thaw_value(effect) != thaw_value(original):
+                raise ValueError("Paid sacrifice search differs from the original activation result")
         return bounded
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc

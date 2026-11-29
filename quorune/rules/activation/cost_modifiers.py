@@ -11,6 +11,7 @@ from ...activation_cost_modifiers import (ACTIVATION_GENERIC_COST_EVENT, ACTIVAT
     AbilityLocalPublicManaAdjustment, AbilityLocalRadReduction, ActivationManaReduction, FixedActivationCostModifierSpec,
     OTHER_EQUIPMENT_ACTIVATION_SUBJECT)
 from ...card_program_faces import program_matches_face
+from ...entry_copy import copiable_oracle_id
 from ...object_query import object_matches_query
 from ...public_characteristic_aggregate_model import PublicCharacteristicAggregateSpec
 from ...semantic_runtime.current_ability_components import program_has_current_ability_fragments
@@ -88,11 +89,18 @@ def current_activation_cost_modifiers(host, seat, source, ability):
     for permanent in host._semantic_event_sources(zones={'battlefield'}):
         if permanent.zone != 'battlefield' or permanent.phased_out or permanent.controller not in host.active_seats:
             continue
+        oracle_id = copiable_oracle_id(permanent)
+        if oracle_id.startswith(("custom-token:", "custom-copy:", "custom-emblem:")):
+            continue
+        programs = host.semantics.runtime_handler_programs_for_oracle(
+            oracle_id, active_zone="battlefield", event=ACTIVATION_GENERIC_COST_EVENT,
+        )
+        if not programs:
+            host.card_db.require_oracle_id(oracle_id)
+            continue
         record = host.card_record(permanent)
         if record is None:
             continue
-        programs = host.semantics.runtime_handler_programs_for_oracle(record.oracle_id,
-            active_zone='battlefield', event=ACTIVATION_GENERIC_COST_EVENT)
         for program in programs:
             if (not host.semantic_program_is_current_trusted(program)
                     or not program_matches_face(record, program, permanent)

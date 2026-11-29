@@ -45,6 +45,12 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
         response,
         mana_option,
     )
+    if ability.exile_library_top:
+        from ..controller_top_exile_activation import pay_library_top_exile_activation_cost
+
+        if special_cost_context is not None:
+            raise GameRuleError("Library-top exile requires the sole captured activation payment")
+        special_cost_context = pay_library_top_exile_activation_cost(host, proposal.seat, response)
     if ability.source_counter_placement_cost is not None:
         from .counter_costs import pay_source_counter_placement
 

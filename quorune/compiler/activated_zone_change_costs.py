@@ -12,6 +12,8 @@ from ..additional_cost_vocabulary import (
     RETURN_ONE_TO_OWNER_HAND_COST,
     SACRIFICE_ONE_COST,
 )
+from ..landwalk_vocabulary import BASIC_LAND_TYPES
+from ..rules.land_subtype_sacrifice import LAND_SUBTYPE_PAIR_VERSION, land_subtype_pair_predicate
 from ..rules.named_sacrifice_cost_model import (
     NAMED_SACRIFICE_COST_VERSION, NAMED_SACRIFICE_NAME_FIELD, named_creature_sacrifice_predicate,
 )
@@ -35,6 +37,10 @@ _COUNTED_OTHER_SACRIFICE = re.compile(
 )
 _NAMED_SIX_CREATURE_COST = re.compile(
     r"Sacrifice (?:six|6) creatures named (?P<name>[^$,:;.]+)", re.I,
+)
+_BASIC_LAND_SUBTYPE = "|".join(sorted(BASIC_LAND_TYPES))
+_LAND_SUBTYPE_PAIR = re.compile(
+    rf"Sacrifice an? (?P<first>{_BASIC_LAND_SUBTYPE}) and an? (?P<second>{_BASIC_LAND_SUBTYPE})", re.I,
 )
 _COLORED_OR_ARTIFACT_CREATURE_COST = re.compile(
     r"Sacrifice a (?P<color>white|blue|black|red|green) or artifact creature", re.I,
@@ -72,6 +78,15 @@ def _zone_change_descriptor(cost_text: str) -> dict[str, object] | None:
             "another": True,
             "count": 2,
         }
+    pair = _LAND_SUBTYPE_PAIR.fullmatch(cost_clause)
+    if pair is not None and not another:
+        first, second = (pair[name].casefold() for name in ("first", "second"))
+        if first != second:
+            return {
+                "operation": SACRIFICE_ONE_COST, "count": 2,
+                "predicate": land_subtype_pair_predicate(first, second).to_dict(),
+                "schema_version": LAND_SUBTYPE_PAIR_VERSION,
+            }
     named = _NAMED_SIX_CREATURE_COST.fullmatch(cost_clause)
     if named is not None and not another and len(named["name"]) <= 200:
         return {
@@ -145,6 +160,11 @@ def fixed_activated_zone_change_cost(
         except ValueError:
             return ability
         return candidate
+    from ..rules.matching_discard_counter import COST_TEXT as MATCHING_DISCARD, cost_matches
+
+    if cost_matches(ability) and tuple(value.casefold() for value in ability.uncompiled_costs) == (MATCHING_DISCARD,):
+        ordinary = replace(ability, uncompiled_costs=("Discard a card",))
+        return fixed_activated_zone_change_cost(ordinary)
     legacy_choice = ability.choices[0] if ability.choices else None
     if legacy_choice is not None:
         if (
@@ -167,7 +187,10 @@ def fixed_activated_zone_change_cost(
     if descriptor is None:
         return ability
     operation = str(descriptor["operation"])
-    if ability.mana_ability and operation!=SACRIFICE_ONE_COST:return ability
+    if ability.mana_ability and (
+        operation != SACRIFICE_ONE_COST or descriptor.get("schema_version") == LAND_SUBTYPE_PAIR_VERSION
+    ):
+        return ability
     another = descriptor.get("another") is True
     contract = FIXED_ZONE_CHANGE_COST_CONTRACTS.get(operation)
     predicate = descriptor.get("predicate")
@@ -203,7 +226,7 @@ def fixed_activated_zone_change_cost(
                 predicate_union=FrozenMap(union) if isinstance(union, dict) else None,
                 return_schema_version=(7 if descriptor.get('schema_version') == 7 else None),
                 sacrifice_schema_version=(
-                    descriptor["schema_version"] if descriptor.get("schema_version") in {8, NAMED_SACRIFICE_COST_VERSION}
+                    descriptor["schema_version"] if descriptor.get("schema_version") in {8, NAMED_SACRIFICE_COST_VERSION, LAND_SUBTYPE_PAIR_VERSION}
                     else None
                 ),
                 sacrifice_name=descriptor.get(NAMED_SACRIFICE_NAME_FIELD),

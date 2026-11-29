@@ -33,7 +33,7 @@ from .next_draw_replacement_model import ResolvedNextDrawReplacement
 from .next_spell_cost_model import ResolvedNextSpellCostReduction
 from .protected_attack_payment_model import ResolvedProtectedAttackPayment
 from .chosen_attack_turn_model import ResolvedChosenAttackTurn
-from .next_turn_attack_restriction_model import ResolvedNextTurnAttackRestriction
+from .next_turn_attack_restriction_model import ResolvedDirectionalAttackRestriction, ResolvedNextTurnAttackRestriction
 from .counter_bound_attack_model import ResolvedCounterBoundAttackRestriction
 from .source_block_pair_model import ResolvedSourceBlockPair
 from .library_search_model import ResolvedLibrarySearchProhibition
@@ -202,6 +202,13 @@ class ContinuousEffectStateHost(Protocol):
     ) -> tuple[set[str], set[str], set[str]]: ...
 
 
+def commit_resolved_activation_prohibition(host, *, source_id, subject):
+    return commit_continuous_effect(host.state, ResolvedActivationProhibition(
+        effect_id=host._next_ref("CE"), source_id=source_id,
+        timestamp=host._next_zone_timestamp(), subject=subject,
+    ))
+
+
 def commit_continuous_effect(
     state: Any,
     effect: ContinuousJournalEffect,
@@ -216,7 +223,7 @@ def commit_continuous_effect(
          ResolvedActivationProhibition, ResolvedNextDrawReplacement, ResolvedTurnMatchOutcomeProtection,
          ResolvedAllPlayerTurnRule, ResolvedTurnLandManaTrigger, ResolvedSacrificeProhibition, ResolvedNoMaximumHandSize,
          ResolvedNextTurnSorceryTiming, ResolvedNextTurnAttackRestriction, ResolvedTargetCombatDamageMultiplier,
-         ResolvedCounterBoundAttackRestriction, ResolvedChosenAttackTurn),
+         ResolvedCounterBoundAttackRestriction, ResolvedChosenAttackTurn, ResolvedDirectionalAttackRestriction),
     ):
         raise ContinuousEffectStateError(
             "Continuous-effect commits require a typed effect"
@@ -246,6 +253,17 @@ def commit_continuous_effect(
         raise ContinuousEffectStateError(
             "Continuous-effect identity is already committed"
         )
+    if isinstance(effect, ResolvedDirectionalAttackRestriction):
+        # Existing effects from this self-linked ability keep their own
+        # durations while reading the latest choice for the source incarnation.
+        journal[:] = [
+            replace(current, direction=effect.direction)
+            if (isinstance(current, ResolvedDirectionalAttackRestriction)
+                and (current.source_id, current.source_logical_object_id)
+                    == (effect.source_id, effect.source_logical_object_id))
+            else current
+            for current in journal
+        ]
     journal.append(effect)
     return effect
 
@@ -357,12 +375,13 @@ def apply_fixed_resolution_characteristics(
     from .resolution_characteristic_model import (
         DerivedResolutionCharacteristicsSpec, RECIPIENT_MANA_VALUE, fixed_resolution_characteristic_instruction,
         FixedResolutionCardTypeAdditionSpec,
-        IndefiniteTargetLandAnimationSpec,
-        NEXT_TURN_TARGET_LAND_ANIMATION_VERSION,
+        IndefiniteTargetArtifactAnimationSpec, IndefiniteTargetLandAnimationSpec,
+        NEXT_TURN_TARGET_LAND_ANIMATION_VERSION, LOYALTY_TARGET_LAND_ANIMATION_VERSION,
         CountedTargetLandAnimationSpec,
     )
     from .target_land_type_model import FixedTargetLandTypeSpec
     from .errors import GameRuleError
+    from .rules.granted_land_animation import GrantedLandAnimation, validate_animation_grant
 
     instruction = {key: value for key, value in effect.items()
                    if key not in {'_runtime_source', RUNTIME_SOURCE_CONTINUITY_FIELD}}
@@ -387,7 +406,15 @@ def apply_fixed_resolution_characteristics(
                 affected = (host._resolve_object(actor,selection,zones={'battlefield'}),)
             except GameRuleError:
                 return []
-        if isinstance(spec, (IndefiniteTargetLandAnimationSpec, CountedTargetLandAnimationSpec)):
+        if isinstance(spec, IndefiniteTargetArtifactAnimationSpec):
+            artifact, = affected
+            if artifact.phased_out or "creature" in host._effective_type_parts(artifact)[0]:
+                return []
+        version = effect.get("schema_version")
+        if version == LOYALTY_TARGET_LAND_ANIMATION_VERSION and affected[0].phased_out:
+            return []
+        if (isinstance(spec, (IndefiniteTargetLandAnimationSpec, CountedTargetLandAnimationSpec, GrantedLandAnimation))
+                and version != LOYALTY_TARGET_LAND_ANIMATION_VERSION):
             land=affected[0]
             if (land.phased_out or land.controller!=actor
                     or 'land' not in host._type_parts(str(host._effective_card_data(land).get('type_line') or ''))[0]):
@@ -397,8 +424,12 @@ def apply_fixed_resolution_characteristics(
             if land.phased_out or land.controller != actor or "land" not in host._effective_type_parts(land)[0]:
                 return []
         source = resolution_effect_source(host, effect, fallback_card=affected[0] if affected else None)
-        timing = ((spec.duration, None, None) if isinstance(spec, (FixedResolutionCardTypeAdditionSpec,IndefiniteTargetLandAnimationSpec))
-                  else _characteristic_effect_timing(host, effect, actor=actor, source=source))
+        timing = ((spec.duration, None, None) if isinstance(
+            spec, (FixedResolutionCardTypeAdditionSpec, IndefiniteTargetArtifactAnimationSpec,
+                   IndefiniteTargetLandAnimationSpec, GrantedLandAnimation),
+        ) else _characteristic_effect_timing(host, effect, actor=actor, source=source))
+        if isinstance(spec, GrantedLandAnimation):
+            validate_animation_grant(host, spec)
         if isinstance(spec, FixedTargetLandTypeSpec):
             land, = affected
             if land.phased_out or "land" not in host._effective_type_parts(land)[0]:

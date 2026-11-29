@@ -13,6 +13,7 @@ from ..replacement.immutable import FrozenMap
 from ..util import stable_json
 from .committed_quantity_followups import CommittedQuantityFollowup
 from .library_selection import LibrarySelectionObjectIdentity
+from .opponent_library_search import dispatch_committed_own_library_search
 
 
 EXILE_LAND_SEARCH_CAPABILITY = "library.search.actual_exile_controller_batch"
@@ -203,6 +204,7 @@ def advance_exile_land_search(host, context, refs, *, searched=True):
     chosen = tuple(LibrarySelectionObjectIdentity(card.object_id, card.logical_object_id, card.ref) for card in cards)
     advanced = batch.add_choice(seat, chosen)
     if searched:
+        dispatch_committed_own_library_search(host, searcher=seat, owner=seat)
         host._log(seat, "library.search", f"{seat} searched their library.",
                   {"player": seat, "source": context.stack_ref, "zone": "library"},
                   importance=2, changed_players=[seat])

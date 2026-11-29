@@ -7,6 +7,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$commitId = $Commit.ToLowerInvariant()
+$archiveSlugs = @('null-priority', 'quorune')
+$expectedRoots = @($archiveSlugs | ForEach-Object { "$_-$commitId" })
 $install = (Resolve-Path -LiteralPath $InstallRoot).Path
 $parent = Split-Path -Parent $install
 $base = Split-Path -Leaf $install
@@ -14,13 +17,13 @@ if ((Get-Item -LiteralPath $install -Force).Attributes -band [IO.FileAttributes]
     throw "Choose the original install directory instead of a filesystem link."
 }
 if (-not (Test-Path -LiteralPath (Join-Path $install 'pyproject.toml') -PathType Leaf)) {
-    throw "The install path must be the existing Quorune source directory."
+    throw "The install path must be the existing Null Priority source directory."
 }
 if (Test-Path -LiteralPath (Join-Path $install '.git')) {
     throw "This procedure is for ZIP installations."
 }
 if (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) {
-    throw "Stop the Quorune launcher with Ctrl+C and rerun after port $Port closes."
+    throw "Stop the Null Priority launcher with Ctrl+C and rerun after port $Port closes."
 }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $backup = Join-Path $parent "$base.rollback-$stamp"
@@ -39,19 +42,27 @@ try {
         $archive = (Resolve-Path -LiteralPath $SourceZip).Path
     } else {
         $archive = Join-Path $staging 'source.zip'
-        Invoke-WebRequest -Uri "https://codeload.github.com/NullPriority/quorune/zip/$Commit" -OutFile $archive
+        try {
+            Invoke-WebRequest -Uri "https://codeload.github.com/NullPriority/null-priority/zip/$commitId" -OutFile $archive
+        } catch {
+            $response = $_.Exception.Response
+            if ($null -eq $response -or [int]$response.StatusCode -ne 404) {
+                throw
+            }
+            Invoke-WebRequest -Uri "https://codeload.github.com/NullPriority/quorune/zip/$commitId" -OutFile $archive
+        }
     }
     $expanded = Join-Path $staging 'source'
     Expand-Archive -LiteralPath $archive -DestinationPath $expanded
     $roots = @(Get-ChildItem -LiteralPath $expanded -Force)
-    if ($roots.Count -ne 1 -or -not $roots[0].PSIsContainer -or $roots[0].Name -ne "quorune-$Commit") {
+    if ($roots.Count -ne 1 -or -not $roots[0].PSIsContainer -or $roots[0].Name -notin $expectedRoots) {
         throw "The source archive root does not match the requested commit."
     }
     $source = $roots[0].FullName
     if ((Split-Path -Parent $source) -ne $expanded -or
         -not (Test-Path -LiteralPath (Join-Path $source 'scripts/bootstrap_windows.ps1') -PathType Leaf) -or
         -not (Test-Path -LiteralPath (Join-Path $source 'web/package-lock.json') -PathType Leaf)) {
-        throw "The requested archive is missing required Quorune files."
+        throw "The requested archive is missing required Null Priority files."
     }
 
     Move-Item -LiteralPath $install -Destination $backup
@@ -64,7 +75,7 @@ try {
             Copy-Item -LiteralPath $path -Destination $install -Recurse -Force
         }
     }
-    Set-Content -LiteralPath (Join-Path $install '.quorune-build') -Value $Commit.ToLowerInvariant() -Encoding ascii
+    Set-Content -LiteralPath (Join-Path $install '.quorune-build') -Value $commitId -Encoding ascii
     Push-Location -LiteralPath $install
     try {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $install 'scripts/bootstrap_windows.ps1')

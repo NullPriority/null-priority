@@ -34,6 +34,11 @@ SCHEDULED_PLAYER_VARIANTS = frozenset({'each_player_upkeep','each_opponent_upkee
 
 
 _UPKEEP_SACRIFICE_LIFE_VARIANT = "controller_upkeep_selected_sacrifice_life"
+_END_STEP_KEEP_UP_TO_TWO = re.compile(
+    r"At the beginning of each opponent['’]s end step, "
+    r"(?P<body>that player chooses up to two creatures they control, then sacrifices the rest\.)",
+    re.I,
+)
 _UPKEEP_SACRIFICE_LIFE = re.compile(
     r"At the beginning of your upkeep, (?P<body>sacrifice a creature\. You gain life equal to that creature['’]s toughness\.)",
     re.I,
@@ -104,6 +109,18 @@ _POSTCOMBAT_LIFE_LOSS_MANA = re.compile(
 
 
 def scheduled_player_binding_spec(text, *, card_name=None):
+    if retention := _END_STEP_KEEP_UP_TO_TWO.fullmatch(text):
+        from ..rules.keep_three_sacrifice import (
+            KEEP_UP_TO_TWO_CAPABILITY, KEEP_UP_TO_TWO_TEMPLATE, KEEP_UP_TO_TWO_VARIANT,
+            opponent_end_step_retention_condition,
+        )
+
+        return FixedPublicEventBindingSpec(
+            event="step.begin", variant=KEEP_UP_TO_TWO_VARIANT, body=retention["body"],
+            template_id=KEEP_UP_TO_TWO_TEMPLATE, mechanic="cr-603-handling-triggered-abilities",
+            condition=opponent_end_step_retention_condition(),
+            capabilities=(KEEP_UP_TO_TWO_CAPABILITY, SCHEDULED_PLAYER_CAPABILITY),
+        )
     if historic_mana := _POSTCOMBAT_LIFE_LOSS_MANA.fullmatch(text):
         from ..rules.postcombat_life_loss_mana import REQUIREMENTS, TEMPLATE, VARIANT, condition
 
@@ -111,6 +128,21 @@ def scheduled_player_binding_spec(text, *, card_name=None):
             event="step.begin", variant=VARIANT, body=historic_mana["body"],
             template_id=TEMPLATE, mechanic="cr-603-handling-triggered-abilities",
             condition=condition(), capabilities=REQUIREMENTS,
+        )
+    from ..rules.end_step_nonattacker_damage import CAPABILITY, TEMPLATE, VARIANT, end_step_nonattacker_condition
+    from ..rules.source_references import SourceReferenceSpec
+
+    end_step = re.fullmatch(
+        r"At the beginning of each player['’]s end step, "
+        r"(?P<body>(?P<source>.+?) deals damage to that player equal to the number of creatures "
+        r"that player controls that didn['’]t attack this turn\.)",
+        text, re.I,
+    )
+    if end_step is not None and card_name and SourceReferenceSpec(card_name).matches(end_step["source"]):
+        return FixedPublicEventBindingSpec(
+            event="step.begin", variant=VARIANT, body=end_step["body"],
+            template_id=TEMPLATE, mechanic="cr-603-handling-triggered-abilities",
+            condition=end_step_nonattacker_condition(), capabilities=(CAPABILITY, SCHEDULED_PLAYER_CAPABILITY),
         )
     if extra := _ADDITIONAL_BEGINNING.fullmatch(text):
         enchanted = extra["own"] is None
@@ -173,6 +205,13 @@ def _scheduled_creature_return_result(binding, body):
 
 
 def scheduled_player_result(binding, body, *, effect_template, card_name):
+    from ..rules.keep_three_sacrifice import (
+        KEEP_UP_TO_TWO_TEMPLATE, KEEP_UP_TO_TWO_VARIANT, keep_up_to_two_sacrifice_effect,
+    )
+
+    if binding.variant == KEEP_UP_TO_TWO_VARIANT and body == binding.body:
+        return (KEEP_UP_TO_TWO_TEMPLATE, (keep_up_to_two_sacrifice_effect(),), None,
+                (SCHEDULED_PLAYER_MECHANIC, FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC, "sacrifice")), True
     if binding.variant in ADDITIONAL_BEGINNING_VARIANTS and body == binding.body:
         return ("postcombat-additional-beginning-v1", (additional_beginning_effect(),), None, ()), True
     if binding.variant == _UPKEEP_SACRIFICE_LIFE_VARIANT and body == binding.body:
@@ -208,6 +247,11 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
     if binding.variant == LINKED_OPPONENT_UPKEEP_VARIANT:
         from .upkeep_hand_difference_templates import upkeep_hand_difference_result
         return upkeep_hand_difference_result(binding, body, effect_template=effect_template, card_name=card_name)
+    from ..rules.end_step_nonattacker_damage import TEMPLATE, VARIANT, end_step_nonattacker_effect
+
+    if binding.variant == VARIANT and body == binding.body:
+        return (TEMPLATE, (end_step_nonattacker_effect(),), None,
+                (SCHEDULED_PLAYER_MECHANIC, "cr-120-damage")), True
     if binding.variant not in SCHEDULED_PLAYER_VARIANTS:return None
     if creature_return := _scheduled_creature_return_result(binding, body):
         return creature_return

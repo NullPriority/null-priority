@@ -1,5 +1,6 @@
 """CR 608.2c/h/i, 614.6, 701.8 and 730.3 for actual destruction quantities."""
 
+from dataclasses import replace
 from pathlib import Path
 import json
 import tempfile
@@ -7,16 +8,21 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
+from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.destruction_result_model import DESTRUCTION_RESULT_CAPABILITY, DestructionFollowup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permanent_composition import MergePosition
 from quorune.record import authoritative_state_hash
+from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.destroyed_creature_toughness_life import DestroyedCreatureToughnessLife
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
+from test_controller_creature_keyword_absence import register_card
 import test_bound_effect_programs as bound_actions
 import test_composition_commander_departure as composition_controls
 import test_state_based_destination_replacements as replacement_controls
@@ -314,3 +320,242 @@ class CommittedDestructionFollowupNativeTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(session))
         self.replay(session)
+
+GEARHULK = "Noxious Gearhulk"
+PROFILE = "commander_review"
+
+
+class DestroyedCreatureToughnessLifeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "destruction-toughness-life.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "committed-destruction-followup-cards.json",
+            fixtures / "announced-destruction-controller-tokens-cards.json",
+            fixtures / "activation-public-state-cards.json",
+            fixtures / "backup-cards.json",
+            fixtures / "fixed-qualified-stack-copy-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Destroyed creature toughness", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def act_ok(self, game, seat, command):
+        result = game.act(f"pilot:{seat}", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def reject(self, game, seat, command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act(f"pilot:{seat}", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def start(self, game, source, *cards):
+        game.state.config.semantic_policy = "trusted_only"
+        for card in (source, *cards):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 4, "B": 2})
+        game.state.players["B"].mana_pool.update({"B": 1, "G": 1, "U": 1, "W": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+
+    def announce(self, game, target):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+        self.target(game, "A", [target.ref])
+        self.assertEqual([target.ref], list(game.state.stack[-1].targets))
+
+    def optional(self, game, choice):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        action, = (row for row in pending.payload_by_actor["A"]["legal_actions"] if row["id"] == "choose")
+        self.assertEqual(["apply", "decline"], list(action["choice_schema"]["legal_values"]))
+        command = {"action_id": "choose", "choice": choice}
+        self.reject(game, "B", command)
+        self.act_ok(game, "A", command)
+
+    def test_gearhulk_complete_oracle_and_exact_optional_single_target_shape(self):
+        record = self.db.lookup(GEARHULK, fuzzy=False)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual(("exact", ()), (ir.status, ir.material_residuals))
+        face, = ir.faces
+        self.assertEqual((1, 2), tuple(node.span.line for node in face.nodes))
+        self.assertEqual(("Menace",), record.keywords)
+        report, registry = register_card(self.db, self.registry, GEARHULK)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = (item for item in registry.programs_for_oracle(report["oracle_id"])
+                    if item.event == "permanent.enter.self")
+        expected = {"op": "offer_optional_effect", "player": "$controller", "effects": [
+            {"op": "destroy", "card": "$target.0",
+             "followup": {"kind": "destroyed_creature_toughness_life", "schema_version": 1}},
+        ]}
+        self.assertEqual([expected], thaw_value(program.effects))
+        self.assertTrue(program.target_schema["exclude_source_incarnation"])
+        self.assertIn(DESTRUCTION_RESULT_CAPABILITY, program.capability_dependencies)
+        self.assertFalse(DestroyedCreatureToughnessLife().committed_result(destroyed=True, toughness=-2).effects)
+        for label, variant in (
+            ("different actor", replace(program, effects=({**expected, "player": "B"},))),
+            ("source not excluded", replace(program, target_schema={
+                key: value for key, value in program.target_schema.items() if key != "exclude_source_incarnation"
+            })),
+            ("different event", replace(program, event="permanent.leave.self")),
+            ("unversioned", replace(program, effects=({**expected, "effects": [
+                {**expected["effects"][0], "followup": {"kind": "destroyed_creature_toughness_life"}},
+            ]},))),
+        ):
+            with self.subTest(label=label):
+                runtime = bind_semantic_program_runtime(variant, capability_registry=self.registry, profile=PROFILE)
+                self.assertFalse(runtime["strict"])
+
+    def test_gearhulk_uses_modified_toughness_after_source_leaves_and_exile_replacement_replay(self):
+        game = self.session(701873301)
+        source = self.add(game.engine, GEARHULK, zone="hand")
+        victim = self.add(game.engine, "Grizzly Bears", seat="C")
+        growth = self.add(game.engine, "Giant Growth", seat="B", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        rest = self.add(game.engine, "Rest in Peace")
+        leyline = self.add(game.engine, "Leyline of the Void", seat="B")
+        self.start(game, source, growth, bounce, rest, leyline)
+        before = {seat: player.life for seat, player in game.state.players.items()}
+        self.announce(game, victim)
+        self.assertIn("menace", game.engine._combat_keywords(game.state.cards[source.object_id]))
+
+        self.cast(game, "B", growth, [victim.ref])
+        self.resolve_top(game)
+        self.assertEqual(5, game.engine._numeric_stat(victim.object_id, "toughness"))
+        self.cast(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.optional(game, "apply")
+        pending = game.state.pending_decision
+        self.assertEqual(("replacement.order", ["C"]), (pending.kind, pending.actors))
+        self.assertEqual("battlefield", game.state.cards[victim.object_id].zone)
+        self.assertEqual(before["A"], game.state.players["A"].life)
+        game = self.replay(game, load=True)
+
+        options = game.packet("pilot:C", full=True)["decision"]["ctx"]["options"]
+        self.assertEqual(2, len(options))
+        command = {"action_id": "choose", "replacement": options[0]["id"]}
+        self.reject(game, "A", command)
+        self.act_ok(game, "C", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[victim.object_id].zone)
+        self.assertEqual({**before, "A": before["A"] + 5},
+                         {seat: player.life for seat, player in game.state.players.items()})
+        destroyed, = (event for event in game.state.events
+                      if event.code == "permanent.destroyed" and event.details["object"] == victim.ref)
+        self.assertEqual("exile", destroyed.details["destination"])
+        self.replay(game, load=True)
+
+    def test_gearhulk_decline_indestructible_regeneration_and_unreplaced_destruction_replay(self):
+        for offset, (mode, card_type, choice, zone, gain) in enumerate((
+            ("decline", "Grizzly Bears", "decline", "battlefield", 0),
+            ("indestructible", "Darksteel Myr", "apply", "battlefield", 0),
+            ("regeneration", "Drudge Skeletons", "apply", "battlefield", 0),
+            ("normal", "Grizzly Bears", "apply", "graveyard", 2),
+        )):
+            with self.subTest(mode=mode):
+                game = self.session(701873310 + offset)
+                source = self.add(game.engine, GEARHULK, zone="hand")
+                victim = self.add(game.engine, card_type, seat="B")
+                self.start(game, source, victim)
+                life = game.state.players["A"].life
+                self.announce(game, victim)
+                if mode == "regeneration":
+                    self.priority(game, "B")
+                    actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    activate, = (action for action in actions if action["id"].startswith(f"activate:{victim.ref}:"))
+                    self.act_ok(game, "B", {"action_id": activate["id"], "pay": "auto"})
+                    self.resolve_top(game)
+                    self.assertEqual(1, game.state.cards[victim.object_id].regeneration_shields)
+                self.optional(game, choice)
+                self.assertIsNone(self.resolve(game))
+                remaining = game.state.cards[victim.object_id]
+                self.assertEqual(zone, remaining.zone)
+                self.assertEqual(life + gain, game.state.players["A"].life)
+                if mode == "regeneration":
+                    self.assertEqual((0, True), (remaining.regeneration_shields, remaining.tapped))
+                self.replay(game, load=True)
+
+    def test_gearhulk_announces_another_creature_and_revalidates_its_original_incarnation(self):
+        game = self.session(701873320)
+        source = self.add(game.engine, GEARHULK, zone="hand")
+        victim = self.add(game.engine, "Grizzly Bears", seat="B")
+        land = self.add(game.engine, "Plains", seat="C")
+        blink = self.add(game.engine, "Ephemerate", seat="B", zone="hand")
+        self.start(game, source, blink)
+        life = game.state.players["A"].life
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+        schema = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
+        self.assertEqual([victim.ref], list(schema["legal_refs"]))
+        for refs in ([], [source.ref], [land.ref]):
+            self.reject(game, "A", {"action_id": "choose", "targets": refs})
+        self.target(game, "A", [victim.ref])
+
+        identity = game.state.cards[victim.object_id].logical_object_id
+        self.cast(game, "B", blink, [victim.ref])
+        self.resolve_top(game)
+        returned = game.state.cards[victim.object_id]
+        self.assertEqual("battlefield", returned.zone)
+        self.assertNotEqual(identity, returned.logical_object_id)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[victim.object_id].zone)
+        self.assertEqual(life, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_gearhulk_copy_can_target_its_sources_new_battlefield_incarnation(self):
+        game = self.session(701873322)
+        source = self.add(game.engine, GEARHULK, zone="hand")
+        victim = self.add(game.engine, "Grizzly Bears", seat="B")
+        blink = self.add(game.engine, "Ephemerate", zone="hand")
+        copier = self.add(game.engine, "Strionic Resonator")
+        game.state.config.semantic_policy = "trusted_only"
+        for card in (source, blink, copier):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 6, "B": 2, "W": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source, reserve={"C": 2, "W": 1})
+        self.announce(game, victim)
+        original = game.state.stack[-1]
+        old_identity = game.state.cards[source.object_id].logical_object_id
+
+        self.cast_for(game, "A", blink, [source.ref], reserve={"C": 2})
+        self.resolve_top(game)
+        returned = game.state.cards[source.object_id]
+        self.assertNotEqual(old_identity, returned.logical_object_id)
+        self.target(game, "A", [victim.ref])
+
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activation, = (row for row in actions if row["id"].startswith(f"activate:{copier.ref}:"))
+        self.act_ok(game, "A", {"action_id": activation["id"], "targets": [original.ref], "pay": "auto"})
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        game = self.replay(game, load=True)
+        self.act_ok(game, "A", {"action_id": "choose", "targets": [source.ref]})
+        before = game.state.players["A"].life
+        self.optional(game, "apply")
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(before + 4, game.state.players["A"].life)
+        self.optional(game, "decline")
+        self.optional(game, "decline")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[victim.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_gearhulk_has_no_eligible_target_when_it_enters_alone(self):
+        game = self.session(701873321)
+        source = self.add(game.engine, GEARHULK, zone="hand")
+        self.add(game.engine, "Plains", seat="B")
+        self.start(game, source)
+        life = game.state.players["A"].life
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertEqual(life, game.state.players["A"].life)
+        self.replay(game, load=True)

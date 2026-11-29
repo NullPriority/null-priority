@@ -28,6 +28,40 @@ _BOUND_DISCARD_ATTACK_DEPS = (
 )
 
 
+BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY = "trigger.reflexive.energy_attacking_angel_result"
+BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE = "fixed-attack-energy-angel-reflexive-v1"
+BOUND_ENERGY_ATTACK_ANGEL_MECHANICS = ("cr-122-counters", "cr-115-targets", "flying", "cr-611-continuous-effects")
+
+
+def bound_energy_attack_angel_child():
+    from ..zone_object_subtype_grants import targeted_creature_subtype_effect
+
+    return (
+        {"op": "place_counter_batch", "card": "$target.0", "source": "$source", "placements": [
+            {"counter": "+1/+1", "amount": 2}, {"counter": "flying", "amount": 1},
+        ]},
+        targeted_creature_subtype_effect("angel"),
+    ), thaw_value(_BOUND_DISCARD_ATTACK_TARGET)
+
+
+def _bound_energy_attack_angel_capabilities(program):
+    from .node_capability_shapes import fixed_counter_placement_batch_node_capabilities
+    from ..zone_object_subtype_grants import LOCKED_CREATURE_SUBTYPE_CAPABILITY, targeted_creature_subtype_from_effect
+
+    effects, schema = bound_energy_attack_angel_child()
+    if (program.schema_version != BOUND_REFLEXIVE_PROGRAM_VERSION
+            or program.target_schema != FrozenMap(schema) or type(program.target_schema["count"]) is not int
+            or program.effects != tuple(FrozenMap(effect) for effect in effects)
+            or set(program.mechanic_ids) != set(BOUND_ENERGY_ATTACK_ANGEL_MECHANICS)):
+        return ()
+    batch, subtype = program.effects
+    targeted_creature_subtype_from_effect(subtype)
+    ordinary = fixed_counter_placement_batch_node_capabilities(
+        effects=(batch,), target_schema=schema, mechanic_ids=program.mechanic_ids,
+    )
+    return (*ordinary, LOCKED_CREATURE_SUBTYPE_CAPABILITY, BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY) if ordinary else ()
+
+
 def _bound_discard_attack_child(program):
     return (program.schema_version == BOUND_REFLEXIVE_PROGRAM_VERSION
             and program.target_schema == _BOUND_DISCARD_ATTACK_TARGET
@@ -58,6 +92,8 @@ def reflexive_payment_parts(effect):
         raise ValueError('Reflexive payment mana identity changed')
     program = ReflexiveTriggerProgram.from_dict(effect['reflexive_program'])
     if program.schema_version == BOUND_REFLEXIVE_PROGRAM_VERSION:
+        if _bound_energy_attack_angel_capabilities(program) and (payment.kind != "energy" or payment.amount != 3):
+            raise ValueError("The attacking Angel result requires its exact three-energy payment")
         if payment.kind == 'discard' or _bound_discard_attack_child(program):
             _validate_bound_discard_attack(effect['player'], payment, program)
         elif payment.kind not in {'mana', 'energy', 'source_sacrifice'}:
@@ -106,6 +142,8 @@ def reflexive_program_capabilities(program):
         return _paid_power_result_capabilities(effects, schema, program.mechanic_ids)
     if _bound_discard_attack_child(program):
         return _BOUND_DISCARD_ATTACK_DEPS
+    if angel := _bound_energy_attack_angel_capabilities(program):
+        return angel
     owned = fixed_payment_result_capabilities(effects=effects, target_schema=schema, mechanic_ids=program.mechanic_ids)
     if owned or program.schema_version not in BOUND_REFLEXIVE_PROGRAM_VERSIONS:
         return owned
@@ -256,6 +294,14 @@ def reflexive_payment_runtime_dependencies(program):
             or program.active_zone != 'battlefield' or program.handlers or program.cost_schema is not None
             or program.event_condition != {'field': 'controller', 'op': 'eq', 'value': '$source.controller'}):
         raise ValueError('A bound attack discard requires its original controller attack declaration')
+    if BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY in owned:
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
+                or thaw_value(program.event_condition) != {"field": "controller", "op": "eq", "value": "$source.controller"}
+                or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+                or not {"one_or_more_event_batch", CURRENT_ABILITY_FRAGMENT_COVERAGE} <= set(program.coverage)):
+            raise ValueError("The attacking Angel result requires the original controller attack declaration")
     if payment.source_ref == GRANTING_ATTACHMENT_SACRIFICE_REF and (
         program.provenance.get('granted_only') is not True or program.event != 'creature.attacks'
         or program.event_condition != {'field': 'card', 'op': 'eq', 'value': '$source.ref'}

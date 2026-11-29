@@ -1,4 +1,4 @@
-"""Network transport adapter for the Quorune rules runtime."""
+"""Network transport adapter for the Null Priority rules runtime."""
 
 from .app import ServerSettings, create_app
 

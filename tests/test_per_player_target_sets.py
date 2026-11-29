@@ -48,7 +48,7 @@ class PerPlayerTargetSetOwnerTests(unittest.TestCase):
             self.assertEqual('any_number',schema['count_parameter']['parameter'])
             self.assertIn('target.set.one_per_player',per_player_target_node_capabilities(effects=effects,target_schema=schema,mechanic_ids=mechanics))
             self.assertIn('target.set.one_per_player',capability_dependencies_for_node(effects=effects,target_schema=schema,mechanic_ids=mechanics))
-            program=SimpleNamespace(effects=effects,target_schema=schema,coverage=())
+            program=SimpleNamespace(effects=effects,target_schema=schema,coverage=(),capability_dependencies=(),handlers=())
             self.assertIn('target.set.one_per_player',per_player_target_runtime_dependencies(program))
             with self.assertRaises(ValueError):
                 per_player_target_runtime_dependencies(SimpleNamespace(**{**vars(program),'target_schema':{'groups':[schema]}}))

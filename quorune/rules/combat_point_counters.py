@@ -1,7 +1,8 @@
-"""Typed combat point placement, removal, and actual-recipient consequences."""
+"""Typed counter-dependent combat outcomes and original-source observations."""
 
 from collections.abc import Mapping
 
+from ..counter_snapshot import COUNTER_TOTAL_CAPABILITY, permanent_counter_total
 from ..replacement.immutable import FrozenMap, thaw_value
 
 
@@ -10,6 +11,11 @@ POINT_GAME_LOSS_FIELD = "point_game_loss"
 POINT_COUNTER_OBSERVATION = "point_counter_observation"
 INBOUND_POINT_VARIANT = "point_counter_received_combat_damage"
 OUTBOUND_POINT_VARIANT = "point_counter_dealt_combat_damage"
+ATTACK_WIN_FIELD = "attack_counter_hand_win"
+ATTACK_WIN_CONTEXT = "attack_counter_hand_win_source"
+ATTACK_WIN_CAPABILITY = "resolution.effect.attack_counter_or_hand_game_win"
+ATTACK_WIN_TEMPLATE = "attack-counter-or-hand-game-win-v1"
+ATTACK_WIN_CONDITION = {"field": "card", "op": "eq", "value": "$source.ref"}
 
 
 def point_combat_condition(*, outbound):
@@ -150,3 +156,100 @@ def point_game_loss_bound_results(effect, *, actor, stack_controller):
     removal = ({"op": "remove_all_counters", "schema_version": 2, "card": source,
                 "counter": "point", "source": source},) if source is not None else ()
     return (*removal, {"op": "lose_game", "player": effect["target"]})
+
+
+def attack_counter_hand_win_effect():
+    from ..resolution_conditions import RESOLUTION_CONDITION_OPERATION
+
+    return {"op": RESOLUTION_CONDITION_OPERATION, "player": "$controller",
+            ATTACK_WIN_FIELD: {"schema_version": 1, "counter_minimum": 20, "hand_minimum": 20}}
+
+
+def uses_attack_counter_hand_win(effect):
+    return isinstance(effect, Mapping) and ATTACK_WIN_FIELD in effect
+
+
+def attack_win_node_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None):
+    from ..resolution_conditions import RESOLUTION_CONDITION_CAPABILITY, RESOLUTION_CONDITION_MECHANIC
+    from .upkeep_game_win import PLAYER_WIN_CAPABILITY
+
+    if (target_schema is not None or cost_schema is not None or len(effects) != 1
+            or RESOLUTION_CONDITION_MECHANIC not in mechanic_ids):
+        return ()
+    if not _attack_win_effect_matches(effects[0]):
+        return ()
+    return (ATTACK_WIN_CAPABILITY, PLAYER_WIN_CAPABILITY, COUNTER_TOTAL_CAPABILITY,
+            RESOLUTION_CONDITION_CAPABILITY, "trigger.effect.fixed_event",
+            "trigger.event.normalized_public_action", "trigger.placement.apnap")
+
+
+def _attack_win_effect_matches(effect):
+    if not isinstance(effect, Mapping):
+        return False
+    spec = effect.get(ATTACK_WIN_FIELD)
+    return (isinstance(spec, Mapping)
+            and all(type(spec.get(field)) is int for field in ("schema_version", "counter_minimum", "hand_minimum"))
+            and thaw_value(effect) == attack_counter_hand_win_effect())
+
+
+def attack_win_runtime_dependencies(program):
+    from .effect_shape_walkers import nested_effects
+
+    if (ATTACK_WIN_CAPABILITY not in program.capability_dependencies
+            and not any(uses_attack_counter_hand_win(effect) for effect in nested_effects(
+                (program.effects, program.handlers)))):
+        return ()
+    deps = attack_win_node_capabilities(effects=program.effects, target_schema=program.target_schema,
+                                      mechanic_ids=program.coverage, cost_schema=program.cost_schema)
+    if (not deps or (program.event, program.active_zone) != ("creature.attacks", "battlefield")
+            or program.handlers or program.trigger_limit is not None
+            or "one_or_more_event_batch" in program.coverage
+            or program.event_condition != ATTACK_WIN_CONDITION):
+        raise ValueError("An attack win requires its original unconditional self-attack and single result")
+    return deps
+
+
+def initial_attack_win_observation(source, current):
+    observed = {"reference": source.ref, "logical_object_id": source.logical_object_id,
+                "departure_count": None}
+    if not _same_source(current, observed):
+        observed["departure_count"] = permanent_counter_total(source.counters)
+    return {ATTACK_WIN_CONTEXT: observed}
+
+
+def attack_win_counter_observation(context):
+    observed = context.get(ATTACK_WIN_CONTEXT)
+    if (not isinstance(observed, Mapping) or set(observed) != {"reference", "logical_object_id", "departure_count"}
+            or any(type(observed[field]) is not str or not observed[field] for field in ("reference", "logical_object_id"))
+            or observed["departure_count"] is not None
+            and (type(observed["departure_count"]) is not int or observed["departure_count"] < 0)):
+        raise ValueError("Attack win lost its original public counter observation")
+    return observed, observed
+
+
+def bind_attack_counter_hand_win(host, effect, item):
+    if not _attack_win_effect_matches(effect):
+        raise ValueError("Attack win has an invalid result instruction")
+    observed, _ = attack_win_counter_observation(item.context)
+    object_id, _, _ = observed["logical_object_id"].rpartition("@")
+    if (item.kind != "triggered_ability" or item.context.get("event") != "creature.attacks"
+            or item.context.get("card") != observed["reference"] or item.source_object_id != object_id
+            or item.controller not in host.state.players):
+        raise ValueError("Attack win lost its original attacker or resolving controller")
+    source = host.state.cards.get(object_id)
+    count = permanent_counter_total(source.counters) if _same_source(source, observed) else observed["departure_count"]
+    if count is None:
+        raise ValueError("Attack win lost the original departing attacker's counter total")
+    hand = len(host.state.players[item.controller].zones["hand"])
+    spec = effect[ATTACK_WIN_FIELD]
+    return {**effect, "player": item.controller,
+            "win": count >= spec["counter_minimum"] or hand >= spec["hand_minimum"]}
+
+
+def attack_win_bound_results(effect, *, actor, stack_controller):
+    expected = {**attack_counter_hand_win_effect(), "player": actor}
+    if (actor != stack_controller or set(effect) != {*expected, "win"} or type(effect["win"]) is not bool
+            or not _attack_win_effect_matches({key: effect[key] for key in expected} | {"player": "$controller"})
+            or effect["player"] != actor):
+        raise ValueError("Attack win requires its resolved controller and boolean result")
+    return ({"op": "win_game", "player": actor},) if effect["win"] else ()

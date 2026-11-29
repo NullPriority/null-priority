@@ -14,7 +14,7 @@ from ..rules.stack_controller_payment_cost import (
     StackControllerPaymentCost,
 )
 from ..util import mana_cost_to_vector
-from ..zone_trigger_events import COUNTER_DESTINATION_FIELD, counter_destination_fields
+from ..zone_trigger_events import COUNTER_DESTINATION_FIELD, COUNTER_SUSPEND_DESTINATION, counter_destination_fields
 
 from .direct_target import (
     compiled_direct_target,
@@ -151,6 +151,8 @@ class TargetedCounterEffectTemplate:
         if self.mana_value_predicate is not None:
             field, value = self.mana_value_predicate
             slug += f"-{field.replace('_', '-')}-{value}"
+        if self.counter_destination == COUNTER_SUSPEND_DESTINATION:
+            return "counter-target-spell-exile-suspend-v1"
         suffix = "-destination-v1" if self.counter_destination is not None else "-v2"
         return f"counter-target-{slug}{suffix}"
 
@@ -266,6 +268,15 @@ def _counter_destination_clause(text: str) -> tuple[str, str | None]:
 def targeted_counter_effect_template(
     text: str,
 ) -> TargetedCounterEffectTemplate | None:
+    if "gains suspend" in text.casefold():
+        from .oracle_source_text import without_parenthetical_reminder
+
+        material = " ".join(without_parenthetical_reminder(text).split()).casefold().replace("’", "'")
+        if material == (
+            "counter target spell. if the spell is countered this way, exile it with three time counters on it "
+            "instead of putting it into its owner's graveyard. if it doesn't have suspend, it gains suspend."
+        ):
+            return TargetedCounterEffectTemplate(CounterTarget.SPELL, counter_destination=COUNTER_SUSPEND_DESTINATION)
     if re.fullmatch(r"Counter target spell if no mana was spent to cast it[.]?", text.strip(), re.I):
         return TargetedCounterEffectTemplate(CounterTarget.SPELL, only_if_no_mana_spent=True)
     if re.fullmatch(r"Counter target spell if its mana value is X[.]?", text.strip(), re.I):

@@ -29,6 +29,8 @@ CONTROLLED_CREATURE_DEATH_LIBRARY_TEMPLATE = "fixed-counter-controlled-creature-
 GRAVEYARD_SOURCE_ARRIVAL_EVENT = "object.enter_graveyard"
 GRAVEYARD_SOURCE_ARRIVAL_CAPABILITY = "trigger.event.normalized_anywhere_graveyard"
 GRAVEYARD_SOURCE_SHUFFLE_TEMPLATE = "fixed-counter-source-graveyard-arrival-shuffle-v1"
+GRAVEYARD_SOURCE_OWNER_SHUFFLE_TEMPLATE = "fixed-counter-source-graveyard-arrival-owner-shuffle-v1"
+GRAVEYARD_SOURCE_OWNER_SHUFFLE_VARIANT = "source_graveyard_arrival_owner_shuffle"
 
 
 def graveyard_source_arrival_condition():
@@ -238,12 +240,18 @@ def unavailable_optional_event_library_move(host, raw_effect, effect) -> bool:
     )
 
 
-def _graveyard_source_shuffle_dependencies(program):
+def _graveyard_source_shuffle_dependencies(program, *, whole_graveyard=False):
     from .ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from .public_zone_moves import FIXED_OWNER_ZONE_MOVE_MECHANIC
     from .replacement.immutable import FrozenMap
 
-    expected = event_library_move_effect(position="top", shuffle=True, version=1)
+    from .graveyard_recycling_model import (
+        ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY, GRAVEYARD_RECYCLING_CAPABILITY,
+        arrival_owner_graveyard_recycling_effect,
+    )
+
+    expected = (arrival_owner_graveyard_recycling_effect() if whole_graveyard
+                else event_library_move_effect(position="top", shuffle=True, version=1))
     if (
         (program.event, program.active_zone) != (GRAVEYARD_SOURCE_ARRIVAL_EVENT, "graveyard")
         or program.target_schema is not None or program.cost_schema is not None or program.handlers
@@ -251,9 +259,12 @@ def _graveyard_source_shuffle_dependencies(program):
         or "one_or_more_event_batch" in program.coverage
         or not isinstance(program.event_condition, Mapping)
         or FrozenMap(program.event_condition) != FrozenMap(graveyard_source_arrival_condition())
-        or len(program.effects) != 1 or dict(program.effects[0]) != expected
+        or len(program.effects) != 1 or FrozenMap(program.effects[0]) != FrozenMap(expected)
     ):
         raise ValueError("An arrival shuffle requires the current graveyard source and its sealed owner")
+    if whole_graveyard:
+        return (GRAVEYARD_SOURCE_ARRIVAL_CAPABILITY, ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY,
+                GRAVEYARD_RECYCLING_CAPABILITY, "zone.change.destination_replacement")
     validate_event_library_move(program.effects[0])
     return (*event_library_move_capabilities(expected), GRAVEYARD_SOURCE_ARRIVAL_CAPABILITY)
 
@@ -276,9 +287,14 @@ def _controlled_creature_death_library_dependencies(program) -> tuple[str, ...]:
 
 
 def event_library_move_runtime_dependencies(program) -> tuple[str, ...]:
+    from .graveyard_recycling_model import ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY
+
+    templates = str(program.provenance.get("template_id") or "").split("+")
+    whole_template = GRAVEYARD_SOURCE_OWNER_SHUFFLE_TEMPLATE.replace("fixed-counter-", "fixed-typed-effect-", 1)
+    if ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY in program.capability_dependencies or whole_template in templates:
+        return _graveyard_source_shuffle_dependencies(program, whole_graveyard=True)
     arrival_template = GRAVEYARD_SOURCE_SHUFFLE_TEMPLATE.replace("fixed-counter-", "fixed-typed-effect-", 1)
-    if (program.event == GRAVEYARD_SOURCE_ARRIVAL_EVENT
-            or arrival_template in str(program.provenance.get("template_id") or "").split("+")):
+    if program.event == GRAVEYARD_SOURCE_ARRIVAL_EVENT or arrival_template in templates:
         return _graveyard_source_shuffle_dependencies(program)
 
     def uses_move(value):
@@ -537,22 +553,26 @@ def has_death_source_exile(effect):
     return DEATH_EXILE_VERSION in effect or DEATH_EXILE_ARRIVALS in effect
 
 
+def committed_departure_arrivals(occurrence, parts, *, label):
+    """Return the committed physical destinations for a single departed permanent."""
+    group = occurrence.composition
+    if group is None:
+        return (occurrence,)
+    if not group.permanent_departure or len(parts) != group.member_count or any(
+        part.composition is None or not part.composition.physical_arrival
+        or part.composition.parent != group.parent for part in parts
+    ):
+        raise ValueError(f"{label} requires its complete committed departures")
+    return parts
+
+
 def death_source_exile_context(host, context, occurrence, parts):
     from .rules.event_subscriptions import event_has_capability_subscriber
 
     if not any(event_has_capability_subscriber(host, "creature.dies", capability)
                for capability in sorted(DEATH_EXILE_ARRIVAL_CAPABILITIES)):
         return context
-    if occurrence.composition is None:
-        arrivals = (occurrence,)
-    else:
-        group = occurrence.composition
-        if not group.permanent_departure or len(parts) != group.member_count or any(
-            part.composition is None or not part.composition.physical_arrival
-            or part.composition.parent != group.parent for part in parts
-        ):
-            raise ValueError("Death-source exile requires its complete committed departures")
-        arrivals = parts
+    arrivals = committed_departure_arrivals(occurrence, parts, label="Death-source exile")
     rows = [
         {"object_id": part.object_id, "reference": part.card_ref,
          "logical_object_id": part.current_logical_object_id, "zone": part.destination}

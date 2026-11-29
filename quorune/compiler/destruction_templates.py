@@ -10,6 +10,7 @@ from ..affected_permanents import (
     PermanentControllerRelation,
 )
 from ..mana import BASIC_LAND_MANA
+from ..targets import owned_permanent_target_schema
 from ..creature_subtypes import canonical_creature_subtype_surface
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..rules.aura_attachment_targets import AuraAttachmentTargetSpec
@@ -29,6 +30,7 @@ class TargetedDestructionEffectTemplate:
 
     target_spec: DirectPermanentTargetSpec | AuraAttachmentTargetSpec
     regeneration_prohibited: bool = False
+    controller_owns_target: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.target_spec, (DirectPermanentTargetSpec, AuraAttachmentTargetSpec)):
@@ -38,12 +40,18 @@ class TargetedDestructionEffectTemplate:
                 "Destruction regeneration prohibition must be boolean"
             )
 
+        if type(self.controller_owns_target) is not bool or (
+            self.controller_owns_target and self.target_spec != DirectPermanentTargetSpec()
+        ):
+            raise ValueError("Owned destruction targets one unqualified battlefield permanent")
+
     @property
     def template_id(self) -> str:
+        subject = "permanent-you-own" if self.controller_owns_target else self.target_spec.slug
         return (
-            f"destroy-target-{self.target_spec.slug}-regeneration-prohibited-v1"
+            f"destroy-target-{subject}-regeneration-prohibited-v1"
             if self.regeneration_prohibited
-            else f"destroy-target-{self.target_spec.slug}-v2"
+            else f"destroy-target-{subject}-v2"
         )
 
     @property
@@ -57,6 +65,8 @@ class TargetedDestructionEffectTemplate:
 
     @property
     def target_schema(self) -> Mapping[str, Any]:
+        if self.controller_owns_target:
+            return owned_permanent_target_schema()
         return self.target_spec.to_target_schema()
 
     @property
@@ -548,7 +558,9 @@ def targeted_destruction_effect_template(
     )
     if match is None:
         return None
-    target_spec = direct_permanent_target_spec(match.group("subject"))
+    subject = match.group("subject")
+    controller_owns_target = " ".join(subject.casefold().split()) == "target permanent you own"
+    target_spec = DirectPermanentTargetSpec() if controller_owns_target else direct_permanent_target_spec(subject)
     if target_spec is None:
         return None
     if prohibition_subject in {"that creature", "a creature destroyed this way"} and not (
@@ -560,6 +572,7 @@ def targeted_destruction_effect_template(
     return TargetedDestructionEffectTemplate(
         target_spec,
         regeneration_prohibited=prohibition_subject is not None,
+        controller_owns_target=controller_owns_target,
     )
 
 

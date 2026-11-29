@@ -4,6 +4,56 @@
   "source": "Pinned original named-counter zone triggers and contrasting action witnesses",
   "cards": [
     {
+      "oracle_id": "4af61d45-7114-4eb4-a905-9e03caf87454",
+      "name": "Avacyn, Angel of Horror",
+      "mana_cost": "{5}{B}{B}{B}",
+      "type_line": "Legendary Creature — Angel",
+      "oracle_text": "Flying, deathtouch\nWhenever Avacyn or another nontoken creature you control dies, return that card to the battlefield under your control at the beginning of the next end step.",
+      "power": "8",
+      "toughness": "8",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [
+        "Deathtouch",
+        "Flying"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2026-10-02",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "cmc": 8.0
+    },
+    {
       "oracle_id": "043ded41-2506-4dab-91c4-142d9287e7d7",
       "name": "Skyclave Shadowcat",
       "mana_cost": "{3}{B}",
@@ -891,7 +941,7 @@
       "oracle_id": "043ded41-2506-4dab-91c4-142d9287e7d7",
       "published_at": "2020-09-25",
       "source": "wotc",
-      "comment": "You draw just one card each time Skyclave Shadowcat\u2019s last ability resolves, no matter how many +1/+1 counters the creature had on it."
+      "comment": "You draw just one card each time Skyclave Shadowcat’s last ability resolves, no matter how many +1/+1 counters the creature had on it."
     },
     {
       "oracle_id": "043ded41-2506-4dab-91c4-142d9287e7d7",
@@ -903,7 +953,7 @@
       "oracle_id": "043ded41-2506-4dab-91c4-142d9287e7d7",
       "published_at": "2020-09-25",
       "source": "wotc",
-      "comment": "If a creature with a +1/+1 counter on it died due to receiving too many -1/-1 counters, it dies at the same time that the counters are removed, and Skyclave Shadowcat\u2019s last ability triggers."
+      "comment": "If a creature with a +1/+1 counter on it died due to receiving too many -1/-1 counters, it dies at the same time that the counters are removed, and Skyclave Shadowcat’s last ability triggers."
     },
     {
       "oracle_id": "046b60da-0a14-40b0-a36c-5328f6b8972b",
@@ -933,7 +983,7 @@
       "oracle_id": "4d937ea3-bfd4-4cdf-b722-08f2b99ea2a5",
       "published_at": "2016-01-22",
       "source": "wotc",
-      "comment": "You can\u2019t put more than one +1/+1 counter on any one target using the support action."
+      "comment": "You can’t put more than one +1/+1 counter on any one target using the support action."
     },
     {
       "oracle_id": "4d937ea3-bfd4-4cdf-b722-08f2b99ea2a5",
@@ -963,19 +1013,19 @@
       "oracle_id": "4d937ea3-bfd4-4cdf-b722-08f2b99ea2a5",
       "published_at": "2016-01-22",
       "source": "wotc",
-      "comment": "Support can target a creature you don\u2019t control."
+      "comment": "Support can target a creature you don’t control."
     },
     {
       "oracle_id": "50863075-a30b-4238-8e31-5af32a39d886",
       "published_at": "2020-04-17",
       "source": "wotc",
-      "comment": "If the creature or planeswalker with a bounty counter on it ceases to be a creature or planeswalker, Chevill\u2019s last ability will still trigger if that permanent is put into a graveyard from the battlefield."
+      "comment": "If the creature or planeswalker with a bounty counter on it ceases to be a creature or planeswalker, Chevill’s last ability will still trigger if that permanent is put into a graveyard from the battlefield."
     },
     {
       "oracle_id": "50863075-a30b-4238-8e31-5af32a39d886",
       "published_at": "2020-04-17",
       "source": "wotc",
-      "comment": "Chevill\u2019s middle ability and last ability look for any bounty counter on your opponents\u2019 permanents, not just one from that Chevill. For example, if players A and B each control a Chevill and player A has put a bounty counter on player C\u2019s creature, player B\u2019s Chevill won\u2019t put a counter on anything and both players will gain 3 life and draw a card when that creature dies."
+      "comment": "Chevill’s middle ability and last ability look for any bounty counter on your opponents’ permanents, not just one from that Chevill. For example, if players A and B each control a Chevill and player A has put a bounty counter on player C’s creature, player B’s Chevill won’t put a counter on anything and both players will gain 3 life and draw a card when that creature dies."
     },
     {
       "oracle_id": "50863075-a30b-4238-8e31-5af32a39d886",
@@ -987,7 +1037,7 @@
       "oracle_id": "50863075-a30b-4238-8e31-5af32a39d886",
       "published_at": "2020-04-17",
       "source": "wotc",
-      "comment": "If Chevill leaves the battlefield at the same time that an opponent\u2019s permanent with a bounty counter on it dies, you gain 3 life and draw a card. If Chevill leaves the battlefield before that permanent dies, Chevill\u2019s last ability won\u2019t be around to trigger."
+      "comment": "If Chevill leaves the battlefield at the same time that an opponent’s permanent with a bounty counter on it dies, you gain 3 life and draw a card. If Chevill leaves the battlefield before that permanent dies, Chevill’s last ability won’t be around to trigger."
     },
     {
       "oracle_id": "792da586-a687-428c-a10e-75431249df5b",
@@ -999,25 +1049,25 @@
       "oracle_id": "95892392-2ed3-4c1a-bbaa-4083f526769c",
       "published_at": "2024-07-05",
       "source": "wotc",
-      "comment": "Because damage remains marked on a creature until damage is removed as the turn ends, damage previously dealt to a creature with indestructible may cause it to be destroyed if Shay Cormac\u2019s first ability resolves later during that turn. This is notably not the case with protection, as protection prevents damage."
+      "comment": "Because damage remains marked on a creature until damage is removed as the turn ends, damage previously dealt to a creature with indestructible may cause it to be destroyed if Shay Cormac’s first ability resolves later during that turn. This is notably not the case with protection, as protection prevents damage."
     },
     {
       "oracle_id": "95892392-2ed3-4c1a-bbaa-4083f526769c",
       "published_at": "2024-07-05",
       "source": "wotc",
-      "comment": "Shay Cormac\u2019s second ability resolves before the spell or ability that caused it to trigger. It resolves even if that spell or ability is countered."
+      "comment": "Shay Cormac’s second ability resolves before the spell or ability that caused it to trigger. It resolves even if that spell or ability is countered."
     },
     {
       "oracle_id": "95892392-2ed3-4c1a-bbaa-4083f526769c",
       "published_at": "2024-07-05",
       "source": "wotc",
-      "comment": "If a permanent enters the battlefield under an opponent\u2019s control with hexproof, indestructible, protection, shroud, and/or ward after Shay Cormac\u2019s first ability resolves, it won\u2019t lose that ability until you activate Shay Cormac\u2019s first ability again. The same is true if an opponent\u2019s permanent gains one of those abilities after Shay Cormac\u2019s first ability resolves."
+      "comment": "If a permanent enters the battlefield under an opponent’s control with hexproof, indestructible, protection, shroud, and/or ward after Shay Cormac’s first ability resolves, it won’t lose that ability until you activate Shay Cormac’s first ability again. The same is true if an opponent’s permanent gains one of those abilities after Shay Cormac’s first ability resolves."
     },
     {
       "oracle_id": "95892392-2ed3-4c1a-bbaa-4083f526769c",
       "published_at": "2024-07-05",
       "source": "wotc",
-      "comment": "Shay Cormac\u2019s last ability looks for any bounty counter on a creature, not just one from that Shay Cormac. For example, if players A and B each control a Shay Cormac and player A has put a bounty counter on player C\u2019s creature, both players A and B will put two +1/+1 counters on their respective Shay Cormacs when that creature dies."
+      "comment": "Shay Cormac’s last ability looks for any bounty counter on a creature, not just one from that Shay Cormac. For example, if players A and B each control a Shay Cormac and player A has put a bounty counter on player C’s creature, both players A and B will put two +1/+1 counters on their respective Shay Cormacs when that creature dies."
     },
     {
       "oracle_id": "9fa0c9d1-2a63-41a8-8733-39bfaee4eb0a",
@@ -1053,7 +1103,7 @@
       "oracle_id": "b0907441-30fe-436a-b29c-585b57eabfc3",
       "published_at": "2021-04-16",
       "source": "wotc",
-      "comment": "If a creature entered the battlefield under your control this turn but is controlled by a different player when Shaile\u2019s activated ability resolves, it will still get a +1/+1 counter."
+      "comment": "If a creature entered the battlefield under your control this turn but is controlled by a different player when Shaile’s activated ability resolves, it will still get a +1/+1 counter."
     },
     {
       "oracle_id": "c71b2325-bde6-4364-a93b-8477ffeb25d8",
@@ -1132,6 +1182,12 @@
       "published_at": "2020-11-10",
       "source": "wotc",
       "comment": "If Alharu has a +1/+1 counter on it and dies, its ability triggers for itself."
+    },
+    {
+      "oracle_id": "4af61d45-7114-4eb4-a905-9e03caf87454",
+      "published_at": "2026-08-21",
+      "source": "wotc",
+      "comment": "If Avacyn dies at the same time as another nontoken creature, her ability will trigger for each of them."
     }
   ]
 }

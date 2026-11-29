@@ -10,7 +10,7 @@ export async function clickMove(page: Page, control: Locator) {
   await expect.poll(() => viewRevision(page)).toBeGreaterThan(revision);
 }
 
-export async function projectedState(page: Page) {
+export async function projectedPacket(page: Page) {
   const game = await page.locator(".game-shell").getAttribute("data-game-id");
   return page.evaluate(async (id) => {
     const tab = sessionStorage.getItem("commander-browser-tab");
@@ -19,8 +19,12 @@ export async function projectedState(page: Page) {
       headers: { "X-Commander-Tab": tab }, credentials: "same-origin",
     });
     if (!response.ok) throw new Error(`Game state request returned ${response.status}`);
-    return (await response.json()).packet.state;
+    return (await response.json()).packet;
   }, game);
+}
+
+export async function projectedState(page: Page) {
+  return (await projectedPacket(page)).state;
 }
 
 export async function startPlaytestPod(
@@ -28,6 +32,7 @@ export async function startPlaytestPod(
   viewport = { width: 1366, height: 650 },
   hostContext?: BrowserContext,
   onPage?: (page: Page) => void | Promise<void>,
+  prepareHost?: (host: Page) => void | Promise<void>,
 ): Promise<{ contexts: BrowserContext[]; pages: Page[] }> {
   const contexts = await Promise.all(decks.map((_, index) => index === 0 && hostContext
     ? hostContext : browser.newContext({ viewport })));
@@ -48,6 +53,7 @@ export async function startPlaytestPod(
       await page.getByTestId("create-guest").click();
       await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
     }));
+    await prepareHost?.(host);
     await host.getByTestId("room-size").selectOption(String(decks.length));
     await host.getByTestId("create-room").click();
     const invite = await host.getByTestId("room-invite").textContent();

@@ -311,6 +311,42 @@ def declared_attack_power_total(context, *, source_object_id, source_logical_obj
     return sum(powers)
 
 
+def attack_declaration_condition_actual(host, condition, *, source, context):
+    from ..qualified_attack_model import (
+        ATTACK_FACT_EQUAL_POWER_TOUGHNESS,
+        declared_attacker_has_equal_power_and_toughness,
+    )
+    from .attacked_player_life import (
+        ATTACKED_PLAYER_LIFE_FIELD,
+        MOST_LIFE_ATTACK_FIELD,
+        attacked_player_life_holds,
+        source_attacks_player_with_most_life,
+    )
+    from .qualified_attacks import FIRST_SOURCE_ATTACK_FIELD, first_source_declared_attack_holds
+
+    field = condition.get("field")
+    if field == ATTACKED_PLAYER_LIFE_FIELD:
+        return True, attacked_player_life_holds(
+            host, context, source_object_id=source.object_id, controller=source.controller,
+        )
+    if field == MOST_LIFE_ATTACK_FIELD:
+        return True, source_attacks_player_with_most_life(
+            host, context, source_object_id=source.object_id,
+        )
+    if field == FIRST_SOURCE_ATTACK_FIELD:
+        return True, first_source_declared_attack_holds(host, condition, context, source)
+    if field == ATTACK_FACT_EQUAL_POWER_TOUGHNESS:
+        return True, declared_attacker_has_equal_power_and_toughness(context)
+    if field == ATTACK_BATCH_CONDITION:
+        return True, qualified_attack_match_count(source, condition, context)
+    if field == DECLARED_ATTACK_POWER_FIELD:
+        return True, declared_attack_power_total(
+            context, source_object_id=source.object_id,
+            source_logical_object_id=source.logical_object_id, controller=source.controller,
+        )
+    return False, None
+
+
 def _declared_attack_power_minimum(condition):
     condition = thaw_value(condition)
     try:

@@ -16,6 +16,48 @@ FIXTURE = ROOT / 'tests/fixtures/bounded-hand-cast-cards.json'
 CANDIDATES = ("Rishkar's Expertise", "Sram's Expertise", "Yahenni's Expertise", "Kari Zev's Expertise", "Baral's Expertise")
 
 class BoundedHandCastModelTests(unittest.TestCase):
+    def test_version_five_keeps_literal_and_typed_ceiling_authorities_distinct(self):
+        from types import SimpleNamespace
+
+        from quorune.bounded_hand_cast_model import (
+            ANNOUNCED_X_HAND_CAST_CAPABILITY, ANNOUNCED_X_HAND_CAST_VERSION,
+            announced_x_hand_cast_effect, bounded_hand_cast_payload_dependencies,
+        )
+        from quorune.query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
+
+        literal = announced_x_hand_cast_effect()
+        self.assertEqual(
+            {ANNOUNCED_X_HAND_CAST_CAPABILITY, CAP, DECLARED_AMOUNT_CAPABILITY},
+            set(bounded_hand_cast_payload_dependencies(literal)),
+        )
+        typed = announced_x_hand_cast_effect()
+        typed[FIELD]["mana_value_limit"]["maximum"] = CastXAmountSpec().to_dict()
+        dependencies = bounded_hand_cast_payload_dependencies(typed)
+        self.assertEqual({CAP, DECLARED_AMOUNT_CAPABILITY}, set(dependencies))
+
+        item = SimpleNamespace(kind="spell", semantic_key="typed", x_value=3)
+        program = SimpleNamespace(
+            effects=(typed,), event="resolve", active_zone="stack", capability_dependencies=dependencies,
+        )
+        host = SimpleNamespace(
+            state=SimpleNamespace(players={"A": SimpleNamespace(zones={"hand": []})}),
+            semantics=SimpleNamespace(get=lambda key: program if key == "typed" else None),
+            semantic_program_is_current_trusted=lambda candidate: candidate is program,
+        )
+        spec = BoundedHandCastSpec(ManaValueLimitSpec(3), ANNOUNCED_X_HAND_CAST_VERSION)
+        self.assertEqual((), cast_owner._option_pairs(host, "A", spec, item=item))
+        item.x_value = 2
+        with self.assertRaisesRegex(GameRuleError, "announced X"):
+            cast_owner._option_pairs(host, "A", spec, item=item)
+        item.x_value = 3
+        program.capability_dependencies = (CAP,)
+        with self.assertRaisesRegex(GameRuleError, "announced X"):
+            cast_owner._option_pairs(host, "A", spec, item=item)
+        program.capability_dependencies = dependencies
+        typed[FIELD]["mana_value_limit"]["maximum"] = CastXAmountSpec(coefficient=-1).to_dict()
+        with self.assertRaisesRegex(GameRuleError, "announced X"):
+            cast_owner._option_pairs(host, "A", spec, item=item)
+
     def test_fixed_optional_controller_hand_spell_has_lossless_closed_codec(self):
         for maximum in (0, 2, 3, 4, 5, 13):
             spec = BoundedHandCastSpec(ManaValueLimitSpec(maximum));effect = spec.effect()
@@ -414,6 +456,10 @@ class AnnouncedXHandCastNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_omitted_announced_limit_projection_mutant_is_killed(self):
         from unittest.mock import patch
 
+        from quorune.bounded_hand_cast_model import announced_x_hand_cast_effect
+        from quorune.query_effect_amount_model import CastXAmountSpec
+        from quorune.replacement.immutable import thaw_value
+
         record = self.db.lookup("Electrodominance", fuzzy=False)
 
         def witness():
@@ -422,10 +468,17 @@ class AnnouncedXHandCastNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual("exact", ir.status, ir.material_residuals)
             node, = ir.faces[0].nodes
             damage, hand_cast = node.effects
-            self.assertEqual(damage["amount"], hand_cast[FIELD]["mana_value_limit"]["maximum"])
+            self.assertEqual(CastXAmountSpec().to_dict(), damage["amount"])
+            self.assertEqual(announced_x_hand_cast_effect(), thaw_value(hand_cast))
+
+        def omit_announced_limit():
+            effect = announced_x_hand_cast_effect()
+            effect[FIELD]["mana_value_limit"]["maximum"] = 0
+            return effect
 
         witness()
-        with patch("quorune.compiler.declared_effect_amounts.bounded_hand_cast_amount_slot", return_value=False):
+        with patch("quorune.compiler.bounded_hand_cast_templates.announced_x_hand_cast_effect",
+                   side_effect=omit_announced_limit):
             with self.assertRaises(AssertionError):
                 witness()
 
@@ -665,7 +718,8 @@ class BoundedHandCastRuntimeTests(unittest.TestCase):
         self.assertEqual(3,len([c for c in s.state.cards.values() if c.zone=='battlefield' and c.object_kind=='token' and c.controller=='A']));self.replay(s,load=True)
     def test_fresh_missing_mana_value_limit_mutation_is_killed_by_the_actual_offered_hand(self):
         original=cast_owner._option_pairs
-        def mutant(host,actor,spec):return original(host,actor,BoundedHandCastSpec(ManaValueLimitSpec(99)))
+        def mutant(host, actor, spec, *, item=None):
+            return original(host, actor, BoundedHandCastSpec(ManaValueLimitSpec(99)), item=item)
         with patch.object(cast_owner,'_option_pairs',side_effect=mutant):
             with self.assertRaises(AssertionError):self.test_actual_sram_creates_three_servos_then_casts_offered_blue_spell_for_no_mana_privately()
     def test_executable_hand_permission_still_requires_its_fine_capability_after_coverage_is_removed(self):
@@ -931,3 +985,169 @@ class AnnouncedXDamageHandCastNativeTests(InheritedNativeFixture, unittest.TestC
         binding = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
         self.assertFalse(binding["strict"])
         self.assertIn(f"capability:undeclared_runtime_dependency:{ANNOUNCED_X_HAND_CAST_CAPABILITY}", binding["blockers"])
+
+
+
+class EquippedDamageHandCastTests(InheritedNativeFixture, unittest.TestCase):
+    name = "Buster Sword"
+    denied = AnnouncedXDamageHandCastNativeTests.denied
+    hand_options = AnnouncedXDamageHandCastNativeTests.hand_options
+    choose = staticmethod(AnnouncedXDamageHandCastNativeTests.choose)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "equipped-damage-hand-cast.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/combat-damage-bounded-hand-cast-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Combat damage bounded hand cast", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def attach(self, game, sword, creature):
+        from quorune.attachments import attach_objects
+
+        attach_objects(game.state.cards, sword, creature, source_timestamp=sword.zone_timestamp,
+                       players=game.state.players)
+        self.assertEqual(5, game.engine._numeric_stat(creature.object_id, "power"))
+        self.assertEqual(4, game.engine._numeric_stat(creature.object_id, "toughness"))
+
+    def test_actual_sword_locks_committed_damage_then_privately_offers_the_new_draw(self):
+        from quorune.bounded_hand_cast_model import BoundedHandCastSpec, EQUIPPED_DAMAGE_HAND_CAST_VERSION
+        from quorune.errors import GameRuleError
+        from quorune.mana_value_limit import ManaValueLimitSpec
+        from quorune.rules.bounded_hand_cast import bounded_hand_cast_options
+
+        game = self.session(510_200)
+        sword = self.add(game.engine, self.name)
+        attacker = self.add(game.engine, "Grizzly Bears")
+        attacker.acquired_control_turn_count = -1
+        armor = self.add(game.engine, "Urza's Armor", seat="B")
+        removal = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        for index in range(2):
+            self.add(game.engine, "Plains", seat="B", ref=f"disenchant-plains-{index}")
+        drawn = self.add(game.engine, "Lightning Bolt", zone="library", ref="sword-drawn-bolt")
+        at_bound = self.add(game.engine, "Hill Giant", zone="hand", ref="sword-exact-bound")
+        too_large = self.add(game.engine, "Serra Angel", zone="hand", ref="sword-over-bound")
+        split = self.add(game.engine, "Wear // Tear", zone="hand", ref="sword-split")
+        separate = self.add(game.engine, "Lightning Bolt", seat="D", zone="hand", ref="sword-foreign-hand")
+        for card in (sword, armor, removal, drawn, split):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        self.attach(game, sword, attacker)
+        equip, = tuple(ability for ability in game.engine._activated_abilities(sword)
+                       if ability.builtin_semantic_key == "builtin:equip")
+        self.assertEqual("{2}", equip.cost_text)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda current: self.trigger_count(current, sword) == 1)
+        triggered, = game.state.stack
+        self.assertEqual(36, game.state.players["B"].life)
+        self.assertEqual((5, 4), (triggered.context["assigned_amount"], triggered.context["amount"]))
+        self.assertEqual(attacker.logical_object_id,
+                         triggered.context["source_attachment_snapshot"]["attached_object"]["logical_object_id"])
+        self.assertEqual("library", game.state.cards[drawn.object_id].zone)
+        self.cast(game, "B", removal, [sword.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[sword.object_id].zone)
+        self.assertEqual(2, game.engine._numeric_stat(attacker.object_id, "power"))
+
+        options = self.hand_options(game)
+        self.assertEqual("hand", game.state.cards[drawn.object_id].zone)
+        correct, = (option for option in options if option["card"] == drawn.ref)
+        wear, = (option for option in options if option["card"] == split.ref)
+        self.assertEqual("Wear", wear["face"])
+        self.assertTrue(any(option["card"] == at_bound.ref for option in options))
+        self.assertFalse(any(option["card"] in {too_large.ref, separate.ref} for option in options))
+        self.assertEqual(0, sum(correct["requirements"].values()))
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            packet = game.packet(principal, full=True)
+            self.assertIsNone(packet["decision"])
+            self.assertNotIn(drawn.ref, json.dumps(packet))
+        forged = {**BoundedHandCastSpec(ManaValueLimitSpec(5), EQUIPPED_DAMAGE_HAND_CAST_VERSION).effect(),
+                  "player": "A"}
+        with self.assertRaises(GameRuleError):
+            bounded_hand_cast_options(game.engine, item=game.state.stack[-1], actor="A", effect=forged)
+        command = self.choose(correct, targets=["C"])
+        self.denied(game, "C", command)
+        self.denied(game, "A", self.choose(correct, targets=[sword.ref]))
+        self.denied(game, "A", self.choose(wear, face="Tear", targets=[armor.ref]))
+
+        resumed = self.replay(game, load=True)
+        declined = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertTrue(declined.ok, declined.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[drawn.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+        casted = resumed.act("pilot:A", command)
+        self.assertTrue(casted.ok, casted.summary)
+        child, = resumed.state.stack
+        self.assertEqual(("spell", drawn.object_id, ["C"]), (child.kind, child.card_object_id, child.targets))
+        self.assertEqual(0, sum(resumed.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(resumed))
+        self.assertEqual(37, resumed.state.players["C"].life)
+        self.assertEqual("graveyard", resumed.state.cards[drawn.object_id].zone)
+        self.replay(resumed, load=True)
+
+    def test_actual_sword_does_not_observe_a_different_dealer_or_a_planeswalker_hit(self):
+        game = self.session(510_201)
+        sword = self.add(game.engine, self.name)
+        equipped = self.add(game.engine, "Grizzly Bears", ref="sword-equipped")
+        other = self.add(game.engine, "Grizzly Bears", ref="sword-other")
+        walker = self.add(game.engine, "The Wanderer", seat="B")
+        walker.counters["loyalty"] = 7
+        for attacker in (equipped, other):
+            attacker.acquired_control_turn_count = -1
+        self.assert_closed(game, sword)
+        self.attach(game, sword, equipped)
+        self.prepare(game)
+        self.checkpoint(game)
+        hand = set(game.state.players["A"].zones["hand"])
+        self.attack(game, [(equipped, walker.ref), (other, "C")])
+        self.until(game, lambda current: current.state.step == "end_combat")
+        self.assertEqual(2, game.state.cards[walker.object_id].counters["loyalty"])
+        self.assertEqual(38, game.state.players["C"].life)
+        self.assertEqual(hand, set(game.state.players["A"].zones["hand"]))
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_equipped_damage_binding_rejects_open_or_reordered_permission(self):
+        from dataclasses import replace
+        from quorune.bounded_hand_cast_model import BOUNDED_HAND_CAST_FIELD, EQUIPPED_DAMAGE_HAND_CAST_CAPABILITY
+
+        game = self.session(510_202)
+        source = self.add(game.engine, self.name)
+        self.assert_closed(game, source)
+        profile = "commander_review"
+        card = self.db.by_oracle_id(source.oracle_id)
+        program, = (program for program in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if EQUIPPED_DAMAGE_HAND_CAST_CAPABILITY in program.capability_dependencies)
+
+        def bind(candidate):
+            return bind_semantic_program_runtime(candidate, capability_registry=self.registry, profile=profile)
+
+        self.assertTrue(bind(program)["strict"])
+        deps = tuple(capability for capability in program.capability_dependencies
+                     if capability != EQUIPPED_DAMAGE_HAND_CAST_CAPABILITY)
+        stripped = replace(program, capability_dependencies=deps,
+                           capability_closure=self.registry.closure(deps, profile=profile).to_dict())
+        self.assertIn("capability:undeclared_runtime_dependency:" + EQUIPPED_DAMAGE_HAND_CAST_CAPABILITY,
+                      bind(stripped)["blockers"])
+        draw, free_cast = program.effects
+        edited = {**free_cast, BOUNDED_HAND_CAST_FIELD: {
+            **free_cast[BOUNDED_HAND_CAST_FIELD],
+            "mana_value_limit": {"schema_version": 1, "maximum": "$x"},
+        }}
+        for changed in (replace(program, event_condition=None), replace(program, effects=(free_cast, draw)),
+                        replace(program, effects=(draw, edited))):
+            self.assertFalse(bind(changed)["strict"])
+        compiler = "quorune.compiler.bounded_hand_cast_templates.equipped_damage_hand_cast_trigger_result"
+        with patch(compiler, return_value=None):
+            self.assertTrue(compile_oracle_card(
+                card, capability_registry=self.registry, capability_profile=profile,
+            ).material_residuals)

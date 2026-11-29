@@ -537,7 +537,7 @@ compiler census through a validation-only dependency.
 The staged envelope and complete
 `cloud-generated-<commit>` bundle remain exact-commit and exact-source bound.
 Cross-run lookup accepts artifacts only from a completed execution of this
-workflow whose head repository is Quorune itself. A successfully checked owner
+workflow whose head repository is Null Priority itself. A successfully checked owner
 receipt remains reusable when a later downstream job fails or the workflow is
 cancelled; a failed/cancelled owner that published no receipt is a cache miss
 and retries. Fork artifacts cannot seed `main` reuse.

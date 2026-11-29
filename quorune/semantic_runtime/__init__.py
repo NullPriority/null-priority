@@ -321,6 +321,7 @@ from .intents import (
     PlaceCountersOnTargetsIntent,
     PlacePlayerCountersIntent,
     RemoveAllCountersIntent,
+    RemoveCounterBatchIntent,
     RemoveCountersIntent,
     RecordChoiceIntent,
     RecordZoneMoveIntent,
@@ -421,7 +422,8 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from ..permanent_transform import FlipSourceHandler
     from .scheduled_turn_skip import ScheduledTurnSkipHandler
     from .additional_beginning import ScheduledAdditionalBeginningHandler
-    from .suspect_handler import SuspectHandler
+    from .additional_end_step import ScheduleAdditionalEndStepHandler
+    from .suspect_handler import HarnessHandler, SuspectHandler
     from .combat_removal_handler import CombatRemovalHandler
     registry = SemanticHandlerRegistry(
         (
@@ -437,7 +439,9 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             ScheduledTurnSkipHandler(),
             FlipSourceHandler(),
             ScheduledAdditionalBeginningHandler(),
+            ScheduleAdditionalEndStepHandler(),
             SuspectHandler(),
+            HarnessHandler(),
             CombatRemovalHandler(),
             *EARTHBEND_HANDLERS,
             *GENERIC_HANDLERS,
@@ -658,6 +662,7 @@ __all__ = [
     "PlaceCountersOnTargetsIntent",
     "PlacePlayerCountersIntent",
     "RemoveAllCountersIntent",
+    "RemoveCounterBatchIntent",
     "RemoveCountersIntent",
     "ReadOnlyHandlerContext",
     "RecordChoiceIntent",

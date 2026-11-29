@@ -15,19 +15,22 @@ from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.linked_card_type import ANNOTATION, CAPABILITY, COST_TEMPLATE, ENTRY_TEMPLATE
+from quorune.linked_card_type import ANNOTATION, CAPABILITY, COST_TEMPLATE, ENTRY_TEMPLATE, LinkedCardTypeChoice
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.semantic_runtime.cast_costs import active_fixed_spell_cost_reductions
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 
 NAME = "Stenn, Paranoid Partisan"
+CLOUD_KEY = "Cloud Key"
 PROFILE = "commander_review"
 EXPECTED_TYPES = {
     "artifact", "battle", "conspiracy", "dungeon", "enchantment", "instant", "kindred",
     "phenomenon", "plane", "planeswalker", "scheme", "sorcery", "vanguard",
 }
+CLOUD_KEY_TYPES = {"artifact", "creature", "enchantment", "instant", "sorcery"}
 
 
 class LinkedCardTypeTests(InheritedNativeFixture, unittest.TestCase):
@@ -37,7 +40,11 @@ class LinkedCardTypeTests(InheritedNativeFixture, unittest.TestCase):
         pin = os.environ.get("QUORUNE_STENN_TEST_PIN")
         db_path = Path(pin) if pin else Path(cls.temporary.name) / "linked-card-type.sqlite3"
         if pin is None:
-            build_fixture_database([ROOT / "tests/fixtures/linked-card-type-cards.json"], db_path)
+            build_fixture_database([
+                ROOT / "tests/fixtures/linked-card-type-cards.json",
+                ROOT / "tests/fixtures/linked-entry-opponent-hand-rules-cards.json",
+                ROOT / "tests/fixtures/entry-chosen-player-protection-cards.json",
+            ], db_path)
         cls.db = CardDatabase(db_path)
         if pin is not None:
             connection = sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
@@ -89,21 +96,69 @@ class LinkedCardTypeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(ir.material_residuals)
             self.assertFalse(any(node.exact and node.template_id == ENTRY_TEMPLATE for node in ir.faces[0].nodes))
 
+    def test_cloud_key_binds_both_clauses_and_rejects_unpaired_syntax(self):
+        record = self.db.lookup(CLOUD_KEY, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        face, = ir.faces
+        entry, cost = face.nodes
+        self.assertEqual((ENTRY_TEMPLATE, COST_TEMPLATE), (entry.template_id, cost.template_id))
+        self.assertEqual(record.oracle_text.splitlines(), [entry.text, cost.text])
+        self.assertEqual(CLOUD_KEY_TYPES, set(entry.handlers[0]["card_types"]))
+        self.assertTrue(all(CAPABILITY in node.capability_dependencies for node in (entry, cost)))
+        for builtins in (False, True):
+            with self.subTest(builtins=builtins):
+                program = compile_best_available_card_program(
+                    self.db, record, semantic_registry=SemanticRegistry(include_builtin_packs=builtins), **options,
+                )
+                bound = bind_card_program_runtime(program, capability_registry=self.registry, profile=PROFILE)
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+
+        for text in (
+            entry.text,
+            entry.text + "\n" + record.oracle_text,
+            record.oracle_text.replace("or sorcery", "or kindred"),
+            record.oracle_text.replace("Spells you cast", "Spells opponents cast"),
+            record.oracle_text.replace("{1} less", "{2} less"),
+        ):
+            with self.subTest(text=text):
+                changed = compile_oracle_card(replace(record, oracle_text=text), **options)
+                self.assertTrue(changed.material_residuals)
+        with patch("quorune.compiler.linked_card_type_nodes.linked_card_type_face_rows", return_value={}):
+            self.assertTrue(compile_oracle_card(record, **options).material_residuals)
+
+    def test_listed_card_type_receipt_preserves_older_choice_shapes(self):
+        old = {"card_type": "artifact", "component_id": "fixture:0", "origin_logical_id": "entering-fixture"}
+        for receipt in (old, {**old, "card_type": "land", "all_types": True}):
+            self.assertEqual(receipt, LinkedCardTypeChoice.from_dict(receipt).to_dict())
+        listed = {**old, "card_type": "creature", "card_types": sorted(CLOUD_KEY_TYPES)}
+        self.assertEqual(listed, LinkedCardTypeChoice.from_dict(listed).to_dict())
+        for malformed in (
+            {**old, "card_type": "creature"},
+            {**listed, "card_type": "land"},
+            {**listed, "all_types": True},
+            {**listed, "card_types": []},
+            {**listed, "card_types": [*listed["card_types"], "land"]},
+        ):
+            with self.subTest(receipt=malformed), self.assertRaises(ValueError):
+                LinkedCardTypeChoice.from_dict(malformed)
+
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
         result = game.act("pilot:" + seat, command)
         self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
-    def choose_type(self, game, seat, card_type, *, resume=False, stale=None):
+    def choose_type(self, game, seat, card_type, *, resume=False, stale=None, expected_types=EXPECTED_TYPES):
         self.assertEqual("replacement.order", game.state.pending_decision.kind)
         view = game.packet("pilot:" + seat, full=True)["decision"]
         options = {row["id"].rsplit(":", 1)[-1]: row["id"] for row in view["ctx"]["options"]}
-        self.assertEqual(EXPECTED_TYPES, set(options))
+        self.assertEqual(expected_types, set(options))
         selected = options[card_type]
         command = {"action_id": "choose", "choices": {"replacement": selected}}
         self.reject(game, "D", command)
-        for forbidden in ("creature", "land", "wizard", "legendary"):
+        for forbidden in sorted({"battle", "creature", "kindred", "land", "legendary", "wizard"} - expected_types):
             self.reject(game, seat, {"action_id": "choose", "choices": {
                 "replacement": selected.rsplit(":", 1)[0] + ":" + forbidden,
             }})
@@ -132,6 +187,71 @@ class LinkedCardTypeTests(InheritedNativeFixture, unittest.TestCase):
     def normal_price(self, game, seat, spell):
         action = next(row for row in self.actions(game, seat) if row["id"] == "cast:" + spell.ref)
         return next(row["requirements"] for row in action["cost_options"] if row["id"] == "normal")
+
+    def test_cloud_key_stacks_by_type_and_follows_current_controller_with_replay(self):
+        game = self.session(577_001_001)
+        key = self.add(game.engine, CLOUD_KEY, zone="hand", ref="creature-key")
+        other_key = self.add(game.engine, CLOUD_KEY, zone="hand", ref="artifact-key")
+        artifact_creature = self.add(game.engine, "Ornithopter of Paradise", zone="hand")
+        bears = self.add(game.engine, "Grizzly Bears", zone="hand")
+        instant = self.add(game.engine, "Inspiration", zone="hand", ref="a-instant")
+        opposing_instant = self.add(game.engine, "Inspiration", seat="B", zone="hand", ref="b-instant")
+        donate = self.add(game.engine, "Donate", zone="hand")
+        flicker = self.add(game.engine, "Flicker", zone="hand")
+        for card in (key, other_key, artifact_creature, bears, instant, donate, flicker):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool.update({"C": 4, "U": 1})
+        self.prepare(game, mana={"C": 15, "G": 1, "U": 2, "W": 1})
+        self.checkpoint(game)
+
+        self.assertEqual(2, self.normal_price(game, "A", artifact_creature)["GENERIC"])
+        self.cast(game, "A", key)
+        self.resolve(game)
+        self.assertEqual(["A"], game.state.pending_decision.actors)
+        self.assertNotEqual("battlefield", game.state.cards[key.object_id].zone)
+        game, stale = self.choose_type(game, "A", "creature", resume=True, expected_types=CLOUD_KEY_TYPES)
+        self.assertFalse(game.state.stack)
+        original_identity = game.state.cards[key.object_id].logical_object_id
+        self.assertEqual(1, self.normal_price(game, "A", artifact_creature)["GENERIC"])
+        bear_price = self.normal_price(game, "A", bears)
+        self.assertEqual((0, 1), (bear_price.get("GENERIC", 0), bear_price["G"]))
+        self.assertEqual(3, self.normal_price(game, "A", instant)["GENERIC"])
+
+        self.cast(game, "A", other_key)
+        self.resolve(game)
+        game, _ = self.choose_type(game, "A", "artifact", expected_types=CLOUD_KEY_TYPES)
+        self.assertEqual(0, self.normal_price(game, "A", artifact_creature).get("GENERIC", 0))
+        spell = game.state.cards[artifact_creature.object_id]
+        self.assertEqual(2, len(active_fixed_spell_cost_reductions(game.engine, "A", spell)))
+        with patch("quorune.semantic_runtime.chosen_type_cast_costs.LinkedCardTypeSpellCostModifierHandler.lower",
+                   return_value=()):
+            self.assertEqual((), active_fixed_spell_cost_reductions(game.engine, "A", spell))
+        before = game.state.players["A"].mana_pool.copy()
+        self.cast(game, "A", artifact_creature)
+        self.assertEqual(before, game.state.players["A"].mana_pool)
+        self.resolve(game)
+
+        self.cast(game, "A", flicker, [key.ref])
+        self.resolve(game)
+        game, _ = self.choose_type(game, "A", "instant", stale=stale, expected_types=CLOUD_KEY_TYPES)
+        self.assertNotEqual(original_identity, game.state.cards[key.object_id].logical_object_id)
+        self.assertEqual(1, self.normal_price(game, "A", bears)["GENERIC"])
+        self.assertEqual(2, self.normal_price(game, "A", instant)["GENERIC"])
+
+        self.cast(game, "A", donate, ["B", key.ref])
+        self.assertEqual(3, self.normal_price(game, "B", opposing_instant)["GENERIC"])
+        self.resolve(game)
+        current = game.state.cards[key.object_id]
+        self.assertEqual(("A", "B", "battlefield"), (current.owner, current.controller, current.zone))
+        self.assertEqual(3, self.normal_price(game, "A", instant)["GENERIC"])
+        price = self.normal_price(game, "B", opposing_instant)
+        self.assertEqual((2, 1), (price["GENERIC"], price["U"]))
+        self.cast(game, "B", opposing_instant, ["B"])
+        self.assertEqual((2, 0), tuple(game.state.players["B"].mana_pool.get(key, 0) for key in ("C", "U")))
+        self.assertEqual(4, game.engine._effective_card_data(game.state.cards[opposing_instant.object_id])["mana_value"])
+        self.resolve(game)
+        self.replay(game, load=True)
 
     def activate(self, game, seat, stenn):
         offer, = (row for row in self.actions(game, seat) if row["id"].startswith("activate:" + stenn.ref + ":"))

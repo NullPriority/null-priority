@@ -100,6 +100,11 @@ class SagaLinkedLibraryNativeTests(unittest.TestCase):
         stopped = self.session.act(principal, choice)
         self.assertTrue(stopped.ok, stopped.summary)
 
+    def exile_view(self, principal, card):
+        state = self.session.packet(principal, full=True)["state"]
+        row, = (entry for entry in state["players"]["A"]["ex"] if entry["id"] == card.ref)
+        return row
+
     def replay(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "linked-saga-library-record"
@@ -117,16 +122,23 @@ class SagaLinkedLibraryNativeTests(unittest.TestCase):
         creature = self.add_private("Centaur Courser", "private-creature")
         permanent = self.add_private("Arcane Signet", "private-artifact")
         spell = self.add_private("Divination", "private-spell")
+        nonviewers = ("pilot:B", "pilot:C", "pilot:D", "spectator")
         self.chapter(saga, 1, copies=2)
         for candidate in (creature, permanent, spell):
             self.assertEqual("semantic.search", self.decision().kind)
-            for seat in "BCD":
-                self.assertIsNone(self.session.packet(f"pilot:{seat}", full=True)["decision"])
+            preview = self.session.packet("pilot:A", full=True)["decision"]["ctx"]["search_cards"]
+            self.assertIn(candidate.ref, [entry["id"] for entry in preview])
+            for principal in nonviewers:
+                self.assertIsNone(self.session.packet(principal, full=True)["decision"])
             self.choose({"action_id": "choose", "search_cards": [candidate.ref]})
             self.assertEqual("exile", candidate.zone)
             self.assertTrue(candidate.face_down)
-            self.assertIn("A", candidate.known_to)
-            self.assertNotIn("B", candidate.known_to)
+            self.assertEqual(["A"], candidate.known_to)
+            self.assertEqual(candidate.printed_name, self.exile_view("pilot:A", candidate)["n"])
+            for principal in nonviewers:
+                hidden = self.exile_view(principal, candidate)
+                self.assertEqual("?", hidden["n"])
+                self.assertNotIn("cid", hidden)
             public_search = next(event for event in reversed(self.engine.state.events) if event.code == "library.search")
             self.assertNotIn(candidate.ref, public_search.details.get("objects", ()))
         self.assertIsNone(self.decision())
@@ -141,6 +153,11 @@ class SagaLinkedLibraryNativeTests(unittest.TestCase):
         self.assertIsNone(self.decision())
         self.assertEqual(32, self.engine.state.players["A"].life)
         self.assertTrue(all(not value.face_down for value in (creature, permanent, spell)))
+        for candidate in (creature, permanent, spell):
+            for principal in nonviewers:
+                public = self.exile_view(principal, candidate)
+                self.assertEqual(candidate.printed_name, public["n"])
+                self.assertEqual(candidate.oracle_id[:8], public["cid"])
         self.replay()
 
         self.chapter(saga, 3)
@@ -177,5 +194,8 @@ class SagaLinkedLibraryNativeTests(unittest.TestCase):
         self.assertIsNone(self.decision())
         self.assertEqual("hand", card.zone)
         self.assertNotIn("B", card.known_to)
+        self.assertFalse(any(
+            event.details.get("object") == card.ref for event in self.engine.state.events if event.code == "card.reveal"
+        ))
         self.assertEqual(40, self.engine.state.players["A"].life)
         self.replay()

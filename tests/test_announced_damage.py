@@ -630,7 +630,7 @@ class AnnouncedDamageTests(unittest.TestCase):
     def test_announced_damage_omitting_ability_validation_is_caught_by_native_witnesses(self):
         cases = (
             ('quorune.rules.activation.proposal', 'test_actual_arc_mage_announces_before_tap_discard_and_mana'),
-            ('quorune.selection.targeting', 'test_actual_inferno_titan_announces_entry_and_attack_trigger_shares'),
+            ('quorune.announced_damage', 'test_actual_inferno_titan_announces_entry_and_attack_trigger_shares'),
         )
         for owner, witness in cases:
             with self.subTest(owner=owner), patch(f'{owner}.announced_allocation_details', return_value={}):

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "source_sha256": "861e5fc4dc2942cfa79286ed65db551018021ecdc483e865c6f8aa3c672889e1",
+  "source_sha256": "a30f1d975c08145ef4e96cdd4a828b5d872dbbe2ebc914d4be391980e8e82d09",
   "latency_policy": "Latency is recorded for observation only. CI gates deterministic work counters, semantic assertions, and source freshness.",
   "scenarios": [
     {
@@ -24,7 +24,7 @@
         "linear_object_scans": true,
         "one_lookup_per_inspected_object": true
       },
-      "recorded_latency_ms": 6262.387
+      "recorded_latency_ms": 8182.33
     },
     {
       "name": "four_players_ten_permanents",
@@ -47,7 +47,7 @@
         "linear_object_scans": true,
         "one_lookup_per_inspected_object": true
       },
-      "recorded_latency_ms": 4.564
+      "recorded_latency_ms": 6.086
     },
     {
       "name": "multiple_component_sources",
@@ -70,7 +70,7 @@
         "linear_object_scans": true,
         "one_lookup_per_inspected_object": true
       },
-      "recorded_latency_ms": 10.412
+      "recorded_latency_ms": 12.835
     },
     {
       "name": "repeated_characteristic_queries",
@@ -93,7 +93,7 @@
         "linear_object_scans": true,
         "one_lookup_per_inspected_object": true
       },
-      "recorded_latency_ms": 228.268
+      "recorded_latency_ms": 311.209
     },
     {
       "name": "earlier_layer_subtype_change",
@@ -104,7 +104,7 @@
         "ordered_type_before_anthem": true,
         "anthem_applied": true
       },
-      "recorded_latency_ms": 6.816
+      "recorded_latency_ms": 5.797
     }
   ]
 }

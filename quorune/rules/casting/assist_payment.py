@@ -52,8 +52,9 @@ class _AssistView:
         return price
 
 
-def prepare_assist_cast(host, proposal, selected_option, response):
+def prepare_assist_cast(host, proposal, card, selected_option, response):
     from ...mana_payment_continuations import priority_payment_frame
+    from .resolving_assist import current_resolving_assist
     from ..mana_pool_payment import MANA_POOL_PAYMENT_FIELD
 
     helper = selected_option.get(ASSIST_HELPER_FIELD)
@@ -62,21 +63,26 @@ def prepare_assist_cast(host, proposal, selected_option, response):
         if raw is not None:
             raise GameRuleError("The saved Assist option changed")
         return None
+    scope = current_resolving_assist(host, proposal.seat, card)
+    during_resolution = thaw_json(proposal.details).get("during_resolution")
+    choice = scope.choice if scope is not None and during_resolution else None
+    if during_resolution and choice is None:
+        raise GameRuleError("Assist requires an original resolving cast continuation")
     if raw is None:
         sealed = {key: value for key, value in response.items() if key not in {"proposal_fingerprint", "expiry_revision"}}
         if (any(key in sealed for key in ("mana", "payment", "snow_payment", "reserve", MANA_POOL_PAYMENT_FIELD))
                 or artifact_hand_mana_payment_steps(sealed)):
             raise GameRuleError("Assist announces the helper before either mana window")
-        if thaw_json(proposal.details).get("during_resolution"):
-            raise GameRuleError("Assist requires the ordinary casting decision owner")
         raise AssistCastStart(AssistCastFrame(
             caster=proposal.seat, helper=helper, source_ref=proposal.card_ref,
             fingerprint=proposal.fingerprint, priority_frame=priority_payment_frame(host), cast_response=sealed,
+            schema_version=2 if choice is not None else 1, resolving_choice=choice,
         ))
     frame = AssistCastFrame.from_dict(raw)
     if (
         frame.caster != proposal.seat or frame.helper != helper or frame.source_ref != proposal.card_ref
         or frame.fingerprint != proposal.fingerprint or thaw_value(frame.priority_frame) != priority_payment_frame(host)
+        or frame.resolving_choice != choice
         or frame.helper not in host.active_seats
     ):
         raise GameRuleError("The locked Assist cast changed before payment")
@@ -171,10 +177,16 @@ def commit_assist_cast_payment(host, frame, response, requirements, spend_contex
 
 
 def _preview(host, frame):
-    response = {**thaw_value(frame.cast_response), ASSIST_FRAME_FIELD: frame.to_dict(), ASSIST_PREVIEW_FIELD: True}
     try:
         with host.transaction():
-            host._cast(frame.caster, response)
+            if frame.resolving_choice is None:
+                response = {**thaw_value(frame.cast_response), ASSIST_FRAME_FIELD: frame.to_dict(),
+                            ASSIST_PREVIEW_FIELD: True}
+                host._cast(frame.caster, response)
+            else:
+                from .resolving_assist import preview_resolving_assist
+
+                preview_resolving_assist(host, frame)
             raise GameRuleError("Assist preview unexpectedly committed")
     except _AssistPreviewReady as preview:
         return preview.view
@@ -231,7 +243,12 @@ def issue_assist_choice(host, frame, view=None):
         except GameRuleError:
             # The voluntary payment was insufficient. The original priority state
             # still holds every spell, source and resource.
-            host._grant_priority(frame.caster)
+            if frame.resolving_choice is None:
+                host._grant_priority(frame.caster)
+            else:
+                from .resolving_assist import retry_resolving_assist
+
+                retry_resolving_assist(host, frame)
             return
         payload["remaining_requirements"] = price
         payload["helper_contribution"] = sum(frame.contribution.values())
@@ -335,6 +352,11 @@ def complete_assist_choice(host, decision):
     if response.get("assist_pay") is not True:
         raise GameRuleError("The caster must confirm the remaining Assist payment")
     bundle = _preview_payment(view.caster_pool, view.remaining(frame.contribution), view.caster_policy, response.get("payment"))
+    if frame.resolving_choice is not None:
+        from .resolving_assist import finish_resolving_assist
+
+        finish_resolving_assist(host, frame, bundle)
+        return
     resume_mana_choice_capable_priority_action(
         host, seat=frame.caster, action="cast", response={**thaw_value(frame.cast_response),
             ASSIST_FRAME_FIELD: frame.to_dict(), ASSIST_CASTER_PAYMENT_FIELD: thaw_value(bundle)},

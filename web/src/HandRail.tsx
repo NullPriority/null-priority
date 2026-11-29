@@ -1,4 +1,4 @@
-import { type CSSProperties, useRef } from "react";
+import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 import { MAX_HAND_PANEL_HEIGHT, MIN_HAND_PANEL_HEIGHT } from "./tablePreferences";
 import { asRecord, CardTile } from "./CardSurface";
 import { CardPages } from "./CardPages";
@@ -69,12 +69,25 @@ export function HandRail({
   onDrag: (ref: string | null) => void;
   onDrop: (ref: string) => void;
 }) {
+  const handTrack = useRef<HTMLDivElement>(null);
+  const [cropArt, setCropArt] = useState(false);
+  useLayoutEffect(() => {
+    const track = handTrack.current;
+    if (!track) return;
+    const threshold = artFocused ? 165 : 130;
+    const update = (height: number) => setCropArt(height < threshold);
+    update(track.clientHeight);
+    const observer = new ResizeObserver(([entry]) => update(entry.contentRect.height));
+    observer.observe(track);
+    return () => observer.disconnect();
+  }, [artFocused]);
+
   function renderCard(card: JsonValue, index: number, origin?: string) {
     const ref = String(asRecord(card).id ?? "");
     const chosen = selection?.selected.includes(ref) ?? false;
     const choice = selection?.refs.includes(ref)
       ? { selected: chosen, select: () => selection.select(ref) } : undefined;
-    return <CardTile key={ref || index} value={card} view={view} origin={origin} artCrop={artFocused}
+    return <CardTile key={ref || index} value={card} view={view} origin={origin} artCrop={cropArt} reserveManaCost
       actions={selection ? [] : actionsForCard(ref)} onIntent={selection ? undefined : onIntent}
       onInspect={onInspect} onDragCard={onDrag} onDropCard={onDrop}
       selected={selectedRef === ref || chosen} choice={choice} explainUnavailable={!origin} />;
@@ -82,7 +95,7 @@ export function HandRail({
 
   return <>
     {onResize && <HandResizeHandle onResize={onResize} />}
-    <div className={`hand-scroll${artFocused ? " art-focused" : ""}`}>
+    <div ref={handTrack} className={`hand-scroll${cropArt ? " art-focused" : ""}`}>
       {zoneOffers.size > 0 && <CardPages items={[...zoneOffers.values()]} label="Available from other zones"
         className="hand-other-pages" trackClassName="hand-cards hand-zone-offers" testId="hand-zone-offers"
         style={{ "--hand-card-count": zoneOffers.size } as CSSProperties}

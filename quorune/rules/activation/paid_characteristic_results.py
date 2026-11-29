@@ -19,7 +19,7 @@ from ...paid_sacrifice_conditions import (
 from ..activation_costs import activation_choice_candidates
 from .paid_characteristic_price import (
     activation_creature_sacrifice_choice, activation_paid_creature_choice, activation_paid_suspected_choice,
-    source_sacrifice_power_price_is_closed,
+    source_sacrifice_power_price_is_closed, source_tap_sacrifice_price_is_closed,
 )
 
 SOURCE_SACRIFICE_POWER_LIFE_MECHANIC = "source-sacrifice-power-life"
@@ -67,6 +67,71 @@ def source_sacrifice_power_life_runtime_dependencies(program):
             or activated_ability_cost(ability) != thaw_value(program.cost_schema)):
         raise ValueError("Source sacrifice life gain does not match its activation catalog")
     return capabilities
+
+
+SACRIFICED_SOURCE_COUNTER_TOKEN_MECHANIC = "sacrificed-source-counter-total-tokens"
+
+
+def sacrificed_source_counter_token_effect():
+    from ...fixed_token_production import TOKEN_LITERAL_NAME_VERSION_FIELD, fixed_ordinary_token_name
+    from ...scalar_effect_amount_model import SACRIFICED_SOURCE_COUNTER_TOTAL_VERSION
+
+    return {
+        "op": "create_token", "controller": "$controller", "name": fixed_ordinary_token_name("Spider"),
+        "quantity": ScalarEffectAmountSpec(
+            ScalarAmountOrigin.SOURCE, schema_version=SACRIFICED_SOURCE_COUNTER_TOTAL_VERSION,
+        ).to_dict(),
+        "characteristics": {
+            "type_line": "Token Creature — Spider", TOKEN_LITERAL_NAME_VERSION_FIELD: 1,
+            "colors": ["G"], "power": "2", "toughness": "2", "keywords": ["Reach"],
+        },
+    }
+
+
+def sacrificed_source_counter_token_capabilities(*, effects, target_schema, mechanics, active_zone, cost_schema):
+    from ...replacement.immutable import thaw_value
+    from ...scalar_effect_amount_model import SACRIFICED_SOURCE_COUNTER_TOTAL_CAPABILITY
+
+    if (active_zone != "battlefield" or target_schema is not None
+            or SACRIFICED_SOURCE_COUNTER_TOKEN_MECHANIC not in mechanics
+            or thaw_value(effects) != [sacrificed_source_counter_token_effect()]
+            or not source_tap_sacrifice_price_is_closed(cost_schema, with_mana=False)):
+        return ()
+    return (SACRIFICED_SOURCE_COUNTER_TOTAL_CAPABILITY, SCALAR_AMOUNT_CAPABILITY,
+            "token.creation.fixed_definition", "token.creation.quantity_replacement", "activation.source_zone_change.fixed")
+
+
+def sacrificed_source_counter_token_program_dependencies(program):
+    from ...compiler.activated_costs import activated_ability_cost
+    from ...replacement.immutable import thaw_value
+    from ...scalar_effect_amount_model import SACRIFICED_SOURCE_COUNTER_TOTAL_CAPABILITY, SACRIFICED_SOURCE_COUNTER_TOTAL_VERSION
+    from ...semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+    if (SACRIFICED_SOURCE_COUNTER_TOTAL_CAPABILITY not in program.capability_dependencies
+            and not any(spec.schema_version == SACRIFICED_SOURCE_COUNTER_TOTAL_VERSION
+                        for spec in scalar_amount_specs((program.effects, program.handlers)))):
+        return ()
+    capabilities = sacrificed_source_counter_token_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanics=program.coverage,
+        active_zone=program.active_zone, cost_schema=program.cost_schema,
+    )
+    if (not capabilities or program.event != "activate" or program.event_condition is not None
+            or len(program.handlers) != 1 or program.provenance.get("granted_only") is True):
+        raise ValueError("Sacrificed source counter tokens require their exact battlefield activation")
+    ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    if (ability.builtin_semantic_key != program.key or ability.mana_ability or not ability.sorcery_speed
+            or ability.activation_conditions or ability.target_schema is not None or ability.zones != ("battlefield",)
+            or activated_ability_cost(ability) != thaw_value(program.cost_schema)):
+        raise ValueError("Counter-total tokens require their ordinary sorcery-speed tap and self-sacrifice catalog")
+    return capabilities
+
+
+def is_closed_sacrificed_source_counter_token_program(program):
+    try:
+        required = sacrificed_source_counter_token_program_dependencies(program)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
 
 
 def _activation_price_matches(ability, program, choice, *, card_type="creature"):

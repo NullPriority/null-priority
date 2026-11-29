@@ -14,6 +14,220 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.library_selection import LibrarySelectionArrangement,LibrarySelectionObjectIdentity
 
 
+class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        database = folder / "land-count-library.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        selections = {
+            "battlefield-library-selection-cards.json": {"Loot, Exuberant Explorer"},
+            "graveyard-exile-replacement-cards.json": {"Murder", "Forest", "Island", "Grizzly Bears", "Isamaru, Hound of Konda", "Plains"},
+            "bounded-hand-cast-cards.json": {"Hill Giant", "Stonecoil Serpent"},
+            "entry-copy-cards.json": {"Mirror Image"},
+            "land-play-trigger-cards.json": {"Exploration"},
+            "additional-conditional-modifier-cards.json": {"Dryad Arbor"},
+            "any-number-sacrifice-resolution-cards.json": {"Ornithopter"},
+        }
+        paths = []
+        for filename, names in selections.items():
+            payload = json.loads((fixtures / filename).read_bytes())
+            payload["cards"] = [card for card in payload["cards"] if card["name"] in names]
+            assert {card["name"] for card in payload["cards"]} == names
+            ids = {card["oracle_id"] for card in payload["cards"]}
+            payload["rulings"] = [ruling for ruling in payload.get("rulings", ()) if ruling["oracle_id"] in ids]
+            path = folder / filename
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            paths.append(path)
+        build_fixture_database(paths, database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Land-count library choice", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def test_loot_strictly_binds_both_abilities_and_the_closed_resolution_shape(self):
+        from unittest.mock import patch
+        from common import ROOT
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.library_battlefield_model import LAND_COUNT_CREATURE_ENTRY_CAPABILITY, land_count_creature_entry_effect
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.semantics import SemanticRegistry
+
+        record = self.db.lookup("Loot, Exuberant Explorer", fuzzy=False)
+        profile = "commander_review"
+        binding_options = {"capability_registry": self.registry, "capability_profile": profile}
+        ir = compile_oracle_card(record, **binding_options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        face, = ir.faces
+        permission, activation = face.nodes
+        self.assertEqual(record.oracle_text.splitlines(), [permission.text, activation.text])
+        self.assertEqual("activate", activation.event)
+        self.assertEqual((land_count_creature_entry_effect(),), activation.effects)
+        self.assertIn(LAND_COUNT_CREATURE_ENTRY_CAPABILITY, activation.capability_dependencies)
+        for builtin_packs in (False, True):
+            program = compile_best_available_card_program(
+                self.db, record, semantic_registry=SemanticRegistry(include_builtin_packs=builtin_packs), **binding_options,
+            )
+            bound = bind_card_program_runtime(program, capability_registry=self.registry, profile=profile)
+            self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+        for text in (
+            record.oracle_text.replace("Look at the top six", "Reveal the top six"),
+            record.oracle_text.replace("lands you control", "lands your opponents control"),
+            record.oracle_text.replace("a creature card", "an artifact card"),
+            record.oracle_text.replace("a random order", "any order"),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(compile_oracle_card(replace(record, oracle_text=text), **binding_options).material_residuals)
+        with patch("quorune.compiler.library_battlefield_templates._LAND_COUNT_CREATURE") as generic:
+            generic.fullmatch.return_value = None
+            self.assertTrue(compile_oracle_card(record, **binding_options).material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        capability = next(row for row in raw["capabilities"] if row["id"] == LAND_COUNT_CREATURE_ENTRY_CAPABILITY)
+        capability.update(status="blocked", blockers=["Scoped land-count reveal withdrawal witness"])
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        self.assertTrue(compile_oracle_card(record, capability_registry=withdrawn, capability_profile=profile).material_residuals)
+
+    def library(self, game, names, *, prefix):
+        for object_id in tuple(game.state.players["A"].zones["library"]):
+            game.engine.move_card(object_id, "outside", log=False)
+        cards = [self.add(game.engine, names[index], zone="library", ref=f"{prefix}-{index}")
+                 for index in reversed(range(len(names)))]
+        for card in cards:
+            card.known_to = []
+            card.revealed_to = []
+        return tuple(reversed(cards))
+
+    def activate_loot(self, game, loot):
+        self.priority(game, "A")
+        legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = [row for row in legal if row["id"].startswith("activate:" + loot.ref + ":")]
+        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        return game.state.stack[-1].ref
+
+    def assert_hidden(self, game, cards):
+        for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            view = json.dumps(game.packet(viewer, full=True))
+            for card in cards:
+                self.assertNotIn(card.ref, view)
+
+    def reject_pick(self, game, seat, cards):
+        before = authoritative_state_hash(game.state)
+        size = len(game.commands)
+        result = game.act("pilot:" + seat, {"action_id": "choose", "cards": cards})
+        self.assertFalse(result.ok)
+        self.assertEqual((before, size), (authoritative_state_hash(game.state), len(game.commands)))
+
+    def bottom(self, game, stack_ref, cards):
+        ids = sorted(card.object_id for card in cards)
+        entropy = Random(f"{game.state.config.seed}|{stack_ref}|private-battlefield-selection-remainder|A")
+        return entropy.sample(ids, len(ids))
+
+    def test_loot_uses_resolution_lands_and_reveals_only_the_selected_creature_before_entry(self):
+        game = self.session(577_017_001)
+        prefix = self.library(game, ("Hill Giant", "Mirror Image", "Stonecoil Serpent", "Island", "Murder",
+                                     "Ornithopter", "Forest"), prefix="LOOT-PRIVATE")
+        over_limit, image, variable, _, _, _, unseen = prefix
+        loot = self.add(game.engine, "Loot, Exuberant Explorer")
+        loot.acquired_control_turn_count = -1
+        self.add(game.engine, "Exploration")
+        bears = self.add(game.engine, "Grizzly Bears", ref="visible-copy-source")
+        for index in range(3):
+            self.add(game.engine, "Forest", ref=f"loot-forest-{index}")
+        arbor = self.add(game.engine, "Dryad Arbor")
+        kill = self.add(game.engine, "Murder", seat="B", zone="hand", ref="arbor-response")
+        lands = [self.add(game.engine, "Plains", zone="hand", ref=f"extra-land-{index}") for index in range(4)]
+        self.assert_closed(game, loot)
+        self.assert_closed(game, kill)
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool.update({"C": 1, "B": 2})
+        self.prepare(game, mana={"C": 4, "G": 2})
+        self.checkpoint(game)
+
+        stack_ref = self.activate_loot(game, loot)
+        self.cast(game, "B", kill, [arbor.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[arbor.object_id].zone)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        actor_decision = game.packet("pilot:A", full=True)["decision"]
+        ctx = actor_decision["ctx"]
+        self.assertEqual([card.ref for card in prefix[:-1]], [row["id"] for row in ctx["objects"]])
+        legal_refs = ctx["legal_actions"][0]["choice_schema"]["legal_refs"]
+        self.assertEqual({image.ref, variable.ref, prefix[5].ref}, set(legal_refs))
+        self.assert_hidden(game, prefix)
+        before_library = tuple(game.state.players["A"].zones["library"])
+        self.reject_pick(game, "B", [image.ref])
+        self.reject_pick(game, "A", [over_limit.ref])
+        self.reject_pick(game, "A", {"battlefield": [image.ref], "bottom": [card.ref for card in prefix[:-1] if card is not image]})
+        self.assertEqual(before_library, tuple(game.state.players["A"].zones["library"]))
+        self.assertFalse(GetawayBarrelNativeTests.events(game, "library.reveal"))
+
+        game = self.replay(game, load=True)
+        selected = game.act("pilot:A", {"action_id": "choose", "cards": [image.ref]})
+        self.assertTrue(selected.ok, selected.summary)
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertEqual(before_library, tuple(game.state.players["A"].zones["library"]))
+        reveal, = GetawayBarrelNativeTests.events(game, "library.reveal")
+        self.assertEqual([image.ref], [card["ref"] for card in reveal.details["cards"]])
+        self.assertIn(image.ref, json.dumps(game.packet("pilot:C", full=True)))
+        self.assert_hidden(game, tuple(card for card in prefix if card is not image))
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        choice = next(row["id"] for row in options if bears.ref in row["id"] and not row["id"].startswith("decline:"))
+        result = game.act("pilot:A", {"action_id": "choose", "replacement": choice})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, len(GetawayBarrelNativeTests.events(game, "library.reveal")))
+        self.assertEqual("battlefield", game.state.cards[image.object_id].zone)
+        self.assertEqual("Grizzly Bears", game.engine.display_name(image.object_id))
+        expected = self.bottom(game, stack_ref, tuple(card for card in prefix[:-1] if card is not image))
+        self.assertEqual([*expected, unseen.object_id], game.state.players["A"].zones["library"])
+        self.assert_hidden(game, tuple(card for card in prefix if card is not image))
+
+        for land in lands[:3]:
+            self.priority(game, "A")
+            result = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
+            self.assertTrue(result.ok, result.summary)
+        self.priority(game, "A")
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": "play-land:" + lands[-1].ref}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.replay(game, load=True)
+
+    def test_loot_decline_randomizes_the_entire_short_window_without_a_public_reveal(self):
+        game = self.session(577_017_002)
+        prefix = self.library(game, ("Hill Giant", "Ornithopter", "Island"), prefix="DECLINED-LOOT")
+        loot = self.add(game.engine, "Loot, Exuberant Explorer")
+        loot.acquired_control_turn_count = -1
+        self.prepare(game, mana={"C": 4, "G": 2})
+        self.checkpoint(game)
+        stack_ref = self.activate_loot(game, loot)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        self.assert_hidden(game, prefix)
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", {"action_id": "choose", "cards": []})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(self.bottom(game, stack_ref, prefix), game.state.players["A"].zones["library"])
+        self.assertFalse(GetawayBarrelNativeTests.events(game, "library.reveal"))
+        self.assert_hidden(game, prefix)
+        self.replay(game, load=True)
+
+
 class BattlefieldLibraryArrangementTests(unittest.TestCase):
     def arrangement(self,**changes):
         values=dict(looked=(LibrarySelectionObjectIdentity('one','one@0','P1'),

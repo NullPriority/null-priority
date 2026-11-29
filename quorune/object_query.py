@@ -52,6 +52,7 @@ class ObjectQueryResult:
     physical_card: bool = True
     sacrifice_prohibited: bool = False
     public_rules_names: tuple[str, ...] = field(default=(), compare=False)
+    double_faced_card: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.counters, FrozenMap):
@@ -75,6 +76,7 @@ class ObjectQueryResult:
             "commander",
             "face_down",
             "sacrifice_prohibited",
+            "double_faced_card",
         ):
             if type(getattr(self, field_name)) is not bool:
                 raise ValueError(

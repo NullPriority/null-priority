@@ -1,8 +1,84 @@
 """Capability closure for fixed atomic instructions sharing one player target."""
 from ..compiler.target_player_sequences import TARGET_PLAYER_SEQUENCE_CAPABILITY,TARGET_PLAYER_SEQUENCE_MECHANIC
 from collections.abc import Mapping
+from ..replacement.immutable import FrozenMap
 from .hand_inspection import FIXED_HAND_INSPECTION_OPERATION, HandInspectionAction, HandInspectionMode
 from .effect_shape_walkers import nested_effects
+
+
+OPPONENT_SACRIFICE_DISCARD_CAPABILITY = "resolution.effect.opponent_sacrifice_discard_life_draw_gain"
+OPPONENT_SACRIFICE_DISCARD_TEMPLATE = "opponent-sacrifice-discard-life-draw-gain-v1"
+
+
+def opponent_sacrifice_discard_sequence():
+    from ..compiler.affected_player_discard_templates import AffectedPlayerDiscardSubject, FixedAffectedPlayerDiscardTemplate
+    from ..compiler.affected_player_sacrifice_templates import (
+        AffectedPlayerSacrificeSubject, FixedAffectedPlayerSacrificeTemplate,
+    )
+    from ..object_predicate import ObjectQuerySpec
+
+    sacrifice = FixedAffectedPlayerSacrificeTemplate(
+        AffectedPlayerSacrificeSubject.TARGET_OPPONENT, 1,
+        ObjectQuerySpec(zones=("battlefield",), types_any=("creature", "planeswalker")),
+    )
+    discard = FixedAffectedPlayerDiscardTemplate(AffectedPlayerDiscardSubject.TARGET_OPPONENT, 1)
+    return (
+        (*sacrifice.effects, *discard.effects,
+         {"op": "lose_life", "player": "$target.0", "amount": 3},
+         {"op": "draw", "player": "$controller", "count": 1, "private": True},
+         {"op": "life", "player": "$controller", "delta": 3}),
+        sacrifice.target_schema,
+        tuple(dict.fromkeys((TARGET_PLAYER_SEQUENCE_MECHANIC, *sacrifice.mechanics, *discard.mechanics,
+                             "cr-119-life", "cr-121-drawing-a-card"))),
+    )
+
+
+def _opponent_sacrifice_discard_effects_are_closed(effects, target_schema):
+    if len(effects) != 5 or not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int:
+        return False
+    expected, schema, _ = opponent_sacrifice_discard_sequence()
+    return (FrozenMap(target_schema) == FrozenMap(schema)
+            and tuple(FrozenMap(effect) for effect in effects) == tuple(FrozenMap(effect) for effect in expected)
+            and effects[3].get("private") is True)
+
+
+def _opponent_sacrifice_discard_node_capabilities(effects, target_schema, mechanics):
+    from .fixed_effect_clause_shapes import closed_effect_component_capabilities
+
+    if not _opponent_sacrifice_discard_effects_are_closed(effects, target_schema):
+        return ()
+    components = tuple(closed_effect_component_capabilities(
+        (effect,), target_schema=target_schema if index < 3 else None,
+        mechanics=mechanics - {TARGET_PLAYER_SEQUENCE_MECHANIC},
+    ) for index, effect in enumerate(effects))
+    if not all(components):
+        return ()
+    return (OPPONENT_SACRIFICE_DISCARD_CAPABILITY, TARGET_PLAYER_SEQUENCE_CAPABILITY,
+            "target.revalidate_resolution", *(capability for group in components for capability in group))
+
+
+def _opponent_sacrifice_discard_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .event_subscriptions import FixedEventSubscription, fixed_event_subscription_condition
+
+    if (OPPONENT_SACRIFICE_DISCARD_CAPABILITY not in program.capability_dependencies
+            and not _opponent_sacrifice_discard_effects_are_closed(program.effects, program.target_schema)):
+        return ()
+    source = {"field": "card", "op": "eq", "value": "$source.ref"}
+    expected_condition = fixed_event_subscription_condition((
+        FixedEventSubscription("permanent.enter", source),
+        FixedEventSubscription("creature.attacks", source),
+    ))
+    coverage = set(program.coverage)
+    required = _opponent_sacrifice_discard_node_capabilities(program.effects, program.target_schema, coverage)
+    if (not required or (program.event, program.active_zone) != ("permanent.enter", "battlefield")
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or FrozenMap(program.event_condition or {}) != FrozenMap(expected_condition)
+            or not {TARGET_PLAYER_SEQUENCE_MECHANIC, CURRENT_ABILITY_FRAGMENT_COVERAGE,
+                    "fixed_multi_event_subscription"} <= coverage):
+        raise ValueError("The ordered opponent result needs the complete sequence and original entry-or-attack trigger")
+    return (*required, "trigger.subscription.fixed_multi_event", "trigger.event.normalized_zone_change",
+            "trigger.event.normalized_public_action", "trigger.placement.apnap")
 
 
 def _target_references(value):
@@ -14,7 +90,10 @@ def _target_references(value):
 
 def target_player_sequence_node_capabilities(*,effects,target_schema,mechanic_ids):
     mechanics=set(mechanic_ids)
-    if TARGET_PLAYER_SEQUENCE_MECHANIC not in mechanics or not 2<=len(effects)<=4:return ()
+    if TARGET_PLAYER_SEQUENCE_MECHANIC not in mechanics:return ()
+    if len(effects) == 5:
+        return _opponent_sacrifice_discard_node_capabilities(effects, target_schema, mechanics)
+    if not 2<=len(effects)<=4:return ()
     if target_schema not in ({'zones':['player'],'categories':['player'],'count':1,'player_relation':'any'},
             {'zones':['player'],'categories':['player'],'count':1,'player_relation':'opponent'}):return ()
     if any(effect.get("op") == FIXED_HAND_INSPECTION_OPERATION for effect in effects):
@@ -50,6 +129,8 @@ def target_player_sequence_node_capabilities(*,effects,target_schema,mechanic_id
 def target_player_sequence_runtime_dependencies(program):
     from .fractional_player_result_shapes import validate_half_library_draw_program_scope
 
+    if required := _opponent_sacrifice_discard_runtime_dependencies(program):
+        return required
     nested = tuple(nested_effects((program.effects, getattr(program, "handlers", ()))))
     validate_half_library_draw_program_scope(program, nested)
     hand_inspections = tuple(effect for effect in nested if effect.get("op") == FIXED_HAND_INSPECTION_OPERATION)

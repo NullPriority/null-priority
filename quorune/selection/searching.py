@@ -19,12 +19,14 @@ from ..named_search_model import (
 )
 from ..library_search_model import (
     ANY_NUMBER_CREATURE_BATTLEFIELD_VERSIONS, ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION,
+    is_artifact_or_dragon_battlefield_search,
+    ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
     CONDITIONAL_UNTAP_SEARCH_VERSION,
     BARGAIN_SEARCH_VERSION, PRIVATE_SEARCH_PLAY_VERSION, is_bargain_search_effect,
     EXILED_TARGET_SEARCH_VERSION,
     FETCH_ENTRY_PLACEMENT_VERSION, QUERY_BOUND_SEARCH_VERSION, FIXED_CREATURE_GROUP_BATTLEFIELD_SEARCH_VERSION, PAID_ARTIFACT_SEARCH_VERSION, PAID_CREATURE_SEARCH_VERSION,
     CAST_X_ZONE_SEARCH_VERSION, COMMITTED_ATTACKING_EXILE_SEARCH_VERSION, COMMITTED_LAND_SEARCH_VERSION,
-    LINKED_ARTIFACT_SEARCH_VERSION,
+    LINKED_ARTIFACT_SEARCH_VERSION, LINKED_SAGA_LIBRARY_SEARCH_VERSION,
     CREATURE_SUBSET_MANA_VALUE_FIELD, CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION,
     RECRUITING_LIBRARY_SEARCH_VERSION,
     SEARCHED_LAND_UNTAP_VERSION,
@@ -33,7 +35,6 @@ from ..library_search_model import (
     TARGET_NAME_LIBRARY_SEARCH_VERSION, TARGET_NAME_MULTIZONE_EXILE_VERSION,
     TARGET_OPPONENT_EXILE_LIFE_SEARCH_VERSION,
     semantic_search_maximum as _semantic_search_maximum,
-    project_semantic_search_result_publication, search_result_move_options,
     TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION,
     decode_fixed_tapped_battlefield_search,
     SEARCH_ALTERNATIVES, SEARCH_SUBTYPES, is_counted_library_search, is_subtype_graveyard_search,
@@ -47,7 +48,12 @@ from ..rules.library_search_rules import untap_search_result_after_shuffle
 from .search_predicates import search_leaf_matches
 from .search_resolution import SemanticSearchCompletionContext, begin_exile_land_search
 from .controlled_search import resolve_controlled_finds, search_control_payload
-from .search_result_placement import move_counted_public_search_batch, untap_searched_land
+from .search_result_reporting import log_semantic_search_result
+from .search_result_placement import (
+    SEARCH_ENTRY_LIFE_CHOICE as _ENTRY_LIFE_CHOICE,
+    move_counted_public_search_batch, move_individual_search_results,
+    search_entry_life_choice as _search_entry_life_choice, untap_searched_land,
+)
 from ..rules.targeted_library_exile import (
     TARGET_NAME_MULTIZONE_CAPTURE, is_targeted_library_exile_search,
     bind_resolving_targeted_library_search, continue_departed_target_search, move_targeted_library_exile,
@@ -66,12 +72,13 @@ from .fetch_search_entry import (
 )
 from .forest_search_entry import (
     FOREST_ENTRY_PAID_REFS, begin_forest_entry_payment_choice, forest_entry_payment_refs,
+    LAND_ENTRY_PENDING_PAID_REFS, begin_tapped_land_entry_payment_choice,
     forest_entry_replacement_is_private,
 )
 from .mana_value_search import (
     creature_subset_search_options, validate_creature_subset_search_results, validate_legacy_search_mana_value_total,
 )
-from ..linked_ability_exile_state import retain_linked_artifact_search_result
+from ..library_search_model import COLORLESS_NONLAND_EXILE_SEARCH_VERSION, is_colorless_nonland_exile_search
 from ..rules.linked_library_imprint import require_linked_artifact_library_search
 from .search_descriptor_validation import (
     semantic_search_choice_schema,
@@ -94,17 +101,18 @@ from .model import (
 SEARCH_OPERATION_ID = "selection.search.semantic.v1"
 _FETCH_ENTRY_TAPPED = "fetch_entry_tapped"
 _SEARCH_COMPLETION_FIELD = "_search_completion"
-_ENTRY_LIFE_CHOICE = "entry_pay_life"
 _REPLACEMENT_SELECTIONS_FIELD = "_replacement_selections"
 _REPLACEMENT_EXILE_SEARCH_VERSIONS = (
     LINKED_ARTIFACT_SEARCH_VERSION,
     BARGAIN_SEARCH_VERSION, PRIVATE_SEARCH_PLAY_VERSION,
+    COLORLESS_NONLAND_EXILE_SEARCH_VERSION,
 )
 _REPLACEMENT_BATTLEFIELD_SEARCH_VERSIONS = (
     QUERY_BOUND_SEARCH_VERSION,
     TARGET_NAME_LIBRARY_SEARCH_VERSION,
     LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION,
     *SIMULTANEOUS_CREATURE_SEARCH_VERSIONS, ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION,
+    ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
     COMMITTED_ATTACKING_EXILE_SEARCH_VERSION, COMMITTED_LAND_SEARCH_VERSION,
     TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION,
     PAID_ARTIFACT_SEARCH_VERSION, PAID_CREATURE_SEARCH_VERSION, CAST_X_ZONE_SEARCH_VERSION,
@@ -113,11 +121,8 @@ _REPLACEMENT_BATTLEFIELD_SEARCH_VERSIONS = (
 
 
 def _battlefield_search_can_resume(effect):
-    return effect.get("schema_version") in _REPLACEMENT_BATTLEFIELD_SEARCH_VERSIONS or is_up_to_two_forest_search(effect)
-
-
-def _search_entry_life_choice(response: Mapping[str, Any]) -> bool:
-    return bool(response.get(_ENTRY_LIFE_CHOICE, response.get("pay_life", False)))
+    return (effect.get("schema_version") in _REPLACEMENT_BATTLEFIELD_SEARCH_VERSIONS
+            or is_up_to_two_forest_search(effect) or is_artifact_or_dragon_battlefield_search(effect))
 
 
 def _single_library_battlefield_entry(
@@ -557,6 +562,10 @@ class HiddenSearchOwnerMixin:
             return searched_pair_options(self, seat, effect)
         if is_targeted_library_exile_search(effect):
             return targeted_library_search_options(self, seat, effect)
+        if is_colorless_nonland_exile_search(effect):
+            from ..rules.qualified_library_search import colorless_nonland_exile_search_options
+
+            return colorless_nonland_exile_search_options(self, seat, effect)
         if effect.get("schema_version") in (LITERAL_NAME_ANY_NUMBER_SEARCH_VERSION, LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION):
             from ..rules.qualified_library_search import literal_name_library_search_options
             return literal_name_library_search_options(self, seat, effect)
@@ -1004,6 +1013,13 @@ class HiddenSearchOwnerMixin:
         validate_search_different_names(self, effect, selected_cards)
         validate_shared_land_type_search(self, effect, selected_cards)
         owner = ZoneTransitionOwner(self)
+        if is_colorless_nonland_exile_search(effect):
+            if not selected_cards:
+                return []
+            return owner.move_cards_simultaneously(
+                tuple((card.object_id, "exile") for card in selected_cards), reason=f"{item.label} search",
+                replacement_selections=replacement_selections, log=False,
+            )
         from ..rules.private_search_play import uses_private_search_play
 
         private_search_play = uses_private_search_play(effect)
@@ -1042,12 +1058,15 @@ class HiddenSearchOwnerMixin:
                 return move_counted_public_search_batch(
                     owner, seat, selected_cards, destination, item, reveal, replacement_selections,
                 )
-        if is_up_to_two_forest_search(effect):
+        tapped_land_batch = effect.get("schema_version") == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION
+        if is_up_to_two_forest_search(effect) or tapped_land_batch:
             from .forest_search_entry import move_up_to_two_forests
 
             return move_up_to_two_forests(self, selected_cards, seat=seat, reason=f"{item.label} search",
-                destination=destination, response=response, replacement_selections=replacement_selections)
-        if effect.get("schema_version") == ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION:
+                destination=destination, response=response, replacement_selections=replacement_selections,
+                enters_tapped=True if tapped_land_batch else None)
+        if (effect.get("schema_version") == ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION
+                or is_artifact_or_dragon_battlefield_search(effect)):
             from ..rules.qualified_library_search import move_subtype_search_results
 
             return move_subtype_search_results(self, owner, context, selected_cards, replacement_selections)
@@ -1084,46 +1103,17 @@ class HiddenSearchOwnerMixin:
                 replacement_selections=replacement_selections,
             )
 
-        searched_land_untap = effect.get("schema_version") == SEARCHED_LAND_UNTAP_VERSION
-        move_card = owner.move_card if searched_land_untap else self.move_card
-        moved: list[CardInstance] = []
-        for card in selected_cards:
-            tapped = bool(effect.get("enters_tapped_override", False))
-            pay_entry_life = False
-            if (
-                destination == "battlefield"
-                and effect.get("enters_tapped_override") is None
-            ):
-                record = self.card_record(card)
-                pay_entry_life = _search_entry_life_choice(response)
-                entry_life = (
-                    self._land_entry_life_amount(record)
-                    if record is not None
-                    else 0
-                )
-                if pay_entry_life and entry_life <= 0:
-                    raise GameRuleError(
-                        "This search result does not authorize an entry life payment"
-                    )
-            moved_card = move_card(
-                card.object_id,
-                destination,
-                controller=seat if destination == "battlefield" else None,
-                **({"putting_player": seat} if destination == "battlefield" else {}),
-                tapped=tapped,
-                entry_pay_life=pay_entry_life,
-                position=position,
-                **search_result_move_options(effect, seat=seat, viewers=self.seats, destination=destination, reveal=reveal),
-                reason=f"{item.label} search",
-                log=False,
-                replacement_selections=replacement_selections,
-                **({"hidden_search_result_viewer": seat} if searched_land_untap else {}),
-            )
-            moved.append(retain_linked_artifact_search_result(self, item, effect, moved_card, actor=seat))
-        return moved
+        return move_individual_search_results(
+            self, owner, context, selected_cards, destination=destination, position=position,
+            reveal=reveal, replacements=replacement_selections,
+        )
 
     def _own_library_search_scope(self, context, zones):
         from ..rules.opponent_library_search import own_library_search_scope
+        from .fixed_opponent_land_search import SEARCH_ROLE, coordinated_controller_search_scope
+
+        if context.effect.get(SEARCH_ROLE) == "controller":
+            return coordinated_controller_search_scope(self, context)
 
         owner = None
         if "library" in zones:
@@ -1141,38 +1131,10 @@ class HiddenSearchOwnerMixin:
         destination: str,
         moved: Sequence[CardInstance],
     ) -> None:
-        reveal = bool(effect.get("reveal", False))
-        from ..search_allocation import allocated_search_result_details
-        allocation_details = allocated_search_result_details(effect, moved)
-        publication = project_semantic_search_result_publication(
-            effect,
-            source=item.ref,
-            destination_spec=destination_spec,
-            destination=destination,
-            reveal=reveal,
-            moved=moved,
-            allocation_details=allocation_details,
+        log_semantic_search_result(
+            self, seat, item, effect, destination_spec=destination_spec, destination=destination, moved=moved,
         )
-        self._log(
-            seat,
-            "library.search",
-            f"{seat} searched {effect.get('zone', 'library')} and found "
-            f"{publication.public_count} card(s).",
-            publication.public_details,
-            importance=2,
-            changed_objects=[card.object_id for card in publication.public_changed_objects],
-            changed_players=[seat],
-        )
-        self._log(
-            seat,
-            "library.search.private",
-            f"{seat} selected {len(moved)} private search object(s).",
-            publication.private_details,
-            visibility=[seat, "analyst"],
-            importance=0,
-            changed_objects=[card.object_id for card in moved],
-            changed_players=[seat],
-        )
+
     def _record_semantic_search_result(self, choice_id, context, *, destination_spec, destination, moved):
         seat, item, effect = context.seat, context.item, context.effect
         untap_identity = (
@@ -1192,6 +1154,10 @@ class HiddenSearchOwnerMixin:
         if not exile_life and bool(effect.get("shuffle_after", True)):
             owner = targeted_library_owner(self, seat, effect) if is_targeted_library_exile_search(effect) else seat
             self.shuffle_library(owner, reason=f"{item.label} resolved")
+        if moved and is_colorless_nonland_exile_search(effect):
+            from ..rules.qualified_library_search import grant_colorless_search_exile_casts
+
+            grant_colorless_search_exile_casts(self, item, moved)
         if untap_identity is not None:
             untap_searched_land(self, seat, item, untap_identity)
         else:
@@ -1250,9 +1216,9 @@ class HiddenSearchOwnerMixin:
         maximum = effect.get("count", {}).get("maximum", 1) if counted or is_targeted_library_exile_search(effect) else 1
         any_number = effect.get("schema_version") in {
             LITERAL_NAME_ANY_NUMBER_SEARCH_VERSION, *ANY_NUMBER_CREATURE_BATTLEFIELD_VERSIONS,
-            ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION,
+            ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION, ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
             TARGET_NAME_MULTIZONE_EXILE_VERSION,
-            CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION,
+            CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION, COLORLESS_NONLAND_EXILE_SEARCH_VERSION,
         }
         if (len(selected) != len(set(selected))
                 or (not any_number and (type(maximum) is not int or len(selected) > maximum))):
@@ -1283,8 +1249,15 @@ class HiddenSearchOwnerMixin:
             self._semantic_search_destination(base_effect)
         )
         response: dict[str, Any] = {"search_cards": selected}
-        if FOREST_ENTRY_PAID_REFS in raw_completion:
-            if not is_up_to_two_forest_search(base_effect):
+        tapped_land_batch = base_effect.get("schema_version") == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION
+        if LAND_ENTRY_PENDING_PAID_REFS in raw_completion:
+            if not tapped_land_batch:
+                raise GameRuleError("Land entry payment choice does not match its search")
+            response[LAND_ENTRY_PENDING_PAID_REFS] = forest_entry_payment_refs(
+                raw_completion[LAND_ENTRY_PENDING_PAID_REFS], selected,
+            )
+        elif FOREST_ENTRY_PAID_REFS in raw_completion:
+            if not (is_up_to_two_forest_search(base_effect) or tapped_land_batch):
                 raise GameRuleError("Forest entry payment does not match its search")
             response[FOREST_ENTRY_PAID_REFS] = forest_entry_payment_refs(raw_completion[FOREST_ENTRY_PAID_REFS], selected)
         elif _ENTRY_LIFE_CHOICE in raw_completion:
@@ -1378,6 +1351,9 @@ class HiddenSearchOwnerMixin:
         if is_targeted_library_exile_search(context.effect) and targeted_library_departed(self, context.seat, context.effect):
             continue_departed_target_search(self, context)
             return
+        tapped_land_batch = context.effect.get("schema_version") == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION
+        if tapped_land_batch and begin_tapped_land_entry_payment_choice(self, context, values, choice_id=choice_id):
+            return
         raw_selections = effect.get(_REPLACEMENT_SELECTIONS_FIELD, ())
         if (
             not isinstance(raw_selections, Sequence)
@@ -1403,7 +1379,7 @@ class HiddenSearchOwnerMixin:
             if (
                 (_ENTRY_LIFE_CHOICE in context.response or is_dragon_graveyard_copy_search(context.effect))
                 and required.pending.choice.chooser != context.seat
-            ) or (is_up_to_two_forest_search(context.effect)
+            ) or ((is_up_to_two_forest_search(context.effect) or tapped_land_batch)
                   and not forest_entry_replacement_is_private(required, seat=context.seat, selected_refs=values)):
                 raise
             from ..replacement_decisions import issue_replacement_order_choice
@@ -1486,6 +1462,11 @@ class HiddenSearchOwnerMixin:
             self, context, values, choice_id=decision.decision_id,
         ):
             return
+        tapped_land_batch = context.effect.get("schema_version") == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION
+        if tapped_land_batch and begin_tapped_land_entry_payment_choice(
+            self, context, values, choice_id=decision.decision_id,
+        ):
+            return
         if context.effect.get("schema_version") == EXILED_TARGET_SEARCH_VERSION:
             self._complete_search_before_combined_entry(context, values)
             return
@@ -1527,7 +1508,7 @@ class HiddenSearchOwnerMixin:
                 )
             ):
                 raise
-            if is_up_to_two_forest_search(context.effect) and not forest_entry_replacement_is_private(
+            if (is_up_to_two_forest_search(context.effect) or tapped_land_batch) and not forest_entry_replacement_is_private(
                 required, seat=context.seat, selected_refs=values,
             ):
                 raise

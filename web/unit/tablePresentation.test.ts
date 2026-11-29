@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { activityAction, activityRowSummary, activityTurns } from "../src/activityPresentation.ts";
 import type { LegalAction } from "../src/generated/protocol.ts";
 
 import { actionTitle, activationCostLabel, cardActionCost, decisionDetail, isMandatorySelection, needsActivationConfirmation, orderedTableSeats, phyrexianCastCostLabels, presentTurn, publicEventSummary, summarizeTableActivity, visibleActionLabel } from "../src/tablePresentation.ts";
@@ -184,4 +185,28 @@ test("the opening table describes mulligans before there is an active seat", () 
   assert.equal(value.headline, "Choosing opening hands");
   assert.equal(value.priority, "Before the first turn");
   assert.ok(value.rail.every((phase) => phase.state === "future"));
+});
+
+test("recent activity labels each seat's own completed turn starts, including extra turns", () => {
+  const events = [
+    { id: 5, code: "turn.begin", summary: "Turn 7 began for A." },
+    { id: 6, code: "card.draw", summary: "A drew 1 card." },
+    { id: 11, code: "turn.begin", summary: "Turn 9 began for B." },
+    { id: 18, code: "turn.begin", summary: "Turn 10 began for B (extra)." },
+    { id: 19, code: "mana.ability", summary: "B activated a mana ability." },
+    { id: 24, code: "turn.begin", summary: "Turn 11 began for C." },
+  ];
+  const turns = activityTurns(events, { A: { turns_begun: 3 }, B: { turns_begun: 4 }, C: { turns_begun: 3 } }, 11);
+  assert.deepEqual([...turns.starts], [
+    [24, { number: 3, extra: false }], [18, { number: 4, extra: true }], [11, { number: 3, extra: false }],
+  ]);
+  assert.equal(turns.byEvent.get(19), 10);
+  assert.equal(turns.byEvent.has(6), false);
+  assert.equal(activityAction("mana.ability"), "mana");
+  assert.equal(activityAction("state.commander_zone"), "movement");
+  assert.equal(activityAction("effect.damage.prevented"), "outcomes");
+  assert.equal(activityRowSummary("B declared 1 blocker(s).", "B"), "Declared 1 blocker.");
+  assert.equal(activityRowSummary("Seat B drew 1 card.", "B"), "Drew 1 card.");
+  assert.equal(activityRowSummary("B lost 2 life.", "B"), "Lost 2 life.");
+  assert.equal(activityRowSummary("A player drew 1 card.", "A"), "A player drew 1 card.");
 });

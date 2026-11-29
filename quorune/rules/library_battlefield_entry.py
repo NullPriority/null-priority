@@ -7,7 +7,10 @@ import random
 from ..continuous_effect_model import ContinuousOperation, Layer
 from ..continuous_effect_state import ResolutionEffectSource, create_resolution_continuous_effect
 from ..entry_counter_model import EffectEntryCounter
-from ..library_battlefield_model import LIBRARY_SHUFFLE_REMAINDER, validate_random_revealed_creature_entry
+from ..library_battlefield_model import (
+    LAND_COUNT_CREATURE_ENTRY_CAPABILITY, LAND_COUNT_CREATURE_ENTRY_VERSION, LIBRARY_SHUFFLE_REMAINDER,
+    validate_land_count_creature_entry, validate_random_revealed_creature_entry,
+)
 from .library_partition import commit_ordered_library_partition
 from .random_selection import sample_identity_rows
 
@@ -50,18 +53,71 @@ def _grant_entry_hexproof(host, *, actor, source_stack_ref, moved, looked):
         raise LibrarySelectionError("The revealed entry followup requires the continuous-effect journal")
 
 
-def _finish_library_remainder(host, owner, *, actor, player, arrangement, cards, moved, source_stack_ref, reason):
+def _finish_library_remainder(host, owner, *, actor, player, arrangement, cards, moved, source_stack_ref, reason,
+                              bounded_entry=False):
     if arrangement.remainder_destination == LIBRARY_SHUFFLE_REMAINDER:
         if arrangement.entry_followup.counters is not None:
             _grant_entry_hexproof(host, actor=actor, source_stack_ref=source_stack_ref, moved=moved, looked=arrangement.looked)
         owner.shuffle_library(player, reason=reason, actor=actor)
         return
     bottom = [cards[ref].object_id for ref in arrangement.remainder_refs]
-    if arrangement.remainder_order == "random":
+    if bounded_entry:
+        rows = sample_identity_rows(
+            [{"object_id": object_id} for object_id in bottom], len(bottom), seed=host.state.config.seed,
+            instruction_key=source_stack_ref, namespace="private-battlefield-selection-remainder", seat=player,
+        )
+        bottom = [row["object_id"] for row in rows]
+    elif arrangement.remainder_order == "random":
         random.Random(f"{host.state.config.seed}|{player}|library-battlefield-selection|"
                       f"{host.state.event_sequence}|{source_stack_ref}").shuffle(bottom)
     commit_ordered_library_partition(host.state.players[player].zones["library"],
                                      top_top_first=(), bottom_bottom_first=bottom)
+
+
+def _publish_bounded_entry_reveal(host, *, actor, player, arrangement, cards, stack_ref, selected_are_public, looked_are_public):
+    from ..carddb_characteristics import library_reveal_printed_identity
+    from .library_selection import LibrarySelectionError
+
+    item = next((item for item in getattr(host.state, "stack", ()) if item.ref == stack_ref), None)
+    program = host.semantics.get(item.semantic_key) if item is not None else None
+    if program is None:
+        return False
+    bounded = [effect for effect in program.effects if effect.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION
+               and effect.get("op") == "fixed_library_selection"]
+    if not bounded:
+        return False
+    if (len(bounded) != 1 or LAND_COUNT_CREATURE_ENTRY_CAPABILITY not in program.capability_dependencies
+            or not host.semantic_program_is_current_trusted(program)
+            or item.context.get("currently_resolving") is not True or item.controller != actor or player != actor
+            or not selected_are_public or looked_are_public or arrangement.remainder_order != "random"
+            or arrangement.remainder_destination != "library_bottom"
+            or len(arrangement.looked) > 6 or len(arrangement.selected_refs) > 1 or arrangement.entry_tapped):
+        raise LibrarySelectionError("The bounded creature selection lost its resolving source or visibility")
+    try:
+        validate_land_count_creature_entry(bounded[0])
+    except ValueError as exc:
+        raise LibrarySelectionError(str(exc)) from exc
+    if not arrangement.selected_refs:
+        return True
+    selected, = arrangement.selected_refs
+    identity = next(observed for observed in arrangement.looked if observed.ref == selected).to_dict()
+    key = "land_count_library_selected_reveal"
+    if key in item.context:
+        if item.context[key] != identity:
+            raise LibrarySelectionError("The public selected card changed during entry")
+        return True
+    card = cards[selected]
+    if not card.is_card_object:
+        raise LibrarySelectionError("The selected library identity must be a physical card")
+    name, _ = library_reveal_printed_identity(host.card_db.by_oracle_id(card.oracle_id))
+    viewers = set(host.seats)
+    card.known_to = sorted(set(card.known_to) | viewers)
+    card.revealed_to = sorted(set(card.revealed_to) | viewers)
+    item.context[key] = identity
+    host._log(actor, "library.reveal", f"{player} revealed {name}.",
+              {"player": player, "cards": [{"ref": card.ref, "name": name}]},
+              changed_objects=[card.object_id], importance=3)
+    return True
 
 
 def commit_library_battlefield_selection(host,*,actor,player,arrangement,cards,reason,
@@ -73,6 +129,10 @@ def commit_library_battlefield_selection(host,*,actor,player,arrangement,cards,r
     followup = arrangement.entry_followup
     if followup is not None and (actor != player or not looked_are_public or selected_are_public):
         raise LibrarySelectionError("The revealed entry followup requires its controller's public inspection")
+    bounded_entry = _publish_bounded_entry_reveal(
+        host, actor=actor, player=player, arrangement=arrangement, cards=cards, stack_ref=source_stack_ref,
+        selected_are_public=selected_are_public, looked_are_public=looked_are_public,
+    )
     changes=tuple((cards[ref].object_id,'battlefield') for ref in arrangement.selected_refs)
     owner = ZoneTransitionOwner(host)
     entry_counters = ({object_id: (EffectEntryCounter("+1/+1", followup.counters, player, source_stack_ref, "122.6a"),)
@@ -86,7 +146,8 @@ def commit_library_battlefield_selection(host,*,actor,player,arrangement,cards,r
         aura_target_refs={changes[0][0]: entry_aura_target_ref} if entry_aura_target_ref is not None else None,
     ) if changes else ()
     _finish_library_remainder(host, owner, actor=actor, player=player, arrangement=arrangement,
-                              cards=cards, moved=moved, source_stack_ref=source_stack_ref, reason=reason)
+                              cards=cards, moved=moved, source_stack_ref=source_stack_ref, reason=reason,
+                              bounded_entry=bounded_entry)
     public_refs=([identity.ref for identity in arrangement.looked] if looked_are_public else
         list(arrangement.selected_refs) if selected_are_public else
         [card.ref for card in moved if card.zone in {'battlefield','graveyard','exile'}])

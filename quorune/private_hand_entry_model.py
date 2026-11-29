@@ -11,6 +11,7 @@ from .object_predicate import ObjectQuerySpec
 
 PRIVATE_HAND_COLLECTION_CAPABILITY = "zone.move.private_hand_collection"
 PRIVATE_HAND_TYPE_SLOTS_CAPABILITY = "zone.move.private_hand_type_slots"
+PRIVATE_HAND_SEVEN_PERMANENTS_VERSION = 3
 PRIVATE_HAND_COLLECTION_OPERATION = "put_cards_from_hand"
 SELECTED_HAND_ENTRY_OPERATION = "move_selected_hand_cards"
 PRIVATE_HAND_COLLECTION_MECHANICS = ("fixed-private-hand-entry", "fixed-public-zone-move")
@@ -47,8 +48,10 @@ class PrivateHandCollectionSpec:
             raise ValueError("Private hand collection requires a closed hand predicate")
         if self.one_of_each and (self.maximum != 2 or self.tapped):
             raise ValueError("Separate creature and land slots require up to two untapped entries")
-        if self.maximum is not None and (type(self.maximum) is not int or self.maximum != 2):
-            raise ValueError("Private hand collection permits up to two or any number")
+        if self.maximum is not None and (type(self.maximum) is not int or self.maximum not in (2, 7)):
+            raise ValueError("Private hand collection requires a closed printed maximum")
+        if self.maximum == 7 and (self.query != private_hand_collection_query("permanent") or self.tapped):
+            raise ValueError("Up to seven hand entries require the untapped permanent-card selection")
         if type(self.tapped) is not bool:
             raise ValueError("Private hand collection tapped policy must be boolean")
 
@@ -62,14 +65,17 @@ class PrivateHandCollectionSpec:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {"schema_version": 2 if self.one_of_each else 1, "query": self.query.canonical_dict(),
+        version = PRIVATE_HAND_SEVEN_PERMANENTS_VERSION if self.maximum == 7 else 2 if self.one_of_each else 1
+        return {"schema_version": version, "query": self.query.canonical_dict(),
                 "maximum": self.maximum, "tapped": self.tapped}
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> PrivateHandCollectionSpec:
         if (not isinstance(value, Mapping)
                 or set(value) != {"schema_version", "query", "maximum", "tapped"}
-                or type(value["schema_version"]) is not int or value["schema_version"] not in (1, 2)):
+                or type(value["schema_version"]) is not int
+                or value["schema_version"] not in (1, 2, PRIVATE_HAND_SEVEN_PERMANENTS_VERSION)
+                or (value["schema_version"] == PRIVATE_HAND_SEVEN_PERMANENTS_VERSION) != (value["maximum"] == 7)):
             raise ValueError("Private hand collection requires its complete versioned selection")
         return cls(ObjectQuerySpec.from_dict(value["query"]), value["maximum"], value["tapped"],
                    one_of_each=value["schema_version"] == 2)

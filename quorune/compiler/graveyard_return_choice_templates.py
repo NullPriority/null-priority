@@ -4,7 +4,8 @@ from . import regex_working_set as re
 from ..creature_subtypes import canonical_creature_subtype
 from ..rules.graveyard_card_targets import GraveyardCardTargetKind
 from ..rules.graveyard_return_choices import (
-    BOUNDED_BATTLEFIELD_RETURN_VERSION, GraveyardReturnSelection, OPERATION, MECHANIC,
+    BOUNDED_BATTLEFIELD_RETURN_VERSION, COMBINED_MANA_VALUE_RETURN_VERSION,
+    GraveyardReturnSelection, OPERATION, MECHANIC,
     different_name_permanent_return_effect, mandatory_creature_or_planeswalker_return_effect,
     optional_tapped_land_return_effect, paired_graveyard_return_effect,
 )
@@ -54,6 +55,21 @@ def _bounded_battlefield_return_choice(text):
     selection = GraveyardReturnSelection(('creature',), schema_version=BOUNDED_BATTLEFIELD_RETURN_VERSION,
                                          mana_value_max=int(match['maximum']))
     return ('own-graveyard-bounded-battlefield-return-v4',
+            ({'op': OPERATION, 'player': '$controller', 'selection': selection.to_dict()},), None, (MECHANIC,))
+
+
+def _combined_mana_value_return_choice(text):
+    match = re.fullmatch(
+        r'Return up to two creature cards with total mana value (?P<maximum>0|[1-9][0-9]?) or less '
+        r'from your graveyard to the battlefield\.?', text.strip(), re.IGNORECASE,
+    )
+    if match is None or int(match['maximum']) > 20:
+        return None
+    selection = GraveyardReturnSelection(
+        ('creature',), schema_version=COMBINED_MANA_VALUE_RETURN_VERSION,
+        total_mana_value_max=int(match['maximum']),
+    )
+    return ('own-graveyard-combined-mana-value-return-v8',
             ({'op': OPERATION, 'player': '$controller', 'selection': selection.to_dict()},), None, (MECHANIC,))
 
 
@@ -117,7 +133,8 @@ def graveyard_return_choice_template(text):
         return "paired-public-graveyard-return-v1", (paired_graveyard_return_effect(),), None, (MECHANIC,)
     if normalized == "return any number of permanent cards with different names from your graveyard to the battlefield.":
         return "own-graveyard-different-name-permanent-return-v1", (different_name_permanent_return_effect(),), None, (MECHANIC,)
-    returned = _greatest_power_return_choice(text) or _single_return_choice(text)
+    returned = (_greatest_power_return_choice(text) or _single_return_choice(text)
+                or _combined_mana_value_return_choice(text))
     if returned is not None:
         return returned
     match = re.fullmatch(r'(?P<mill>Mill .+? cards?)(?:, then|\. Then) (?P<returned>(?:You may )?return .+)',

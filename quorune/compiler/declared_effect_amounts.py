@@ -330,6 +330,13 @@ def declared_spell_effect_compiler(record: Any, *, is_spell: bool, oracle_text: 
     """Compile the effect with the declarations available during casting."""
     from .public_library_pile_templates import public_library_piles_template
     from .targeted_library_exile_templates import targeted_library_exile_life_spell_template
+    from .paid_alternative_cast_results import has_paid_opponent_draw_exile_source, paid_opponent_draw_exile_spell_template
+
+    if is_spell and not record.faces and has_paid_opponent_draw_exile_source(oracle_text):
+        def compile_paid_opponent_draw_exile(text, **context):
+            return paid_opponent_draw_exile_spell_template(text) or compile_effect(text, **context)
+
+        return compile_paid_opponent_draw_exile
 
     if is_spell and targeted_library_exile_life_spell_template(oracle_text) is not None:
         def compile_target_exile_life(text, **context):
@@ -473,6 +480,28 @@ def scope_declared_card_faces(faces: Sequence[Any]) -> tuple[Any, ...]:
         for node in face.nodes)) for face in faces)
 
 
+def cast_x_half_life_draw_trigger_compiler(record, compile_trigger):
+    if record.faces or record.mana_cost.count("{X}") != 1:
+        return compile_trigger
+    body_text = "you gain half x life and draw half x cards. round down each time."
+
+    def compile_with_cast_x(**values):
+        material = " ".join(values["material_line"].casefold().split())
+        if material != f"when you cast this spell, {body_text}":
+            return compile_trigger(**values)
+        from ..rules.cast_x_half_life_draw import cast_x_half_life_draw_effects
+
+        def declared_result(body, **_context):
+            if " ".join(body.casefold().split()) == body_text:
+                return ("source-cast-half-x-life-draw-v1", cast_x_half_life_draw_effects(), None,
+                        (DECLARED_EFFECT_AMOUNT_MECHANIC, "cr-119-life", "cr-121-drawing-a-card"))
+            return None, (), None, ()
+
+        return compile_trigger(**{**values, "trigger_effect_template": declared_result})
+
+    return compile_with_cast_x
+
+
 def declared_amount_dependencies(
     mechanics: set[str], *, effects: Sequence[Mapping[str, Any]] = (),
 ) -> set[str]:
@@ -491,6 +520,11 @@ def declared_amount_dependencies(
     }
     if PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC in mechanics:
         dependencies.update(object_query_capabilities(effects))
+    if DECLARED_EFFECT_AMOUNT_MECHANIC in mechanics:
+        from ..query_effect_amount_model import CAST_X_HALF_LIFE_DRAW_CAPABILITY, cast_x_runtime_dependencies
+
+        if CAST_X_HALF_LIFE_DRAW_CAPABILITY in cast_x_runtime_dependencies(effects):
+            dependencies.update((CAST_X_HALF_LIFE_DRAW_CAPABILITY, "life.change.effect", "zone.draw.library_to_hand"))
     from ..rules.impulse_access_capability_shapes import declared_impulse_access_dependencies
     from ..rules.announced_x_player_rounds import (
         ANNOUNCED_X_PLAYER_ROUNDS_CAPABILITY, uses_announced_x_player_round_choice,

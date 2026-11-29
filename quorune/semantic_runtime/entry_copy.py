@@ -61,6 +61,10 @@ class EntryCopyHandler:
         except (ValueError, TypeError) as exc:
             raise SemanticNodeError(str(exc)) from exc
 
+    def required_capabilities(self, descriptor) -> tuple[str, ...]:
+        spec = self.validate(descriptor)
+        return (*self.capability_dependencies, *spec.graveyard_copy_keyword_dependencies)
+
     def lower(self, descriptor, context):
         self.validate(descriptor)
         return ()

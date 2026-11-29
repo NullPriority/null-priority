@@ -54,7 +54,7 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
       ? <button type="button" className="link-button" onClick={priority.sync.retry}>Retry syncing priority stops</button>
       : !priority.sync.synced && <small role="status">Syncing priority stops…</small>}
     {priority.held ? <small role="status">Priority held · {priority.held}</small>
-      : priority.armed && <small role="status">{priority.waitingOnRequiredChoice ? "A decision is required" : "Passing priority for this turn"}</small>}
+      : priority.armed && <small role="status">{priority.waitingOnRequiredChoice ? "A decision is required" : "Passing priority until your turn"}</small>}
     {priority.advancingToFirstMain && <small role="status">{priority.waitingOnRequiredChoice ? "A decision is required" : "Passing to first main"}</small>}
     {(priority.canYieldSource || priority.sourceYieldEnabled) && <button type="button" className="table-control-toggle"
       aria-pressed={priority.sourceYieldEnabled} onClick={priority.toggleSourceYield}
@@ -66,6 +66,6 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
       {priority.resolvingStack ? "Cancel resolve stack" : "Resolve stack"}</button>}
     {priority.turnNumber > 0 && <button type="button" className="table-control-toggle" aria-pressed={priority.armed}
       disabled={!priority.armed && !priority.canArmPassTurn}
-      onClick={priority.toggleTurnYield}>{priority.armed ? "Cancel pass turn" : priority.advancingToFirstMain ? "Cancel advance" : "Pass turn"}</button>}
+      onClick={priority.toggleTurnYield}>{priority.armed ? "Cancel pass turn" : priority.advancingToFirstMain && !priority.held ? "Cancel advance" : "Pass turn"}</button>}
   </div>;
 }

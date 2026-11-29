@@ -7,7 +7,7 @@ from . import regex_working_set as re
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..entry_designations import ENTRY_DESIGNATION_CAPABILITY
 from ..linked_card_type import (
-    CAPABILITY, COST_TEMPLATE, ENTRY_HANDLER, ENTRY_TEMPLATE, PROTECTION_CAPABILITY,
+    CAPABILITY, COST_TEMPLATE, ENTRY_HANDLER, ENTRY_TEMPLATE, LISTED_SPELL_TYPES, PROTECTION_CAPABILITY,
     PROTECTION_ENTRY_HANDLER, PROTECTION_ENTRY_TEMPLATE, PROTECTION_TEMPLATE,
 )
 from ..rules.source_references import SourceReferenceSpec
@@ -19,20 +19,26 @@ from .static_runtime_nodes import runtime_handler_node
 
 _COST = "spells you cast of the chosen type cost {1} less to cast."
 _PROTECTION = "you and creatures you control have protection from the chosen card type."
+_LISTED_CHOICE = ", ".join(LISTED_SPELL_TYPES[:-1]) + ", or " + LISTED_SPELL_TYPES[-1]
+_ENTRY_ROLES = {
+    "a card type other than creature or land": "entry",
+    "a card type": "protection_entry",
+    _LISTED_CHOICE: "listed_entry",
+}
 
 
 def linked_card_type_face_rows(rows, source_name):
     materials = {span: material.casefold() for _, material, span in rows}
-    choices = {span: material for span, material in materials.items() if material.endswith((
-        "enters, choose a card type other than creature or land.", "enters, choose a card type.",
-    ))}
+    endings = tuple(f"enters, choose {choice}." for choice in _ENTRY_ROLES)
+    choices = {span: material for span, material in materials.items() if material.endswith(endings)}
     source = rf"(?:{SourceReferenceSpec(source_name).regex_pattern}|this (?:artifact|creature|enchantment|permanent))"
-    pattern = re.compile(rf"As {source} enters, choose a card type( other than creature or land)?\.", re.I)
+    options = "|".join(re.escape(choice) for choice in _ENTRY_ROLES)
+    pattern = re.compile(rf"As {source} enters, choose (?P<choice>{options})\.", re.I)
     roles = {}
     for span, material in choices.items():
         match = pattern.fullmatch(material)
         if match:
-            roles[span] = "entry" if match[1] else "protection_entry"
+            roles[span] = _ENTRY_ROLES[match["choice"]]
     has_choice = bool(roles)
     for span, material in materials.items():
         if material == _PROTECTION:
@@ -40,7 +46,7 @@ def linked_card_type_face_rows(rows, source_name):
         elif material == _COST and has_choice:
             roles[span] = "cost"
     paired = len(roles) == 2 and set(roles.values()) in (
-        {"entry", "cost"}, {"protection_entry", "protection"},
+        {"entry", "cost"}, {"listed_entry", "cost"}, {"protection_entry", "protection"},
     )
     return roles if paired else dict.fromkeys(roles, "unlinked")
 
@@ -55,10 +61,13 @@ def linked_card_type_node(*, role, node_id, line, span, residuals, capability_re
             node_id=node_id, kind="entry_designation", text=line, span=span, active_zone="all",
             event="unresolved", exact=False, lowerable=False, residual_ids=(residual,),
         )
-    if role == "entry":
-        compiled = (ENTRY_TEMPLATE, {
+    if role in {"entry", "listed_entry"}:
+        descriptor = {
             "handler_id": ENTRY_HANDLER, "schema_version": 1, "event": "zone.change",
-        }, (ENTRY_DESIGNATION_CAPABILITY, CAPABILITY))
+        }
+        if role == "listed_entry":
+            descriptor["card_types"] = list(LISTED_SPELL_TYPES)
+        compiled = (ENTRY_TEMPLATE, descriptor, (ENTRY_DESIGNATION_CAPABILITY, CAPABILITY))
         kind, event, zone = "replacement_effect", "zone.change", "all"
     elif role == "cost":
         compiled = (COST_TEMPLATE, linked_card_type_cost_descriptor(), (CAPABILITY,))

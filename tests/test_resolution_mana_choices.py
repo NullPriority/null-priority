@@ -100,7 +100,17 @@ class ResolutionManaChoiceTests(unittest.TestCase):
         for name in ('Berta, Wise Extrapolator', 'Realm-Scorcher Hellkite', 'Mox Opal', 'Cosmic Crucible'):
             promoted=compile_oracle_card(self.db.lookup(name),capability_registry=self.registry,capability_profile='commander_review')
             self.assertEqual('exact',promoted.status,(name,promoted.material_residuals))
-        held=('Apex of Power','Boommobile','Branch of Vitu-Ghazi','Nissa, Resurgent Animist')
+        nissa = self.db.lookup('Nissa, Resurgent Animist')
+        ir = compile_oracle_card(nissa, capability_registry=self.registry, capability_profile='commander_review')
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(['choose_mana', 'apply_if_public_condition'], [effect['op'] for effect in node.effects])
+        self.assertTrue({CAP, 'resolution.effect.second_land_entry_reveal_until_subtype'}
+                        <= set(node.capability_dependencies))
+        session = self.session(805009)
+        source = self.add(session.engine, nissa.name, zone='hand')
+        self.assertTrue(self.binding(session, source)['strict_capability_ready'])
+        held=('Apex of Power','Boommobile','Branch of Vitu-Ghazi')
         for name in held:
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=self.registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status,name);self.assertTrue(ir.material_residuals,name)

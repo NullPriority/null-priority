@@ -2,6 +2,20 @@ from __future__ import annotations
 
 import json
 import unittest
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.card_programs.binding import bind_semantic_program_runtime
+from quorune.carddb import CardDatabase
+from quorune.deck import DeckDefinition, DeckEntry
+from quorune.replacement.immutable import thaw_value
+from quorune.rules.conditional_artifact_results import ANIMATION_CAPABILITY
+from scripts.build_test_database import build_fixture_database
+from test_controller_creature_keyword_absence import register_card
+from unittest.mock import patch
 
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
@@ -388,3 +402,263 @@ class CompiledEmblemRuntimeTests(unittest.TestCase):
         self.assertEqual(0, session.state.cards[creator.object_id].marked_damage)
         self.assertEqual(5, session.state.cards[creator.object_id].counters['loyalty'])
         self.replay(session, load=True)
+
+
+TEZZERET = "Tezzeret, Cruel Captain"
+PROFILE = "commander_review"
+
+
+class TezzeretArtifactResultTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "tezzeret-artifact-result.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "conditional-receiver-union-cards.json",
+            fixtures / "counter-prohibition-cards.json",
+            fixtures / "backup-cards.json",
+            fixtures / "activation-result-views-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Artifact loyalty and emblem", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def assert_command(self, game, seat, command):
+        result = game.act(f"pilot:{seat}", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def reject(self, game, seat, command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act(f"pilot:{seat}", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def ready(self, game, source, loyalty, *other, mana=None):
+        source.counters["loyalty"] = loyalty
+        game.state.config.semantic_policy = "trusted_only"
+        for card in (source, *other):
+            self.assert_closed(game, card)
+        self.prepare(game, mana=mana or {})
+        self.checkpoint(game)
+
+    def activate(self, game, source, delta, targets=()):
+        self.priority(game, "A")
+        abilities = game.engine._activated_abilities(game.state.cards[source.object_id])
+        ability, = (ability for ability in abilities if ability.loyalty_delta == delta)
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        row, = (row for row in rows if row.get("source") == source.ref and row.get("ability") == ability.ability_id)
+        command = {"action_id": row["id"], "targets": list(targets), "pay": "auto"}
+        self.reject(game, "B", command)
+        self.assert_command(game, "A", command)
+
+    def begin_emblem_combat(self, game, source, target, *, foreign=None):
+        self.activate(game, source, -7)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        emblem, = (card for card in game.state.cards.values() if card.object_kind == "emblem")
+        self.assertEqual(("A", "command"), (emblem.controller, emblem.zone))
+        self.until(game, lambda state: state.state.pending_decision.kind == "semantic.target")
+        self.assertEqual("beginning_combat", game.state.step)
+        self.assertEqual(emblem.object_id, game.state.stack[-1].source_object_id)
+        if foreign is not None:
+            self.reject(game, "A", {"action_id": "choose", "targets": [foreign.ref]})
+        self.target(game, "A", [target.ref])
+
+    def test_tezzeret_complete_oracle_and_closed_emblem_scope(self):
+        card = self.db.lookup(TEZZERET, fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual(("exact", ()), (ir.status, ir.material_residuals))
+        face, = ir.faces
+        self.assertEqual({1, 2, 3, 4}, {node.span.line for node in face.nodes})
+        report, semantics = register_card(self.db, self.registry, TEZZERET)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        programs = tuple(semantics.programs_for_oracle(card.oracle_id))
+        self.assertEqual({-7, -3, 0}, {program.cost_schema["loyalty_delta"] for program in programs
+                         if program.event == "activate"})
+        child, = (program for program in programs if program.active_zone == "command")
+        self.assertEqual("step.begin", child.event)
+        self.assertIn(ANIMATION_CAPABILITY, child.capability_dependencies)
+        first, result = thaw_value(child.effects)
+        self.assertEqual("place_counters", first["op"])
+        self.assertEqual(3, first["amount"])
+        self.assertEqual("counter_then_animate", result["condition"]["kind"])
+        for variant in (replace(child, effects=(result, first)),
+                        replace(child, target_schema={**child.target_schema, "controller_relation": "any"}),
+                        replace(child, active_zone="battlefield")):
+            self.assertFalse(bind_semantic_program_runtime(
+                variant, capability_registry=self.registry, profile=PROFILE,
+            )["strict"])
+        declared = tuple(value for value in child.capability_dependencies if value != ANIMATION_CAPABILITY)
+        withdrawn = replace(child, capability_dependencies=declared,
+                            capability_closure=self.registry.closure(declared, profile=PROFILE).to_dict())
+        binding = bind_semantic_program_runtime(withdrawn, capability_registry=self.registry, profile=PROFILE)
+        self.assertFalse(binding["strict"])
+        self.assertTrue(binding["blockers"])
+        with patch("quorune.compiler.emblem_nodes._artifact_animation_emblem_child", return_value=None):
+            omitted = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertNotEqual("exact", omitted.status)
+
+    def test_tezzeret_post_counter_guard_uses_original_incarnation_and_retaining_types(self):
+        from types import SimpleNamespace
+
+        from quorune.continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
+        from quorune.object_query import ObjectQueryResult
+        from quorune.resolution_characteristic_model import fixed_resolution_characteristic_instruction
+        from quorune.rules.conditional_artifact_results import (
+            combat_artifact_animation_result, resolve_artifact_target_branch,
+        )
+        from quorune.semantic_runtime.stack_instruction_preparation import prepare_source_bound_resolution
+
+        effects, target_schema = combat_artifact_animation_result(
+            "Put three +1/+1 counters on target artifact you control. "
+            "If it's not a creature, it becomes a 0/0 Robot artifact creature."
+        )
+        self.assertEqual(["artifact"], target_schema["types_any"])
+        self.assertEqual("you", target_schema["controller_relation"])
+        counter, branch = effects
+        self.assertEqual(3, counter["amount"])
+        initial = ObjectQueryResult(
+            object_id="land", ref="target-ref", printed_name="Artifact Land", owner="A",
+            controller="A", zone="battlefield", types=("artifact", "land"),
+            subtypes=("forest",), logical_object_id="original-incarnation",
+        )
+        after_counter = replace(initial, types=("land",), controller="B")
+        expected_ref = initial.ref
+        card = SimpleNamespace(ref=expected_ref, zone_change_counter=3)
+        host = SimpleNamespace(
+            state=SimpleNamespace(cards={initial.object_id: card}),
+            _semantic_value=lambda value, item: item.targets[0],
+        )
+        item = SimpleNamespace(targets=[expected_ref], context={"target_snapshots": {
+            expected_ref: {"object_id": initial.object_id, "zone_change_counter": 3},
+        }})
+        self.assertEqual((False, None), prepare_source_bound_resolution(host, item, branch, 1))
+        bound_child = {**branch["effects"][0], "card": expected_ref}
+        bound = {**branch, "player": "A", "condition_target": expected_ref, "effects": [bound_child]}
+        query = SimpleNamespace(object=lambda ref, *, zones: after_counter)
+        animation, = resolve_artifact_target_branch(bound, actor="A", stack_controller="A", query=query)
+        spec, target = fixed_resolution_characteristic_instruction(animation, resolved=True)
+        self.assertEqual(expected_ref, target)
+        self.assertEqual(ContinuousEffectDuration.ZONE_OBJECT, spec.duration)
+        self.assertEqual((
+            (Layer.TYPE, "4", (
+                ContinuousOperation("add_types", ("Artifact", "Creature"), field="card_types"),
+                ContinuousOperation("add_types", ("Robot",), field="subtypes"),
+            )),
+            (Layer.POWER_TOUGHNESS, "7b", (
+                ContinuousOperation("set_power_toughness", (0, 0)),
+            )),
+        ), spec.layer_operations())
+
+        after_counter = replace(after_counter, types=("land", "creature"))
+        self.assertEqual((), resolve_artifact_target_branch(bound, actor="A", stack_controller="A", query=query))
+        card.zone_change_counter = 4
+        self.assertEqual((True, None), prepare_source_bound_resolution(host, item, branch, 1))
+
+    def test_tezzeret_zero_untaps_both_legal_types_and_counts_only_artifact_creatures(self):
+        for offset, (name, count) in enumerate((
+            ("Ornithopter", 1), ("Cultivator's Caravan", 0), ("Grizzly Bears", 0),
+        )):
+            with self.subTest(target=name):
+                game = self.session(77103400 + offset)
+                source = self.add(game.engine, TEZZERET)
+                target = self.add(game.engine, name, seat="B")
+                target.tapped = True
+                self.ready(game, source, 5, target)
+                self.activate(game, source, 0, [target.ref])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                moved = game.state.cards[target.object_id]
+                self.assertFalse(moved.tapped)
+                self.assertEqual(count, moved.counters.get("+1/+1", 0))
+                self.assertEqual(5, game.state.cards[source.object_id].counters["loyalty"])
+                self.replay(game, load=True)
+
+    def test_tezzeret_zero_revalidates_an_announced_artifact_before_both_instructions(self):
+        game = self.session(77103409)
+        source = self.add(game.engine, TEZZERET)
+        target = self.add(game.engine, "Ornithopter", seat="B")
+        response = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        target.tapped = True
+        game.state.players["B"].mana_pool["U"] = 1
+        self.ready(game, source, 5, target, response)
+        self.activate(game, source, 0, [target.ref])
+        self.cast(game, "B", response, [target.ref])
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        returned = game.state.cards[target.object_id]
+        self.assertEqual("hand", returned.zone)
+        self.assertEqual({}, returned.counters)
+        self.replay(game, load=True)
+
+    def test_tezzeret_combat_emblem_locks_vehicle_form_through_cleanup_and_expires_on_blink(self):
+        game = self.session(77103410)
+        source = self.add(game.engine, TEZZERET)
+        vehicle = self.add(game.engine, "Cultivator's Caravan")
+        blink = self.add(game.engine, "Ephemerate", zone="hand")
+        spare = next(oid for oid in game.state.players["A"].zones["hand"] if oid != blink.object_id)
+        game.engine.move_card(spare, "graveyard", log=False)
+        self.ready(game, source, 7, vehicle, blink)
+        self.add(game.engine, "Generic Bound Plains")
+        foreign = self.add(game.engine, "Ornithopter", seat="B")
+        self.checkpoint(game)
+        self.begin_emblem_combat(game, source, vehicle, foreign=foreign)
+        self.assertEqual([vehicle.ref], list(game.state.stack[-1].targets))
+        self.assertNotIn(foreign.ref, game.state.stack[-1].targets)
+        self.assertNotIn(blink.ref, json.dumps(game.packet("pilot:B", full=True)))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+
+        def assert_form():
+            current = game.state.cards[vehicle.object_id]
+            types, subtypes, _ = game.engine._effective_type_parts(current)
+            self.assertTrue({"artifact", "creature"} <= set(types))
+            self.assertTrue({"robot", "vehicle"} <= set(subtypes))
+            self.assertEqual((3, 3), tuple(game.engine._numeric_stat(current.object_id, stat)
+                                          for stat in ("power", "toughness")))
+            self.assertEqual(3, current.counters["+1/+1"])
+            self.assertTrue(any(ability.mana_ability for ability in game.engine._activated_abilities(current)))
+
+        assert_form()
+        self.until(game, lambda state: state.state.active_player == "B" and
+                   state.state.step == "beginning_combat")
+        assert_form()
+        self.assertFalse(game.state.stack)
+        original = game.state.cards[vehicle.object_id].logical_object_id
+        self.cast(game, "A", blink, [vehicle.ref])
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[vehicle.object_id]
+        self.assertEqual("battlefield", current.zone)
+        self.assertNotEqual(original, current.logical_object_id)
+        self.assertNotIn("creature", game.engine._effective_type_parts(current)[0])
+        self.assertEqual(0, current.counters.get("+1/+1", 0))
+        self.replay(game, load=True)
+
+    def test_tezzeret_combat_emblem_preserves_existing_creature_and_animates_after_denied_counters(self):
+        for prevent in (False, True):
+            with self.subTest(prevent=prevent):
+                game = self.session(77103420 + prevent)
+                source = self.add(game.engine, TEZZERET)
+                if prevent:
+                    target = self.add(game.engine, "Cultivator's Caravan")
+                    modifier = self.add(game.engine, "Solemnity", seat="B")
+                    self.ready(game, source, 7, target, modifier)
+                else:
+                    target = self.add(game.engine, "Ornithopter")
+                    self.ready(game, source, 7, target)
+                self.begin_emblem_combat(game, source, target)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[target.object_id]
+                if prevent:
+                    self.assertEqual("graveyard", current.zone)
+                    self.assertEqual(0, current.counters.get("+1/+1", 0))
+                else:
+                    self.assertEqual((3, 5), tuple(game.engine._numeric_stat(current.object_id, stat)
+                                                  for stat in ("power", "toughness")))
+                    self.assertIn("flying", game.engine._combat_keywords(current))
+                    self.assertNotIn("robot", game.engine._effective_type_parts(current)[1])
+                self.replay(game, load=True)

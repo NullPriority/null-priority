@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -438,6 +439,194 @@ class AggregatedZoneTriggerRuntimeTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+class NondeathGroupedDepartureNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        area = Path(cls.temporary.name)
+        fixtures = ROOT / "tests" / "fixtures"
+        support = {
+            "aggregated-zone-event-triggers.json": {"Raise the Alarm"},
+            "bound-effect-program-cards.json": {"Generic Bound Plains", "Grizzly Bears", "Unsummon"},
+            "source-attack-alone-cards.json": {"Isamaru, Hound of Konda"},
+            "activated-self-transform-cards.json": {"Act of Treason"},
+            "counter-then-phase-out-cards.json": {"Slip Out the Back"},
+            "activation-public-state-cards.json": {"Wrath of God"},
+            "announced-destruction-controller-tokens-cards.json": {"Leyline of the Void"},
+            "grouped-nondeath-departure-cards.json": {"Dour Port-Mage"},
+        }
+        subsets = []
+        for filename, names in support.items():
+            data = json.loads((fixtures / filename).read_bytes())
+            data["cards"] = [row for row in data["cards"] if row["name"] in names]
+            assert {row["name"] for row in data["cards"]} == names, filename
+            ids = {row["oracle_id"] for row in data["cards"]}
+            data["rulings"] = [row for row in data.get("rulings", ()) if row["oracle_id"] in ids]
+            piece = area / filename
+            piece.write_text(json.dumps(data), encoding="utf-8")
+            subsets.append(piece)
+        database = area / "grouped-nondeath-departure.sqlite3"
+        build_fixture_database(subsets, database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Grouped nondeath departure", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def test_port_mage_requires_closed_group_destination_and_draw(self):
+        from dataclasses import replace
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.event_subscriptions import NONDEATH_DEPARTURE_CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        record = self.db.lookup("Dour Port-Mage", fuzzy=False)
+        args = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **args)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual([1, 2], [node.span.line for node in ir.faces[0].nodes])
+        with patch("quorune.compiler.aggregated_zone_event_bindings.qualified_public_zone_event_binding_spec",
+                   return_value=None):
+            self.assertTrue(compile_oracle_card(record, **args).material_residuals)
+        report, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        trigger, = (p for p in semantics.programs_for_oracle(record.oracle_id) if p.event == "permanent.leave")
+        self.assertIn(NONDEATH_DEPARTURE_CAPABILITY, trigger.capability_dependencies)
+        self.assertIn("one_or_more_event_batch", trigger.coverage)
+        condition = thaw_value(trigger.event_condition)
+        self.assertEqual({"command", "exile", "hand", "library"}, set(condition["all"][-1]["value"]))
+        self.assertIsNone(trigger.target_schema)
+        for mutant in (
+            replace(trigger, event_condition={"all": condition["all"][:-1]}),
+            replace(trigger, event_condition={"all": condition["all"][:2] + condition["all"][3:]}),
+            replace(trigger, coverage=tuple(bit for bit in trigger.coverage if bit != "one_or_more_event_batch")),
+            replace(trigger, effects=({**trigger.effects[0], "count": 2},)),
+        ):
+            bound = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(bound["strict"], bound)
+        deps = tuple(cap for cap in trigger.capability_dependencies if cap != NONDEATH_DEPARTURE_CAPABILITY)
+        omitted = replace(trigger, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        bound = bind_semantic_program_runtime(omitted, capability_registry=self.registry, profile="commander_review")
+        self.assertIn("capability:undeclared_runtime_dependency:" + NONDEATH_DEPARTURE_CAPABILITY, bound["blockers"])
+
+    def test_actual_port_mage_bounce_costs_and_excludes_self_phasing_and_other_controller(self):
+        game = self.session(3070911)
+        source = self.add(game.engine, "Dour Port-Mage")
+        source.acquired_control_turn_count = -1
+        first = self.add(game.engine, "Grizzly Bears", ref="port-activation-recipient")
+        second = self.add(game.engine, "Grizzly Bears", ref="port-second-recipient")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="port-foreign-recipient")
+        borrowed = self.add(game.engine, "Grizzly Bears", seat="B", ref="port-borrowed-creature")
+        steal = self.add(game.engine, "Act of Treason", zone="hand")
+        phase = self.add(game.engine, "Slip Out the Back", zone="hand")
+        replies = [self.add(game.engine, "Unsummon", seat="B", zone="hand", ref=f"port-bounce-{i}")
+                   for i in range(3)]
+        for card in (source, steal, phase):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 3, "R": 1, "U": 2})
+        game.state.players["B"].mana_pool["U"] = 3
+        self.checkpoint(game)
+        self.cast_for(game, "A", steal, [borrowed.ref], reserve={"C": 1, "U": 2})
+        self.resolve_top(game)
+        self.assertEqual("A", game.state.cards[borrowed.object_id].controller)
+        self.assertFalse(game.state.stack)
+        self.cast_for(game, "A", phase, [borrowed.ref], reserve={"C": 1, "U": 1})
+        self.resolve_top(game)
+        self.assertTrue(game.state.cards[borrowed.object_id].phased_out)
+        self.assertFalse(game.state.stack)
+
+        self.cast_for(game, "B", replies[0], [foreign.ref])
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        self.assertEqual("hand", game.state.cards[foreign.object_id].zone)
+        self.priority(game, "A")
+        live_source = game.state.cards[source.object_id]
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activation, = (row for row in actions if row["id"].startswith("activate:" + live_source.ref + ":"))
+        command = {"action_id": activation["id"], "pay": "manual", "payment": {"C": 1, "U": 1}}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {**command, "targets": [live_source.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {**command, "targets": [first.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[first.object_id].zone)
+        trigger, = game.state.stack
+        self.assertEqual((source.object_id, []), (trigger.source_object_id, trigger.targets))
+        before_hand = set(game.state.players["A"].zones["hand"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        drawn, = set(game.state.players["A"].zones["hand"]) - before_hand
+        for seat in "BCD":
+            self.assertNotIn(game.state.cards[drawn].ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+
+        self.cast_for(game, "B", replies[1], [second.ref])
+        self.resolve_top(game)
+        new_trigger, = game.state.stack
+        self.assertNotEqual(trigger.ref, new_trigger.ref)
+        before_hand = len(game.state.players["A"].zones["hand"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before_hand + 1, len(game.state.players["A"].zones["hand"]))
+
+        self.cast_for(game, "B", replies[2], [live_source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_actual_port_mage_group_uses_replacement_destinations_and_lookback(self):
+        for redirect in (False, True):
+            with self.subTest(redirect=redirect):
+                game = self.session(3070912 + int(redirect))
+                source = self.add(game.engine, "Dour Port-Mage")
+                own = [self.add(game.engine, "Grizzly Bears", ref=f"port-companion-{i}") for i in range(2)]
+                foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="port-foreign-member")
+                tokens = self.add(game.engine, "Raise the Alarm", zone="hand")
+                wrath = self.add(game.engine, "Wrath of God", zone="hand")
+                if redirect:
+                    self.assert_closed(game, self.add(game.engine, "Leyline of the Void", seat="C"))
+                for card in (source, tokens, wrath):
+                    self.assert_closed(game, card)
+                self.prepare(game, mana={"C": 3, "W": 3})
+                self.checkpoint(game)
+                self.cast_for(game, "A", tokens, reserve={"C": 2, "W": 2})
+                self.resolve_top(game)
+                self.assertFalse(game.state.stack)
+                token_refs = {card.ref for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"}
+                self.assertEqual(2, len(token_refs))
+                self.cast_for(game, "A", wrath)
+                before_draws = len(game.state.players["A"].zones["hand"])
+                departures = {}
+                dispatch = game.engine._dispatch_semantic_event
+
+                def record_departure(event, context, **kwargs):
+                    if event == "permanent.leave":
+                        departures[context["card"]] = (context["to"], context["controller"])
+                    return dispatch(event, context, **kwargs)
+
+                with patch.object(game.engine, "_dispatch_semantic_event", side_effect=record_departure):
+                    self.resolve_top(game)
+                destination = "exile" if redirect else "graveyard"
+                self.assertEqual((destination, "B"), departures[foreign.ref])
+                for card in (source, *own):
+                    self.assertEqual((destination, "A"), departures[card.ref])
+                self.assertEqual({("graveyard", "A")}, {departures[ref] for ref in token_refs})
+                self.assertEqual(destination, game.state.cards[source.object_id].zone)
+                if redirect:
+                    trigger, = game.state.stack
+                    self.assertEqual((source.object_id, "A"), (trigger.source_object_id, trigger.controller))
+                else:
+                    self.assertFalse(game.state.stack)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(before_draws + int(redirect), len(game.state.players["A"].zones["hand"]))
+                self.replay(game, load=True)
+
 
 class CombatSourcePowerCompilerTests(unittest.TestCase):
     def test_above_base_power_combat_draw_requires_the_exact_occurrence(self):

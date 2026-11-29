@@ -377,6 +377,12 @@ def fixed_optional_mana_payment_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     """Recognize one positive fixed-mana wrapper around one closed effect."""
+    from .paid_entrant_artifact_copy import (
+        marks_paid_entrant_artifact_copy, paid_entrant_artifact_copy_node_dependencies,
+    )
+
+    if marks_paid_entrant_artifact_copy(effects):
+        return paid_entrant_artifact_copy_node_dependencies(effects, target_schema)
 
     if any(effect.get('schema_version') == 13 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
         from .optional_sacrifice_stats import optional_sacrifice_stat_node_capabilities
@@ -539,12 +545,21 @@ def fixed_optional_effect_node_capabilities(
 
     if uses_optional_loss_source_counters(wrapper):
         return optional_loss_source_counter_node_capabilities(effects=effects, target_schema=target_schema)
+    from .opposing_owner_entry_life import opposing_graveyard_life_node_capabilities, uses_opposing_graveyard_life
+
+    if uses_opposing_graveyard_life(wrapper):
+        return opposing_graveyard_life_node_capabilities(effects, target_schema)
     from .optional_targeted_control import is_optional_targeted_control, optional_targeted_control_node_capabilities
 
     if is_optional_targeted_control(wrapper):
         return optional_targeted_control_node_capabilities(effects=effects, target_schema=target_schema)
-    from .event_player_result_shapes import fixed_event_player_damage_node_capabilities, is_optional_drawing_player_damage
+    from .event_player_result_shapes import (
+        fixed_event_player_damage_node_capabilities, is_optional_drawing_player_damage,
+        opponent_creature_entry_loss_node_capabilities, uses_opponent_creature_entry_loss,
+    )
 
+    if uses_opponent_creature_entry_loss(wrapper):
+        return opponent_creature_entry_loss_node_capabilities(effects, target_schema)
     if is_optional_drawing_player_damage(wrapper):
         damage = fixed_event_player_damage_node_capabilities(
             effects=wrapper["effects"], target_schema=target_schema, mechanic_ids=mechanics,

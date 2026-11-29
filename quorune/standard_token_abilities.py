@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Typed executable abilities for represented predefined-token profiles."""
 
+from dataclasses import replace
 from enum import Enum
 from typing import Any, Mapping
 
@@ -11,6 +12,7 @@ from .fixed_mana_abilities import FixedManaMode
 from .fixed_mana_results import FixedManaResultSpec, GAIN_CONTROLLER_LIFE
 from .fixed_token_production import (
     GOLD_TOKEN_MANA_ABILITY, GOLD_TOKEN_MANA_PROFILE, TOKEN_MANA_LIFE_ABILITY, TOKEN_MANA_LIFE_PROFILE,
+    TAP_ANY_COLOR_TOKEN_MANA_ABILITY, TAP_ANY_COLOR_TOKEN_MANA_PROFILE,
 )
 from .replacement.immutable import FrozenMap
 from .util import normalize_mana_bundle
@@ -25,6 +27,7 @@ from .defined_token_faces import (
 class StandardTokenAbilityProfile(str, Enum):
     TWO_TRANSFORM_SOURCE = INCUBATOR_TRANSFORM_PROFILE
     TAP_SAC_ANY_COLOR_MANA = "tap_sac_any_color_mana_v1"
+    TAP_ANY_COLOR_MANA = TAP_ANY_COLOR_TOKEN_MANA_PROFILE
     SAC_ANY_COLOR_MANA = GOLD_TOKEN_MANA_PROFILE
     SAC_COLORLESS_MANA = "sac_colorless_mana_v1"
     TAP_SAC_MANA_LIFE = TOKEN_MANA_LIFE_PROFILE
@@ -234,6 +237,10 @@ _STANDARD_TOKEN_ABILITIES = {
     StandardTokenAbilityProfile.TWO_TRANSFORM_SOURCE: (_transform_source(),),
     StandardTokenAbilityProfile.TAP_SAC_ANY_COLOR_MANA: (
         _any_color_mana(),
+    ),
+    StandardTokenAbilityProfile.TAP_ANY_COLOR_MANA: (
+        replace(_any_color_mana(), oracle_line=TAP_ANY_COLOR_TOKEN_MANA_ABILITY,
+                cost_text="{T}", sacrifice_source=False),
     ),
     StandardTokenAbilityProfile.SAC_ANY_COLOR_MANA: (_any_color_mana(tap_source=False),),
     StandardTokenAbilityProfile.SAC_COLORLESS_MANA: (_sacrifice_colorless(),),

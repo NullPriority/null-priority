@@ -859,6 +859,7 @@ def evaluate_card_characteristics(
     type_order=None,
     linked_exile_resolver=None,
     dependency_order_version: int | None = CONTINUOUS_DEPENDENCY_ORDER_VERSION,
+    temporary_pt: dict[str, int | None] | None = None,
 ) -> dict[str, Any]:
     """Evaluate one object's declarative CR 613 characteristic state.
 
@@ -966,5 +967,8 @@ def evaluate_card_characteristics(
         state,
         effects,
         context=context,
+        track_temporary_pt=temporary_pt is not None,
     )
+    if temporary_pt is not None and evaluated.temporary_pt is not None:
+        temporary_pt.update(zip(("p", "q"), evaluated.temporary_pt))
     return _render_layered_evaluation(card, result, evaluated, effects, include_base_power=include_base_power)

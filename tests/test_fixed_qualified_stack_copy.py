@@ -1002,3 +1002,134 @@ class PowerAdjustedStackTargetTests(InheritedNativeFixture, unittest.TestCase):
                                  (game.state.players["C"].life, game.state.players["D"].life))
                 self.assertEqual(1, sum(event.code == "die.roll" for event in game.state.events))
                 recipients.TargetRecipientNativeTests.finish(self, game, private)
+
+
+_SCOPE_TEXT = (
+    "Whenever you activate an ability of an artifact or creature that isn't a mana ability, "
+    "this creature gets +1/+1 until end of turn."
+)
+_SCOPE_CAP = "trigger.event.artifact_or_creature_nonmana_activation"
+
+
+class QualifiedNonmanaActivationCompilerTests(unittest.TestCase):
+    def compile(self, text, registry=None):
+        from test_fixed_activated_zone_change_costs import fixture_card
+
+        card = fixture_card("Copper Reaction Witness", text, type_line="Artifact Creature — Construct")
+        return compile_oracle_card(card, capability_registry=registry or load_default_capability_registry(),
+                                   capability_profile="commander_review")
+
+    def test_source_type_union_and_nonmana_trigger_keep_exact_scope(self):
+        from quorune.rules.nonmana_activation_copy import (
+            qualified_nonmana_activation_condition, qualified_nonmana_activation_pump,
+        )
+
+        def witness():
+            ir = self.compile(_SCOPE_TEXT)
+            self.assertFalse(ir.material_residuals, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertEqual(qualified_nonmana_activation_condition(), node.event_condition)
+            self.assertEqual((qualified_nonmana_activation_pump(),), node.effects)
+            self.assertIn(_SCOPE_CAP, node.capability_dependencies)
+
+        witness()
+        with patch("quorune.compiler.nonmana_activation_copy.QUALIFIED_TRIGGER") as omitted:
+            omitted.fullmatch.return_value = None
+            with self.assertRaises(AssertionError):
+                witness()
+
+    def test_partial_subjects_and_withdrawn_authority_do_not_admit_the_trigger(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        for text in (
+            _SCOPE_TEXT.replace("artifact or creature", "artifact or enchantment"),
+            _SCOPE_TEXT.replace(" that isn't a mana ability", ""),
+            _SCOPE_TEXT + " Change an unrepresented zone.",
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(self.compile(text).material_residuals)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        record = next(row for row in raw["capabilities"] if row["id"] == _SCOPE_CAP)
+        record.update(status="blocked", blockers=["Test withdraws qualified activation authority"])
+        registry = CapabilityRegistry(raw)
+        registry.mark_evidence_verified("0" * 64)
+        self.assertTrue(self.compile(_SCOPE_TEXT, registry).material_residuals)
+
+
+class QualifiedNonmanaActivationNativeTests(InheritedNativeFixture, unittest.TestCase):
+    observer_name = "Copper Reaction Witness"
+    artifact_name = "Escrow Vessel"
+    creature_artifact_name = "Escrow Sculpture"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "qualified-nonmana-activation.json"
+        def record(identity, name, text, stats, *, types="Artifact Creature — Construct"):
+            return {"oracle_id": "fixture:" + identity, "name": name,
+                    "type_line": types, "oracle_text": text,
+                    "cmc": 2, "mana_cost": "{2}", "layout": "normal",
+                    "power": stats, "toughness": stats, "legalities": {"commander": "legal"}}
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [
+            record("copper-reaction-witness", cls.observer_name, _SCOPE_TEXT, "2"),
+            record("escrow-sculpture", cls.creature_artifact_name, "{1}, Sacrifice this creature: Draw a card.", "1"),
+            record("escrow-vessel", cls.artifact_name, "{1}, Sacrifice this artifact: Draw a card.", None, types="Artifact"),
+        ], "rulings": []}), encoding="utf-8")
+        path = folder / "qualified-nonmana-activation.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/activation-paid-result-slot-cards.json",
+            fixture,
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Qualified activation witness", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def activate_known_price(self, session, seat, source, *, sacrifice=False, reject_foreign=False):
+        self.priority(session, seat)
+        current = session.state.cards[source.object_id]
+        abilities = session.engine._activated_abilities(current)
+        ability = next(a for a in abilities if a.sacrifice_source == sacrifice and a.mana_ability != sacrifice)
+        action_id = f"activate:{current.ref}:{ability.ability_id}"
+        actions = session.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertTrue(any(entry["id"] == action_id for entry in actions), actions)
+        request = {"action_id": action_id, "pay": "auto"}
+        if reject_foreign:
+            state = authoritative_state_hash(session.state)
+            self.assertFalse(session.act("pilot:D", request).ok)
+            self.assertEqual(state, authoritative_state_hash(session.state))
+        result = session.act("pilot:" + seat, request)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_only_committed_own_nonmana_permanent_activation_pumps_once_after_source_sacrifice(self):
+        for name in dict.fromkeys((self.artifact_name, self.creature_artifact_name)):
+            with self.subTest(name=name):
+                session = self.session(6023)
+                observer = self.add(session.engine, self.observer_name)
+                own = self.add(session.engine, name, ref="own-activation-source")
+                own.acquired_control_turn_count = -1
+                opponent = self.add(session.engine, self.artifact_name, seat="B", ref="opponent-activation-source")
+                mana = self.add(session.engine, "Forest", ref="activating-forest")
+                secret = self.add(session.engine, "Boomerang", seat="D", zone="hand", ref="hidden-after-payment")
+                self.assert_closed(session, observer)
+                session.state.config.semantic_policy = "trusted_only"
+                self.prepare(session, mana={"C": 4})
+                session.state.players["B"].mana_pool["C"] = 2
+                self.checkpoint(session)
+                self.activate_known_price(session, "A", mana)
+                self.assertFalse(session.state.stack)
+                self.assertEqual(2, session.engine._numeric_stat(observer.object_id, "power"))
+                self.activate_known_price(session, "A", own, sacrifice=True, reject_foreign=True)
+                self.assertEqual("graveyard", session.state.cards[own.object_id].zone)
+                self.assertEqual(1, sum(item.source_object_id == observer.object_id for item in session.state.stack))
+                self.activate_known_price(session, "B", opponent, sacrifice=True)
+                self.assertEqual(1, sum(item.source_object_id == observer.object_id for item in session.state.stack))
+                session = self.replay(session, load=True)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual((3, 3), tuple(session.engine._numeric_stat(observer.object_id, field)
+                                               for field in ("power", "toughness")))
+                self.assertNotIn(secret.ref, json.dumps(session.packet("pilot:C", full=True)))
+                self.replay(session, load=True)

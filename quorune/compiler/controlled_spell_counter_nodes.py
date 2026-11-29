@@ -51,10 +51,14 @@ def _controlled_spell_counter_node(match, *, node_id, line, span, trusted_mechan
 
 
 def fixed_typed_or_controlled_spell_counter_trigger_node(*, material_line, binding, **kwargs):
+    from .increment_nodes import paid_cast_power_counter_node
+
     match = _TRIGGER.fullmatch(material_line) if binding is None else None
     if match is not None:
         return _controlled_spell_counter_node(match, **kwargs)
     if binding is None:
+        if power_counter := paid_cast_power_counter_node(material_line=material_line, **kwargs):
+            return power_counter
         paid_transform = paid_noncreature_counter_transform_node(material_line=material_line, **kwargs)
         if paid_transform is not None:
             return paid_transform

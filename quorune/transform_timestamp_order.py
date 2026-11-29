@@ -8,26 +8,36 @@ from dataclasses import replace
 
 from .errors import GameRuleError
 from .replacement.immutable import FrozenMap
-from .semantic_choices.model import OrderingChoice
+from .semantic_choices.model import OrderingChoice, ScalarChoice
 from .transform_order_model import TransformTimestampContinuation,TransformTimestampRequest,TransformTimestampOrderRequired
 
 _SELECTED=ContextVar('selected_transform_timestamp_order',default=None)
 _CONTEXT_FIELDS=('active_player','turn_sequence','phase_index','phase','step')
 
 
-def select_transform_timestamp_cards(host,cards,*,reason,day_night_instruction,expected_counts):
+def select_transform_timestamp_cards(host,cards,*,reason,day_night_instruction,expected_counts,opponent_choices=()):
     request=TransformTimestampRequest(tuple(FrozenMap(card.to_dict()) for card in cards),reason,
         day_night_instruction,FrozenMap({card.object_id:expected_counts[card.object_id]
-            for card in cards if card.object_id in expected_counts}))
+            for card in cards if card.object_id in expected_counts}), tuple(opponent_choices))
     selected=_SELECTED.get()
     if selected is not None and not selected[2]:
-        saved,ids,_used=selected
+        saved,ids,_used,opponents=selected
         if saved!=request:raise GameRuleError('Transform timestamp batch changed before resumption')
-        _SELECTED.set((saved,ids,True))
+        _SELECTED.set((saved,ids,True,opponents))
         by_id={card.object_id:card for card in cards}
         return tuple(by_id[object_id] for object_id in ids)
-    if request.choices:raise TransformTimestampOrderRequired(request)
+    if request.choices or request.opponent_choices:raise TransformTimestampOrderRequired(request)
     return tuple(cards)
+
+
+def selected_transform_opponents(choices):
+    if not choices:
+        return {}
+    selected = _SELECTED.get()
+    if selected is None or not selected[2] or tuple(choices) != selected[0].opponent_choices:
+        raise GameRuleError("The transform batch has no committed opponent choices")
+    return {choice.identity.object_id: (choice, seat)
+            for choice, seat in zip(choices, selected[3], strict=True)}
 
 
 def _schema(refs):
@@ -44,10 +54,26 @@ def _choice_payload(frame):
         'cards':[{'id':ref,'name':names[ref]} for ref in refs],
         'previous_orders':[{'controller':prior_actor,'cards':list(order)}
             for (prior_actor,_refs),order in zip(frame.request.choices,frame.orders)],
-        'legal_actions':[{'id':'order','action':'order','label':'Confirm timestamp order','choice_schema':_schema(refs)}]}
+        'legal_actions':[{'id':'order','action':'order','label':'Confirm timestamp order','choice_schema':_schema(refs)}],
+        **({'previous_opponents': _previous_opponents(frame)} if frame.opponents else {})}
+
+
+def _previous_opponents(frame):
+    return [{'card': choice.reference, 'opponent': opponent}
+            for choice, opponent in zip(frame.request.opponent_choices, frame.opponents)]
 
 
 def _issue(host,frame):
+    opponent = frame.current_opponent_choice
+    if opponent is not None:
+        actor = opponent.controller
+        if actor not in host.active_seats:
+            raise GameRuleError('Transform designation controller is not a participant')
+        payload = _opponent_payload(frame)
+        host.permissions.issue(kind='permanent.transform_opponent', role='pilot', actors=[actor],
+            allowed_actions=['choose'], payload_by_actor={actor: payload},
+            continuation={'transform_timestamp_order': frame.to_dict()})
+        return
     choice=frame.current_choice
     if choice is None:raise GameRuleError('Transform timestamp order is already complete')
     actor,_refs=choice
@@ -55,6 +81,18 @@ def _issue(host,frame):
     host.permissions.issue(kind='permanent.timestamp_order',role='pilot',actors=[actor],allowed_actions=['order'],
         payload_by_actor={actor:_choice_payload(frame)},
         continuation={'transform_timestamp_order':frame.to_dict()})
+
+
+def _opponent_payload(frame):
+    choice = frame.current_opponent_choice
+    if choice is None:
+        raise GameRuleError('Transform opponent designation is already complete')
+    schema = ScalarChoice('choice', legal_values=choice.opponents).choice_schema()
+    return {'prompt': f'Choose an opponent as this permanent transforms into {choice.next_face}.',
+            'card': choice.reference, 'options': [{'id': seat, 'label': seat} for seat in choice.opponents],
+            'previous_opponents': _previous_opponents(frame),
+            'legal_actions': [{'id': 'choose', 'action': 'choose', 'label': 'Choose an opponent',
+                               'choice_schema': schema}]}
 
 
 def begin_transform_timestamp_order(host,request,*,resume_kind,held_triggers=()):
@@ -73,18 +111,21 @@ def _validate_context(host,frame):
 
 @contextmanager
 def _selected_order(frame):
-    token=_SELECTED.set((frame.request,frame.ordered_ids,False))
+    token=_SELECTED.set((frame.request,frame.ordered_ids,False,frame.opponents))
     try:
         yield
         if not _SELECTED.get()[2]:raise GameRuleError('Transform timestamp instruction did not resume')
     finally:_SELECTED.reset(token)
 
 
-def _resolution_item(host, retained):
+def _resolution_item(host, retained, *, designation=False):
     from .semantic_choices.model import SemanticChoiceFrame
     from .card_overrides import normalize_game_record_v3_effect
     from .rules.subtype_transform import SubtypeTransformSpec
-    SubtypeTransformSpec.from_effect(retained['effect'])
+    if not designation or retained['effect'].get('card') is None:
+        SubtypeTransformSpec.from_effect(retained['effect'])
+    elif retained['effect'].get('op') != 'transform':
+        raise GameRuleError('The designation parent is not a transform instruction')
     semantic = SemanticChoiceFrame.from_dict(retained['semantic_frame'])
     item = next((item for item in host.state.stack if item.ref==retained['stack_ref']),None)
     if item is None or item.controller!=semantic.controller:
@@ -105,7 +146,7 @@ def issue_transform_resolution_order(host,item,required,effect,remaining,destina
     retained=FrozenMap({'stack_ref':item.ref,'effect':dict(effect),'remaining':list(remaining),
         'destination':destination,'note':note,
         'semantic_frame':host._semantic_frame(item,instruction_pointer=instruction_pointer)})
-    _resolution_item(host,retained)
+    _resolution_item(host,retained,designation=bool(required.request.opponent_choices))
     frame=TransformTimestampContinuation(required.request,
         FrozenMap({key:getattr(host.state,key) for key in _CONTEXT_FIELDS}),
         'resolution',host.state.priority_player,(),resolution=retained)
@@ -129,7 +170,7 @@ def _resume(host,frame,*,selected):
             if not selected and not any(item.ref==retained['stack_ref'] for item in host.state.stack):
                 if not host._stabilize():host._grant_priority(host.state.active_player)
                 return
-            item,semantic=_resolution_item(host,retained)
+            item,semantic=_resolution_item(host,retained,designation=bool(frame.request.opponent_choices))
             host._continue_resolution(stack_ref=item.ref,
                 effects=[thaw_value(retained['effect']),*(thaw_value(e) for e in retained['remaining'])],
                 destination=retained['destination'],note=retained['note'],
@@ -146,6 +187,9 @@ def complete_transform_timestamp_order(host,decision):
         raise GameRuleError('Transform timestamp continuation is malformed')
     frame=TransformTimestampContinuation.from_dict(decision.continuation['transform_timestamp_order'])
     _validate_context(host,frame);frame.request.validate_current(host)
+    if frame.current_opponent_choice is not None:
+        _complete_transform_opponent(host, decision, frame)
+        return
     choice=frame.current_choice
     if choice is None:raise GameRuleError('Transform timestamp choice is already complete')
     actor,refs=choice
@@ -162,13 +206,34 @@ def complete_transform_timestamp_order(host,decision):
     if 'choice_schema' in response and FrozenMap(response['choice_schema'])!=FrozenMap(_schema(refs)):
         raise GameRuleError('Transform timestamp delivered schema changed')
     updated=frame.with_order(response.get('cards'))
-    if updated.current_choice is not None:_issue(host,updated)
+    if updated.current_choice is not None or updated.current_opponent_choice is not None:_issue(host,updated)
     else:_resume(host,updated,selected=True)
+
+
+def _complete_transform_opponent(host, decision, frame):
+    actor = frame.current_opponent_choice.controller
+    if (decision.kind != 'permanent.transform_opponent' or decision.role != 'pilot'
+            or decision.actors != [actor] or actor not in host.active_seats or set(decision.responses) != {actor}):
+        raise GameRuleError('Transform opponent choice principal changed')
+    payload = _opponent_payload(frame)
+    if FrozenMap(decision.payload_by_actor) != FrozenMap({actor: payload}):
+        raise GameRuleError('Transform opponent choice payload changed')
+    response = decision.responses[actor]
+    legal, = payload['legal_actions']
+    if (set(response) - {'action', 'choice', 'choice_schema', 'label'} or response.get('action') != 'choose'
+            or 'label' in response and response['label'] != legal['label']
+            or 'choice_schema' in response and FrozenMap(response['choice_schema']) != FrozenMap(legal['choice_schema'])):
+        raise GameRuleError('Transform opponent response has unsupported fields')
+    updated = frame.with_opponent(response.get('choice'))
+    if updated.current_choice is not None or updated.current_opponent_choice is not None:
+        _issue(host, updated)
+    else:
+        _resume(host, updated, selected=True)
 
 
 def reconcile_transform_timestamp_order_after_departure(host):
     decision=host.state.pending_decision
-    if decision is None or decision.kind!='permanent.timestamp_order':return
+    if decision is None or decision.kind not in {'permanent.timestamp_order', 'permanent.transform_opponent'}:return
     frame=TransformTimestampContinuation.from_dict(decision.continuation.get('transform_timestamp_order'))
     host.permissions.invalidate_current()
-    if not host.state.game_over:_resume(host,replace(frame,orders=()),selected=False)
+    if not host.state.game_over:_resume(host,replace(frame,orders=(),opponents=()),selected=False)

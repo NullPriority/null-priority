@@ -39,7 +39,7 @@ export function summarizeTableActivity(events: readonly PublicGameEvent[], ownSe
   const ownCounts = new Map<CardTransferVerb, number>();
   let latestPublic: PublicGameEvent | undefined;
   for (const event of events) {
-    if (event.code !== "card.draw" && event.code !== "card.mill" && event.code !== "stack.cast") continue;
+    if (!["card.draw", "card.mill", "stack.cast", "land.play", "combat.damage", "player.eliminated"].includes(event.code)) continue;
     const transfer = publicCardTransfer(event);
     if (transfer?.seat === ownSeat && transfer.count > 0) {
       ownCounts.set(transfer.verb, (ownCounts.get(transfer.verb) ?? 0) + transfer.count);

@@ -54,6 +54,7 @@ class CastReductionMetricKind(str, Enum):
     OPPONENT_COUNT_DIFFERENCE = "opponent_count_difference"
     OPPONENT_HAND_COUNT = "opponent_hand_count"
     OPPONENT_COUNT = "opponent_count"
+    OPPONENT_MAXIMUM_ARTIFACT_COUNT = "opponent_maximum_artifact_count"
 
 
 class CastReductionTurnFact(str, Enum):
@@ -161,6 +162,12 @@ class CastReductionObjectQuery:
             ) from exc
 
 
+OPPONENT_ARTIFACT_COUNT_QUERY = CastReductionObjectQuery(
+    scope=CastReductionQueryScope.ANY_OPPONENT,
+    query=ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",)),
+)
+
+
 @dataclass(frozen=True, slots=True)
 class CastReductionMetric:
     kind: CastReductionMetricKind
@@ -176,6 +183,14 @@ class CastReductionMetric:
     public_state: FixedPublicStateConditionSpec | None = None
 
     def _validate_extended_shape(self) -> bool:
+        if self.kind is CastReductionMetricKind.OPPONENT_MAXIMUM_ARTIFACT_COUNT:
+            if (type(self.schema_version) is not int or self.schema_version != 6
+                    or self.queries != (OPPONENT_ARTIFACT_COUNT_QUERY,)
+                    or self.minimum is not None or self.maximum is not None or self.require_all is not False
+                    or self.color is not None or self.turn_fact is not None or self.counter_name is not None
+                    or self.aggregate is not None or self.public_state is not None):
+                raise SelfCastReductionError("Maximum opponent artifact count requires its exact per-opponent query")
+            return True
         if self.kind is CastReductionMetricKind.PUBLIC_STATE:
             if (type(self.schema_version) is not int or self.schema_version!=5
                     or not isinstance(self.public_state,FixedPublicStateConditionSpec)
@@ -470,6 +485,8 @@ class CastReductionMetric:
         aggregate_fields={*extended,'aggregate'}
         if not isinstance(value, Mapping) or set(value) not in (expected, extended,aggregate_fields,{*extended,'public_state'}):
             raise SelfCastReductionError("Cast-reduction metrics have a closed schema")
+        if value.get("schema_version") == 6 and set(value) != extended:
+            raise SelfCastReductionError("Maximum opponent count requires its exact versioned fields")
         if (value.get('schema_version')==3)!=('aggregate' in value):
             raise SelfCastReductionError('Aggregate metric fields must match their version')
         if (value.get('schema_version')==5)!=('public_state' in value):
@@ -515,6 +532,9 @@ class SelfSpellCostReductionTerm:
         object.__setattr__(self, "reduction", _mana_pairs(dict(self.reduction)))
         if not isinstance(self.metric, CastReductionMetric):
             raise SelfCastReductionError("Self-reduction terms require one typed metric")
+        if (self.metric.kind is CastReductionMetricKind.OPPONENT_MAXIMUM_ARTIFACT_COUNT
+                and self.reduction != (("GENERIC", 1),)):
+            raise SelfCastReductionError("Maximum opponent artifact count reduces one generic mana per artifact")
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -827,6 +847,8 @@ def cast_reduction_multiplier(
         return int(current_creature_attacking_controller(host, seat))
     if metric.kind is CastReductionMetricKind.PUBLIC_COUNTER_TOTAL:
         return public_player_permanent_counter_total(host)
+    if metric.kind is CastReductionMetricKind.OPPONENT_MAXIMUM_ARTIFACT_COUNT:
+        return max(_any_opponent_query_counts(host, seat, metric.queries[0]), default=0)
     if metric.kind in {CastReductionMetricKind.SOURCE_POWER, CastReductionMetricKind.SOURCE_COUNTER_COUNT}:
         return _source_cost_multiplier(host, metric, source)
     if metric.kind is CastReductionMetricKind.OPPONENT_COUNT:

@@ -11,6 +11,9 @@ ATTACK_RESTRICTION_OPERATION = "restrict_player_attacks_during_next_turn"
 ATTACK_RESTRICTION_EFFECT_KIND = "resolution_next_turn_player_attack_restriction"
 ATTACK_RESTRICTION_CAPABILITY = "combat.attack.restriction.player_during_next_turn"
 UNTIL_PROTECTED_TURN_CAPABILITY = "combat.attack.restriction.until_protected_turn"
+DIRECTIONAL_ATTACK_EFFECT_KIND = "resolution_directional_attack_restriction"
+DIRECTIONAL_ATTACK_CAPABILITY = "combat.attack.restriction.directional_until_next_turn"
+DIRECTIONAL_ATTACK_VERSION = 2
 
 
 def _identity(value: Any) -> bool:
@@ -91,12 +94,56 @@ class ResolvedNextTurnAttackRestriction:
 
 
 @dataclass(frozen=True, slots=True)
+class ResolvedDirectionalAttackRestriction:
+    effect_id: str
+    source_id: str
+    source_logical_object_id: str
+    timestamp: int
+    controller: str
+    direction: str
+
+    duration = ContinuousEffectDuration.UNTIL_NEXT_TURN
+
+    def __post_init__(self):
+        if (not all(_identity(value) for value in (
+                self.effect_id, self.source_id, self.source_logical_object_id, self.controller))
+                or self.direction not in ("left", "right") or type(self.timestamp) is not int or self.timestamp < 0):
+            raise ValueError("Directional attacks require the original source incarnation, controller and choice")
+
+    @property
+    def expires_on_next_turn_of(self):
+        return self.controller
+
+    def to_dict(self):
+        return {"schema_version": 1, "effect_kind": DIRECTIONAL_ATTACK_EFFECT_KIND,
+                "effect_id": self.effect_id, "source_id": self.source_id, "timestamp": self.timestamp,
+                "source_logical_object_id": self.source_logical_object_id, "controller": self.controller,
+                "direction": self.direction}
+
+    @classmethod
+    def from_dict(cls, value):
+        fields = {"schema_version", "effect_kind", "effect_id", "source_id", "timestamp",
+                  "source_logical_object_id", "controller", "direction"}
+        if (not isinstance(value, Mapping) or set(value) != fields
+                or type(value.get("schema_version")) is not int or value["schema_version"] != 1
+                or value["effect_kind"] != DIRECTIONAL_ATTACK_EFFECT_KIND):
+            raise ValueError("Directional attacks require the closed journal record")
+        return cls(**{key: value[key] for key in fields - {"schema_version", "effect_kind"}})
+
+
+@dataclass(frozen=True, slots=True)
 class NextTurnAttackRestrictionIntent:
     actor: str
     source_id: str
     opponents: tuple[str, ...]
+    direction: str | None = None
 
     def __post_init__(self) -> None:
+        if self.direction is not None:
+            if (not _identity(self.actor) or not _identity(self.source_id)
+                    or self.opponents != () or self.direction not in ("left", "right")):
+                raise ValueError("Directional attacks require one choice without fixed opponent seats")
+            return
         if (not _identity(self.actor) or not _identity(self.source_id)
                 or not isinstance(self.opponents, tuple) or not self.opponents
                 or not all(_identity(value) for value in self.opponents)
@@ -105,6 +152,12 @@ class NextTurnAttackRestrictionIntent:
 
     @classmethod
     def from_effect(cls, value: Mapping[str, Any], *, actor: str, source_id: str) -> "NextTurnAttackRestrictionIntent":
+        if isinstance(value, Mapping) and value.get("schema_version") == DIRECTIONAL_ATTACK_VERSION:
+            if (set(value) != {"op", "schema_version", "direction"}
+                    or value["op"] != ATTACK_RESTRICTION_OPERATION or type(value["schema_version"]) is not int
+                    or value["direction"] not in ("left", "right")):
+                raise ValueError("Directional attacks require the closed resolution choice")
+            return cls(actor, source_id, (), value["direction"])
         if (not isinstance(value, Mapping) or set(value) != {"op", "schema_version", "protected_player", "opponents"}
                 or value["op"] != ATTACK_RESTRICTION_OPERATION
                 or type(value["schema_version"]) is not int or value["schema_version"] != 1

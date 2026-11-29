@@ -84,7 +84,9 @@ class FixedLibrarySearchCompilerTests(unittest.TestCase):
 
     def test_searched_basic_land_untap_requires_the_complete_closed_instruction(self):
         from quorune.errors import GameRuleError
-        from quorune.library_search_model import SEARCHED_LAND_UNTAP_CAPABILITY, SearchedLandUntapSearch
+        from quorune.library_search_model import (
+            CONDITIONAL_UNTAP_SEARCH_FIELD, SEARCHED_LAND_UNTAP_CAPABILITY, SearchedLandUntapSearch,
+        )
         from quorune.selection.search_descriptor_validation import validate_semantic_search_descriptor
 
         body = (
@@ -108,8 +110,10 @@ class FixedLibrarySearchCompilerTests(unittest.TestCase):
         self.assertNotEqual("exact", ir.status)
         effect = fixed_library_search_effect_template(body).effect()
         self.assertEqual(SearchedLandUntapSearch.from_effect(effect).effect(), effect)
+        three_lands = fixed_library_search_effect_template(body.replace("four", "three"))
+        self.assertIsNotNone(three_lands)
+        self.assertEqual(3, three_lands.effect()[CONDITIONAL_UNTAP_SEARCH_FIELD])
         for alternate in (
-            body.replace("four", "three"),
             body.replace("basic land", "land"),
             body.replace(" tapped", ""),
             body.replace("that land", "another land"),
@@ -375,14 +379,14 @@ class FixedLibrarySearchCompilerTests(unittest.TestCase):
                 ir = self.compile(text)
                 self.assertEqual("exact", ir.status, ir.material_residuals)
 
-        for unsupported in (
-            "Search your library for up to two Forest cards, put them onto the battlefield, then shuffle.",
-            "Search your library for up to two creature cards, put them onto the battlefield tapped, then shuffle.",
-        ):
-            with self.subTest(unsupported=unsupported):
-                self.assertIsNone(
-                    fixed_library_search_effect_template(unsupported)
-                )
+        forest_text = "Search your library for up to two Forest cards, put them onto the battlefield, then shuffle."
+        forests = fixed_library_search_effect_template(forest_text)
+        self.assertIsNotNone(forests)
+        self.assertEqual({"types": ["land"], "subtypes_any": ["forest"]}, forests.effect()["selector"])
+        self.assertFalse(forests.effect().get("enters_tapped_override", False))
+        self.assertIsNone(fixed_library_search_effect_template(
+            "Search your library for up to two creature cards, put them onto the battlefield tapped, then shuffle."
+        ))
 
     def test_named_linked_attachment_compound_and_open_searches_remain_residual(
         self,

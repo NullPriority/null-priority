@@ -56,6 +56,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         name: str,
         program: SemanticProgram | None = None,
         x_value: int | None = None,
+        first_decision: str = "semantic.search",
     ):
         engine = session.engine
         engine.permissions.invalidate_current()
@@ -87,7 +88,7 @@ class SemanticPrivateSearchTests(unittest.TestCase):
         engine.state.stack.append(item)
         engine._prepare_stack_resolution()
         self.assertEqual(
-            "semantic.search", engine.state.pending_decision.kind
+            first_decision, engine.state.pending_decision.kind
         )
         session.commands.clear()
         session.decisions.clear()
@@ -526,12 +527,16 @@ class SemanticPrivateSearchTests(unittest.TestCase):
             seat="B",
             name="Finale of Devastation",
             x_value=10,
+            first_decision="semantic.choice",
         )
+        zone = session.act("pilot:B", {"action_id": "choose", "choice": "both"})
+        self.assertTrue(zone.ok, zone.summary)
+        self.assertEqual("semantic.search", engine.state.pending_decision.kind)
         result = session.act(
             "pilot:B",
             {
                 "action_id": "choose",
-                "search_card": bloodghast.ref,
+                "search_cards": [bloodghast.ref],
                 "plan": "WIN_ATTEMPT",
                 "reason": "Return Bloodghast and apply Finale's X-ten bonus.",
             },

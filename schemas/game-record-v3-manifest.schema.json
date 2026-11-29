@@ -171,6 +171,10 @@
           "const": 1,
           "type": "integer"
         },
+        "committed_library_search_version": {
+          "const": 1,
+          "type": "integer"
+        },
         "continuous_dependency_order_version": {
           "const": 1,
           "type": "integer"

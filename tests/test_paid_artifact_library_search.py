@@ -23,6 +23,7 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.paid_artifact_library_search import (
     PAID_ARTIFACT_SEARCH_CAPABILITY, PAID_ARTIFACT_SEARCH_CONTEXT, PAID_ARTIFACT_SEARCH_TEMPLATE,
+    PAID_CREATURE_PLUS_ONE_CAPABILITY,
     PaidArtifactSearchReceipt, paid_artifact_search_effect, paid_artifact_search_runtime_dependencies,
 )
 from quorune.semantics import SemanticRegistry
@@ -51,6 +52,7 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "library-search-rules-cards.json",
             fixtures / "announced-artifact-copy-cards.json",
             fixtures / "external-entry-tapped-cards.json",
+            fixtures / "paid-artifact-library-search-cards.json",
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -58,6 +60,143 @@ class PaidArtifactLibrarySearchTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
             DeckEntry("Generic Bound Plains", 30),
         ], ["Isamaru, Hound of Konda"])
+
+    def test_birthing_pod_compiles_its_exact_creature_price_and_result(self):
+        card = self.db.lookup("Birthing Pod", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = (node for node in ir.faces[0].nodes if node.event == "activate")
+        self.assertIn(PAID_CREATURE_PLUS_ONE_CAPABILITY, node.capability_dependencies)
+        self.assertEqual((paid_artifact_search_effect(card_type="creature"),), node.effects)
+        self.assertEqual({(1, 1, 0), (1, 0, 2)}, {
+            (option["requirements"]["GENERIC"], option["requirements"]["G"], option["life_payment"])
+            for option in node.cost["mana_cost_options"]
+        })
+        for expected, revised in (
+            ("1 plus the sacrificed", "2 plus the sacrificed"),
+            ("Sacrifice a creature", "Sacrifice another creature"),
+            ("a creature card", "an artifact card"),
+            (" Activate only as a sorcery.", ""),
+            ("{1}{G/P}, {T}", "{1}{G/P}"),
+        ):
+            with self.subTest(revised=revised):
+                changed = card.oracle_text.replace(expected, revised)
+                self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=changed), **options).status)
+
+    def test_birthing_pod_life_payment_uses_sacrificed_copy_and_replays(self):
+        game = self.session(802051)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Birthing Pod")
+        paid = self.add(game.engine, "Ornithopter", seat="B")
+        game.engine.change_control(paid.object_id, "A", reason="Fixture separates payer and owner")
+        model = self.add(game.engine, "Rumbling Baloth")
+        paid.annotations["copy_overrides"] = dict(game.engine._copyable_characteristics(model))
+        opponent = self.add(game.engine, "Ornithopter", seat="C", ref="pod-opponent-creature")
+        good = self.add(game.engine, "Panther Warriors", zone="library")
+        low = self.add(game.engine, "Rumbling Baloth", zone="library", ref="pod-below-search-value")
+        high = self.add(game.engine, "Craw Wurm", zone="library")
+        wrong_type = self.add(game.engine, "Gilded Lotus", zone="library")
+        answer = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 1, "G": 1})
+        game.state.players["B"].mana_pool.update({"C": 1, "W": 1})
+        self.checkpoint(game)
+        ability, = game.engine._activated_abilities(source)
+        cost_id = next(option.option_id for option in ability.mana_cost_options if option.life_payment == 2)
+        action = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                      if row["id"].startswith(f"activate:{source.ref}:"))
+        self.assertEqual(2, len(action["cost_options"]))
+        command = {"action_id": action["id"], "cost_option": cost_id, "cost_objects": [paid.ref],
+                   "pay": "manual", "payment": {"C": 1}}
+        before = authoritative_state_hash(game.state)
+        for invalid in ({**command, "cost_option": "invalid"}, {**command, "cost_objects": []},
+                        {**command, "cost_objects": [source.ref]}, {**command, "cost_objects": [opponent.ref]}):
+            self.assertFalse(game.act("pilot:A", invalid).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+        incarnation = paid.logical_object_id
+        life = game.state.players["A"].life
+        shuffles = sum(event.code == "library.shuffle" for event in game.state.events)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(("B", "graveyard"), (game.state.cards[paid.object_id].owner, game.state.cards[paid.object_id].zone))
+        self.assertEqual((life - 2, 0, 1), (game.state.players["A"].life,
+                         game.state.players["A"].mana_pool["C"], game.state.players["A"].mana_pool["G"]))
+        item = game.state.stack[-1]
+        receipt = PaidArtifactSearchReceipt.from_dict(item.context[PAID_ARTIFACT_SEARCH_CONTEXT])
+        self.assertEqual((incarnation, 4), (receipt.snapshot.logical_object_id, receipt.snapshot.mana_value))
+
+        self.cast(game, "B", answer, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual("semantic.search", self.resolve(game).kind)
+        candidates = game.packet("pilot:A", full=True)["decision"]["ctx"]["search_cards"]
+        self.assertEqual({good.ref}, {row["id"] for row in candidates})
+        for seat in "BCD":
+            view = json.dumps(game.packet(f"pilot:{seat}", full=True))
+            for hidden in (good, low, high, wrong_type):
+                self.assertNotIn(hidden.ref, view)
+        game = self.replay(game, load=True)
+        before = authoritative_state_hash(game.state)
+        for wrong in (low, high, wrong_type):
+            self.assertFalse(game.act("pilot:A", {"action_id": "choose", "search_cards": [wrong.ref]}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {"action_id": "choose", "search_cards": [good.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(("battlefield", "A"), (game.state.cards[good.object_id].zone,
+                         game.state.cards[good.object_id].controller))
+        self.assertEqual(shuffles + 1, sum(event.code == "library.shuffle" for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_birthing_pod_missing_mana_value_offset_is_detected(self):
+        def without_offset(*, bound=None, card_type="artifact"):
+            if card_type == "creature" and bound == 5:
+                bound -= 1
+            return paid_artifact_search_effect(bound=bound, card_type=card_type)
+
+        with patch("quorune.rules.paid_artifact_library_search.paid_artifact_search_effect", side_effect=without_offset):
+            with self.assertRaisesRegex(AssertionError, "Items in the first set"):
+                self.test_birthing_pod_life_payment_uses_sacrificed_copy_and_replays()
+
+    def test_birthing_pod_green_payment_declines_qualified_search_at_one_life(self):
+        game = self.session(802052)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Birthing Pod")
+        paid = self.add(game.engine, "Ornithopter")
+        good = self.add(game.engine, "Isamaru, Hound of Konda", zone="library")
+        game.state.players["A"].life = 1
+        self.prepare(game, active="B", mana={"C": 1, "G": 1})
+        prefix = f"activate:{source.ref}:"
+        other_turn = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertFalse(any(row["id"].startswith(prefix) for row in other_turn))
+        self.prepare(game)
+        self.checkpoint(game)
+        ability, = game.engine._activated_abilities(source)
+        action = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                      if row["id"].startswith(prefix))
+        green, = (option.option_id for option in ability.mana_cost_options if option.requirements["G"] == 1)
+        life, = (option.option_id for option in ability.mana_cost_options if option.life_payment == 2)
+        self.assertEqual([green], [option["id"] for option in action["cost_options"]])
+        command = {"action_id": action["id"], "cost_option": green, "cost_objects": [paid.ref],
+                   "pay": "manual", "payment": {"C": 1, "G": 1}}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {**command, "cost_option": life, "payment": {"C": 1}}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        shuffles = sum(event.code == "library.shuffle" for event in game.state.events)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(1, game.state.players["A"].life)
+        self.assertFalse(any(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("semantic.search", self.resolve(game).kind)
+        candidates = game.packet("pilot:A", full=True)["decision"]["ctx"]["search_cards"]
+        self.assertEqual({good.ref}, {row["id"] for row in candidates})
+        result = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("library", game.state.cards[good.object_id].zone)
+        self.assertEqual(shuffles + 1, sum(event.code == "library.shuffle" for event in game.state.events))
+        self.replay(game, load=True)
 
     def test_oswald_fiddlebender_keeps_white_artifact_price_and_bay_separate(self):
         from quorune.compiler.activated_costs import parse_compiled_activation_line

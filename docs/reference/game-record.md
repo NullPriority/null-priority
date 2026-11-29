@@ -87,6 +87,15 @@ departed seat so the next active player receives priority when that choice
 finishes. Historical records with an absent marker keep their recorded
 priority behavior.
 
+New checkpoints and manifests carry `elimination_event_publication_version`
+with value 1. In a continuing game, elimination publishes one semantic loss
+per losing seat and a battlefield departure for each phased-in permanent
+leaving with its owner. Departure uses the pre-removal incarnation and
+ability sources. Permanents that remain under the departing player's
+control after control effects end use the ordinary simultaneous exile
+transaction. Older records omit this field and retain their recorded
+elimination behavior.
+
 The continuous dependency order marker has value `1` in new checkpoints and
 record manifests. It confines timestamp fallback to the unresolved cycle and
 preserves dependencies from effects outside the cycle. Older records omit the
@@ -118,7 +127,8 @@ path.
 
 The manifest schema admits declared runtime-trust versions `1` and `2`. Replay
 checks the exact current version and fingerprints whenever that section is
-present.
+present. A verified restore retains a detached copy of the checked section
+for the resumed writer.
 
 Semantic registry snapshots retain declaration order inside ordered mode maps
 in both the CardProgram and semantic-program views. Storage preserves that
@@ -746,6 +756,23 @@ An unrestricted public graveyard return stores its explicit scope and the
 announced target incarnation. Owner-only graveyard returns keep the historical
 payload with implicit owner scope.
 
+An individual linked-exile copy cast can use a distinct one-shot producer.
+The copy's saved receipt keeps the original source and ability pair, the
+resolving parent, the copied original's exile incarnation, and the copy's
+own incarnation. The cast form checks that receipt for the current parent
+before presenting ordinary instant and sorcery options. The parent records
+one committed copy creation. Copy creation and cast consent are separate.
+An uncast copy ceases during normal state-based
+actions. Cascade, Cipher, and the other existing one-shot producers keep
+their saved payloads.
+
+The paired hand-imprint activation saves copy consent separately from its
+cast choices. The consent binds the exact original exile identities and
+resolving parent. Each accepted cast continues with the remaining stamped
+copies, using the existing resolving cast continuation and payment owner.
+Declining the remaining casts ends the parent and normal state-based actions
+remove the uncast copies.
+
 A version-two temporary creature-type choice stores the resolving controller,
 the printed type exclusion, and either the selected object's incarnation or
 the closed public set. The response is checked against the pinned creature
@@ -1018,6 +1045,11 @@ checkpoint and record manifest. A later battlefield departure includes the
 incarnation's Unearth replacement in the ordinary replacement choice. Unmarked
 checkpoints use the historical Unearth priority and omit the marker from state
 hashes.
+
+The `committed_library_search_version: 1` marker preserves committed search
+publication in current coordinated land searches. It appears in the checkpoint
+and manifest. Unmarked records retain their historical search publication and
+omit the marker from state hashes.
 
 Current games pin `ability_source_information_version: 2`. As in version one,
 nonmana activations capture their original source before costs, and triggered

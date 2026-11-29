@@ -3067,6 +3067,8 @@ class FixedCounterPlayerCastTriggerRuntimeTests(unittest.TestCase):
 
         apnap_session = self.session(121_097, players=4)
         apnap_engine = apnap_session.engine
+        # Exercise the explicit order command retained by older game records.
+        apnap_engine.state.config.identical_trigger_order_version = None
         apnap_engine.state.active_player = "A"
         observer_a = self.add_card(
             apnap_engine,

@@ -18,6 +18,19 @@ from .dependency_gate import DependencyGate, explicit_capabilities_gate
 
 def loot_transform_or_graveyard_cast(ability, *, text, source_name, public_timing):
     surface = " ".join(text.split()).replace("’", "'")
+    if (
+        ability.sorcery_speed and ability.zones == ("battlefield",) and not ability.mana_ability
+        and not ability.activation_conditions and public_timing is None
+        and re.fullmatch(
+            r"Exile .+?, then return it to the battlefield transformed under its owner's control\.",
+            surface, re.IGNORECASE,
+        )
+    ):
+        from .linked_exile_return_templates import linked_exile_return_effect_template
+
+        return linked_exile_return_effect_template(
+            surface, card_name=source_name, source_is_permanent=True, allow_owner_transform=True,
+        )
     if surface.casefold() == (
         "choose target nonland permanent card in your graveyard. if you haven't cast a spell this turn, "
         "you may cast that card. if you do, you can't cast additional spells this turn."

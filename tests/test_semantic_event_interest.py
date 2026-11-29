@@ -2,6 +2,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from quorune.rules.event_subscriptions import EVENT_SUBSCRIPTIONS_FIELD
 from quorune.trigger_discovery import _source_may_observe_event, dispatch_semantic_event
 
 
@@ -14,7 +15,7 @@ class SemanticEventInterestTests(unittest.TestCase):
         source = SimpleNamespace(annotations={})
         self.assertFalse(_source_may_observe_event(source, 'card.drawn', ()))
         self.assertFalse(_source_may_observe_event(source, 'card.drawn', (
-            self.program(), self.program('characteristics.evaluate'),
+            self.program(), self.program('characteristics.evaluate'), self.program(condition={}),
         )))
         for program in (self.program('card.drawn'), self.program('card.drawn.self')):
             self.assertTrue(_source_may_observe_event(source, 'card.drawn', (program,)))
@@ -22,8 +23,8 @@ class SemanticEventInterestTests(unittest.TestCase):
     def test_conditions_and_uncertain_metadata_keep_the_existing_path(self):
         source = SimpleNamespace(annotations={})
         for program in (
-            self.program(condition={}),
-            self.program(condition={'kind': 'fixed_event_subscriptions', 'subscriptions': []}),
+            self.program(event='card.drawn', condition={}),
+            self.program(condition={EVENT_SUBSCRIPTIONS_FIELD: []}),
             self.program(trust='unresolved'),
             self.program(event=None),
         ):

@@ -196,6 +196,11 @@ def current_modifier_quantity(host,source,quantity,*,enforce_applicability=True)
         return current_half_starting_life_count(host.state, source.controller, quantity.scope)
     if quantity.scope is CharacteristicQuantityScope.CONTROLLER_LIFE_TOTAL:
         return current_player_life_total(host,source.controller)
+    if quantity.scope is CharacteristicQuantityScope.CONTROLLER_GREEN_MANA:
+        amount = controller.mana_pool.get("G", 0)
+        if type(amount) is not int or amount < 0:
+            raise ValueError("Current unspent green mana must be a nonnegative integer")
+        return amount
     if quantity.scope is CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS:
         return controller_turn_life_loss(host.state, source.controller)
     if quantity.scope is CharacteristicQuantityScope.OPPONENT_POISON_COUNTERS:

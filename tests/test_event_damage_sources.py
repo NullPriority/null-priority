@@ -1,4 +1,5 @@
 """CR608.2h/120: dealer information differs from the source owning a trigger."""
+from copy import deepcopy
 from types import SimpleNamespace
 from dataclasses import replace
 import json
@@ -16,11 +17,14 @@ from quorune.damage_source import DamageSourceSnapshot
 from quorune.model import CardInstance
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card,register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.event_damage_sources import COMMANDER_COMBAT_DAMAGE_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from test_controller_creature_keyword_absence import register_card
 import test_target_recipient_results as recipients
 import test_received_damage_events as receiving
 
@@ -232,6 +236,71 @@ class EventDamageSourceCompilerTests(unittest.TestCase):
                     result = compile_oracle_card(replace(card, oracle_text=oracle), capability_registry=self.registry)
                     self.assertNotEqual("exact", result.status, oracle)
 
+
+    def test_loner_deck_report_uses_both_strict_face_local_activations(self):
+        from quorune.preflight import card_semantic_status
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup(LONER, fuzzy=False)
+        binding, semantics = register_card(self.db, self.registry, LONER)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+
+        def report():
+            return card_semantic_status(card, semantics, db=self.db, capability_registry=self.registry)
+
+        self.assertEqual("fully_playable", report()["status"])
+        self.assertEqual([], report()["unresolved"])
+        activations = {
+            program.provenance["face_id"]: program
+            for program in semantics.programs_for_oracle(card.oracle_id)
+            if program.event == "activate"
+        }
+        for face, unresolved in (("Ill-Tempered Loner", "ab2"), ("Howlpack Avenger", "ab6")):
+            with self.subTest(face=face):
+                program = activations[face]
+                semantics.remove(program.key)
+                result = report()
+                self.assertEqual("partial", result["status"])
+                self.assertEqual([f"activated_ability:{unresolved}"], result["unresolved"])
+                semantics.put(program)
+
+        back = activations["Howlpack Avenger"]
+        semantics.put(replace(back, ability_id="ability:ab6"))
+        self.assertIn("activated_ability:ab6", report()["unresolved"])
+
+    def test_loner_transform_preflight_requires_current_bound_day_and_night(self):
+        from quorune.day_night_model import DAYBOUND_TEMPLATE_ID, NIGHTBOUND_TEMPLATE_ID
+        from quorune.preflight import card_semantic_status
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup(LONER, fuzzy=False)
+        _binding, semantics = register_card(self.db, self.registry, LONER)
+
+        def report(record=card):
+            return card_semantic_status(record, semantics, db=self.db, capability_registry=self.registry)
+
+        self.assertIn("keyword:transform", report(replace(card, layout="modal_dfc"))["unresolved"])
+        modes = [
+            program for program in semantics.programs_for_oracle(card.oracle_id)
+            if program.provenance.get("template_id") in {DAYBOUND_TEMPLATE_ID, NIGHTBOUND_TEMPLATE_ID}
+        ]
+        self.assertEqual(2, len(modes))
+        for program in modes:
+            with self.subTest(mode=program.provenance["template_id"]):
+                semantics.put(replace(program, trust_level="provisional"))
+                result = report()
+                self.assertEqual("partial", result["status"])
+                self.assertIn("keyword:transform", result["unresolved"])
+                semantics.put(program)
+        for key in ("source_oracle_hash", "source_rulings_hash"):
+            with self.subTest(drift=key):
+                semantics.put(replace(modes[0], provenance={**modes[0].provenance, key: "0" * 64}))
+                result = report()
+                self.assertFalse(result["source_hash_match"])
+                self.assertEqual("unresolved", result["status"])
+                self.assertIn("semantic_source_hash_drift", result["unresolved"])
+                self.assertIn("keyword:transform", result["unresolved"])
+                semantics.put(modes[0])
 
     def test_loner_admits_both_priced_activation_faces_and_rejects_a_broadened_damage_scope(self):
         from quorune.card_programs import bind_semantic_program_runtime
@@ -947,3 +1016,215 @@ class EventDamageSourceNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual((40, 40, 40, 40), self.lives(game))
         self.assertFalse(self._damage_life_rules(game))
         self.replay(game, load=True)
+
+
+KEDISS = "Kediss, Emberclaw Familiar"
+PROFILE = "commander_review"
+FIXTURES = ROOT / "tests/fixtures"
+
+
+class CommanderCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "commander-combat-damage.sqlite3"
+        build_fixture_database([
+            FIXTURES / "bound-effect-program-cards.json",
+            FIXTURES / "event-damage-source-cards.json",
+            FIXTURES / "spree-mode-cost-cards.json",
+            FIXTURES / "fixed-direct-phasing-cards.json",
+            FIXTURES / "commander-combat-damage-other-opponents-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Commander combat damage", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_exact_untargeted_result_preserves_partner_and_requires_original_binding(self):
+        record = self.db.lookup(KEDISS)
+        exact = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        face, = exact.faces
+        trigger, partner = face.nodes
+        self.assertEqual("damage.dealt", trigger.event)
+        self.assertIsNone(trigger.target_schema)
+        self.assertTrue(partner.text.startswith("Partner "))
+        self.assertIn(COMMANDER_COMBAT_DAMAGE_CAPABILITY, trigger.capability_dependencies)
+        bound, registry = register_card(self.db, self.registry, KEDISS)
+        self.assertTrue(bound["strict_capability_ready"], bound)
+        program, = (item for item in registry.programs_for_oracle(record.oracle_id)
+                    if item.event == "damage.dealt")
+        for changes in (
+            {"event_condition": None},
+            {"effects": ({**program.effects[0], "amount": 3},)},
+            {"effects": ({**program.effects[0], "exclude_original_damaged_player": False},)},
+        ):
+            with self.subTest(changes=changes):
+                result = bind_semantic_program_runtime(
+                    replace(program, **changes), capability_registry=self.registry, profile=PROFILE,
+                )
+                self.assertFalse(result["strict"], result)
+        dependencies = tuple(dep for dep in program.capability_dependencies
+                             if dep != COMMANDER_COMBAT_DAMAGE_CAPABILITY)
+        undeclared = replace(program, capability_dependencies=dependencies,
+                             capability_closure=self.registry.closure(dependencies, profile=PROFILE).to_dict())
+        refused = bind_semantic_program_runtime(undeclared, capability_registry=self.registry, profile=PROFILE)
+        self.assertFalse(refused["strict"], refused)
+        self.assertIn("capability:undeclared_runtime_dependency:" + COMMANDER_COMBAT_DAMAGE_CAPABILITY,
+                      refused["blockers"])
+        variant = replace(record, oracle_text=record.oracle_text.replace("each other opponent", "each opponent"))
+        self.assertTrue(compile_oracle_card(variant, capability_registry=self.registry,
+                                           capability_profile=PROFILE).material_residuals)
+        with patch("quorune.rules.event_damage_sources._commander_combat_damage_capabilities", return_value=()):
+            mutated = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertTrue(mutated.material_residuals)
+
+
+    def test_borrowed_commander_and_an_opponents_native_trigger_copy_keep_original_dealt_damage(self):
+        game = self.session(903_707_056)
+        kediss = self.add(game.engine, KEDISS)
+        commander_id, = game.state.players["C"].zones["command"]
+        borrowed = game.engine.move_card(commander_id, "battlefield", controller="C")
+        game.engine.change_control(commander_id, "A")
+        borrowed.acquired_control_turn_count = -1
+        healer = self.add(game.engine, "Samite Healer", seat="B")
+        healer.acquired_control_turn_count = -1
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        favor = self.add(game.engine, "Return the Favor", seat="C", zone="hand")
+        secret = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="kediss-private-d")
+        self.add(game.engine, "Island", seat="B")
+        for ref in ("kediss-favor-red-1", "kediss-favor-red-2", "kediss-favor-generic"):
+            self.add(game.engine, "Mountain", seat="C", ref=ref)
+        for card in (kediss, healer, bounce, favor):
+            self.assert_closed(game, card)
+        self.assertEqual(("A", "C", True), (borrowed.controller, borrowed.owner, borrowed.is_commander))
+        self.prepare(game)
+        self.checkpoint(game)
+        original_logical_id = borrowed.logical_object_id
+
+        self.attack(game, [(borrowed, "B")])
+        self.priority(game, "B")
+        ability, = game.engine._activated_abilities(game.state.cards[healer.object_id])
+        result = game.act("pilot:B", {"action_id": f"activate:{healer.ref}:{ability.ability_id}",
+                                      "targets": ["B"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        self.until(game, lambda current: self.trigger_count(current, kediss) == 1)
+        original, = game.state.stack
+        receipt = deepcopy(original.context[EVENT_DAMAGE_SOURCE_CONTEXT])
+        self.assertEqual((2, 1, 1), tuple(original.context[key]
+                                           for key in ("assigned_amount", "prevented_amount", "amount")))
+        self.assertEqual(("A", [], "B", 1), (original.controller, original.targets,
+                                            receipt["damaged_player"], receipt["dealt_amount"]))
+        self.assertEqual(original_logical_id, receipt["source_snapshot"]["logical_object_id"])
+        self.assertEqual(39, game.state.players["B"].life)
+
+        self.cast(game, "B", bounce, [borrowed.ref])
+        decision = self.resolve(game)
+        self.assertEqual(("replacement.order", ["C"]), (decision.kind, decision.actors))
+        options = game.packet("pilot:C", full=True)["decision"]["ctx"]["options"]
+        decline, = (option["id"] for option in options if option["id"].startswith("decline:"))
+        result = game.act("pilot:C", {"action_id": "choose", "replacement": decline})
+        self.assertTrue(result.ok, result.summary)
+        current = game.state.cards[commander_id]
+        self.assertEqual("hand", current.zone)
+        self.assertNotEqual(original_logical_id, current.logical_object_id)
+        self.priority(game, "C")
+        copied = game.act("pilot:C", {"action_id": "cast:" + favor.ref, "modes": ["mode_1"],
+                                      "targets": [original.ref], "pay": "auto"})
+        self.assertTrue(copied.ok, copied.summary)
+        self.resolve_top(game)
+        original, copy = game.state.stack
+        self.assertEqual(("triggered_ability", "C", original.ref, kediss.object_id),
+                         (copy.kind, copy.controller, copy.context["copied_from_stack"], copy.source_object_id))
+        self.assertEqual(original.context[EVENT_DAMAGE_SOURCE_CONTEXT], copy.context[EVENT_DAMAGE_SOURCE_CONTEXT])
+        for seat in "ABC":
+            self.assertNotIn(secret.ref, str(game.packet("pilot:" + seat, full=True)))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((39, 39, 39, 38), tuple(game.state.players[seat].life for seat in "ABCD"))
+        dealt = [row for event in game.state.events if event.code == "effect.damage"
+                 for row in event.details["damage_events"]]
+        self.assertEqual(["A", "C", "D", "D"], sorted(row["target"] for row in dealt))
+        self.assertTrue(all(row["source"] == borrowed.ref
+                            and row["source_owner"] == "C" and row["source_controller"] == "A"
+                            and row["source_logical_object_id"] == original_logical_id
+                            and row["amount"] == 1 and not row["combat"] for row in dealt))
+        self.assertEqual({borrowed.commander_designation_id: 1}, game.state.players["B"].commander_damage_received)
+        for seat in "ACD":
+            self.assertFalse(game.state.players[seat].commander_damage_received)
+        self.replay(game, load=True)
+
+    def test_phase_out_preserves_the_dealers_last_controller_and_original_recipient(self):
+        game = self.session(903_702_056)
+        kediss = self.add(game.engine, KEDISS)
+        commander_id, = game.state.players["C"].zones["command"]
+        commander = game.engine.move_card(commander_id, "battlefield", controller="A")
+        commander.acquired_control_turn_count = -1
+        self.add(game.engine, "Vedalken Orrery")
+        donate = self.add(game.engine, "Donate", zone="hand")
+        phase = self.add(game.engine, "Reality Ripple", seat="B", zone="hand")
+        for seat, count in (("A", 3), ("B", 2)):
+            for index in range(count):
+                self.add(game.engine, "Island", seat=seat, ref=f"kediss-phase-{seat}-{index}")
+        for card in (kediss, donate, phase):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+
+        self.attack(game, [(commander, "B")])
+        self.until(game, lambda current: self.trigger_count(current, kediss) == 1)
+        trigger, = game.state.stack
+        original = trigger.context[EVENT_DAMAGE_SOURCE_CONTEXT]
+        self.assertEqual("A", original["source_snapshot"]["controller"])
+
+        self.cast(game, "A", donate, ["C", commander.ref])
+        self.resolve_top(game)
+        self.assertEqual("C", game.state.cards[commander_id].controller)
+        self.cast(game, "B", phase, [commander.ref])
+        self.resolve_top(game)
+        self.assertTrue(game.state.cards[commander_id].phased_out)
+        trigger, = game.state.stack
+        receipt = trigger.context[EVENT_DAMAGE_SOURCE_CONTEXT]
+        self.assertEqual(("B", 2, "C"), (receipt["damaged_player"], receipt["dealt_amount"],
+                                         receipt["source_snapshot"]["controller"]))
+        self.assertEqual(original["source_snapshot"]["logical_object_id"],
+                         receipt["source_snapshot"]["logical_object_id"])
+
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        event = next(event for event in game.state.events if event.code == "effect.damage")
+        self.assertEqual(["C", "D"], event.details["opponents"])
+        self.assertEqual(["C", "C"], [row["source_controller"] for row in event.details["damage_events"]])
+        self.assertEqual((40, 38, 38, 38), tuple(game.state.players[seat].life for seat in "ABCD"))
+        self.replay(game, load=True)
+
+    def test_undesignated_dealer_or_planeswalker_damage_does_not_trigger(self):
+        for designated in (False, True):
+            with self.subTest(designated=designated):
+                game = self.session(903_603_057 + designated)
+                kediss = self.add(game.engine, KEDISS)
+                if designated:
+                    commander_id, = game.state.players["A"].zones["command"]
+                    dealer = game.engine.move_card(commander_id, "battlefield")
+                    walker = self.add(game.engine, "Jace Beleren", seat="B")
+                    walker.counters["loyalty"] = 3
+                    attacked = walker.ref
+                else:
+                    dealer = self.add(game.engine, "Generic Bound Commander")
+                    attacked = "B"
+                dealer.acquired_control_turn_count = -1
+                self.assertEqual(designated, dealer.is_commander)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(dealer, attacked)])
+                if designated:
+                    self.until(game, lambda current: current.state.cards[walker.object_id].counters["loyalty"] == 1)
+                    self.assertEqual(40, game.state.players["B"].life)
+                else:
+                    self.until(game, lambda current: current.state.players["B"].life == 38)
+                self.assertEqual(0, self.trigger_count(game, kediss))
+                self.assertEqual([40, 40], [game.state.players[seat].life for seat in "CD"])
+                self.replay(game, load=True)

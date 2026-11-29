@@ -8,6 +8,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import StaticComponentSpec
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.continuous_effect_state import commit_continuous_effect
@@ -20,7 +21,7 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.deck import DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
 from quorune.engine import TURN_STEPS
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
@@ -29,7 +30,7 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
-from quorune.rules.capabilities import CapabilityRegistry
+from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -998,6 +999,359 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(1, target.counters["+1/+1"])
 
+
+class ClericClassReanimationTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = {
+            "bound-effect-program-cards.json": {"Generic Bound Commander", "Generic Bound Plains"},
+            "owned-graveyard-reanimation-life-cards.json": {"Cleric Class", "Grizzly Bears"},
+            "all-kind-counter-cards.json": {"Glorious Anthem"},
+            "actual-life-transfer-cards.json": {"Boon Reflection"},
+            "activated-self-transform-cards.json": {"Cremate"},
+        }
+        for filename, names in fixtures.items():
+            data = json.loads((ROOT / "tests/fixtures" / filename).read_bytes())
+            cards = [row for row in data["cards"] if row["name"] in names]
+            assert {row["name"] for row in cards} == names, filename
+            identities = {row["oracle_id"] for row in cards}
+            selected = {**data, "cards": cards, "rulings": [row for row in data.get("rulings", ())
+                                                           if row["oracle_id"] in identities]}
+            (folder / filename).write_text(json.dumps(selected), encoding="utf-8")
+        database = folder / "cleric-class-reanimation.sqlite3"
+        build_fixture_database([folder / name for name in fixtures], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Cleric Class levels", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                                        DeckEntry("Generic Bound Plains", 32)], ["Generic Bound Commander"])
+
+    def level_offers(self, game, source):
+        self.priority(game, "A")
+        active = game.state.cards[source.object_id]
+        ids = {f"activate:{active.ref}:{ability.ability_id}": int(ability.effect_text[-1])
+               for ability in game.engine._activated_abilities(active) if ability.effect_text.startswith("Level ")}
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return {ids[action["id"]]: action for action in actions if action["id"] in ids}
+
+    def pay_level(self, game, source, level):
+        offered = self.level_offers(game, source)
+        self.assertEqual({level}, set(offered))
+        before = game.state.cards[source.object_id].class_level
+        result = game.act("pilot:A", {"action_id": offered[level]["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(before, game.state.cards[source.object_id].class_level)
+        self.resolve_top(game)
+        self.assertEqual(level, game.state.cards[source.object_id].class_level)
+
+    def choose_return(self, game, card, foreign):
+        self.until(game, lambda current: current.state.pending_decision is not None
+                   and current.state.pending_decision.kind == "semantic.target")
+        targets = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]
+        self.assertIn(card.ref, targets)
+        self.assertNotIn(foreign.ref, targets)
+        before = authoritative_state_hash(game.state)
+        command = {"action_id": "choose", "targets": [card.ref]}
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertFalse(game.act("pilot:A", {**command, "targets": [foreign.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def setup_return(self, game, source, target, foreign):
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 7, "W": 2})
+        self.checkpoint(game)
+        self.pay_level(game, source, 2)
+        self.assertFalse(game.state.stack)
+        self.pay_level(game, source, 3)
+        self.choose_return(game, target, foreign)
+        trigger, = game.state.stack
+        self.assertEqual((2, 3, [target.ref]),
+                         (trigger.context["previous_level"], trigger.context["level"], trigger.targets))
+        return trigger
+
+    def test_class_reanimation_toughness_result_keeps_own_target_and_real_level_three(self):
+        from dataclasses import replace
+        from quorune.rules.reanimation_toughness_life import (
+            RETURNED_TOUGHNESS_LIFE_CAPABILITY, returned_toughness_life_effect,
+        )
+
+        card = self.db.lookup("Cleric Class", fuzzy=False)
+        args = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **args)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trigger, = [node for node in ir.faces[0].nodes if node.span.line == 6 and node.kind == "triggered_ability"]
+        self.assertEqual("permanent.class_level_changed.self", trigger.event)
+        self.assertEqual((returned_toughness_life_effect(),), trigger.effects)
+        self.assertEqual(("you", 1), (trigger.target_schema["owner_relation"], trigger.target_schema["count"]))
+        self.assertIn(RETURNED_TOUGHNESS_LIFE_CAPABILITY, trigger.capability_dependencies)
+        for before, after in (("from your graveyard", "from a graveyard"), ("toughness", "power"),
+                              ("becomes level 3", "becomes level 2")):
+            with self.subTest(surface=after):
+                unsupported = replace(card, oracle_text=card.oracle_text.replace(before, after))
+                self.assertTrue(compile_oracle_card(unsupported, **args).material_residuals)
+        with mock.patch("quorune.rules.reanimation_toughness_life.returned_toughness_life_node_capabilities", return_value=()):
+            self.assertTrue(compile_oracle_card(card, **args).material_residuals)
+
+    def test_actual_paid_three_returns_and_uses_effective_toughness_before_the_life_counter(self):
+        for index, (label, expected) in enumerate((("add to life gained", 8), ("multiply life gained", 7))):
+            with self.subTest(first=label):
+                game = self.session(6801 + index)
+                source = self.add(game.engine, "Cleric Class", ref="paid-life-class")
+                target = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="toughness-return-target")
+                foreign = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="foreign-return-target")
+                anthem = self.add(game.engine, "Glorious Anthem", ref="battlefield-toughness-bonus")
+                boon = self.add(game.engine, "Boon Reflection", ref="life-gain-multiplier")
+                for card in (anthem, boon):
+                    self.assert_closed(game, card)
+                life = game.state.players["A"].life
+                self.setup_return(game, source, target, foreign)
+                decision = self.resolve(game)
+                self.assertEqual(("replacement.order", ["A"]), (decision.kind, decision.actors))
+                entrant = game.state.cards[target.object_id]
+                self.assertEqual(("battlefield", 3, life), (entrant.zone,
+                    game.engine._numeric_stat(target.object_id, "toughness"), game.state.players["A"].life))
+                self.assertFalse(entrant.counters)
+                incarnation = entrant.logical_object_id
+                options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                self.assertEqual(2, len(options))
+                first, = [row for row in options if label in row["label"]]
+                game = self.replay(game, load=True)
+                result = game.act("pilot:A", {"action_id": "choose", "replacement": first["id"]})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(life + expected, game.state.players["A"].life)
+                self.target(game, "A", [target.ref])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((incarnation, 1, 4), (game.state.cards[target.object_id].logical_object_id,
+                    game.state.cards[target.object_id].counters["+1/+1"], game.engine._numeric_stat(target.object_id, "toughness")))
+                self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_actual_stale_target_and_replaced_entry_create_no_battlefield_toughness_result(self):
+        from quorune.replacement.operations import SetField
+        from quorune.replacement_effects import ReplacementClass, ReplacementEffect
+        from quorune.semantic_runtime import zone_replacements
+
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                game = self.session(6810 + stale)
+                source = self.add(game.engine, "Cleric Class", ref="blocked-life-class")
+                target = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="blocked-return-target")
+                foreign = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="blocked-foreign-target")
+                reply = self.add(game.engine, "Cremate", seat="B", zone="hand", ref="remove-graveyard-target")
+                game.state.players["B"].mana_pool["B"] = 1
+                life = game.state.players["A"].life
+                self.setup_return(game, source, target, foreign)
+                if stale:
+                    self.assert_closed(game, reply)
+                    self.cast_for(game, "B", reply, [target.ref])
+                    self.resolve_top(game)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(life, game.state.players["A"].life)
+                    self.assertEqual("exile", game.state.cards[target.object_id].zone)
+                    self.replay(game, load=True)
+                else:
+                    redirect = ReplacementEffect(effect_id="test:class-return-redirect", source_id="test:entry-replacement",
+                        event_kind="zone.change", replacement_class=ReplacementClass.OTHER,
+                        conditions={"object_ref": {"eq": target.ref}, "origin": {"eq": "graveyard"},
+                                    "destination": {"eq": "battlefield"}}, operations=(SetField("destination", "exile"),))
+                    collect = zone_replacements.collect_zone_change_replacement_effects
+
+                    def with_redirect(host, **kwargs):
+                        return (*collect(host, **kwargs), redirect)
+
+                    with mock.patch.object(zone_replacements, "collect_zone_change_replacement_effects", with_redirect):
+                        self.assertIsNone(self.resolve(game))
+                        self.assertEqual(life, game.state.players["A"].life)
+                        self.assertEqual("exile", game.state.cards[target.object_id].zone)
+                        self.replay(game, load=True)
+
+
+class ArtistsTalentDamageTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "artists-talent.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database(
+            [fixtures / "bound-effect-program-cards.json", fixtures / "artists-talent-cards.json"], path,
+        )
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Class damage replacement",
+            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
+            ["Generic Bound Commander"],
+        )
+
+    def test_exact_class_damage_descriptor_must_be_in_the_third_scope(self):
+        from dataclasses import replace
+
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.compiler.damage_templates import CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE, static_damage_handler
+
+        record = self.db.lookup("Artist's Talent")
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        face, = ir.faces
+        damage_clause = record.oracle_text.splitlines()[-1]
+        damage, = (node for node in face.nodes if node.event == "damage")
+        self.assertEqual(CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE, damage.template_id)
+        self.assertEqual((static_damage_handler(damage_clause)[1],), tuple(damage.handlers))
+        self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, damage.runtime_coverage)
+        self.assertIn(CAPABILITY, damage.capability_dependencies)
+        self.assertIn("damage.replacement.static_quantity", damage.capability_dependencies)
+
+        level_one, loot, level_two, discount, level_three, _ = record.oracle_text.splitlines()
+        for changed in (
+            "\n".join((level_one, damage_clause, level_two, discount, level_three, loot)),
+            "\n".join((level_one, loot, level_two, damage_clause, level_three, discount)),
+            record.oracle_text.replace("noncombat damage", "combat damage"),
+        ):
+            with self.subTest(text=changed):
+                edited = compile_oracle_card(replace(record, oracle_text=changed), **options)
+                self.assertNotEqual("exact", edited.status)
+
+    def level(self, game, talent, level):
+        self.priority(game, "A")
+        ability, = (ability for ability in game.engine._activated_abilities(game.state.cards[talent.object_id])
+                    if ability.effect_text == f"Level {level}")
+        offer = f"activate:{talent.ref}:{ability.ability_id}"
+        pool = game.state.players["A"].mana_pool
+        available = sum(pool.values())
+        result = game.act("pilot:A", {"action_id": offer})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(available - 3, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual(level - 1, game.state.cards[talent.object_id].class_level or 1)
+        self.resolve_top(game)
+        self.assertEqual(level, game.state.cards[talent.object_id].class_level)
+
+    def loot(self, game, *, card=None):
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        result = game.act("pilot:A", {"action_id": "choose", "choice": "apply" if card else "decline"})
+        self.assertTrue(result.ok, result.summary)
+        if card is not None:
+            self.assertEqual("semantic.choice", game.state.pending_decision.kind)
+            self.assertEqual("hand", game.state.cards[card.object_id].zone)
+            result = game.act("pilot:A", {"action_id": "choose", "cards": [card.ref]})
+            self.assertTrue(result.ok, result.summary)
+
+    def life_totals(self, game):
+        return [game.state.players[seat].life for seat in "ABCD"]
+
+    def test_paid_levels_preserve_loot_and_discount_with_multiplayer_and_combat_replay(self):
+        game = self.session(71608700)
+        talent = self.add(game.engine, "Artist's Talent", zone="hand")
+        at_two = self.add(game.engine, "Flame Rift", zone="hand", ref="artist-level-two-rift")
+        at_three = self.add(game.engine, "Flame Rift", zone="hand", ref="artist-level-three-rift")
+        price = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="artist-discard-price")
+        attacker = self.add(game.engine, "Grizzly Bears")
+        attacker.acquired_control_turn_count = -1
+        own = self.add(game.engine, "Giant Spider", ref="artist-own-spider")
+        self.add(game.engine, "Giant Spider", seat="B", ref="artist-spare-blocker")
+        own_shock = self.add(game.engine, "Shock", zone="hand", ref="artist-own-shock")
+        foreign_shock = self.add(game.engine, "Shock", seat="B", zone="hand", ref="artist-foreign-shock")
+        self.prepare(game, mana={"R": 13})
+        game.state.players["B"].mana_pool["R"] = 1
+        self.checkpoint(game)
+
+        self.assert_closed(game, talent)
+        self.cast(game, "A", talent)
+        self.resolve_top(game)
+        self.level(game, talent, 2)
+        before = self.life_totals(game)
+        red = game.state.players["A"].mana_pool["R"]
+        self.cast(game, "A", at_two)
+        self.assertEqual(red - 1, game.state.players["A"].mana_pool["R"])
+        library = len(game.state.players["A"].zones["library"])
+        self.loot(game, card=price)
+        self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
+        self.assertEqual(library - 1, len(game.state.players["A"].zones["library"]))
+        self.resolve_top(game)
+        self.assertEqual([life - 4 for life in before], self.life_totals(game))
+
+        self.level(game, talent, 3)
+        before = self.life_totals(game)
+        red = game.state.players["A"].mana_pool["R"]
+        self.cast(game, "A", at_three)
+        self.assertEqual(red - 1, game.state.players["A"].mana_pool["R"])
+        library = len(game.state.players["A"].zones["library"])
+        self.loot(game)
+        self.assertEqual(library, len(game.state.players["A"].zones["library"]))
+        self.resolve_top(game)
+        self.assertEqual([life - damage for life, damage in zip(before, (4, 6, 6, 6))], self.life_totals(game))
+
+        self.cast(game, "A", own_shock, [own.ref])
+        self.loot(game)
+        self.resolve_top(game)
+        self.assertEqual(2, game.state.cards[own.object_id].marked_damage)
+        before = game.state.players["C"].life
+        self.cast(game, "B", foreign_shock, ["C"])
+        self.resolve_top(game)
+        self.assertEqual(before - 2, game.state.players["C"].life)
+
+        before = game.state.players["B"].life
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.blockers")
+        result = game.act("pilot:B", {"action_id": "block", "blocks": {}})
+        self.assertTrue(result.ok, result.summary)
+        self.until(game, lambda s: s.state.players["B"].life < before)
+        self.assertEqual(before - 2, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_affected_permanent_controller_orders_prevention_and_lki_source_addition(self):
+        for add_first in (False, True):
+            with self.subTest(add_first=add_first):
+                game = self.session(71608710 + add_first)
+                talent = self.add(game.engine, "Artist's Talent")
+                source = self.add(game.engine, "Mogg Fanatic", seat="B")
+                game.engine.change_control(source.object_id, "A", reason="Native damage source controller fixture")
+                recipient = self.add(game.engine, "Giant Spider", seat="B")
+                healer = self.add(game.engine, "Samite Healer", seat="B")
+                healer.acquired_control_turn_count = -1
+                self.prepare(game, mana={"R": 6})
+                self.checkpoint(game)
+                self.level(game, talent, 2)
+                self.level(game, talent, 3)
+
+                self.priority(game, "A")
+                ability, = game.engine._activated_abilities(game.state.cards[source.object_id])
+                result = game.act("pilot:A", {
+                    "action_id": f"activate:{source.ref}:{ability.ability_id}", "targets": [recipient.ref],
+                })
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                self.assertEqual("B", game.state.cards[source.object_id].controller)
+                self.priority(game, "B")
+                ability, = game.engine._activated_abilities(game.state.cards[healer.object_id])
+                result = game.act("pilot:B", {
+                    "action_id": f"activate:{healer.ref}:{ability.ability_id}", "targets": [recipient.ref],
+                })
+                self.assertTrue(result.ok, result.summary)
+                self.resolve_top(game)
+                self.assertEqual("replacement.order", self.resolve(game).kind)
+                self.assertEqual(["pilot:B"], game.pending_principals())
+                self.assertEqual(0, game.state.cards[recipient.object_id].marked_damage)
+                if add_first:
+                    game = self.replay(game, load=True)
+                options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+                additive, = (option["id"] for option in options if "replacement.damage.quantity.v2" in option["id"])
+                prevention, = (option["id"] for option in options if option["id"] != additive)
+                result = game.act("pilot:B", {
+                    "action_id": "choose",
+                    "choices": {"replacement": additive if add_first else prevention},
+                })
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(2 if add_first else 0, game.state.cards[recipient.object_id].marked_damage)
+                self.assertEqual([], game.state.stack)
+                self.replay(game, load=True)
 
 if __name__ == "__main__":
     unittest.main()

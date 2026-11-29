@@ -612,3 +612,217 @@ class ThunderwaveTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.compiler.die_damage_table.compile_die_damage_table_face", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=self.registry,
                                                             capability_profile=PROFILE).status)
+
+
+
+class CombatD20TokenCountTests(InheritedNativeFixture, unittest.TestCase):
+    copper = "Ancient Copper Dragon"
+    gold = "Ancient Gold Dragon"
+
+    @classmethod
+    def setUpClass(cls):
+        temporary = TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        database = Path(temporary.name) / "combat-d20-token-count.sqlite3"
+        fixtures = ROOT / "tests" / "fixtures"
+        build_fixture_database([
+            fixtures / "combat-d20-token-count-cards.json",
+            fixtures / "thunderwave-cards.json",
+            fixtures / "night-shift-dice-cards.json",
+            fixtures / "additional-token-definition-cards.json",
+            fixtures / "bound-effect-program-cards.json",
+        ], database)
+        cls.db = CardDatabase(database)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Combat d20 token count", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    @classmethod
+    def tearDownClass(cls):
+        pass  # addClassCleanup also closes partial setup on failure.
+
+    @staticmethod
+    def tokens(game):
+        return tuple(card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token)
+
+    @staticmethod
+    def rolls(game):
+        return tuple(event for event in game.state.events if event.code == "die.roll")
+
+    def scene(self, name, *, face, replacements=False, adjustment=False, removal=False):
+        seed = next(seed for seed in range(706_400, 708_500)
+                    if roll_fixed_die(20, seed=seed, instruction_key="S1|0", seat="A") == face)
+        game = self.session(seed)
+        source = self.add(game.engine, name, ref="dragon")
+        source.acquired_control_turn_count = -1
+        modifiers = []
+        if replacements:
+            modifiers.extend(self.add(game.engine, "Parallel Lives", ref=ref) for ref in ("doubler-1", "doubler-2"))
+        if adjustment:
+            modifiers.append(self.add(game.engine, "Night Shift of the Living Dead", ref="night-shift"))
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="bounce") if removal else None
+        if bounce:
+            self.add(game.engine, "Island", seat="B")
+        private = self.add(game.engine, "Plains", seat="D", zone="hand", ref="dragon-private")
+        for card in (source, *modifiers):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.until(game, lambda current: self.trigger_count(current, source) == 1)
+        item, = game.state.stack
+        self.assertEqual(("S1", "A", source.object_id, [], "B"), (
+            item.ref, item.controller, item.source_object_id, item.targets, item.context["target"],
+        ))
+        self.assertEqual((source.logical_object_id, True),
+                         (item.context["source_logical_object_id"], item.context["combat"]))
+        self.assertEqual(((), ()), (self.rolls(game), self.tokens(game)))
+        return game, source, item, bounce, private
+
+    def assert_roll(self, game, item, face):
+        roll, = self.rolls(game)
+        self.assertEqual(("A", 20, face, item.ref),
+                         (roll.actor, roll.details["sides"], roll.details["result"], roll.details["stack"]))
+        self.assertTrue(set("ABCD").issubset(roll.visibility))
+
+    def test_pinned_dragons_create_exact_extremes_with_printed_definitions_after_combat(self):
+        for name, face in ((self.copper, 1), (self.gold, 20)):
+            with self.subTest(name=name, face=face):
+                game, source, item, bounce, _private = self.scene(name, face=face, removal=(name == self.copper))
+                if bounce:
+                    self.cast(game, "B", bounce, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assert_roll(game, item, face)
+                tokens = self.tokens(game)
+                self.assertEqual(face, len(tokens))
+                for token in tokens:
+                    self.assertEqual(("A", "A", False), (token.owner, token.controller, token.tapped))
+                    effective_types, effective_subtypes, _ = game.engine._effective_type_parts(token)
+                    if name == self.copper:
+                        self.assertEqual(({"artifact"}, {"treasure"}), (effective_types, effective_subtypes))
+                    else:
+                        self.assertEqual(({"creature"}, {"faerie", "dragon"}), (effective_types, effective_subtypes))
+                        self.assertEqual({"U"}, set(game.engine._effective_card_data(token)["colors"]))
+                        self.assertEqual((1, 1), tuple(game.engine._numeric_stat(token.object_id, stat)
+                                                       for stat in ("power", "toughness")))
+                        self.assertIn("flying", game.engine._combat_keywords(token))
+                self.replay(game, load=True)
+
+    def test_rolled_quantity_is_persisted_across_token_replacement_and_replayed_once(self):
+        from quorune.rules.die_roll_token_count import OUTCOME
+
+        game, _source, item, _bounce, private = self.scene(self.copper, face=2, replacements=True)
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
+        self.assertEqual((), self.tokens(game))
+        self.assert_roll(game, item, 2)
+        receipt = {"stack": item.ref, "controller": "A", "pointer": 0, "result": 2}
+        self.assertEqual(receipt, game.state.stack[-1].context[OUTCOME])
+        offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        command = {"action_id": "choose", "replacement": offered[0]["id"]}
+        state_hash = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertFalse(game.act("pilot:A", {**command, "replacement": "invalid-replacement"}).ok)
+        self.assertEqual(state_hash, authoritative_state_hash(game.state))
+        for seat in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        game = self.replay(game, load=True)
+        self.assertEqual(receipt, game.state.stack[-1].context[OUTCOME])
+        with patch("quorune.rules.die_roll_token_count.roll_adjusted_game_die",
+                   side_effect=AssertionError("Resuming token creation cannot reroll")):
+            choice = game.act("pilot:A", command)
+            self.assertTrue(choice.ok, choice.summary)
+            self.assertIsNone(self.resolve(game))
+        self.assert_roll(game, item, 2)
+        self.assertEqual(8, len(self.tokens(game)))
+        self.replay(game, load=True)
+
+    def test_d20_token_count_uses_adjusted_result_and_creates_nothing_at_zero(self):
+        for natural, delta, expected in ((1, -1, 0), (20, 1, 21)):
+            with self.subTest(natural=natural, delta=delta):
+                game, _source, item, _bounce, _private = self.scene(self.gold, face=natural, adjustment=True)
+                pending = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                self.assertEqual(((), ()), (self.rolls(game), self.tokens(game)))
+                game = self.replay(game, load=True)
+                command = {"action_id": "choose", "choice": f"night-shift:die:1:{delta:+d}"}
+                with patch("quorune.rules.night_shift_dice.plan_replaced_game_die",
+                           side_effect=AssertionError("Resuming the adjustment cannot reroll")):
+                    result = game.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(game))
+                self.assert_roll(game, item, expected)
+                self.assertEqual(expected, len(self.tokens(game)))
+                self.replay(game, load=True)
+
+    def test_other_creature_and_planeswalker_damage_do_not_roll_the_dragon_ability(self):
+        game = self.session(706_521)
+        dragon = self.add(game.engine, self.copper)
+        other = self.add(game.engine, "Grizzly Bears")
+        defender = self.add(game.engine, "The Wanderer", seat="B")
+        defender.counters["loyalty"] = 7
+        for attacker in (dragon, other):
+            attacker.acquired_control_turn_count = -1
+        self.assert_closed(game, dragon)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(dragon, defender.ref), (other, "C")])
+        self.until(game, lambda current: current.state.step == "end_combat")
+        self.assertEqual(1, game.state.cards[defender.object_id].counters["loyalty"])
+        self.assertEqual(38, game.state.players["C"].life)
+        self.assertEqual((0, (), ()), (self.trigger_count(game, dragon), self.rolls(game), self.tokens(game)))
+        self.replay(game, load=True)
+
+    def test_runtime_and_compiler_require_the_original_die_quantity_instruction(self):
+        from quorune.rules.die_roll_token_count import CAPABILITY, FIELD
+
+        game, source, _item, _bounce, _private = self.scene(self.copper, face=1)
+        record = self.db.by_oracle_id(source.oracle_id)
+        program, = (program for program in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if CAPABILITY in program.capability_dependencies)
+
+        def bind(candidate):
+            return bind_semantic_program_runtime(candidate, capability_registry=self.registry, profile=PROFILE)
+
+        self.assertTrue(bind(program)["strict"])
+        dependencies = tuple(value for value in program.capability_dependencies if value != CAPABILITY)
+        stripped = replace(program, capability_dependencies=dependencies,
+                           capability_closure=self.registry.closure(dependencies, profile=PROFILE).to_dict())
+        self.assertIn("capability:undeclared_runtime_dependency:" + CAPABILITY, bind(stripped)["blockers"])
+        bad_effect = {**program.effects[0], "quantity": {FIELD: True}}
+        for candidate in (replace(program, event_condition=None), replace(program, effects=(bad_effect,))):
+            self.assertFalse(bind(candidate)["strict"])
+
+        for old, new in (("a d20", "two d20s"), ("a d20", "a d6"), ("the result", "the natural result"),
+                         ("combat damage to a player", "damage to a player"),
+                         ("the result.", "the result. Roll again.")):
+            changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
+            self.assertTrue(compile_oracle_card(
+                changed, capability_registry=self.registry, capability_profile=PROFILE,
+            ).material_residuals)
+
+        correct_result = self.assert_pinned_amount
+        correct_result(game, 1)
+        changed_game, _source, _item, _bounce, _private = self.scene(self.copper, face=1)
+        from quorune.rules import die_roll_token_count
+
+        original = die_roll_token_count.bind_die_token_count
+        def wrong_quantity(*args, **kwargs):
+            resolved = original(*args, **kwargs)
+            return {**resolved, "quantity": 2}
+
+        with patch.object(die_roll_token_count, "bind_die_token_count", side_effect=wrong_quantity):
+            with self.assertRaises(AssertionError):
+                correct_result(changed_game, 1)
+
+    def assert_pinned_amount(self, game, expected):
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(expected, len(self.tokens(game)))

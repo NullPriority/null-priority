@@ -648,7 +648,7 @@ class CapabilityImplementationMutationTests(unittest.TestCase):
             )
 
         assert_equip_lowers()
-        with patch.object(activation_resolution, "_EQUIP_KEY", "mutant:equip"):
+        with patch.object(activation_resolution, "EQUIP_SEMANTIC_KEY", "mutant:equip"):
             with self.assertRaises(AssertionError):
                 assert_equip_lowers()
 

@@ -2,7 +2,7 @@
 title: "Complex card composition benchmark"
 status: "generated"
 authoritative_source: "coverage/complex-card-composition.json"
-verified: "340dbc08a4c35097aa6519a5256595f561fc5f2e4b64c53ca2a6a20dae748b94"
+verified: "431150c8f40c1a31fecfb0c3251722d373356089b9315cf9e6414f31b2d142c4"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -40,14 +40,11 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Invasion of Fiora // Marchesa, Resolute Monarch | 196 | 28 | 6 | 6 | 4 | 17 | `blocked` |
 | Twisted Fealty | 196 | 38 | 6 | 4 | 0 | 9 | `exact` |
 | Hunter's Talent | 195 | 36 | 6 | 8 | 0 | 8 | `exact` |
-| Artist's Talent | 194 | 31 | 5 | 8 | 3 | 10 | `blocked` |
-| Dion, Bahamut's Dominant // Bahamut, Warden of Light | 194 | 22 | 7 | 6 | 8 | 10 | `blocked` |
 | Origin of Captain America | 194 | 36 | 7 | 5 | 3 | 0 | `blocked` |
 | Conceited Witch // Price of Beauty | 191 | 29 | 6 | 4 | 0 | 20 | `exact` |
 | Minsc & Boo, Timeless Heroes | 191 | 35 | 5 | 4 | 13 | 2 | `blocked` |
+| Druid Class | 190 | 32 | 5 | 9 | 0 | 12 | `exact` |
 | Extus, Oriq Overlord // Awaken the Blood Avatar | 190 | 43 | 5 | 4 | 0 | 10 | `exact` |
-| Crystal Fragments // Summon: Alexander | 189 | 27 | 6 | 7 | 4 | 8 | `blocked` |
-| Elesh Norn // The Argent Etchings | 189 | 25 | 7 | 6 | 9 | 2 | `blocked` |
 | Jace, Vryn's Prodigy // Jace, Telepath Unbound | 187 | 36 | 4 | 5 | 0 | 15 | `exact` |
 | Kaito, Dancing Shadow | 187 | 36 | 6 | 5 | 4 | 2 | `blocked` |
 | Mila, Crafty Companion // Lukka, Wayward Bonder | 187 | 34 | 4 | 6 | 10 | 3 | `blocked` |
@@ -63,4 +60,7 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Thornbite Staff | 183 | 36 | 5 | 5 | 0 | 6 | `exact` |
 | Commodore Guff | 182 | 38 | 6 | 5 | 0 | 1 | `exact` |
 | Diviner's Wand | 181 | 37 | 4 | 5 | 0 | 6 | `exact` |
+| Joshua, Phoenix's Dominant // Phoenix, Warden of Fire | 181 | 30 | 5 | 6 | 3 | 10 | `blocked` |
+| Ojer Axonil, Deepest Might // Temple of Power | 181 | 28 | 7 | 5 | 6 | 6 | `blocked` |
+| Huatli, Poet of Unity // Roar of the Fifth People | 180 | 29 | 6 | 6 | 6 | 1 | `blocked` |
 | Animate Dead | 118 | 18 | 4 | 4 | 0 | 5 | `exact` |

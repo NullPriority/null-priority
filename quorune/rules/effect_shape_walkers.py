@@ -2,19 +2,24 @@ from __future__ import annotations
 
 """Read-only traversal shared by nested capability-shaped effect programs."""
 
-from typing import Any, Mapping
+from collections.abc import Iterable, Mapping
+from typing import Any
 
 
 def nested_effects(value: Any):
-    if isinstance(value, Mapping):
-        operation = value.get("op")
-        if isinstance(operation, str) and operation:
-            yield value
-        for child in value.values():
-            yield from nested_effects(child)
-    elif isinstance(value, (list, tuple)):
-        for child in value:
-            yield from nested_effects(child)
+    yield from _nested_effects_in((value,))
+
+
+def _nested_effects_in(values: Iterable[Any]):
+    """Inspect scalar children in place and recurse into their containers."""
+    for value in values:
+        if isinstance(value, Mapping):
+            operation = value.get("op")
+            if isinstance(operation, str) and operation:
+                yield value
+            yield from _nested_effects_in(value.values())
+        elif isinstance(value, (list, tuple)):
+            yield from _nested_effects_in(value)
 
 
 def nested_effect_operations(value: Any) -> set[str]:

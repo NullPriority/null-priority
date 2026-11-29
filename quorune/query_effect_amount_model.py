@@ -10,7 +10,9 @@ from .characteristic_fragments import (
     CharacteristicQuantitySpec,
 )
 from .object_predicate import ObjectQueryError, ObjectQuerySpec, PermanentStatePredicateSpec
-from .live_battlefield_quantity_model import LiveBattlefieldQuantitySpec, LIVE_BATTLEFIELD_QUANTITY_KIND
+from .live_battlefield_quantity_model import (
+    LiveBattlefieldQuantitySpec, LIVE_BATTLEFIELD_QUANTITY_KIND, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION,
+)
 from .shared_type_doors import (
     RoomDoorQuantity, ROOM_DOOR_AMOUNT_KIND, ROOM_DOOR_AMOUNT_CAPABILITY, ROOM_UNLOCKED_COUNT_CAPABILITY,
 )
@@ -21,6 +23,8 @@ PUBLIC_QUERY_AMOUNT_CAPABILITY = "quantity_expression.public_query_effect_amount
 SOURCE_RELATIVE_EFFECT_COUNT_CAPABILITY = "quantity_expression.source_relative_effect_count"
 CAST_X_AMOUNT_KIND = "cast_x_effect_amount"
 DECLARED_AMOUNT_CAPABILITY = "quantity_expression.declared_effect_amount"
+CAST_X_HALF_LIFE_DRAW_VERSION = 5
+CAST_X_HALF_LIFE_DRAW_CAPABILITY = "quantity_expression.own_cast_x_half_life_draw"
 SCALED_ANNOUNCED_TARGET_DAMAGE_CAPABILITY = "damage.batch.scaled_announced_x_each_target"
 OPPONENT_HAND_MILL_KIND = "mill_opponent_current_hand_count"
 OPPONENT_HAND_MILL_CAPABILITY = "zone.mill.opponent_hand_count"
@@ -265,6 +269,10 @@ def public_query_amount_runtime_dependencies(value: Mapping[str, Any]) -> tuple[
         declaration = (DECLARED_AMOUNT_CAPABILITY,) if spec.schema_version == 2 else ()
         return (PUBLIC_QUERY_AMOUNT_CAPABILITY, ROOM_DOOR_AMOUNT_CAPABILITY,
                 ROOM_UNLOCKED_COUNT_CAPABILITY, *declaration)
+    if (isinstance(spec.quantity, LiveBattlefieldQuantitySpec)
+            and spec.quantity.schema_version == OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION):
+        declaration = (DECLARED_AMOUNT_CAPABILITY,) if spec.schema_version == 2 else ()
+        return (PUBLIC_QUERY_AMOUNT_CAPABILITY, *spec.quantity.capability_dependencies, *declaration)
     if spec.schema_version == 2:
         return (PUBLIC_QUERY_AMOUNT_CAPABILITY, DECLARED_AMOUNT_CAPABILITY)
     if spec.schema_version == ATTACK_SHARED_TYPE_AMOUNT_VERSION:
@@ -292,9 +300,9 @@ class CastXAmountSpec:
     bonus: int = 0
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4}:
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, CAST_X_HALF_LIFE_DRAW_VERSION}:
             raise PublicQueryAmountError("Unsupported cast-X amount version")
-        allowed = {1: {-1, 1}, 2: {-3, -2, 2, 3}, 3: {1}, 4: {5}}
+        allowed = {1: {-1, 1}, 2: {-3, -2, 2, 3}, 3: {1}, 4: {5}, CAST_X_HALF_LIFE_DRAW_VERSION: {1}}
         if type(self.coefficient) is not int or self.coefficient not in allowed[self.schema_version]:
             raise PublicQueryAmountError("Cast-X result coefficient does not match its version")
         expected_bonus = 2 if self.schema_version == 3 else 0
@@ -322,6 +330,8 @@ def cast_x_runtime_dependencies(value: Any) -> tuple[str,...]:
     if isinstance(value,Mapping):
         if value.get('kind')==CAST_X_AMOUNT_KIND:
             spec = CastXAmountSpec.from_dict(value)
+            if spec.schema_version == CAST_X_HALF_LIFE_DRAW_VERSION:
+                return DECLARED_AMOUNT_CAPABILITY, CAST_X_HALF_LIFE_DRAW_CAPABILITY
             return (DECLARED_AMOUNT_CAPABILITY, SCALED_ANNOUNCED_TARGET_DAMAGE_CAPABILITY
                     ) if spec.schema_version == 4 else (DECLARED_AMOUNT_CAPABILITY,)
         return tuple(sorted({cap for child in value.values() for cap in cast_x_runtime_dependencies(child)}))

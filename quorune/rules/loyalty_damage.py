@@ -129,10 +129,10 @@ def bind_loyalty_x_target_damage(host, effect, item):
     return _uniform_announced_damage_set(host, item, amount)
 
 
-def bind_uniform_announced_target_damage(host, item):
+def bind_uniform_announced_target_damage(host, item, *, maximum_targets=3):
     amount = item.x_value
     if (type(amount) is not int or amount < 0 or item.context.get("currently_resolving") is not True
-            or item.context.get("targets_revalidated") is not True or not 0 <= len(item.targets) <= 3):
+            or item.context.get("targets_revalidated") is not True or not 0 <= len(item.targets) <= maximum_targets):
         raise ValueError("Announced damage requires its original X and revalidated targets")
     return _uniform_announced_damage_set(host, item, amount)
 

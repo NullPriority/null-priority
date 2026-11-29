@@ -20,6 +20,7 @@ from ..impulse_access_model import (
     IMPULSE_ACCESS_NEXT_END_STEP_CAPABILITY, SHUFFLED_TOP_FREE_PLAY_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION,
     SPAWN_SETTLEMENT_IMPULSE_VERSION, validate_spawn_settlement_impulse, POWER_COUNTED_IMPULSE_VERSION,
     ImpulseAccessDuration, validate_top_free_instant_sorcery,
+    UPKEEP_EXILE_TYPE_TOKENS_VERSION, validate_upkeep_exile_type_tokens,
     impulse_access_count_is_legal, shuffled_top_free_play_effect, validate_shuffled_top_free_play,
 )
 from ..query_effect_amount_model import CAST_X_AMOUNT_KIND, DECLARED_AMOUNT_CAPABILITY, CastXAmountSpec
@@ -131,6 +132,11 @@ def declared_impulse_access_dependencies(effect):
 
         validate_effect(effect)
         return DEPENDENCIES
+    if effect.get("schema_version") == UPKEEP_EXILE_TYPE_TOKENS_VERSION:
+        from .impulse_spawn_settlement import upkeep_exile_type_tokens_dependencies
+
+        validate_upkeep_exile_type_tokens(effect)
+        return upkeep_exile_type_tokens_dependencies()
     if effect.get("schema_version") == SPAWN_SETTLEMENT_IMPULSE_VERSION:
         from .impulse_spawn_settlement import DEPENDENCIES
 
@@ -282,7 +288,13 @@ def is_closed_fixed_impulse_access_program(
     from .impulse_spawn_settlement import CAPABILITY as SPAWN_SETTLEMENT_CAPABILITY, spawn_program_dependencies
 
     from .power_counted_impulse import CAPABILITY as POWER_COUNTED_CAPABILITY, program_dependencies
+    from .impulse_spawn_settlement import UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY, upkeep_exile_type_tokens_program_dependencies
 
+    if UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY in required:
+        try:
+            upkeep_exile_type_tokens_program_dependencies(program)
+        except (KeyError, TypeError, ValueError):
+            return False
     if POWER_COUNTED_CAPABILITY in required:
         try:
             program_dependencies(program)

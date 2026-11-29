@@ -10,7 +10,8 @@ from ..cast_event_type_model import PHYSICAL_CARD_EVENT_FIELD
 from ..continuous_conditions import (
     FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
     FIXED_PUBLIC_STATE_INTERVENING_COVERAGE,
-    GREATEST_ARTIFACT_MANA_VALUE_CAPABILITY, FixedPublicStateConditionSpec, FixedPublicStateFact,
+    GREATEST_ARTIFACT_MANA_VALUE_CAPABILITY, FixedPublicStateConditionKind,
+    FixedPublicStateConditionSpec, FixedPublicStateFact,
     greatest_artifact_mana_value_condition, greatest_artifact_mana_value_condition_dependencies,
 )
 from ..controller_creature_keyword_absence import (
@@ -42,6 +43,8 @@ CONTROLLER_FOOD_SACRIFICE_GROUP_VARIANT = "controller_sacrifices_food"
 OWNED_ZONE_EXILE_EVENT = "card.exiled_from_library_or_graveyard.v1"
 OWNED_ZONE_EXILE_VARIANT = "one_or_more_controller_cards_exiled_from_library_or_graveyard"
 OWNED_ZONE_EXILE_CAPABILITY = "trigger.event.owned_library_graveyard_exile_batch"
+NONDEATH_DEPARTURE_CAPABILITY = "trigger.event.grouped_other_controlled_creature_nondeath_departure"
+NONDEATH_DEPARTURE_TEMPLATE = "grouped-other-controlled-creature-nondeath-departure-draw-v1"
 
 
 def controller_food_sacrifice_group_condition():
@@ -66,17 +69,49 @@ def owned_zone_exile_condition():
     return {"field": "owner", "op": "eq", "value": "$source.controller"}
 
 
+def grouped_nondeath_departure_condition():
+    from ..zone_trigger_events import BATTLEFIELD_NONDEATH_DESTINATIONS
+
+    return {"all": [
+        {"field": "types", "op": "contains_any", "value": ["creature"]},
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": "card", "op": "ne", "value": "$source.ref"},
+        {"field": "to", "op": "in", "value": list(BATTLEFIELD_NONDEATH_DESTINATIONS)},
+    ]}
+
+
+def grouped_nondeath_departure_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    matches = (program.event == "permanent.leave"
+               and thaw_value(program.event_condition) == grouped_nondeath_departure_condition())
+    if (not matches and NONDEATH_DEPARTURE_CAPABILITY not in program.capability_dependencies
+            and getattr(program, "provenance", {}).get("template_id") != NONDEATH_DEPARTURE_TEMPLATE):
+        return ()
+    if (not matches or program.active_zone != "battlefield"
+            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"} <= set(program.coverage)
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None
+            or thaw_value(program.effects) != [{"op": "draw", "player": "$controller", "count": 1, "private": True}]
+            or type(program.effects[0].get("count")) is not int or program.effects[0].get("private") is not True):
+        raise ValueError("Grouped nondeath departure requires one fixed draw from its original battlefield movement")
+    return (NONDEATH_DEPARTURE_CAPABILITY, "trigger.event.normalized_zone_change",
+            "trigger.event.qualified_zone_change", "trigger.effect.fixed_event",
+            "trigger.placement.apnap", "zone.draw.library_to_hand")
+
+
 def grouped_zone_event_dependencies(program):
-    food = controller_food_sacrifice_group_dependencies(program)
+    required = (*controller_food_sacrifice_group_dependencies(program),
+                *grouped_nondeath_departure_dependencies(program))
     if program.event != OWNED_ZONE_EXILE_EVENT and OWNED_ZONE_EXILE_CAPABILITY not in program.capability_dependencies:
-        return food
+        return required
     if ((program.event, program.active_zone) != (OWNED_ZONE_EXILE_EVENT, "battlefield")
             or "one_or_more_event_batch" not in program.coverage
             or thaw_value(program.event_condition) != owned_zone_exile_condition()
             or program.target_schema is not None or program.cost_schema is not None
             or program.handlers or program.trigger_limit is not None):
         raise ValueError("Owned-zone exile requires one grouped controller-relative battlefield trigger")
-    return (*food, OWNED_ZONE_EXILE_CAPABILITY, "trigger.event.normalized_zone_change")
+    return (*required, OWNED_ZONE_EXILE_CAPABILITY, "trigger.event.normalized_zone_change")
 
 
 EVENT_SUBSCRIPTIONS_FIELD = "event_subscriptions"
@@ -665,6 +700,37 @@ def death_keyword_absence_runtime_dependencies(program) -> tuple[str, ...]:
     return ("trigger.condition.fixed_public_state", "trigger.event.normalized_zone_change")
 
 
+OLDER_SOURCE_END_STEP_RETURN_CAPABILITY = "trigger.condition.older_source_controller_end_step_return"
+ORIGINAL_SOURCE_ENTRY_TURN = "original_source_battlefield_entry_turn_v1"
+
+
+def older_source_end_step_return_dependencies(program):
+    from ..continuous_conditions import FixedPublicStateConditionKind
+    from ..controller_creature_keyword_absence import is_controller_end_step_schedule
+
+    leaves = tuple(_public_state_leaves(program.event_condition))
+    kind = FixedPublicStateConditionKind.SOURCE_ENTERED_BEFORE_THIS_TURN
+    older = tuple(leaf for leaf in leaves if isinstance(leaf.get("condition"), Mapping)
+                  and leaf["condition"].get("kind") == kind)
+    if not older and OLDER_SOURCE_END_STEP_RETURN_CAPABILITY not in program.capability_dependencies:
+        return ()
+    chain = program.event_condition.get("all", ()) if isinstance(program.event_condition, Mapping) else ()
+    if (len(older) != 1 or len(leaves) != 1 or len(chain) != 2 or chain[1] != older[0]
+            or not is_controller_end_step_schedule(chain[0])
+            or program.event != "step.begin" or program.active_zone != "battlefield"
+            or not {"intervening_condition", FIXED_PUBLIC_STATE_INTERVENING_COVERAGE} <= set(program.coverage)
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None
+            or tuple(program.effects) != ({"op": "bounce", "card": "$source.zone_object"},)):
+        raise EventSubscriptionError("The older source return requires its closed controller end-step trigger")
+    expected = {"field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD, "op": "truthy", "value": True,
+                "condition": FixedPublicStateConditionSpec(kind).to_dict()}
+    if stable_json(older[0]) != stable_json(expected):
+        raise EventSubscriptionError("The older source return changed its exact intervening condition")
+    return ("trigger.condition.fixed_public_state", OLDER_SOURCE_END_STEP_RETURN_CAPABILITY,
+            "permanent.return.owner_hand")
+
+
 def public_state_intervening_actual(
     host,
     condition: Mapping[str, Any],
@@ -707,6 +773,15 @@ def public_state_intervening_actual(
     if isinstance(controller, str):
         public_source.controller = controller
     locked_identity = context.get("source_logical_object_id")
+    from ..continuous_conditions import FixedPublicStateConditionKind
+
+    if public_condition.kind is FixedPublicStateConditionKind.SOURCE_ENTERED_BEFORE_THIS_TURN and controller is not None:
+        entry_turn = context.get(ORIGINAL_SOURCE_ENTRY_TURN)
+        if (type(entry_turn) is not int or entry_turn < 0 or type(locked_identity) is not str or not locked_identity
+                or (public_source.logical_object_id == locked_identity
+                    and public_source.entered_battlefield_turn_sequence != entry_turn)):
+            raise GameRuleError("The intervening return lost its original source entry history")
+        public_source.entered_battlefield_turn_sequence = entry_turn
     if (
         isinstance(controller, str)
         and type(locked_identity) is str
@@ -730,6 +805,43 @@ def public_state_intervening_actual(
         public_source,
         public_condition,
     )
+
+
+def combat_draw_count_intervening_recheck(host, program, *, context, controller):
+    """Recheck a controller draw threshold independently of its source and original turn seat."""
+    if program.event != "step.begin" or FIXED_PUBLIC_STATE_INTERVENING_COVERAGE not in program.coverage:
+        return None
+    condition = program.event_condition
+    if not isinstance(condition, Mapping):
+        return None
+    atoms = condition.get("all")
+    if not isinstance(atoms, (list, tuple)) or len(atoms) != 2:
+        return None
+    occurrence, descriptor = atoms
+    if not isinstance(occurrence, Mapping) or FrozenMap(occurrence) != FrozenMap({"all": [
+        {"field": "player", "op": "eq", "value": "$source.controller"},
+        {"field": "step", "op": "eq", "value": "beginning_combat"},
+    ]}):
+        return None
+    if not isinstance(descriptor, Mapping) or descriptor.get("field") != FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD:
+        return None
+    raw = descriptor.get("condition")
+    if not isinstance(raw, Mapping) or raw.get("kind") != FixedPublicStateConditionKind.CONTROLLER_DRAW_COUNT_AT_LEAST.value:
+        return None
+    original_controller = context.get("intervening_condition_controller")
+    if (type(controller) is not str or type(original_controller) is not str
+            or controller not in host.state.players or original_controller not in host.state.players
+            or context.get("event") != "step.begin" or context.get("step") != "beginning_combat"
+            or context.get("player") != original_controller
+            or (controller != original_controller and type(context.get("copied_from_stack")) is not str)):
+        raise GameRuleError("Combat draw threshold lost its occurrence or trigger controller")
+    from ..drawing.restrictions import drawn_this_turn
+
+    try:
+        threshold = FixedPublicStateConditionSpec.from_dict(raw)
+        return drawn_this_turn(host, controller) >= threshold.amount
+    except ValueError as exc:
+        raise GameRuleError(str(exc)) from exc
 
 
 def intervening_recheck_condition(program, *, context, controller):
@@ -853,26 +965,54 @@ def _recheck_greatest_artifact_upkeep(host, program, context, controller) -> boo
     ) is True
 
 
+def _land_entry_intervening_recheck(host, program, context, controller):
+    from ..land_entry_condition_model import (
+        ENTRANT_LAND_ADVANTAGE_COVERAGE, OTHER_LAND_ARRIVAL_COVERAGE, OTHER_LAND_ARRIVAL_EVENT,
+    )
+
+    if ENTRANT_LAND_ADVANTAGE_COVERAGE in program.coverage:
+        if context.get("event") != OTHER_LAND_ARRIVAL_EVENT:
+            raise ValueError("The land advantage recheck lost its normalized event")
+        return entrant_land_advantage_holds(host, context, trigger_controller=controller)
+    if OTHER_LAND_ARRIVAL_COVERAGE in program.coverage:
+        if context.get("event") != OTHER_LAND_ARRIVAL_EVENT:
+            raise ValueError("The land entry history recheck lost its normalized event")
+        return other_land_arrival_holds(host.state, context)
+    return None
+
+
 def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
     """Recheck a condition whose source occurrence carries the relevant facts."""
+    from .unpaid_creature_entry import GRAVEYARD_COPY_CAPABILITY, graveyard_copy_members
+
+    if GRAVEYARD_COPY_CAPABILITY in program.capability_dependencies:
+        return bool(graveyard_copy_members(context, controller=controller, excluded_id=source_object_id))
     from ..other_spell_history_model import OTHER_SPELL_CAST_MECHANIC
     from .attached_greatest_power_condition import attached_greatest_power_event_condition, recheck_attached_greatest_power
     from .combat_damage_entry_history import COMBAT_DAMAGE_ENTRY_COVERAGE, recheck_combat_damage_entry
     from .entrant_name_absence import ENTRANT_NAME_ABSENCE_COVERAGE, recheck_entrant_name_absence
+    from .defended_attack_draw import DEFENDED_ATTACK_DRAW_COVERAGE, recheck_defended_attack_draw
     from .other_spell_history_shapes import recheck_other_spell_self_cast
     from .trigger_source_information import original_source_tap_expectation, recheck_original_source_tap
-    from ..land_entry_condition_model import (
-        ENTRANT_LAND_ADVANTAGE_COVERAGE, OTHER_LAND_ARRIVAL_COVERAGE, OTHER_LAND_ARRIVAL_EVENT,
-    )
 
     from .departure_counter_transfer import (
         DEPARTURE_COUNTER_TRANSFER_COVERAGE, departure_counter_condition_holds,
     )
 
     from .opponent_off_turn_draw import OFF_TURN_DRAW_CAPABILITY, off_turn_draw_holds
+    from .cast_hand_refill import CAPABILITY as CAST_HAND_REFILL, recheck_refill
+    from .death_battlefield_return import COUNTERLESS_DEATH_RETURN_CAPABILITY, counterless_death_return_holds
 
     from .opposing_end_step_advantage import COVERAGE as END_STEP_ADVANTAGE, recheck_opposing_end_step_advantage
+    from .opposing_owner_entry_life import OPPOSING_GRAVEYARD_LIFE_CAPABILITY, recheck_graveyard_quest_condition
+    from .upkeep_game_win import SOURCE_COUNTER_UPKEEP_WIN_COVERAGE, recheck_source_counter_upkeep_win
     try:
+        if SOURCE_COUNTER_UPKEEP_WIN_COVERAGE in program.coverage:
+            return recheck_source_counter_upkeep_win(host, program, context, controller, source_object_id)
+        if OPPOSING_GRAVEYARD_LIFE_CAPABILITY in program.capability_dependencies:
+            return recheck_graveyard_quest_condition(host.state, context, source_object_id=source_object_id)
+        if CAST_HAND_REFILL in program.capability_dependencies:
+            return recheck_refill(host, program, context, controller, source_object_id)
         if GREATEST_ARTIFACT_MANA_VALUE_CAPABILITY in program.capability_dependencies:
             return _recheck_greatest_artifact_upkeep(host, program, context, controller)
         if OFF_TURN_DRAW_CAPABILITY in program.capability_dependencies:
@@ -883,6 +1023,8 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
             return recheck_opposing_end_step_advantage(host, program, context, controller)
         if DEPARTURE_COUNTER_TRANSFER_COVERAGE in program.coverage:
             return departure_counter_condition_holds(context, controller)
+        if COUNTERLESS_DEATH_RETURN_CAPABILITY in program.capability_dependencies:
+            return counterless_death_return_holds(context)
         from ..extra_combat_model import MAIN_PHASE_EXTRA_COMBAT_MECHANIC, own_main_phase_for_combat
         from .effect_node_capabilities import main_phase_extra_combat_program_dependencies
 
@@ -890,14 +1032,9 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
             if context.get("event") != "land.enter" or not main_phase_extra_combat_program_dependencies(program):
                 raise ValueError("Main-phase combat recheck lost its original landfall trigger")
             return own_main_phase_for_combat(host.state, controller)
-        if ENTRANT_LAND_ADVANTAGE_COVERAGE in program.coverage:
-            if context.get("event") != OTHER_LAND_ARRIVAL_EVENT:
-                raise ValueError("The land advantage recheck lost its normalized event")
-            return entrant_land_advantage_holds(host, context, trigger_controller=controller)
-        if OTHER_LAND_ARRIVAL_COVERAGE in program.coverage:
-            if context.get("event") != OTHER_LAND_ARRIVAL_EVENT:
-                raise ValueError("The land entry history recheck lost its normalized event")
-            return other_land_arrival_holds(host.state, context)
+        land_entry = _land_entry_intervening_recheck(host, program, context, controller)
+        if land_entry is not None:
+            return land_entry
         expected_tapped = original_source_tap_expectation(host.state, program)
         if expected_tapped is not None:
             return recheck_original_source_tap(
@@ -908,6 +1045,8 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
             return recheck_combat_damage_entry(host.state, context)
         if ENTRANT_NAME_ABSENCE_COVERAGE in program.coverage:
             return recheck_entrant_name_absence(host, context, controller)
+        if DEFENDED_ATTACK_DRAW_COVERAGE in program.coverage:
+            return recheck_defended_attack_draw(host, program, context, controller)
         if OTHER_SPELL_CAST_MECHANIC in program.coverage:
             return recheck_other_spell_self_cast(
                 host.state, context, controller=controller, source_object_id=source_object_id,
@@ -919,8 +1058,12 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
     except (ValueError, TypeError) as exc:
         raise GameRuleError(str(exc)) from exc
     from .paid_noncreature_counter_transform import paid_cast_transform_runtime_dependencies, recheck_committed_payment
+    from .increment_condition import recheck_paid_cast_power
 
     try:
+        power_comparison = recheck_paid_cast_power(host, program, context, source_object_id=source_object_id)
+        if power_comparison is not None:
+            return power_comparison
         if paid_cast_transform_runtime_dependencies(program):
             return recheck_committed_payment(context)
     except (ValueError, TypeError) as exc:
@@ -934,8 +1077,15 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
 
+    return _recheck_attack_or_entry_occurrence(host, program, context=context, controller=controller, source_object_id=source_object_id)
+
+
+def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, source_object_id):
     from ..attack_batch_model import DECLARED_ATTACK_POWER_COVERAGE
-    from .attacked_player_life import ATTACKED_PLAYER_LIFE_COVERAGE, attacked_player_life_holds
+    from .attacked_player_life import (
+        ATTACKED_PLAYER_LIFE_COVERAGE, MOST_LIFE_ATTACK_COVERAGE, attacked_player_life_holds,
+        source_attacks_player_with_most_life,
+    )
 
     if DECLARED_ATTACK_POWER_COVERAGE in program.coverage:
         from .attack_batches import declared_attack_power_recheck
@@ -948,6 +1098,11 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
     if DEFENDED_ATTACK_COVERAGE in program.coverage:
         try:
             return defended_attack_recheck(context, controller)
+        except (ValueError, TypeError) as exc:
+            raise GameRuleError(str(exc)) from exc
+    if MOST_LIFE_ATTACK_COVERAGE in program.coverage:
+        try:
+            return source_attacks_player_with_most_life(host, context, source_object_id=source_object_id)
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
     if ATTACKED_PLAYER_LIFE_COVERAGE in program.coverage:
@@ -964,6 +1119,13 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
                 raise ValueError('Ravenous recheck changed its original entry identity')
             return info.amount >= 5
         except (ValueError, TypeError) as exc:
+            raise GameRuleError(str(exc)) from exc
+    from .nonhand_cast_entry_haste import COVERAGE as ENTRY_HASTE_COVERAGE, recheck_original_entry_haste
+
+    if ENTRY_HASTE_COVERAGE in program.coverage:
+        try:
+            return recheck_original_entry_haste(host, program, context)
+        except (KeyError, TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
     if "cast_from_nonhand_entry_intervening" in program.coverage:
         from .entry_cast_information import nonhand_entrant_was_cast_by

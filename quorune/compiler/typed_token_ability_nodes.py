@@ -439,6 +439,7 @@ def _token_fragments_and_children(
     copy_recipe: bool = False,
     literal_source_name: str | None = None,
     post_entry_copy_grant: bool = False,
+    allow_loyalty: bool = False,
 ) -> tuple[list[Mapping[str, Any]], list[OracleNode], list[str]] | None:
     from .attached_granted_ability_nodes import attached_granted_ability_plan
     from .granted_static_costs import bind_granted_plan_dependencies
@@ -517,6 +518,7 @@ def _token_fragments_and_children(
             keywords=token_keywords,
             node_id=child_id,
             display_text=quoted,
+            allow_loyalty=allow_loyalty,
         )
         if plan is None:
             return None
@@ -652,6 +654,51 @@ def _decorate_nested_token_death(
     return (decorated[0], descendants) if decorated is not None else None
 
 
+
+def _empower_jace_token_nodes(
+    *, record, face_id, node_id, line, material_line, span, source_name, compile_inner, trigger_node,
+    grant_effect_templates, trusted_mechanics, capability_registry, capability_profile,
+):
+    from ..rules.source_references import SourceReferenceSpec
+    from ..rules.token_creation_reflexive import (
+        EMPOWER_JACE_DEPENDENCIES, EMPOWER_JACE_MECHANIC, empower_jace_effect,
+        empower_jace_token_characteristics,
+    )
+
+    if capability_registry is None:
+        return None
+    shell = material_line.partition(" (")[0]
+    match = re.fullmatch(r"When (?P<source>.+) enters, empower Jace 2\.", shell, re.IGNORECASE)
+    if match is None or not SourceReferenceSpec(source_name).matches(match["source"]):
+        return None
+    compiled = _token_fragments_and_children(
+        quoted_abilities=("−1: Surveil 1.", "−3: Draw a card."),
+        characteristics=empower_jace_token_characteristics(),
+        oracle_id=record.oracle_id, face_id=face_id, node_id=node_id, span=span,
+        compile_inner=compile_inner, trigger_node=trigger_node, grant_effect_templates=grant_effect_templates,
+        trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+        capability_profile=capability_profile, allow_loyalty=True,
+    )
+    if compiled is None:
+        return None
+    fragments, children, _ = compiled
+    dependencies = set(EMPOWER_JACE_DEPENDENCIES)
+    dependencies.update(cap for child in children for cap in child.capability_dependencies)
+    closure = capability_registry.closure(dependencies, profile=capability_profile)
+    if not closure.trusted or closure.blockers:
+        return None
+    outer = OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span,
+        active_zone="battlefield", event="permanent.enter.self", lowerable=True, exact=True,
+        template_id="empower-jace-two-v1", effects=(empower_jace_effect(fragments),),
+        mechanics=("cr-603-handling-triggered-abilities", EMPOWER_JACE_MECHANIC),
+        runtime_coverage=("current_ability_fragment_required",),
+        capability_dependencies=tuple(sorted(dependencies)), capability_closure=closure.reachable,
+        capability_profile=closure.profile, capability_fingerprint=closure.fingerprint,
+    )
+    return (outer, *children)
+
+
 def typed_token_ability_nodes(
     *,
     record: Any,
@@ -676,6 +723,14 @@ def typed_token_ability_nodes(
 ) -> tuple[OracleNode, ...] | None:
     """Compile one closed token shell plus independently exact abilities."""
 
+    empower = _empower_jace_token_nodes(
+        record=record, face_id=face_id, node_id=node_id, line=line, material_line=material_line,
+        span=span, source_name=source_name, compile_inner=compile_inner, trigger_node=trigger_node,
+        grant_effect_templates=grant_effect_templates, trusted_mechanics=trusted_mechanics,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    if empower is not None:
+        return empower
     from .linked_death_token_copy import linked_death_token_copy_nodes
 
     linked_death = linked_death_token_copy_nodes(

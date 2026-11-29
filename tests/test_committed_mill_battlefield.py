@@ -35,9 +35,11 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
             "ability-source-counter-cards.json": {"Counterspell", "Grizzly Bears", "Sol Ring"},
             "activation-restriction-material-cards.json": {"Lightning Bolt"},
             "activation-result-views-cards.json": {"Llanowar Elves"},
+            "activation-target-view-cards.json": {"Act of Treason", "Unsummon"},
             "any-number-target-cards.json": {"Pacifism"},
             "bound-effect-program-cards.json": {"Generic Bound Commander", "Generic Bound Plains"},
             "committed-milled-creature-tokens-cards.json": {"Rest in Peace"},
+            "optional-life-cost-cards.json": {"Demon of Catastrophes"},
         }
         fixtures = [fixture_dir / "mill-committed-battlefield-cards.json"]
         for filename, names in support.items():
@@ -76,6 +78,252 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         result = game.act("pilot:A", {"action_id": offer["id"], "face": "Fetch Quest", "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+
+    def retrace_action(self, game, card, face=None):
+        record = self.db.by_oracle_id(card.oracle_id)
+        alternate = face is not None and record.faces and face != record.faces[0]["name"]
+        action_id = f"cast:{card.ref}" + (f":face:{face}" if alternate else "")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next((action for action in actions if action["id"] == action_id), None)
+
+    def retrace_command(self, game, source, card, *, face=None, order=None):
+        from quorune.rules.turn_cast_grant_model import TURN_CAST_GRANT_FIELD
+
+        offer = self.retrace_action(game, card, face)
+        self.assertIsNotNone(offer, (card.printed_name, face))
+        options = [price for price in offer["cost_options"] if price.get("permission_source") == source.ref]
+        if order is not None:
+            self.assertEqual(2, len(options))
+            options = [price for price in options if order in price["label"]]
+        option, = options
+        self.assertNotIn(TURN_CAST_GRANT_FIELD, option)
+        command = {"action_id": offer["id"], "cost_option": option["id"], "pay": "auto"}
+        if face is not None:
+            command["face"] = face
+        return command, option["choice_schema"]
+
+    def reject_retrace(self, game, command, *, seat="A"):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act(f"pilot:{seat}", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_six_retrace_uses_creature_and_land_milled_by_its_attack(self):
+        game = self.session(7028100)
+        source = self.add(game.engine, "Six")
+        source.acquired_control_turn_count = -1
+        self.add(game.engine, "Forest")
+        self.add(game.engine, "Generic Bound Plains")
+        land, milled, other = self.arrange_mill(game, ("Forest", "Grizzly Bears", "Generic Bound Plains"))
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+        pending = self.resolve(game)
+        self.assertEqual("semantic.choice", pending.kind)
+        self.assertEqual({land.ref, other.ref}, {row["id"] for row in
+            game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]})
+        game = self.replay(game, load=True)
+        selected = game.act("pilot:A", {"action_id": "choose", "cards": [land.ref]})
+        self.assertTrue(selected.ok, selected.summary)
+        self.until(game, lambda session: session.state.phase == "postcombat_main")
+        self.priority(game, "A")
+        spell = game.state.cards[milled.object_id]
+        self.assertEqual("graveyard", spell.zone)
+        command, _ = self.retrace_command(game, source, spell)
+        cast = game.act("pilot:A", {**command, "discard_cards": [land.ref]})
+        self.assertTrue(cast.ok, cast.summary)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[milled.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_six_retrace_retries_after_counter_and_keeps_discards_private(self):
+        game = self.session(7028101)
+        source = self.add(game.engine, "Six")
+        spell = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        land = self.add(game.engine, "Forest", zone="hand", ref="retrace-first-land")
+        later = self.add(game.engine, "Forest", zone="hand", ref="retrace-second-land")
+        nonland = self.add(game.engine, "Lightning Bolt", zone="hand", ref="retrace-private-not-land")
+        foe = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        game.state.players["B"].mana_pool["U"] = 2
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 2, "G": 2})
+        self.checkpoint(game)
+        first, choices = self.retrace_command(game, source, spell)
+        self.assertIn(land.ref, choices["discard_cards"]["legal_refs"])
+        self.assertNotIn(nonland.ref, choices["discard_cards"]["legal_refs"])
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(land.ref, json.dumps(game.packet(principal, full=True)))
+        for selected in ([], [nonland.ref], [land.ref, later.ref]):
+            self.reject_retrace(game, {**first, "discard_cards": selected})
+        self.reject_retrace(game, {**first, "discard_cards": [land.ref]}, seat="B")
+        cast = game.act("pilot:A", {**first, "discard_cards": [land.ref]})
+        self.assertTrue(cast.ok, cast.summary)
+        self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
+        self.assertEqual("stack", game.state.cards[spell.object_id].zone)
+        game = self.replay(game, load=True)
+        self.cast_for(game, "B", foe, [game.state.stack[-1].ref])
+        self.resolve_top(game)
+        self.priority(game, "A")
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        current = game.state.cards[spell.object_id]
+        retry, _ = self.retrace_command(game, source, current)
+        self.assertNotEqual(first["cost_option"], retry["cost_option"])
+        self.reject_retrace(game, {**retry, "cost_option": first["cost_option"], "discard_cards": [later.ref]})
+        cast = game.act("pilot:A", {**retry, "discard_cards": [later.ref]})
+        self.assertTrue(cast.ok, cast.summary)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[later.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_six_retrace_exact_cast_face_and_ordinary_additional_cost_compose(self):
+        game = self.session(7028102)
+        source = self.add(game.engine, "Six")
+        familiar = self.add(game.engine, CARD, zone="graveyard")
+        demon = self.add(game.engine, "Demon of Catastrophes", zone="graveyard")
+        body = self.add(game.engine, "Grizzly Bears")
+        land = self.add(game.engine, "Forest", zone="hand")
+        later = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="retrace-demon-land")
+        self.assert_closed(game, source)
+        self.assert_closed(game, demon)
+        self.prepare(game, mana={"C": 8, "G": 2, "B": 2})
+        self.checkpoint(game)
+        front, _ = self.retrace_command(game, source, familiar, face="Bramble Familiar")
+        back, _ = self.retrace_command(game, source, familiar, face="Fetch Quest")
+        self.assertNotEqual(front["cost_option"], back["cost_option"])
+        self.reject_retrace(game, {**back, "cost_option": front["cost_option"], "discard_cards": [land.ref]})
+        cast = game.act("pilot:A", {**front, "discard_cards": [land.ref]})
+        self.assertTrue(cast.ok, cast.summary)
+        self.resolve_top(game)
+        self.priority(game, "A")
+        command, choices = self.retrace_command(game, source, demon, order="sacrifice, then discard")
+        self.assertIn(body.ref, choices["sacrifice_cards"]["legal_refs"])
+        self.assertIn(source.ref, choices["sacrifice_cards"]["legal_refs"])
+        self.assertIn(later.ref, choices["discard_cards"]["legal_refs"])
+        other_order, _ = self.retrace_command(game, source, demon, order="discard, then sacrifice")
+        self.assertNotEqual(command["cost_option"], other_order["cost_option"])
+        self.reject_retrace(game, {**command, "sacrifice_cards": [body.ref], "discard_cards": [familiar.ref]})
+        self.reject_retrace(game, {**command, "sacrifice_cards": [later.ref], "discard_cards": [later.ref]})
+        cast = game.act("pilot:A", {**command, "sacrifice_cards": [source.ref], "discard_cards": [later.ref]})
+        self.assertTrue(cast.ok, cast.summary)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[body.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[later.object_id].zone)
+        self.assertEqual("stack", game.state.cards[demon.object_id].zone)
+        self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[demon.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_six_retrace_resumes_a_private_ordered_payment_replacement(self):
+        game = self.session(7028105)
+        source = self.add(game.engine, "Six")
+        demon = self.add(game.engine, "Demon of Catastrophes", zone="graveyard")
+        body = self.add(game.engine, "Grizzly Bears")
+        land = self.add(game.engine, "Forest", zone="hand", ref="retrace-pending-private-land")
+        self.add(game.engine, "Rest in Peace", seat="B", ref="retrace-first-rest")
+        self.add(game.engine, "Rest in Peace", seat="C", ref="retrace-second-rest")
+        self.prepare(game, mana={"C": 2, "B": 2})
+        self.checkpoint(game)
+        command, _ = self.retrace_command(game, source, demon, order="discard, then sacrifice")
+        cast = game.act("pilot:A", {**command, "sacrifice_cards": [body.ref], "discard_cards": [land.ref]})
+        self.assertTrue(cast.ok, cast.summary)
+        for _ in range(2):
+            self.assertEqual("replacement.order", game.state.pending_decision.kind)
+            self.assertEqual("graveyard", game.state.cards[demon.object_id].zone)
+            self.assertEqual("hand", game.state.cards[land.object_id].zone)
+            self.assertEqual("battlefield", game.state.cards[body.object_id].zone)
+            self.assertEqual(2, game.state.players["A"].mana_pool["B"])
+            for seat in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                self.assertNotIn(land.ref, json.dumps(game.packet(seat, full=True)))
+            game = self.replay(game, load=True)
+            option = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"][0]
+            choose = {"action_id": "choose", "replacement": option["id"]}
+            self.reject_retrace(game, choose, seat="B")
+            choice = game.act("pilot:A", choose)
+            self.assertTrue(choice.ok, choice.summary)
+        self.assertEqual("stack", game.state.cards[demon.object_id].zone)
+        self.assertEqual("exile", game.state.cards[land.object_id].zone)
+        self.assertEqual("exile", game.state.cards[body.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_six_retrace_tracks_current_control_and_withdraws_on_source_departure(self):
+        from quorune.rules.casting.turn_cast_grants import current_turn_cast_grants
+
+        game = self.session(7028103)
+        source = self.add(game.engine, "Six", seat="B")
+        spell = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="retrace-foreign")
+        instant = self.add(game.engine, "Lightning Bolt", zone="graveyard")
+        buried_land = self.add(game.engine, "Forest", zone="graveyard", ref="retrace-buried-land")
+        land = self.add(game.engine, "Forest", zone="hand")
+        theft = self.add(game.engine, "Act of Treason", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        game.state.players["B"].mana_pool["U"] = 1
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 3, "R": 1, "G": 1})
+        self.checkpoint(game)
+        self.assertIsNone(self.retrace_action(game, spell))
+        self.assertFalse(current_turn_cast_grants(game.engine, "B", foreign))
+        self.cast_for(game, "A", theft, [source.ref])
+        self.resolve_top(game)
+        self.priority(game, "A")
+        self.assertEqual("A", game.state.cards[source.object_id].controller)
+        command, _ = self.retrace_command(game, source, spell)
+        for invalid in (foreign, instant, buried_land):
+            self.assertFalse(current_turn_cast_grants(game.engine, "A", invalid))
+        self.assertFalse(current_turn_cast_grants(game.engine, "A", buried_land, for_land=True))
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.priority(game, "A")
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertIsNone(self.retrace_action(game, spell))
+        self.reject_retrace(game, {**command, "discard_cards": [land.ref]})
+        self.assertEqual("hand", game.state.cards[land.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_six_retrace_descriptor_preserves_earlier_default_and_requires_its_authority(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.turn_cast_grants import turn_cast_grant_handler
+        from quorune.rules.turn_cast_grant_model import (
+            TURN_CAST_RETRACE_CAPABILITY, TurnCastGrantSpec, permanent_type_graveyard_grant,
+        )
+
+        source = self.db.lookup("Six", fuzzy=False)
+        text = source.oracle_text.splitlines()[-1]
+        _, descriptor, _ = turn_cast_grant_handler(text)
+        grant = descriptor["grant"]
+        self.assertEqual(6, grant["schema_version"])
+        self.assertEqual(grant, TurnCastGrantSpec.from_dict(grant).to_dict())
+        self.assertIsNone(turn_cast_grant_handler(text.replace("During your turn,", "At any time,")))
+        self.assertIsNone(turn_cast_grant_handler(text.replace("nonland permanent", "nonland")))
+        with self.assertRaises(ValueError):
+            TurnCastGrantSpec.from_dict({**grant, "schema_version": 1})
+        legacy = turn_cast_grant_handler(
+            "Once during each of your turns, you may cast a creature spell from your graveyard."
+        )[1]["grant"]
+        self.assertEqual(1, legacy["schema_version"])
+        self.assertNotIn("source_scope", legacy)
+        version_five = permanent_type_graveyard_grant().to_dict()
+        self.assertEqual(5, version_five["schema_version"])
+        for original in (legacy, version_five):
+            self.assertEqual(original, TurnCastGrantSpec.from_dict(original).to_dict())
+        game = self.session(7028104)
+        card = self.add(game.engine, "Six")
+        program, = (item for item in game.engine.semantics.programs_for_oracle(card.oracle_id)
+                    if TURN_CAST_RETRACE_CAPABILITY in item.capability_dependencies)
+        deps = tuple(cap for cap in program.capability_dependencies if cap != TURN_CAST_RETRACE_CAPABILITY)
+        profile = "commander_review"
+        withdrawn = replace(program, capability_dependencies=deps,
+                            capability_closure=self.registry.closure(deps, profile=profile).to_dict())
+        blocked = bind_semantic_program_runtime(withdrawn, capability_registry=self.registry, profile=profile)
+        self.assertIn("capability:undeclared_runtime_dependency:" + TURN_CAST_RETRACE_CAPABILITY, blocked["blockers"])
+        with patch("quorune.compiler.turn_cast_grants._GRANTED_RETRACE") as removed:
+            removed.fullmatch.return_value = None
+            residual = compile_oracle_card(source, capability_registry=self.registry, capability_profile=profile)
+        self.assertTrue(any("have retrace" in item.text for item in residual.material_residuals))
 
     def test_compiler_shape_and_dependency_fail_closed(self):
         card = self.db.lookup(CARD)
@@ -133,6 +381,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[source.object_id].zone)
         self.replay(game, load=True)
+
 
     def test_original_selects_one_public_card_then_aura_attachment_and_replays(self):
         game = self.session(7011301)
@@ -379,3 +628,118 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         self.assertLess(to_hand, elimination)
         self.assertEqual("outside", game.state.cards[card.object_id].zone)
         self.replay(game, load=True)
+
+class CommittedAttackLandTests(InheritedNativeFixture, unittest.TestCase):
+    """Exercise the attack instruction independently of other printed abilities."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        source = folder / "attack-land-to-hand.json"
+        source.write_text(json.dumps({"schema_version": 1, "cards": [{
+            "oracle_id": "00000000-0000-4891-8060-000000001717",
+            "name": "Committed Mill Attacker", "layout": "normal", "type_line": "Creature — Treefolk",
+            "oracle_text": "Whenever this creature attacks, mill three cards. You may put a land card from among them into your hand.",
+            "mana_cost": "{2}{G}", "cmc": 3, "power": "2", "toughness": "4", "colors": ["G"],
+            "color_identity": ["G"], "keywords": ["Mill"], "legalities": {"commander": "legal"},
+        }], "rulings": []}), encoding="utf-8")
+        support = ("bound-effect-program-cards", "combat-removal-cards", "committed-milled-creature-tokens-cards")
+        database = folder / "committed-attack-land.sqlite3"
+        build_fixture_database([source, *(ROOT / f"tests/fixtures/{name}.json" for name in support)], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Committed attack land witness", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def attack_group(self, seed, *, exile=False):
+        game = self.session(seed)
+        attacker = self.add(game.engine, "Committed Mill Attacker")
+        attacker.acquired_control_turn_count = -1
+        earlier = self.add(game.engine, "Generic Bound Plains", zone="graveyard", ref="earlier-milled-land")
+        names = ("Generic Bound Plains", "Grizzly Bears", "Generic Bound Plains")
+        cards = [self.add(game.engine, name, zone="library", ref=f"attack-actual-mill-{i}") for i, name in enumerate(names)]
+        top = game.state.players["A"].zones["library"]
+        for card in cards:
+            top.remove(card.object_id)
+        top.extend(card.object_id for card in reversed(cards))
+        if exile:
+            self.assert_closed(game, self.add(game.engine, "Rest in Peace", seat="C"))
+        self.assert_closed(game, attacker)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(attacker, "B")])
+        self.assertEqual(1, self.trigger_count(game, attacker))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        return game, earlier, cards
+
+    def test_attack_mill_offers_only_committed_lands_and_replays_a_single_choice(self):
+        game, earlier, (first, creature, last) = self.attack_group(7011701)
+        offered = game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
+        self.assertEqual({first.ref, last.ref}, {row["id"] for row in offered})
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertIsNone(game.packet(principal, full=True)["decision"])
+        for principal, names in (("pilot:B", [first.ref]), ("pilot:A", [earlier.ref]),
+                                 ("pilot:A", [creature.ref]), ("pilot:A", [first.ref, last.ref])):
+            old = authoritative_state_hash(game.state)
+            self.assertFalse(game.act(principal, {"action_id": "choose", "cards": names}).ok)
+            self.assertEqual(old, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        chosen = game.act("pilot:A", {"action_id": "choose", "cards": [last.ref]})
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.assertEqual("hand", game.state.cards[last.object_id].zone)
+        for card in (first, creature, earlier):
+            self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        mill, = (event for event in game.state.events if event.code == "card.mill")
+        self.assertEqual(3, mill.details["count"])
+        self.replay(game, load=True)
+
+    def test_attack_mill_follows_public_exile_incarnations_and_allows_decline(self):
+        game, earlier, (first, creature, last) = self.attack_group(7011702, exile=True)
+        self.assertEqual("graveyard", game.state.cards[earlier.object_id].zone)
+        for card in (first, creature, last):
+            self.assertEqual("exile", game.state.cards[card.object_id].zone)
+            self.assertFalse(game.state.cards[card.object_id].face_down)
+        view = game.packet("pilot:A", full=True)["decision"]["ctx"]["objects"]
+        self.assertEqual({first.ref, last.ref}, {row["id"] for row in view})
+        for selected in ([], [first.ref]):
+            with self.subTest(has_selection=bool(selected)):
+                branch = self.replay(game, load=True)
+                choice = branch.act("pilot:A", {"action_id": "choose", "cards": selected})
+                self.assertTrue(choice.ok, choice.summary)
+                self.assertEqual("hand" if selected else "exile", branch.state.cards[first.object_id].zone)
+                self.assertEqual("exile", branch.state.cards[last.object_id].zone)
+                self.replay(branch, load=True)
+
+    def test_attack_mill_requires_the_complete_original_result_and_runtime_dependency(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.milled_creature_land_to_hand import (
+            MILL_ATTACK_LAND_CAPABILITY, MillAttackLandToHand, MillCreatureLandToHand,
+            mill_hand_node_capabilities,
+        )
+
+        session = self.session(7011703)
+        source = self.add(session.engine, "Committed Mill Attacker")
+        card = self.db.lookup(source.printed_name, fuzzy=False)
+        profile = "commander_review"
+        result = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        with patch("quorune.compiler.mill_templates.committed_mill_card_template", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(
+                card, capability_registry=self.registry, capability_profile=profile).status)
+        effect = MillAttackLandToHand().effect()
+        self.assertEqual({"schema_version": 1, "kind": "choose_up_to_two_creature_or_land_to_hand"},
+                         MillCreatureLandToHand().to_dict())
+        self.assertFalse(mill_hand_node_capabilities(({**effect, "count": 4},), None))
+        self.assertFalse(mill_hand_node_capabilities(({**effect, "followup": {
+            "schema_version": 1, "kind": effect["followup"]["kind"],
+        }},), None))
+        program, = session.engine.semantics.programs_for_oracle(source.oracle_id)
+        deps = tuple(cap for cap in program.capability_dependencies if cap != MILL_ATTACK_LAND_CAPABILITY)
+        withdrawn = replace(program, capability_dependencies=deps,
+                            capability_closure=self.registry.closure(deps, profile=profile).to_dict())
+        self.assertIn("capability:undeclared_runtime_dependency:" + MILL_ATTACK_LAND_CAPABILITY,
+                      bind_semantic_program_runtime(withdrawn, capability_registry=self.registry, profile=profile)["blockers"])

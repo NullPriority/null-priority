@@ -84,6 +84,7 @@ class FixedPublicStateConditionKind(StrEnum):
     CONTROLLER_HAS_CITYS_BLESSING = 'controller_has_citys_blessing'
     CONTROLLER_MAX_SPEED = "controller_max_speed"
     SOURCE_ENTERED_THIS_TURN = "source_entered_this_turn"
+    SOURCE_ENTERED_BEFORE_THIS_TURN = "source_entered_before_this_turn"
     SOURCE_COUNTER_AT_LEAST = "source_counter_at_least"
     SOURCE_MATCHES_QUERY = "source_matches_query"
     ATTACHED_MATCHES_QUERY = "attached_matches_query"
@@ -113,6 +114,7 @@ class FixedPublicStateFact(StrEnum):
     CONTROLLER_LANDS_ENTERED_THIS_TURN='controller_lands_entered_this_turn'
     OPPONENT_HAND_EMPTY = 'opponent_hand_empty'
     OPPONENT_OWNS_EXILED_CARD = 'opponent_owns_exiled_card'
+    CONTROLLER_LIBRARY_EMPTY = "controller_library_empty"
     ANY_LIBRARY_COUNT_AT_MOST = 'any_library_count_at_most'
     ANY_GRAVEYARD_COUNT_AT_LEAST = "any_graveyard_count_at_least"
     CONTROLLER_CONTROLS_OWN_COMMANDER = 'controller_controls_own_commander'
@@ -809,6 +811,7 @@ class FixedPublicStateConditionSpec:
             )
         assert self.amount is not None or self.kind in {
             FixedPublicStateConditionKind.SOURCE_ENTERED_THIS_TURN,
+            FixedPublicStateConditionKind.SOURCE_ENTERED_BEFORE_THIS_TURN,
             FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY,
             FixedPublicStateConditionKind.ATTACHED_MATCHES_QUERY,
             FixedPublicStateConditionKind.CONTROLLER_IS_MONARCH,
@@ -882,6 +885,8 @@ class FixedPublicStateConditionSpec:
                 and snapshot.source_entered_battlefield_turn_sequence
                 == snapshot.turn_sequence
             )
+        if self.kind is FixedPublicStateConditionKind.SOURCE_ENTERED_BEFORE_THIS_TURN:
+            return 0 <= snapshot.source_entered_battlefield_turn_sequence < snapshot.turn_sequence
         if self.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST:
             counters = dict(snapshot.source_counters)
             return counters.get(str(self.counter_name), 0) >= int(self.amount)

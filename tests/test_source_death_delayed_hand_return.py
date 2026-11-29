@@ -21,6 +21,27 @@ from scripts.build_test_database import build_fixture_database
 CARD = "The Scorpion God"
 
 
+def _build_delayed_death_fixture(cls, folder, support, deck_name):
+    fixtures = []
+    for filename, names in support.items():
+        document = json.loads((ROOT / "tests/fixtures" / filename).read_bytes())
+        cards = [row for row in document["cards"] if row["name"] in names]
+        assert {row["name"] for row in cards} == names, filename
+        identities = {row["oracle_id"] for row in cards}
+        document["cards"] = cards
+        document["rulings"] = [row for row in document.get("rulings", ()) if row["oracle_id"] in identities]
+        selected = folder / filename
+        selected.write_text(json.dumps(document), encoding="utf-8", newline="\n")
+        fixtures.append(selected)
+    database = folder / "source-death-delayed-hand-return.sqlite3"
+    build_fixture_database(fixtures, database)
+    cls.db = CardDatabase(database)
+    cls.registry = load_default_capability_registry()
+    cls.deck = DeckDefinition(deck_name, [
+        DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+    ], ["Generic Bound Commander"])
+
+
 class SourceDeathDelayedHandReturnTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -34,24 +55,7 @@ class SourceDeathDelayedHandReturnTests(InheritedNativeFixture, unittest.TestCas
             "counter-qualified-zone-cards.json": {CARD},
             "fixed-public-zone-move-cards.json": {"Tormod's Crypt"},
         }
-        fixtures = []
-        for filename, names in support.items():
-            document = json.loads((ROOT / "tests/fixtures" / filename).read_bytes())
-            cards = [row for row in document["cards"] if row["name"] in names]
-            assert {row["name"] for row in cards} == names, filename
-            identities = {row["oracle_id"] for row in cards}
-            document["cards"] = cards
-            document["rulings"] = [row for row in document.get("rulings", ()) if row["oracle_id"] in identities]
-            selected = folder / filename
-            selected.write_text(json.dumps(document), encoding="utf-8", newline="\n")
-            fixtures.append(selected)
-        database = folder / "source-death-delayed-hand-return.sqlite3"
-        build_fixture_database(fixtures, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Source death delayed hand return", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        _build_delayed_death_fixture(cls, folder, support, "Source death delayed hand return")
 
     def _advance(self, game, condition):
         for _ in range(150):
@@ -166,3 +170,143 @@ class SourceDeathDelayedHandReturnTests(InheritedNativeFixture, unittest.TestCas
                 self.assertTrue(settled.once)
                 self.assertFalse(settled.active)
                 self.replay(game, load=True)
+
+
+class ControlledDeathDelayedReturnTests(InheritedNativeFixture, unittest.TestCase):
+    original = "Avacyn, Angel of Horror"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        support = {
+            "counter-qualified-zone-cards.json": {cls.original, "Day of Judgment"},
+            "bound-effect-program-cards.json": {"Generic Bound Commander", "Generic Bound Plains", "Generic Bound Body"},
+            "additional-token-definition-cards.json": {"Raise the Alarm"},
+            "discarded-card-play-cards.json": {"Cremate"},
+            "conditional-exile-cards.json": {"Pull from Eternity"},
+        }
+        _build_delayed_death_fixture(cls, folder, support, "Controlled death delayed return")
+
+    def order_deaths(self, game, source, expected):
+        decision = game.state.pending_decision
+        self.assertEqual("trigger.order", decision.kind)
+        self.assertEqual(["B"], decision.actors)
+        group, = [g for batch in game.state.pending_trigger_batches for g in batch.groups if g.controller == "B"]
+        items = tuple(group.items)
+        self.assertEqual(expected, len(items))
+        self.assertTrue(all(item.source_object_id == source.object_id for item in items))
+        result = game.act("pilot:B", {"action_id": "order", "triggers": [item.ref for item in items]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(expected, len(game.state.stack))
+        self.assertTrue(all(not item.targets for item in game.state.stack))
+        return tuple(game.state.stack)
+
+    def test_exact_source_or_controlled_death_grammar_and_missing_owner(self):
+        from dataclasses import replace
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
+        from quorune.delayed_object_model import (
+            CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY, controlled_death_delayed_return_effect,
+        )
+        from quorune.semantics import SemanticRegistry
+        from test_qualified_zone_event_queries import query_record
+
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        record = self.db.lookup(self.original)
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = [row for row in ir.faces[0].nodes if row.event == "permanent.graveyard"]
+        self.assertEqual((controlled_death_delayed_return_effect(),), node.effects)
+        self.assertIsNone(node.target_schema)
+        card = compile_best_available_card_program(self.db, record, semantic_registry=SemanticRegistry(), **options)
+        bound = bind_card_program_runtime(card, capability_registry=self.registry, profile="commander_review")
+        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+        program, = [ability for ability in card.abilities if ability.event == "permanent.graveyard"]
+        deps = tuple(cap for cap in program.capability_dependencies if cap != CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY)
+        closure = self.registry.closure(deps, profile="commander_review").to_dict()
+        unbound = replace(program, capability_dependencies=deps, capability_closure=closure)
+        denied = bind_semantic_program_runtime(unbound, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(denied["strict"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY, denied["blockers"])
+
+        template = ("Whenever this creature or another nontoken creature you control dies, "
+                    "return that card to the battlefield under your control at the beginning of the next end step.")
+        neutral = query_record(template)
+        self.assertEqual("exact", compile_oracle_card(neutral, **options).status)
+        for old, neighbor in (
+            ("nontoken", "token"),
+            ("you control", "an opponent controls"),
+            ("that card", "target creature card"),
+            ("under your control", "under its owner’s control"),
+            ("the next end step", "your next upkeep"),
+        ):
+            with self.subTest(neighbor=neighbor):
+                mutated = replace(neutral, oracle_text=template.replace(old, neighbor))
+                self.assertNotEqual("exact", compile_oracle_card(mutated, **options).status)
+        with patch("quorune.compiler.delayed_object_templates.controlled_death_delayed_return_node", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+
+    def test_actual_avacyn_simultaneous_deaths_preserve_observer_and_graveyard_incarnations(self):
+        from quorune.rules.source_death_delayed_hand_return import CONTROLLED_DEATH_OBSERVER
+
+        game = self.session(603070801)
+        game.state.config.semantic_policy = "trusted_only"
+        host = game.engine
+        source = self.add(host, self.original)
+        borrowed = self.add(host, "Generic Bound Body", ref="death-borrowed")
+        stale = self.add(host, "Generic Bound Body", seat="B", ref="death-stale")
+        opposing = self.add(host, "Generic Bound Body", seat="C", ref="death-opponent")
+        unrelated = self.add(host, "Generic Bound Body", seat="B", zone="graveyard", ref="death-unrelated")
+        host.change_control(source.object_id, "B", reason="fixture")
+        host.change_control(borrowed.object_id, "B", reason="fixture")
+        wipe = self.add(host, "Day of Judgment", zone="hand")
+        tokens_spell = self.add(host, "Raise the Alarm", seat="B", zone="hand")
+        exile = self.add(host, "Cremate", zone="hand")
+        restore_grave = self.add(host, "Pull from Eternity", zone="hand")
+        for card in (source, wipe, tokens_spell, exile, restore_grave):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 2, "W": 3, "B": 1})
+        game.state.players["B"].mana_pool.update({"C": 1, "W": 1})
+        self.checkpoint(game)
+
+        self.cast_for(game, "B", tokens_spell)
+        self.resolve_top(game)
+        tokens = {card.object_id for card in game.state.cards.values()
+                  if card.is_token and card.zone == "battlefield" and card.controller == "B"}
+        self.assertEqual(2, len(tokens))
+        self.cast_for(game, "A", wipe, reserve={"B": 1, "W": 1})
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[opposing.object_id].zone)
+        self.assertFalse(any(game.state.cards[obj].zone == "battlefield" for obj in tokens if obj in game.state.cards))
+        stale_incarnation = game.state.cards[stale.object_id].logical_object_id
+
+        game = self.replay(game, load=True)
+        deaths = self.order_deaths(game, source, 3)
+        self.assertEqual({source.ref, borrowed.ref, stale.ref}, {item.context["card"] for item in deaths})
+        self.assertTrue(all(item.context[CONTROLLED_DEATH_OBSERVER] == "B" for item in deaths))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(3, len(game.state.delayed_triggers))
+        self.assertTrue(all(row.controller == "B" and row.once and row.active for row in game.state.delayed_triggers))
+        self.assertEqual({source.object_id, borrowed.object_id, stale.object_id},
+                         {row.referred_object_ids[0] for row in game.state.delayed_triggers})
+        self.cast_for(game, "A", exile, [stale.ref], reserve={"W": 1})
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[stale.object_id].zone)
+        self.cast_for(game, "A", restore_grave, [stale.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[stale.object_id].zone)
+        self.assertNotEqual(stale_incarnation, game.state.cards[stale.object_id].logical_object_id)
+
+        game = self.replay(game, load=True)
+        self.until(game, lambda current: current.state.phase == "ending" and current.state.step == "end_step")
+        self.order_deaths(game, source, 3)
+        self.assertIsNone(self.resolve(game))
+        for returned in (source, borrowed):
+            live = game.state.cards[returned.object_id]
+            self.assertEqual(("battlefield", "A", "B"), (live.zone, live.owner, live.controller))
+        for missed in (stale, opposing, unrelated):
+            self.assertEqual("graveyard", game.state.cards[missed.object_id].zone)
+        self.assertTrue(all(not row.active for row in game.state.delayed_triggers))
+        self.replay(game, load=True)

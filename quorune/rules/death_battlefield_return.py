@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from ..characteristic_evaluation import type_parts
 from ..continuous_effect_state import ResolutionEffectSource
+from ..counter_snapshot import permanent_counter_snapshot
 from ..delayed_object_model import DEATH_BATTLEFIELD_ARRIVALS, SOURCE_DEATH_HAND_CAPABILITY, SOURCE_DEATH_HAND_EVENT
 from ..entry_counter_model import EffectEntryCounter
 from ..errors import GameRuleError
@@ -17,6 +18,16 @@ from ..replacement.immutable import FrozenMap
 FLYING_EVENT_BATTLEFIELD_RETURN_VERSION = 9
 DEATH_BATTLEFIELD_RETURN_CAPABILITY = "zone.return.fixed_controlled_death_battlefield"
 DEATH_BATTLEFIELD_RETURN_MECHANIC = "fixed-controlled-death-battlefield-return"
+COUNTERLESS_DEATH_RETURN_CAPABILITY = "zone.return.counterless_self_death_stun"
+COUNTERLESS_DEATH_RETURN_MECHANIC = "counterless-death-tapped-stun-return"
+COUNTERLESS_DEATH_RETURN_VARIANT = "source_counterless_death_stun_return"
+COUNTERLESS_DEATH_RETURN_VERSION = "counterless_death_stun_return_version"
+COUNTERLESS_DEATH_COUNTERS = "counterless_death_departure_counters"
+COUNTERLESS_DEATH_RETURN_DEPENDENCIES = (
+    COUNTERLESS_DEATH_RETURN_CAPABILITY, "trigger.event.normalized_zone_change",
+    "trigger.effect.fixed_event", "trigger.placement.apnap", "zone.composition.destination_result",
+    "zone.change.destination_replacement", "counter.producer.effect_entry", "counter.placement.quantity_replacement",
+)
 DEATH_EQUIPMENT_ARRIVALS = "death_equipment_arrivals"
 DEATH_EQUIPMENT_RETURN_VERSION = "death_equipment_return_version"
 DEATH_EQUIPMENT_RETURN_CAPABILITY = "zone.return.fixed_paid_death_equipment"
@@ -102,7 +113,29 @@ def death_battlefield_return_effect() -> dict:
     }
 
 
+def counterless_death_return_condition():
+    return {"field": COUNTERLESS_DEATH_COUNTERS, "op": "eq", "value": {}}
+
+
+def counterless_death_return_effect():
+    return {
+        "op": "reanimate", COUNTERLESS_DEATH_RETURN_VERSION: 1,
+        DEATH_BATTLEFIELD_ARRIVALS: "$context." + DEATH_BATTLEFIELD_ARRIVALS, "source": "$stack",
+    }
+
+
+def counterless_death_return_holds(context):
+    if context.get("event") != "creature.dies":
+        raise ValueError("Counterless return requires its original death occurrence")
+    return not permanent_counter_snapshot(context.get(COUNTERLESS_DEATH_COUNTERS))
+
+
 def death_battlefield_return_node_capabilities(effects, target_schema, mechanics) -> tuple[str, ...] | None:
+    if COUNTERLESS_DEATH_RETURN_MECHANIC in mechanics:
+        if (len(effects) != 1 or type(effects[0].get(COUNTERLESS_DEATH_RETURN_VERSION)) is not int
+                or target_schema is not None or tuple(effects) != (counterless_death_return_effect(),)):
+            return ()
+        return COUNTERLESS_DEATH_RETURN_DEPENDENCIES
     if DEATH_EQUIPMENT_RETURN_MECHANIC in mechanics:
         expected, dependencies = death_equipment_return_effect(), DEATH_EQUIPMENT_RETURN_DEPENDENCIES
     elif DEATH_BATTLEFIELD_RETURN_MECHANIC in mechanics:
@@ -117,12 +150,14 @@ def is_death_battlefield_return(effect) -> bool:
         effect.get("schema_version") == FLYING_EVENT_BATTLEFIELD_RETURN_VERSION
         or DEATH_BATTLEFIELD_ARRIVALS in effect and "phase" not in effect
         or DEATH_EQUIPMENT_RETURN_VERSION in effect or DEATH_EQUIPMENT_ARRIVALS in effect
+        or COUNTERLESS_DEATH_RETURN_VERSION in effect
     )
 
 
 def death_battlefield_return_context(host, context, occurrence, parts, *, permanent_graveyard=False):
     """Keep the public arrivals before any trigger is offered or token removed."""
     from .event_subscriptions import event_has_capability_subscriber
+    from ..delayed_object_model import CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY, CONTROLLED_DEATH_DELAYED_RETURN_EVENT
     from .linked_death_upkeep import CAPABILITY as LINKED_DEATH_UPKEEP_CAPABILITY
     from .opposing_death_delayed_return import OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY
     from .granted_death_role_return import GRANTED_DEATH_ROLE_RETURN_CAPABILITY, has_granted_self_death_return
@@ -134,6 +169,7 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
     if permanent_graveyard and not (
         has_granted_self_death_return(host, occurrence.previous_characteristics)
         or event_has_capability_subscriber(host, SOURCE_DEATH_HAND_EVENT, SOURCE_DEATH_HAND_CAPABILITY)
+        or event_has_capability_subscriber(host, CONTROLLED_DEATH_DELAYED_RETURN_EVENT, CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY)
     ):
         return context
     from .linked_death_token_copy import CAPABILITY as LINKED_DEATH_TOKEN_COPY_CAPABILITY
@@ -145,11 +181,16 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
         ("creature.dies", LINKED_DEATH_UPKEEP_CAPABILITY),
         ("creature.dies.self", GRANTED_DEATH_ROLE_RETURN_CAPABILITY),
     )
+    counterless = not permanent_graveyard and event_has_capability_subscriber(
+        host, "creature.dies.self", COUNTERLESS_DEATH_RETURN_CAPABILITY,
+    )
     fields = []
-    if permanent_graveyard or revival or any(
+    if permanent_graveyard or revival or counterless or any(
         event_has_capability_subscriber(host, event, capability) for event, capability in watched
     ):
         fields.append(DEATH_BATTLEFIELD_ARRIVALS)
+    if counterless and occurrence.previous_counters is not None:
+        context = {**context, COUNTERLESS_DEATH_COUNTERS: dict(permanent_counter_snapshot(occurrence.previous_counters))}
     if not permanent_graveyard and not occurrence.token and event_has_capability_subscriber(
         host, "creature.dies", DEATH_EQUIPMENT_RETURN_CAPABILITY,
     ):
@@ -191,8 +232,12 @@ def decode_death_battlefield_arrivals(value: object) -> tuple[DeathBattlefieldAr
 
 def validate_death_battlefield_return(effect) -> tuple[DeathBattlefieldArrival, ...]:
     equipment_return = DEATH_EQUIPMENT_RETURN_VERSION in effect
-    expected = death_equipment_return_effect() if equipment_return else death_battlefield_return_effect()
-    version = DEATH_EQUIPMENT_RETURN_VERSION if equipment_return else "schema_version"
+    if COUNTERLESS_DEATH_RETURN_VERSION in effect:
+        expected, version = counterless_death_return_effect(), COUNTERLESS_DEATH_RETURN_VERSION
+    elif equipment_return:
+        expected, version = death_equipment_return_effect(), DEATH_EQUIPMENT_RETURN_VERSION
+    else:
+        expected, version = death_battlefield_return_effect(), "schema_version"
     required = set(expected)
     allowed = required | {"_replacement_selections", "_runtime_source", "_aura_target_refs"}
     if (not required <= set(effect) <= allowed or not is_death_battlefield_return(effect)
@@ -230,6 +275,30 @@ def _equipment_death_return_dependencies(program) -> tuple[str, ...]:
     return DEATH_EQUIPMENT_RETURN_DEPENDENCIES
 
 
+def counterless_death_return_program_dependencies(program):
+    from .effect_shape_walkers import nested_effects
+
+    if (COUNTERLESS_DEATH_RETURN_CAPABILITY not in program.capability_dependencies
+            and not any(COUNTERLESS_DEATH_RETURN_VERSION in effect for effect in
+                        nested_effects((program.effects, program.handlers)))):
+        return ()
+    required = death_battlefield_return_node_capabilities(program.effects, program.target_schema, program.coverage)
+    if (not required or (program.event, program.active_zone) != ("creature.dies.self", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(counterless_death_return_condition())
+            or "intervening_condition" not in program.coverage or program.handlers
+            or program.cost_schema is not None or program.trigger_limit is not None):
+        raise ValueError("Counterless death return requires its original intervening self-death trigger")
+    return required
+
+
+def is_closed_counterless_death_return_program(program):
+    try:
+        required = counterless_death_return_program_dependencies(program)
+    except (KeyError, TypeError, ValueError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
 def death_battlefield_return_runtime_dependencies(program) -> tuple[str, ...]:
     from .effect_shape_walkers import nested_effects
     from .opposing_death_delayed_return import (
@@ -239,6 +308,8 @@ def death_battlefield_return_runtime_dependencies(program) -> tuple[str, ...]:
 
     from .granted_death_role_return import granted_death_role_return_dependencies
 
+    if counterless := counterless_death_return_program_dependencies(program):
+        return counterless
     from .revival_return import revival_return_runtime_dependencies
 
     if revival := revival_return_runtime_dependencies(program):
@@ -300,6 +371,7 @@ def apply_death_battlefield_return(host, effect, *, actor, reason):
     from ..zone_transitions import ZoneTransitionOwner
 
     equipment_return = DEATH_EQUIPMENT_RETURN_VERSION in effect
+    counterless = COUNTERLESS_DEATH_RETURN_VERSION in effect
     arrivals_field = DEATH_EQUIPMENT_ARRIVALS if equipment_return else DEATH_BATTLEFIELD_ARRIVALS
     try:
         arrivals = validate_death_battlefield_return(effect)
@@ -312,7 +384,9 @@ def apply_death_battlefield_return(host, effect, *, actor, reason):
         if equipment_return and (item.context.get("token") is not False or item.context.get("owner") != actor
                                  or any(arrival.owner != actor for arrival in arrivals)):
             raise ValueError("Equipment return lost its original graveyard owner or nontoken occurrence")
-    except (TypeError, ValueError) as exc:
+        if counterless and not counterless_death_return_holds(item.context):
+            return ()
+    except (KeyError, TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
     cards = tuple(
         card for row in arrivals
@@ -321,11 +395,13 @@ def apply_death_battlefield_return(host, effect, *, actor, reason):
     )
     if not cards:
         return ()
+    counter_name, amount = ("stun", 2) if counterless else ("flying", 1)
     counters = {} if equipment_return else {
-        card.object_id: (EffectEntryCounter("flying", 1, card.owner, item.ref, "122.6a"),) for card in cards
+        card.object_id: (EffectEntryCounter(counter_name, amount, card.owner, item.ref, "122.6a"),)
+        for card in cards
     }
     moved = ZoneTransitionOwner(host).move_cards_simultaneously(
-        tuple((card.object_id, "battlefield") for card in cards), reason=reason, tapped=False,
+        tuple((card.object_id, "battlefield") for card in cards), reason=reason, tapped=counterless,
         destination_controllers={card.object_id: card.owner for card in cards},
         putting_players={card.object_id: actor for card in cards},
         effect_entry_counters=counters,

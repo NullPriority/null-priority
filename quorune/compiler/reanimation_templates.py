@@ -14,6 +14,7 @@ from ..targets import TargetGroup
 
 
 FIXED_TARGET_REANIMATION_CAPABILITY = "zone.reanimate.fixed_target"
+FIXED_NON_DRAGON_REANIMATION_CAPABILITY = "zone.reanimate.fixed_non_dragon_target"
 FIXED_TARGET_REANIMATION_MECHANIC = "fixed-target-reanimation"
 RELATIVE_TARGET_REANIMATION_MECHANIC = "source-power-target-reanimation"
 FIXED_TARGET_REANIMATION_SET_CAPABILITY = "zone.reanimate.fixed_target_set"
@@ -44,6 +45,7 @@ def _quality_fields(value: str) -> dict[str, Any] | None:
     text = " ".join(value.casefold().split())
     fields = {
         "creature": {"types_any": ["creature"]},
+        "non-dragon creature": {"types_any": ["creature"], "subtypes_none": ["dragon"]},
         "artifact": {"types_any": ["artifact"]},
         "equipment": {"types_any": ["artifact"], "subtypes_any": ["equipment"]},
         "artifact creature": {
@@ -224,13 +226,39 @@ def fixed_target_reanimation_mana_value_loss_template(text: str) -> FixedTargetR
     match = re.fullmatch(
         r"(?P<move>(?:(?:Put|Return) target creature card from (?:a|any) graveyard (?:onto|to) "
         r"the battlefield under your control|Return target creature card from your graveyard to the battlefield)\.) "
-        r"You lose life equal to that card['’]s mana value\.",
+        r"You lose life equal to (?:that card['’]s|its) mana value\.",
         " ".join(text.split()), re.I,
     )
     if match is None:
         return None
     movement = fixed_target_reanimation_effect_template(match["move"])
     return FixedTargetReanimationManaValueLossTemplate(movement) if movement is not None else None
+
+
+def class_level_reanimation_toughness_template(binding, body):
+    from ..rules.reanimation_toughness_life import (
+        CLASS_LEVEL_EVENT, LEVEL_THREE_CONDITION, RETURNED_TOUGHNESS_LIFE_MECHANIC,
+        TARGET_SCHEMA, returned_toughness_life_effect,
+    )
+
+    if ((binding.event.value, binding.active_zone, binding.variant) !=
+            (CLASS_LEVEL_EVENT + ".self", "battlefield", "class_level_changed")
+            or binding.event_condition != LEVEL_THREE_CONDITION or body != binding.body):
+        return None
+    match = re.fullmatch(
+        r"(?P<move>return target creature card from your graveyard to the battlefield[.]) "
+        r"you gain life equal to that creature['’]s toughness[.]", " ".join(body.split()), re.I,
+    )
+    if match is None:
+        return None
+    movement = fixed_target_reanimation_effect_template(match["move"])
+    if movement is None:
+        return None
+    _, _effects, schema, mechanics = movement.compiled()
+    if schema != TARGET_SCHEMA:
+        return None
+    return ("class-level-reanimation-returned-toughness-life-v1", (returned_toughness_life_effect(),), schema,
+            (*mechanics, RETURNED_TOUGHNESS_LIFE_MECHANIC))
 
 
 def fixed_target_reanimation_effect_template(

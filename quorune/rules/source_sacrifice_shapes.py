@@ -3,6 +3,7 @@ from collections.abc import Mapping
 
 from ..source_sacrifice_model import (
     CAST_PARTICIPANT_SACRIFICE_DRAW_VERSION, FORMER_ATTACHMENT_SACRIFICE_VERSION,
+    ESCAPE_ENTRY_SACRIFICE_VERSION, sacrifice_unless_escaped_effect,
     REFLEXIVE_SEARCH_SACRIFICE_VERSION, SOURCE_SACRIFICE_FIELD, SOURCE_SACRIFICE_MECHANIC,
     UNATTACHMENT_EVENT, fixed_source_sacrifice_dependencies,
 )
@@ -103,6 +104,12 @@ def fixed_source_sacrifice_runtime_dependencies(program):
     visit((program.effects, program.handlers))
     if required and program.active_zone != 'battlefield':
         raise ValueError('Fixed source sacrifice requires its represented battlefield source')
+    if ESCAPE_ENTRY_SACRIFICE_VERSION in versions and (
+        program.event != "permanent.enter.self" or program.event_condition is not None
+        or program.target_schema is not None or getattr(program, "cost_schema", None) is not None
+        or program.handlers or tuple(program.effects) != (sacrifice_unless_escaped_effect(),)
+    ):
+        raise ValueError("Escape sacrifice requires the original entry and its single resolving result")
     if FORMER_ATTACHMENT_SACRIFICE_VERSION in versions and (
         program.event != UNATTACHMENT_EVENT or program.target_schema is not None
         or getattr(program, 'cost_schema', None) is not None or program.handlers or len(program.effects) != 1

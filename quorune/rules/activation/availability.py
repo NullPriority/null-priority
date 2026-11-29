@@ -113,6 +113,11 @@ def activation_availability(
         return "unpayable", "insufficient_life"
     if ability.energy_payment and player.energy < ability.energy_payment:
         return "unpayable", "insufficient_energy"
+    if ability.exile_library_top:
+        from ..controller_top_exile_activation import current_library_top_exile_cost_object
+
+        if current_library_top_exile_cost_object(host, seat) is None:
+            return "unpayable", "insufficient_library_cards_for_exile"
     if ability.mill_library_cost and len(player.zones['library']) < ability.mill_library_cost:
         return 'unpayable', 'insufficient_library_cards_for_mill'
     if ability.random_discard_payment and len(player.zones['hand'])<ability.random_discard_payment:
@@ -215,7 +220,15 @@ def _loyalty_availability(
 
         if not source_has_instant_loyalty_permission(host, seat, card):
             return "unavailable", "loyalty_timing"
-    if card.annotations.get("loyalty_activated_turn_sequence") == host.state.turn_sequence:
+    from ...loyalty_usage import committed_loyalty_uses
+    from ...semantic_runtime.action_permissions import controlled_planeswalker_loyalty_use_limit
+
+    try:
+        uses = committed_loyalty_uses(card.annotations, logical_object_id=card.logical_object_id,
+                                      turn_sequence=host.state.turn_sequence)
+    except ValueError:
+        return "unresolved", "invalid_loyalty_usage"
+    if uses and uses >= controlled_planeswalker_loyalty_use_limit(host, seat, card):
         return "unavailable", "loyalty_already_activated"
     if ability.loyalty_delta > 0:
         from ...semantic_runtime.counter_permissions import allows_counter_placement_on_card

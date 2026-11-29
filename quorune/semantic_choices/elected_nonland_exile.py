@@ -1,9 +1,9 @@
 """Public nonland exile scanning and opponent election using fixed-top choices."""
 from ..discover_model import discover_zone_counter
-from ..fixed_top_exile import FIXED_TOP_EXILE_OPERATION
+from ..fixed_top_exile import FIXED_TOP_EXILE_OFFER_OPERATION, FIXED_TOP_EXILE_OPERATION
 from ..replacement.immutable import FrozenMap
 from ..rules.elected_nonland_exile import (
-    ELECTED_NONLAND_EXILE_SCAN_VERSION, ELECTED_NONLAND_EXILE_SCOPE, SCAN_FIELD,
+    EACH_NONLAND_EXILE_CAST_SCOPE, ELECTED_NONLAND_EXILE_SCAN_VERSION, ELECTED_NONLAND_EXILE_SCOPE, SCAN_FIELD,
     nonland_election_offer, validate_elected_nonland_exile_instruction,
     validate_nonland_election_offer, validate_nonland_scan,
 )
@@ -45,12 +45,14 @@ def _committed_tops(query, pending):
 
 def prepare_nonland_exile_scan(effect, context):
     query = context.query
+    scope = effect["scope"]
     if effect["player"] != context.actor or context.actor != context.stack_controller:
         raise SemanticChoiceError("The public nonland scan belongs to the resolving controller")
     if SCAN_FIELD in effect:
         instruction, pending, captured, completed = validate_nonland_scan(effect)
         committed = tuple(_committed_tops(query, pending))
-        captured = (*captured, *((owner, identity) for owner, identity, _ in committed))
+        captured = (*captured, *((owner, identity) for owner, identity, nonland in committed
+                                  if scope == ELECTED_NONLAND_EXILE_SCOPE or nonland))
         completed = (*completed, *(owner for owner, _, nonland in committed if nonland))
     else:
         validate_elected_nonland_exile_instruction(effect, resolved=True)
@@ -69,10 +71,12 @@ def prepare_nonland_exile_scan(effect, context):
             raise SemanticChoiceError("Nonland exile requires each current library top")
         pending.append((owner, _identity(row)))
     if not pending:
-        return _continue(effect, nonland_election_offer(instruction, captured),
+        offer = (nonland_election_offer(instruction, captured) if scope == ELECTED_NONLAND_EXILE_SCOPE else
+                 {"op": FIXED_TOP_EXILE_OFFER_OPERATION, "instruction": instruction, "results": _wire_rows(captured)})
+        return _continue(effect, offer,
                          reason="The active libraries have finished exiling.")
     follow = {"op": FIXED_TOP_EXILE_OPERATION, "schema_version": ELECTED_NONLAND_EXILE_SCAN_VERSION,
-              "scope": ELECTED_NONLAND_EXILE_SCOPE, "player": context.actor, "instruction": instruction,
+              "scope": scope, "player": context.actor, "instruction": instruction,
               SCAN_FIELD: {"pending": _wire_rows(pending), "results": _wire_rows(captured),
                            "completed": list(completed)}}
     move = MoveObjectsSimultaneouslyIntent(context.actor, tuple(identity.ref for _, identity in pending),

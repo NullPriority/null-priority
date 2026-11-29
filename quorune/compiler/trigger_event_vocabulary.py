@@ -21,7 +21,7 @@ from ..opponent_library_exile_model import OPPONENT_LIBRARY_EXILE_EVENT
 from ..rules.phase_occurrence_model import PHASE_IN_EVENT
 
 
-from ..rules.creature_ability_activation import CREATURE_ABILITY_ACTIVATED
+from ..rules.creature_ability_activation import CREATURE_ABILITY_ACTIVATED, LOYALTY_ABILITY_ACTIVATED
 from ..rules.gift_occurrence import GIFT_GIVEN_EVENT
 from ..transform_timestamp_model import TRANSFORM_EVENT
 from ..recipient_counter_occurrences import RECIPIENT_COUNTER_EVENT
@@ -86,11 +86,13 @@ class FixedCounterTriggerEvent(str, Enum):
     CARD_CYCLED = "card.cycled"
     NINJUTSU_ACTIVATED = "ability.ninjutsu.activated"
     CREATURE_ACTIVATED = CREATURE_ABILITY_ACTIVATED
+    LOYALTY_ACTIVATED = LOYALTY_ABILITY_ACTIVATED
     GIFT_GIVEN = GIFT_GIVEN_EVENT
     NONMANA_ACTIVATED = ABILITY_ACTIVATION_COPY_EVENT
     SOURCE_CYCLED = "card.cycled.self"
     OWNED_ZONE_EXILE = OWNED_ZONE_EXILE_EVENT
     LIBRARY_CREATURE_ARRIVAL = "card.library_creature_graveyard_arrival.v1"
+    LIBRARY_LAND_ARRIVAL = "card.library_land_graveyard_arrival.v1"
     CARD_LEAVE_GRAVEYARD = "card.leave_graveyard"
     CARD_LEAVE_GRAVEYARD_LOOKBACK = GRAVEYARD_DEPARTURE_LOOKBACK_EVENT
     CARD_ENTER_GRAVEYARD = 'card.enter_graveyard'

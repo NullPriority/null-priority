@@ -433,7 +433,11 @@ def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate
     if protection := permanent_protection_then_life_template(text):
         return protection
     """Retain the precedence of leaves that do not inspect source context."""
+    from .event_outcome_templates import fixed_target_player_loss_template
     from .main_phase_combat_templates import main_phase_combat_template
+
+    if lost_game := fixed_target_player_loss_template(text):
+        return lost_game
 
     if extra_combat := main_phase_combat_template(text):
         return extra_combat
@@ -651,6 +655,11 @@ def _fixed_phase_out_template(text, *, card_name, source_is_permanent):
     from .direct_target import direct_permanent_target_spec
 
     normalized = " ".join(text.split())
+    if normalized.casefold().rstrip(".") == "each creature target player controls phases out":
+        from ..phasing_model import target_player_creature_phase_out_effect, target_player_creature_phase_out_schema
+
+        return ("fixed-target-player-creatures-phase-out-v1", (target_player_creature_phase_out_effect(),),
+                target_player_creature_phase_out_schema(), (PHASE_OUT_MECHANIC, "cr-115-targets"))
     if (source_is_permanent is False
             and normalized.casefold() == "put a +1/+1 counter on target creature. it phases out."):
         from ..rules.occurrence_object_results import counter_then_phase_out_effects

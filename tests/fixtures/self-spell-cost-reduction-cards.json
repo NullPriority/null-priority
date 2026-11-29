@@ -1,6 +1,25 @@
 {
   "cards": [
     {
+      "oracle_id": "9fb6bd72-031b-40a1-83c5-8a1c82f84e12",
+      "name": "Excalibur, Sword of Eden",
+      "mana_cost": "{12}",
+      "type_line": "Legendary Artifact — Equipment",
+      "oracle_text": "This spell costs {X} less to cast, where X is the total mana value of historic permanents you control. (Artifacts, legendaries, and Sagas are historic.)\nEquipped creature gets +10/+0 and has vigilance.\nEquip legendary creature {2}",
+      "colors": [],
+      "color_identity": [],
+      "produced_mana": [],
+      "keywords": [],
+      "layout": "normal",
+      "released_at": "2024-07-05",
+      "power": null,
+      "toughness": null,
+      "cmc": 12.0,
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
       "oracle_id": "00000000-0000-4000-8000-601200000100",
       "name": "Public Wizard Fixture",
       "mana_cost": "{1}{U}",

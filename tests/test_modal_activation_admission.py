@@ -7,10 +7,13 @@ import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
+from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
+from quorune.counter_state import player_counter_snapshot
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card,generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.all_kind_counter_shapes import PLAYER_ALL_KIND_COUNTER_CAPABILITY
 from quorune.rules.closed_effect_program_shapes import closed_effect_program_runtime_dependencies,CLOSED_EFFECT_PROGRAM_CAPABILITY as CLOSED
 from quorune.card_programs.modal_catalog_equivalence import shadowed_reviewed_modal_catalog_keys
 from quorune.compiler.activated_ability_catalog import with_activated_ability_catalog
@@ -22,6 +25,7 @@ from quorune.rules.evidence_storage import read_evidence_document
 
 NAMES=('Cankerbloom','Insidious Fungus')
 MODAL='choice.modal.fixed_nonrepeating'
+AMPLIFIER = "Aetheric Amplifier"
 
 
 class ModalActivationAdmissionTests(unittest.TestCase):
@@ -41,7 +45,12 @@ class ModalActivationAdmissionTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'modal-admission.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/modal-activation-admission-cards.json'],path)
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "modal-activation-admission-cards.json",
+            fixtures / "aetheric-amplifier-cards.json",
+        ], path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Complete modal activations',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
@@ -185,6 +194,97 @@ class ModalActivationAdmissionTests(unittest.TestCase):
         self.assertEqual({'destroy_artifact','destroy_enchantment','proliferate'},set(restored.target_schema['modes']))
         saved=stable_json(restored.to_dict());self.assertEqual({restored.key},shadowed_reviewed_modal_catalog_keys(record,current,(restored,)))
         self.assertEqual(saved,stable_json(restored.to_dict()))
+
+    def amplifier_action(self, game, source):
+        return next((row for row in self.actions(game) if row["id"].startswith(f"activate:{source.ref}:")
+                     and (row.get("target_schema") or {}).get("legal_modes")), None)
+
+    def test_amplifier_requires_both_exact_doubling_modes(self):
+        game = self.session(169001)
+        source = self.add(game.engine, AMPLIFIER)
+        self.assertTrue(self.binding(game, source)["strict_capability_ready"])
+        record = self.db.lookup(AMPLIFIER, fuzzy=False)
+        compiled = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        modal, = [program for program in game.engine.semantics.programs_for_oracle(record.oracle_id)
+                  if PLAYER_ALL_KIND_COUNTER_CAPABILITY in program.capability_dependencies]
+        modes = modal.target_schema["modes"]
+        ability, = [handler["ability"] for handler in modal.handlers if handler.get("handler_id") == "activation.catalog.pinned.v1"]
+        self.assertIs(ability["sorcery_speed"], True)
+        self.assertEqual({"mode_1", "mode_2"}, set(modes))
+        self.assertEqual("double_counters_on_targets", modes["mode_1"]["effects"][0]["op"])
+        self.assertEqual("double_counters_on_controller", modes["mode_2"]["effects"][0]["op"])
+        deps = tuple(capability for capability in modal.capability_dependencies
+                     if capability != PLAYER_ALL_KIND_COUNTER_CAPABILITY)
+        modified = replace(modal, capability_dependencies=deps,
+                           capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        binding = bind_semantic_program_runtime(modified, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(binding["strict"])
+
+    def test_amplifier_missing_player_amount_dispatch_is_detected(self):
+        from quorune.compiler import all_kind_counter_doubling
+
+        method = all_kind_counter_doubling.all_kind_counter_doubling_template
+        with patch.object(
+            all_kind_counter_doubling, "all_kind_counter_doubling_template",
+            side_effect=lambda text: None if "counter you have" in text else method(text),
+        ):
+            result = compile_oracle_card(
+                self.db.lookup(AMPLIFIER), capability_registry=self.registry, capability_profile="commander_review",
+            )
+        self.assertNotEqual("exact", result.status)
+
+    def test_amplifier_player_mode_doubles_each_live_kind_and_replays(self):
+        game = self.session(169010)
+        source = self.add(game.engine, AMPLIFIER)
+        other = self.add(game.engine, "Generic Bound Body", seat="B")
+        other.counters["charge"] = 2
+        private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
+        player = game.state.players["A"]
+        player.energy, player.poison = 3, 2
+        player.counters["experience"] = 1
+        game.state.players["B"].energy = 1
+        self.prepare(game, mana={"C": 4})
+        self.checkpoint(game)
+        action = self.amplifier_action(game, source)
+        self.assertIsNotNone(action)
+        cost = {"action_id": action["id"], "modes": ["mode_2"], "pay": "auto"}
+        self.reject(game, {**cost, "targets": [other.ref]})
+        self.reject(game, {**cost, "modes": ["mode_1", "mode_2"], "targets": [other.ref]})
+        self.reject(game, cost, "pilot:B")
+        result = game.act("pilot:A", cost)
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual({"energy": 3, "experience": 1, "poison": 2}, player_counter_snapshot(player))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"energy": 6, "experience": 2, "poison": 4},
+                         player_counter_snapshot(game.state.players["A"]))
+        self.assertEqual({"energy": 1}, player_counter_snapshot(game.state.players["B"]))
+        self.assertEqual({"charge": 2}, game.state.cards[other.object_id].counters)
+        self.private_replay(game, private)
+
+    def test_amplifier_permanent_mode_doubles_only_the_announced_permanent(self):
+        game = self.session(169020)
+        source = self.add(game.engine, AMPLIFIER)
+        target = self.add(game.engine, "Generic Bound Body", seat="B")
+        target.counters.update({"charge": 3, "flying": 1})
+        private = self.add(game.engine, "Generic Bound Growth", seat="C", zone="hand")
+        game.state.players["A"].energy = 2
+        self.prepare(game, mana={"C": 4})
+        self.checkpoint(game)
+        action = self.amplifier_action(game, source)
+        self.assertIsNotNone(action)
+        cost = {"action_id": action["id"], "modes": ["mode_1"], "pay": "auto"}
+        self.reject(game, cost)
+        result = game.act("pilot:A", {**cost, "targets": [target.ref]})
+        self.assertTrue(result.ok, result.summary)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"charge": 6, "flying": 2}, game.state.cards[target.object_id].counters)
+        self.assertEqual({"energy": 2}, player_counter_snapshot(game.state.players["A"]))
+        self.private_replay(game, private)
 
     def test_verified_ordered_and_mode_dependency_withdrawal_rejects_source(self):
         from quorune.rules.capabilities import CapabilityRegistry

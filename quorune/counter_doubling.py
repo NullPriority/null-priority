@@ -9,7 +9,9 @@ from .counter_names import ALL_COUNTER_AMOUNTS, EXISTING_COUNTER_AMOUNT, normali
 from .counter_placement import CounterPlacementError, CounterPlacementHost, CounterPlacementRequest, place_counters, place_counters_on_refs
 from .counter_placement_sets import CounterPlacementSetError, resolve_counter_placement_set, CounterPlacementSetHost
 from .counter_placement_targets import CounterPlacementTargetQuery
+from .counter_state import player_counter_snapshot
 from .object_query import ObjectQueryResult
+from .rules.all_kind_counter_shapes import PLAYER_ALL_KIND_COUNTER_OPERATION, validate_player_all_kind_counter_effect
 
 
 class CounterDoublingError(CounterPlacementError):
@@ -103,6 +105,9 @@ def named_counter_input_snapshot(host, effect, *, actor):
     """Seal quantity inputs and membership for an already pending instruction."""
     if effect.get('op')=='double_counters_on_targets':
         return all_counter_input_snapshot(host,effect,actor=actor)
+    if effect.get("op") == PLAYER_ALL_KIND_COUNTER_OPERATION:
+        validate_player_all_kind_counter_effect(effect, resolved=True)
+        return {"player_id": actor, "counters": player_counter_snapshot(host.state.players[actor])}
     if not is_existing_counter_amount(effect.get('amount')):
         return None
     if effect.get('op')=='place_counters' and type(effect.get('card')) is str:
@@ -158,3 +163,11 @@ def all_counter_input_snapshot(host,effect,*,actor):
     snapshot_all_counter_doubling(rows,actor=actor,source_ref=effect.get('source'))
     return [{'object_id':row.object_id,'logical_object_id':row.logical_object_id,'ref':row.ref,
         'counters':dict(sorted(row.counters.items()))} for row in rows]
+
+
+def player_counter_doubling_requests(host, *, actor, source_ref):
+    """Place one simultaneous batch equal to the controller's current counters."""
+    return tuple(
+        CounterPlacementRequest("player", actor, name, amount, actor, source_ref=source_ref)
+        for name, amount in player_counter_snapshot(host.state.players[actor]).items()
+    )

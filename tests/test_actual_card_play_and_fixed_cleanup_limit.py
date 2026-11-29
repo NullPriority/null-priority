@@ -277,3 +277,144 @@ class ActualCardPlayAndFixedCleanupLimitTests(InheritedNativeFixture, unittest.T
                     self.assertTrue(result.ok, result.summary)
                     self.assertEqual(2, self.hand_size(game))
                 self.replay(game, load=True)
+
+
+class AttackCounterHandWinTests(InheritedNativeFixture, unittest.TestCase):
+    original = "Twenty-Toed Toad"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "attack-counter-hand-win.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/actual-card-play-and-fixed-cleanup-limit-cards.json",
+            ROOT / "tests/fixtures/damage-death-exile-cards.json",
+            ROOT / "tests/fixtures/match-outcome-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Attack win and cleanup", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def fill_hand(self, game, count):
+        hand = game.state.players["A"].zones["hand"]
+        self.assertLessEqual(len(hand), count)
+        for index in range(count - len(hand)):
+            self.add(game.engine, "Plains", zone="hand", ref=f"toad-hand-{index}")
+
+    def attack_with_pair(self, game, source, other, *, grow_first=True):
+        from quorune.rules.combat_point_counters import ATTACK_WIN_FIELD
+
+        self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
+        command = {"action_id": "attack", "attackers": {source.ref: "B", other.ref: "C"}}
+        accepted = game.act("pilot:A", command)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual("trigger.order", game.state.pending_decision.kind)
+        pair = [entry for batch in game.state.pending_trigger_batches for entry in batch.items
+                if entry.payload["source_object_id"] == source.object_id]
+        self.assertEqual(2, len(pair))
+        win, = [entry.ref for entry in pair if
+                ATTACK_WIN_FIELD in game.engine.semantics.get(entry.payload["semantic_key"]).effects[0]]
+        growth, = [entry.ref for entry in pair if entry.ref != win]
+        refs = [win, growth] if grow_first else [growth, win]
+        accepted = game.act("pilot:A", {"action_id": "order", "triggers": refs})
+        self.assertTrue(accepted.ok, accepted.summary)
+        return win, growth
+
+    def test_actual_attack_win_reads_both_live_thresholds_and_trigger_order(self):
+        cases = (
+            ("counters", {"+1/+1": 9, "charge": 10}, 18, True, "A"),
+            ("hand", {"charge": 1}, 19, True, "A"),
+            ("both below", {"+1/+1": 8, "charge": 10}, 18, True, None),
+            ("win resolves first", {"charge": 19}, 19, False, None),
+        )
+        for index, (case, counters, cards, grow_first, expected) in enumerate(cases):
+            with self.subTest(case=case):
+                game = self.session(60822000 + index)
+                source = self.add(game.engine, self.original)
+                other = self.add(game.engine, "Grizzly Bears")
+                source.counters.update(counters)
+                self.fill_hand(game, cards)
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                win, growth = self.attack_with_pair(game, source, other, grow_first=grow_first)
+                self.assertEqual(growth if grow_first else win, game.state.stack[-1].ref)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                if grow_first:
+                    self.assertEqual(cards + 1, len(game.state.players["A"].zones["hand"]))
+                    self.assertEqual(counters.get("+1/+1", 0) + 1,
+                                     game.state.cards[source.object_id].counters["+1/+1"])
+                    self.assertEqual(win, game.state.stack[-1].ref)
+                    self.resolve_top(game)
+                self.assertEqual(expected, game.state.winner)
+                self.replay(game, load=True)
+
+    def test_actual_blink_pins_all_original_counters_and_win_prohibition_is_current(self):
+        from quorune.rules.combat_point_counters import ATTACK_WIN_CONTEXT
+
+        for prohibited in (False, True):
+            with self.subTest(prohibited=prohibited):
+                game = self.session(60822010 + prohibited)
+                source = self.add(game.engine, self.original)
+                source.counters.update({"+1/+1": 9, "charge": 11})
+                blink = self.add(game.engine, "Flicker of Fate", zone="hand")
+                self.add(game.engine, "Plains", ref="toad-blink-white-first")
+                self.add(game.engine, "Plains", ref="toad-blink-white-second")
+                if prohibited:
+                    blocker = self.add(game.engine, "Abyssal Persecutor")
+                    self.assert_closed(game, blocker)
+                for card in (source, blink):
+                    self.assert_closed(game, card)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(source, "B")])
+                trigger = game.state.stack[-1]
+                original = source.logical_object_id
+                self.assertEqual(original, trigger.context[ATTACK_WIN_CONTEXT]["logical_object_id"])
+                self.assertIsNone(trigger.context[ATTACK_WIN_CONTEXT]["departure_count"])
+                self.cast_for(game, "A", blink, [source.ref])
+                self.resolve_top(game)
+                current = game.state.cards[source.object_id]
+                self.assertEqual("battlefield", current.zone)
+                self.assertNotEqual(original, current.logical_object_id)
+                self.assertFalse(current.counters)
+                self.assertEqual(20, game.state.stack[-1].context[ATTACK_WIN_CONTEXT]["departure_count"])
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.assertEqual(None if prohibited else "A", game.state.winner)
+                self.replay(game, load=True)
+
+    def test_actual_twenty_card_cleanup_limit_and_spellbook_timestamps(self):
+        for unlimited_last in (False, True):
+            with self.subTest(unlimited_last=unlimited_last):
+                game = self.session(5141020 + unlimited_last)
+                source = self.add(game.engine, self.original, zone="hand")
+                book = self.add(game.engine, "Spellbook", zone="hand")
+                self.fill_hand(game, 24)
+                self.assert_closed(game, source)
+                self.prepare(game, mana={"C": 3, "U": 1})
+                self.checkpoint(game)
+                for card in ((source, book) if unlimited_last else (book, source)):
+                    self.cast_for(game, "A", card)
+                    self.resolve_top(game)
+                self.assertEqual(22, len(game.state.players["A"].zones["hand"]))
+                self.assertEqual(None if unlimited_last else 20, effective_maximum_hand_size(game.engine, "A"))
+                self.assertEqual(7, effective_maximum_hand_size(game.engine, "B"))
+                self.until(game, lambda current: current.state.active_player != "A"
+                           or current.state.pending_decision.kind == "cleanup.discard")
+                if unlimited_last:
+                    self.assertEqual(22, len(game.state.players["A"].zones["hand"]))
+                else:
+                    choice = game.packet("pilot:A", full=True)["decision"]
+                    self.assertEqual("cleanup.discard", choice["kind"])
+                    self.assertEqual(2, choice["ctx"]["count"])
+                    self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+                    result = game.act("pilot:A", {"a": "discard", "cards": [
+                        row["id"] for row in choice["ctx"]["hand"][:2]
+                    ]})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertEqual(20, len(game.state.players["A"].zones["hand"]))
+                self.replay(game, load=True)

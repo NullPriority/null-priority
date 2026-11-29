@@ -387,7 +387,7 @@ class MainPhaseCombatNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertFalse(game.state.cards[original_target.object_id].tapped)
         self.assertTrue(game.state.cards[other_creature.object_id].tapped)
-        self.assertEqual(MainPhaseCombatSchedule("postcombat_main", ("beginning", "combat", "main")),
+        self.assertEqual(MainPhaseCombatSchedule("postcombat_main", ("beginning", "combat", "postcombat_main")),
                          game.state.main_phase_combat_schedule)
         game = self.replay(game, load=True)
         self.until(game, lambda current: current.state.phase == "beginning"
@@ -423,7 +423,7 @@ class MainPhaseCombatNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.cast(s,"A",spell,[helper.ref])
         self.assertIsNone(self.resolve(s))
         self.assertFalse(s.state.cards[helper.object_id].tapped)
-        self.assertEqual(MainPhaseCombatSchedule("precombat_main", ("combat", "main")),
+        self.assertEqual(MainPhaseCombatSchedule("precombat_main", ("combat", "postcombat_main")),
                          s.state.main_phase_combat_schedule)
         s=self.replay(s,load=True)
         self.until(s,lambda g:g.state.phase=="postcombat_main"

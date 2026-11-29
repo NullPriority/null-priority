@@ -10,13 +10,17 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from optional_result_followup_fixture import OptionalResultFollowupFixture
+from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.rules.target_creature_power_results import target_creature_power_effect, target_creature_power_node_capabilities
+from quorune.rules.target_creature_power_results import (
+    TARGET_POWER_HASTE_CAPABILITY, target_creature_power_effect, target_creature_power_node_capabilities,
+)
 from quorune.scalar_effect_amount_model import TARGET_CREATURE_POWER_CAPABILITY as CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
@@ -234,3 +238,159 @@ class TargetCreaturePowerTests(InheritedNativeFixture, unittest.TestCase):
         for name in (*NAMES, "Rishkar's Expertise", "Unsummon"):
             admission, _ = register_card(self.db, registry, name)
             self.assertEqual(name not in NAMES, admission["strict_capability_ready"], admission["blockers"])
+
+class CombatTargetPowerHasteTests(InheritedNativeFixture, unittest.TestCase):
+    finish_turn = OptionalResultFollowupFixture.finish_turn
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        database = Path(cls.temporary.name) / "combat-target-power-haste.sqlite3"
+        fixture = FIXTURES / "combat-target-power-haste-cards.json"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Current power and haste", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def position(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Xenagos, God of Revels")
+        self.assert_closed(game, source)
+        self.assertNotIn("creature", self.types(game, source))
+        self.assertIn("indestructible", {word.casefold() for word in game.engine._effective_card_data(source)["keywords"]})
+        return game, source
+
+    def types(self, game, card):
+        data = game.engine._effective_card_data(game.state.cards[card.object_id])
+        return game.engine._type_parts(data["type_line"])[0]
+
+    def stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
+
+    def haste(self, game, card):
+        return "haste" in game.engine._combat_keywords(game.state.cards[card.object_id])
+
+    def begin_combat_target(self, game, *, ineligible=()):
+        self.prepare(game)
+        self.checkpoint(game)
+        self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")
+        self.assertEqual(("A", "beginning_combat"), (game.state.active_player, game.state.step))
+        shown = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]
+        self.assertTrue(all(card.ref not in shown for card in ineligible))
+        return shown
+
+    def test_xenagos_calculates_power_once_after_responses_and_expires_after_source_departure(self):
+        from quorune import scalar_effect_amounts
+
+        game, source = self.position(96406001)
+        target = self.add(game.engine, "Grizzly Bears")
+        first = self.add(game.engine, "Giant Growth", zone="hand", ref="xenagos-before")
+        later = self.add(game.engine, "Giant Growth", zone="hand", ref="xenagos-after")
+        bounce = self.add(game.engine, "Disperse", seat="B", zone="hand")
+        hidden = self.add(game.engine, "Wall of Omens", seat="D", zone="hand", ref="xenagos-private-hand")
+        for card in (first, bounce):
+            self.assert_closed(game, card)
+        for index in range(2):
+            self.add(game.engine, "Forest", ref=f"xenagos-forest-{index}")
+            self.add(game.engine, "Island", seat="B", ref=f"xenagos-bounce-island-{index}")
+        legal = self.begin_combat_target(game)
+        self.assertIn(target.ref, legal)
+        self.target(game, "A", [target.ref])
+        self.assertFalse(self.haste(game, target))
+        self.cast_for(game, "A", first, [target.ref])
+        self.resolve_top(game)
+        self.assertEqual((5, 5), self.stats(game, target))
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self.assertEqual(1, self.trigger_count(game, source))
+        game = self.replay(game, load=True)
+        with patch.object(scalar_effect_amounts, "_reference", wraps=scalar_effect_amounts._reference) as read:
+            self.resolve_top(game)
+        self.assertEqual(1, read.call_count)
+        self.assertEqual((10, 10), self.stats(game, target))
+        self.assertTrue(self.haste(game, target))
+        self.cast_for(game, "A", later, [target.ref])
+        self.resolve_top(game)
+        self.assertEqual((13, 13), self.stats(game, target))
+        game = self.replay(game, load=True)
+        self.finish_turn(game)
+        self.assertEqual((2, 2), self.stats(game, target))
+        self.assertFalse(self.haste(game, target))
+        self.replay(game, load=True)
+
+    def test_xenagos_grants_haste_at_zero_and_negative_current_power_without_a_stat_change(self):
+        for negative in (False, True):
+            with self.subTest(negative=negative):
+                game, source = self.position(96406010 + negative)
+                target = self.add(game.engine, "Wall of Omens")
+                debuff = None
+                if negative:
+                    debuff = self.add(game.engine, "Disfigure", seat="B", zone="hand")
+                    self.add(game.engine, "Swamp", seat="B")
+                    self.assert_closed(game, debuff)
+                self.begin_combat_target(game)
+                self.target(game, "A", [target.ref])
+                if debuff:
+                    self.cast_for(game, "B", debuff, [target.ref])
+                    self.resolve_top(game)
+                expected = (-2, 2) if negative else (0, 4)
+                self.assertEqual(expected, self.stats(game, target))
+                self.assertFalse(self.haste(game, target))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(expected, self.stats(game, target))
+                self.assertTrue(self.haste(game, target))
+                self.replay(game, load=True)
+
+    def test_xenagos_preserves_devotion_and_revalidates_other_controlled_target(self):
+        game, source = self.position(96406020)
+        target = self.add(game.engine, "Kalonian Tusker")
+        self.add(game.engine, "Leatherback Baloth")
+        opposing = self.add(game.engine, "Grizzly Bears", seat="B")
+        theft = self.add(game.engine, "Word of Seizing", seat="B", zone="hand")
+        self.assert_closed(game, theft)
+        for index in range(5):
+            self.add(game.engine, "Mountain", seat="B", ref=f"xenagos-theft-mountain-{index}")
+        self.assertIn("creature", self.types(game, source))
+        self.assertIn("indestructible", game.engine._combat_keywords(source))
+        legal = self.begin_combat_target(game, ineligible=(source, opposing))
+        self.assertIn(target.ref, legal)
+        self.target(game, "A", [target.ref])
+        self.cast_for(game, "B", theft, [target.ref])
+        self.resolve_top(game)
+        self.assertEqual("B", game.state.cards[target.object_id].controller)
+        self.assertNotIn("creature", self.types(game, source))
+        self.assertTrue(self.haste(game, target))
+        game = self.replay(game, load=True)
+        theft_effects = tuple(effect.to_dict() for effect in game.state.continuous_effects)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((3, 3), self.stats(game, target))
+        self.assertEqual(theft_effects, tuple(effect.to_dict() for effect in game.state.continuous_effects))
+        self.replay(game, load=True)
+
+    def test_xenagos_requires_its_exact_shared_amount_and_beginning_of_combat_target(self):
+        game, source = self.position(96406030)
+        program, = (row for row in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if TARGET_POWER_HASTE_CAPABILITY in row.capability_dependencies)
+        effect, = program.effects
+        deps = [cap for cap in program.capability_dependencies if cap != TARGET_POWER_HASTE_CAPABILITY]
+        for changed in (
+            replace(program, capability_dependencies=deps,
+                    capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict()),
+            replace(program, target_schema={**program.target_schema, "source_exclusion": False}),
+            replace(program, effects=[{**effect, "toughness": {**effect["toughness"], "binding_id": None}}]),
+            replace(program, effects=[{
+                **effect, "toughness": {**effect["toughness"], "binding_id": "other:" + effect["power"]["binding_id"]},
+            }]),
+            replace(program, event_condition={"field": "step", "op": "eq", "value": "beginning_combat"}),
+            replace(program, coverage=[tag for tag in program.coverage if tag != CURRENT_ABILITY_FRAGMENT_COVERAGE]),
+        ):
+            self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry, profile=PROFILE)["strict"])
+        card = self.db.lookup(source.printed_name)
+        mutation = replace(card, oracle_text=card.oracle_text.replace("that creature's power", "that creature's toughness"))
+        self.assertTrue(compile_oracle_card(mutation, capability_registry=self.registry).material_residuals)

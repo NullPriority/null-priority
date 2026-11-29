@@ -93,6 +93,7 @@ class GainControlSetIntent:
     reason: str
     opponent: str | None = None
     target_refs: tuple[str, ...] | None = None
+    damaged_player: str | None = None
 
     def __post_init__(self) -> None:
         _validate_control(self.actor, self.controller, self.duration, self.source, self.reason)
@@ -115,16 +116,30 @@ class GainControlSetIntent:
             or self.steps != ("untap", "gain_control", "haste")
         ):
             raise ValueError("Two-controller creature transfer requires the exact opposing groups and result order")
+        if self.damaged_player is not None:
+            from ..recipient_control_model import damaged_player_artifact_query
+
+            if (type(self.damaged_player) is not str or not self.damaged_player or self.damaged_player.startswith("$")
+                    or self.opponent is not None or self.target_refs is not None or self.controller != self.actor
+                    or self.duration is not ContinuousEffectDuration.ZONE_OBJECT or self.steps != ("gain_control",)
+                    or self.predicate != damaged_player_artifact_query(self.damaged_player)):
+                raise ValueError("Damaged-player artifact control requires its complete untargeted control set")
         if self.target_refs is not None:
             from ..rules.attached_temporary_control import ATTACHED_CONTROL_RECEIVERS
+            from ..rules import emblem_cast_target_control as cast_control
             from ..rules.targeted_control_set import TARGETED_CONTROL_SET_RECEIVERS, TARGETED_CONTROL_SET_STEPS
 
-            if (self.opponent is not None or self.controller != self.actor
-                    or self.predicate not in (TARGETED_CONTROL_SET_RECEIVERS, ATTACHED_CONTROL_RECEIVERS)
-                    or self.steps != TARGETED_CONTROL_SET_STEPS
-                    or type(self.target_refs) is not tuple or any(type(ref) is not str or not ref for ref in self.target_refs)
-                    or len(set(self.target_refs)) != len(self.target_refs)
-                    or (self.predicate == ATTACHED_CONTROL_RECEIVERS and len(self.target_refs) != 1)):
+            if (type(self.target_refs) is not tuple or any(type(ref) is not str or not ref for ref in self.target_refs)
+                    or len(set(self.target_refs)) != len(self.target_refs)):
+                raise ValueError("Explicit control sets require their original references and printed order")
+            cast_scope = (self.predicate == cast_control.RECEIVERS and self.steps == ("gain_control",)
+                          and self.duration is cast_control.DURATION)
+            previous_scope = (
+                self.predicate in (TARGETED_CONTROL_SET_RECEIVERS, ATTACHED_CONTROL_RECEIVERS)
+                and self.steps == TARGETED_CONTROL_SET_STEPS
+                and (self.predicate != ATTACHED_CONTROL_RECEIVERS or len(self.target_refs) == 1)
+            )
+            if self.opponent is not None or self.controller != self.actor or not (cast_scope or previous_scope):
                 raise ValueError("Explicit control sets require their original references and printed order")
 
 

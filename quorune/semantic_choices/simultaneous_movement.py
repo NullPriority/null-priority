@@ -7,6 +7,7 @@ from typing import Any
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from ..semantic_runtime.zone_move_intent import (
     FrontFaceGraveyardCreatureReturnIntent,
+    GroupedLibraryLandReturnIntent,
     ReturnedCreatureCounterIntent,
     LinkedGraveyardManaExileIntent,
 )
@@ -61,12 +62,13 @@ def _graveyard_creature_front_faces(host, cards) -> dict[str, str]:
 
 def _prepare_private_hand_entry(host, intent, cards, entry):
     from ..errors import GameRuleError
+    from ..hand_entry_move import private_hand_entry_characteristics
     from ..object_query import object_matches_query, object_query_result
     from ..zone_transitions import ZoneTransitionOwner
     move_batch = ZoneTransitionOwner(host).move_cards_simultaneously
     selected_rows = []
     for card in cards:
-        effective = host._effective_card_data(card)
+        effective = private_hand_entry_characteristics(host, card)
         row = object_query_result(card, effective,
             type_parts=host._type_parts(str(effective.get('type_line') or '')),
             known_to_actor=True, attached_to_ref=None)
@@ -109,6 +111,11 @@ def commit_simultaneous_movement(
         )
         for ref in intent.object_refs
     )
+    if isinstance(intent, GroupedLibraryLandReturnIntent):
+        from ..errors import GameRuleError
+
+        if intent.graveyard_owner not in host.state.players or any(card.owner != intent.graveyard_owner for card in cards):
+            raise GameRuleError("Grouped land return changed the original graveyard owner")
     if isinstance(intent, LinkedGraveyardManaExileIntent):
         from ..rules.linked_graveyard_mana import validate_linked_graveyard_mana_exile_commit
 

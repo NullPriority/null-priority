@@ -40,6 +40,10 @@ def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callab
     match = resolution_match or _LIMIT.fullmatch(material_line)
     if match is None:
         return None
+    if resolution_match is None:
+        grouped_copy = _graveyard_entry_copy_trigger(line, match["body"], arguments)
+        if grouped_copy is not None:
+            return grouped_copy
     inner_arguments = dict(arguments)
     private_residuals = []
     material = match["body"]
@@ -113,4 +117,31 @@ def limited_trigger_node(*, line: str, material_line: str, compile_inner: Callab
         runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage,CURRENT_ABILITY_FRAGMENT_COVERAGE))),
         residual_ids=residual_ids,capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None)
+
+
+def _graveyard_entry_copy_trigger(line, body, arguments):
+    from ..rules.unpaid_creature_entry import GRAVEYARD_COPY_DEPS, graveyard_copy_condition, graveyard_copy_effect
+
+    material = " ".join(body.casefold().replace("’", "'").split())
+    if material != ("whenever one or more other creatures you control enter, if they entered or were cast "
+                    "from a graveyard, create a token that's a copy of one of them."):
+        return None
+    effects = (graveyard_copy_effect(),)
+    gate = dependency_gate(mechanics=(), effects=effects, target_schema=None,
+        trusted_mechanics=arguments["trusted_mechanics"], capability_registry=arguments["capability_registry"],
+        capability_profile=arguments["capability_profile"], explicit_capabilities=GRAVEYARD_COPY_DEPS)
+    residual_ids = ()
+    if gate.blockers:
+        residual_ids = (append_residual(arguments["residuals"], kind="dependency_contract", text=line,
+            span=arguments["span"], reason="Grouped entry copying requires its complete typed trigger",
+            blockers=gate.blockers),)
+    closure = gate.closure
+    return OracleNode(node_id=arguments["node_id"], kind="triggered_ability", text=line, span=arguments["span"],
+        active_zone="battlefield", event="permanent.enter", lowerable=True, exact=not gate.blockers,
+        template_id="grouped-graveyard-creature-entry-copy-v1", effects=effects,
+        event_condition=graveyard_copy_condition(), trigger_limit=TriggerLimitSpec().to_dict(),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
+        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
         capability_fingerprint=closure.fingerprint if closure else None)

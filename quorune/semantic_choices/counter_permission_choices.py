@@ -3,6 +3,7 @@ from __future__ import annotations
 """Read-only permission preview for represented optional counter instructions."""
 
 from ..affected_permanents import select_affected_permanents
+from ..counter_names import ALL_COUNTER_AMOUNTS
 from ..semantic_runtime.intents import (
     PlaceCounterBatchIntent, PlaceCountersIntent, PlaceCountersOnSetIntent,
     PlaceCountersOnTargetsIntent, PlacePlayerCountersIntent,
@@ -13,6 +14,12 @@ from .model import SemanticChoiceError
 def optional_counter_placement_possible(plan, query):
     for intent in plan.intents:
         if isinstance(intent, PlacePlayerCountersIntent):
+            if intent.amount == ALL_COUNTER_AMOUNTS:
+                counters = query.player_counters(intent.actor)
+                if not counters or any(query.counter_placement_allowed(
+                        intent.actor, name, count, subject_kind="player") for name, count in counters.items()):
+                    return True
+                continue
             if any(query.counter_placement_allowed(seat, intent.counter_name, intent.amount,
                     subject_kind='player') for seat in intent.player_ids):
                 return True

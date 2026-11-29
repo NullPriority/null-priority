@@ -197,7 +197,16 @@ def _draw_template(text: str) -> StaticRuntimeTemplate | None:
 
 
 def _global_alternative_template(text):
+    from .blitz_grant_templates import battlefield_blitz_handler
     from .spell_payment_grant_templates import spell_payment_grant_handler
+
+    blitz = battlefield_blitz_handler(text)
+    if blitz is not None:
+        return StaticRuntimeTemplate(
+            compiled=blitz, kind="static_ability", event=blitz[1]["event"],
+            active_zone="battlefield", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Battlefield Blitz requires a current static ability and the shared casting lifecycle",
+        )
     payment = spell_payment_grant_handler(text)
     if payment is not None:
         return StaticRuntimeTemplate(compiled=payment, kind="static_ability", event=payment[1]["event"],
@@ -523,6 +532,16 @@ def _keyword_grant_runtime_template(text, *, source_is_class: bool):
     from .conditional_color_grants import controller_creature_color_keyword_handler
     from ..riot import riot_grant_handler_descriptor
     from ..semantic_runtime.riot_grants import NontokenRiotGrantHandler
+    from ..semantic_runtime.conditional_flash import OwnedOffBattlefieldFlashHandler, owned_flash_descriptor
+
+    normalized = " ".join(text.casefold().replace("’", "'").split()).removesuffix(".")
+    if not source_is_class and normalized == "creature cards you own that aren't on the battlefield have flash":
+        handler = OwnedOffBattlefieldFlashHandler()
+        return StaticRuntimeTemplate(
+            compiled=("owned-off-battlefield-creature-flash-v1", owned_flash_descriptor(), handler.capability_dependencies),
+            kind="static_ability", event=handler.event, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Off-battlefield Flash requires live owner-relative layer-six characteristics",
+        )
 
     if not source_is_class and " ".join(text.casefold().split()).removesuffix(".") == "nontoken creatures you control have riot":
         handler = NontokenRiotGrantHandler()
@@ -810,23 +829,49 @@ def _static_damage_runtime_template(
     """Assemble closed damage handlers and their current-ability contract."""
     from ..entry_designations import LINKED_PLAYER_DAMAGE_HANDLER_ID
     from ..rules.damage_capability_shapes import (
-        CONTROLLER_DAMAGE_LIFE_FLOOR_HANDLER, NONCOMBAT_PREVENTION_LIFE_GAIN_HANDLER,
+        CONTROLLER_DAMAGE_LIFE_FLOOR_HANDLER, HALF_DAMAGE_PREVENTION_HANDLER, NONCOMBAT_PREVENTION_LIFE_GAIN_HANDLER,
     )
     from .counter_prevention_templates import fixed_counter_prevention_handler
-    from .damage_templates import CONTROLLED_SOURCE_TRIPLE_TEMPLATE
+    from .damage_templates import (
+        CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE,
+        CONTROLLED_SOURCE_TRIPLE_TEMPLATE,
+        is_class_noncombat_opponent_damage,
+    )
 
+    if source_permanent and not source_is_class and re.fullmatch(
+        r"If a source would deal damage to you, prevent that damage and put an incarnation counter on this enchantment\.",
+        text.strip(), re.I,
+    ):
+        from ..semantic_runtime.damage_replacements import (
+            STATIC_INCARNATION_PREVENTION_CAPABILITY, static_incarnation_prevention_descriptor,
+        )
+
+        return StaticRuntimeTemplate(
+            compiled=("static-source-incarnation-prevention-v1", static_incarnation_prevention_descriptor(),
+                      STATIC_INCARNATION_PREVENTION_CAPABILITY),
+            kind="prevention_effect", event="damage",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Static prevention requires its original source and immediate incarnation counter result",
+        )
     static_damage = (fixed_counter_prevention_handler(text, source_name=source_name or '')
                      if source_permanent and not source_is_class else None)
     static_damage = static_damage or static_damage_handler(text, card_name=source_name)
     if static_damage is None:
         return None
-    if (
+    from ..rules.prevention_component_shapes import OTHER_CREATURE_COUNTER_PREVENTION_HANDLER
+
+    if ((source_is_class or not source_permanent)
+            and static_damage[1]["handler_id"] == OTHER_CREATURE_COUNTER_PREVENTION_HANDLER):
+        return None
+    if source_is_class and source_permanent and is_class_noncombat_opponent_damage(static_damage):
+        static_damage = (CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE, *static_damage[1:])
+    elif (
         (source_is_class or not source_permanent)
         and (static_damage[0] == CONTROLLED_SOURCE_TRIPLE_TEMPLATE
              or static_damage[1]["handler_id"] in {
                  "replacement.damage.quantity.v2", "prevention.damage.fixed.untapped.v3",
                  NONCOMBAT_PREVENTION_LIFE_GAIN_HANDLER, CONTROLLER_DAMAGE_LIFE_FLOOR_HANDLER,
-                 LINKED_PLAYER_DAMAGE_HANDLER_ID,
+                 HALF_DAMAGE_PREVENTION_HANDLER, LINKED_PLAYER_DAMAGE_HANDLER_ID,
              })
     ):
         return None
@@ -871,6 +916,18 @@ def _conditional_stack_cascade_template(text, *, source_name):
 
 
 def _permanent_static_runtime_template(text, *, source_name, source_is_class, capability_profile):
+    if re.fullmatch(r"Creature cards in graveyards and libraries can't enter the battlefield\.?", text.strip(), re.I):
+        from ..semantic_runtime.entry_admission import (
+            ENTRY_ADMISSION_CAPABILITY, ENTRY_ADMISSION_EVENT, creature_card_entry_prohibition_descriptor,
+        )
+
+        return StaticRuntimeTemplate(
+            compiled=("creature-card-origin-entry-prohibition-v1", creature_card_entry_prohibition_descriptor(),
+                      ENTRY_ADMISSION_CAPABILITY),
+            kind="static_ability", event=ENTRY_ADMISSION_EVENT,
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Creature-card entry prohibition requires the original zone admission owner",
+        )
     """Select native static and replacement components for a permanent source."""
     from .target_requirement_templates import flagbearer_target_requirement_template
 
@@ -1020,6 +1077,23 @@ def static_runtime_template(
     )
     if continuous is not None:
         return continuous
+    if source_permanent and (mill_amount := re.fullmatch(
+        r"If an opponent would mill one or more cards, they mill "
+        r"(?P<quantity>that many cards plus four|twice that many cards) instead\.",
+        text.strip(), re.I,
+    )):
+        from ..semantic_runtime.mill_replacements import (
+            MILL_AMOUNT_CAPABILITY, MILL_AMOUNT_EVENT, mill_amount_descriptor,
+        )
+
+        operation = "double" if mill_amount["quantity"].casefold() == "twice that many cards" else "add_four"
+        return StaticRuntimeTemplate(
+            compiled=(f"opposing-mill-{operation.replace('_', '-')}-v1", mill_amount_descriptor(operation),
+                      MILL_AMOUNT_CAPABILITY),
+            kind="replacement_effect", event=MILL_AMOUNT_EVENT,
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Mill amount replacement requires its positive instruction and affected-player ordering",
+        )
     static_life = static_life_handler(text)
     if static_life is not None:
         from ..semantic_runtime.life_replacements import LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID

@@ -26,7 +26,9 @@ from ..fixed_mana_abilities import (
     FIXED_MANA_HANDLER_CAPABILITIES,
     HAND_EXILE_MANA_CAPABILITY,
     LUCK_COUNTER_MANA_CAPABILITY,
+    PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY,
     compile_fixed_activated_mana_ability,
+    distinct_color_pair_modes,
     fixed_mana_handler_descriptor,
 )
 from ..mana_spend_rules import decode_mana_spend_rule
@@ -127,6 +129,8 @@ def fixed_activated_mana_node(
         capabilities.append(HAND_EXILE_MANA_CAPABILITY)
     if spec.luck_counter_color_choice:
         capabilities.append(LUCK_COUNTER_MANA_CAPABILITY)
+    if spec.modes == distinct_color_pair_modes():
+        capabilities.append(PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY)
     spend_rule = decode_mana_spend_rule(spec.spend_restriction)
     if spend_rule is not None:
         capabilities.extend(spend_rule.capability_dependencies)
@@ -368,6 +372,7 @@ def _activated_effect_residuals(
 
 
 _CAPABILITY_SHAPED_EFFECT_OPERATIONS = frozenset({
+    "lose_game",
     "earthbend_land",
     "move_fixed_counter",
     "choose_target_player_graveyard_exile",
@@ -466,6 +471,7 @@ _CAPABILITY_SHAPED_EFFECT_OPERATIONS = frozenset({
     "place_counters_on_set",
     "place_counters_on_targets",
     "double_counters_on_targets",
+    "double_counters_on_controller",
     "place_player_counters",
     "remove_counters",
     "remove_all_counters",
@@ -524,6 +530,16 @@ def _selected_graveyard_mill_activation_capabilities(effects, cost_schema):
 def _targeted_activation_result_gate(
     *, effects, target_schema, mechanics, active_zone, cost_schema, capability_registry, capability_profile,
 ):
+    from ..rules.matching_discard_counter import (
+        CAPABILITY as MATCHING_DISCARD_CAPABILITY, MECHANIC as MATCHING_DISCARD_MECHANIC, activation_dependencies,
+    )
+
+    if MATCHING_DISCARD_MECHANIC in mechanics:
+        required = activation_dependencies(effects, target_schema, active_zone, cost_schema)
+        if not required:
+            return DependencyGate(blockers=(f"capability:{MATCHING_DISCARD_CAPABILITY}",))
+        return explicit_capabilities_gate(required, capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
     from ..rules.loyalty_attachment import (
         LOYALTY_ATTACHMENT_CAPABILITY, LOYALTY_ATTACHMENT_MECHANIC, loyalty_attachment_dependencies,
     )
@@ -534,6 +550,17 @@ def _targeted_activation_result_gate(
         )
         if not required:
             return DependencyGate(blockers=(f"capability:{LOYALTY_ATTACHMENT_CAPABILITY}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+    from ..rules.linked_death_exile_life import (
+        DEATH_EXILE_RETURN_CAPABILITY, DEATH_EXILE_RETURN_MECHANIC, death_exile_return_node_capabilities,
+    )
+
+    if DEATH_EXILE_RETURN_MECHANIC in mechanics:
+        required = death_exile_return_node_capabilities(effects, target_schema, cost_schema)
+        if not required or active_zone != "battlefield":
+            return DependencyGate(blockers=(f"capability:{DEATH_EXILE_RETURN_CAPABILITY}",))
         return explicit_capabilities_gate(
             required, capability_registry=capability_registry, capability_profile=capability_profile,
         )
@@ -549,6 +576,17 @@ def _targeted_activation_result_gate(
         is_next_turn_target_land_animation, next_turn_land_animation_activation_capabilities,
     )
 
+    from ..rules.loyalty_land_animation import (
+        CAPABILITY as LOYALTY_LAND_ANIMATION, loyalty_land_animation_capabilities, uses_loyalty_land_animation,
+    )
+
+    if any(uses_loyalty_land_animation(effect) for effect in effects):
+        required = loyalty_land_animation_capabilities(effects, target_schema, active_zone, cost_schema)
+        if not required:
+            return DependencyGate(blockers=(f"capability:{LOYALTY_LAND_ANIMATION}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
     if any(is_next_turn_target_land_animation(effect) for effect in effects):
         required = next_turn_land_animation_activation_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
@@ -616,6 +654,73 @@ def _battlefield_activation_result_gate(effects, active_zone):
     return None
 
 
+def _has_closed_activation_result_sequence(effects, mechanics) -> bool:
+    """Recognize composition branches that require closed result evidence."""
+    return (
+        bool(
+            {
+                "fixed-target-effect-sequence",
+                "fixed-source-effect-sequence",
+                "fixed-controller-effect-sequence",
+                "fixed-target-player-effect-sequence",
+                "fixed-counter-controller-effect-sequence",
+                "shared-target-set-result-sequence",
+                SELECTED_PLAYER_RESULT_MECHANIC,
+                "fixed-resolution-control",
+                "fixed-token-mill-subtype-repeat",
+                "fixed-effect-clause-sequence",
+                "emblem-then-tapped-land-type-search",
+                "fixed-extra-turn-after-current",
+                "fixed-end-turn-exile-and-cleanup",
+                "fixed-resolution-public-condition",
+                "closed-effect-program", "fixed-target-hand-inspection", "temporary-target-interaction", "linked-exile-return",
+                "temporary-source-keyword-choice",
+                "temporary-source-protection-choice",
+                "fixed-target-color-scope",
+                "fixed-target-library-inspection",
+                "opposing-graveyard-return-then-targeted-result",
+                "self-graveyard-entry-followup",
+            }.intersection(mechanics)
+        )
+        or (
+            CREATURE_POWER_DAMAGE_MECHANIC in mechanics
+            and 1 <= len(effects) <= 2
+            and any(
+                effect.get("op") == CREATURE_POWER_DAMAGE_OPERATION
+                for effect in effects
+            )
+        )
+        or (
+            len(effects) >= 1
+            and all(
+                str(effect.get("op") or "")
+                in {
+                    "grant_keyword_until_end_of_turn",
+                    "modify_stats_until_end_of_turn",
+                }
+                for effect in effects
+            )
+            and {
+                "cr-115-targets",
+                "cr-611-continuous-effects",
+            }.issubset(mechanics)
+        )
+    )
+
+
+def _harness_dependency_gate(mechanics, effects, target_schema, active_zone, cost_schema, registry, profile):
+    from ..permanent_designations import HARNESS_CAPABILITY, HARNESS_MECHANIC
+    from ..rules.suspect_shapes import harness_activation_capabilities
+
+    if HARNESS_MECHANIC in mechanics:
+        required = harness_activation_capabilities(effects, target_schema, active_zone, cost_schema)
+        if not required:
+            return DependencyGate(blockers=(f"capability:{HARNESS_CAPABILITY}",))
+        return explicit_capabilities_gate(required, capability_registry=registry,
+                                          capability_profile=profile)
+    return None
+
+
 def _activated_effect_dependency_gate(
     *,
     effects: tuple[Mapping[str, Any], ...],
@@ -629,6 +734,33 @@ def _activated_effect_dependency_gate(
 ) -> DependencyGate:
     from ..hideaway_model import HIDEAWAY_PLAY_CAPABILITY, HIDEAWAY_PLAY_MECHANIC
     from ..rules.hideaway_play import hideaway_play_activation_capabilities
+    from ..rules.delayed_land_untap import CAPABILITY as DELAYED_LAND_UNTAP, MECHANIC as DELAYED_UNTAP_MECHANIC
+    from ..rules.delayed_land_untap import delayed_land_untap_node_dependencies
+
+    if DELAYED_UNTAP_MECHANIC in mechanics:
+        required = delayed_land_untap_node_dependencies(
+            effects, target_schema=target_schema, cost_schema=cost_schema, active_zone=active_zone, mechanics=mechanics,
+        )
+        if not required:
+            return DependencyGate(blockers=(f"capability:{DELAYED_LAND_UNTAP}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+
+    from ..rules.named_card_copy import uses_named_copy, node_capabilities as named_copy_node_capabilities
+
+    if any(uses_named_copy(effect) for effect in effects):
+        try:
+            required = named_copy_node_capabilities(
+                effects=effects,target_schema=target_schema,active_zone=active_zone,cost_schema=cost_schema,
+            )
+        except (TypeError, ValueError) as exc:
+            return DependencyGate(blockers=(str(exc),))
+        return explicit_capabilities_gate(required, capability_registry=capability_registry,
+                                          capability_profile=capability_profile)
+
+    if (harness := _harness_dependency_gate(mechanics, effects, target_schema, active_zone, cost_schema, capability_registry, capability_profile)) is not None:
+        return harness
 
     if HIDEAWAY_PLAY_MECHANIC in mechanics:
         required = hideaway_play_activation_capabilities(
@@ -690,55 +822,7 @@ def _activated_effect_dependency_gate(
             for effect in effects
         )
     )
-    closed_target_sequence = (
-        bool(
-            {
-                "fixed-target-effect-sequence",
-                "fixed-source-effect-sequence",
-                "fixed-controller-effect-sequence",
-                "fixed-target-player-effect-sequence",
-                "fixed-counter-controller-effect-sequence",
-                "shared-target-set-result-sequence",
-                SELECTED_PLAYER_RESULT_MECHANIC,
-                "fixed-resolution-control",
-                "fixed-token-mill-subtype-repeat",
-                "fixed-effect-clause-sequence",
-                "fixed-extra-turn-after-current",
-                "fixed-end-turn-exile-and-cleanup",
-                "fixed-resolution-public-condition",
-                "closed-effect-program", "fixed-target-hand-inspection", "temporary-target-interaction", "linked-exile-return",
-                "temporary-source-keyword-choice",
-                "temporary-source-protection-choice",
-                "fixed-target-color-scope",
-                "fixed-target-library-inspection",
-                "opposing-graveyard-return-then-targeted-result",
-                "self-graveyard-entry-followup",
-            }.intersection(mechanics)
-        )
-        or (
-            CREATURE_POWER_DAMAGE_MECHANIC in mechanics
-            and 1 <= len(effects) <= 2
-            and any(
-                effect.get("op") == CREATURE_POWER_DAMAGE_OPERATION
-                for effect in effects
-            )
-        )
-        or (
-            len(effects) >= 1
-            and all(
-                str(effect.get("op") or "")
-                in {
-                    "grant_keyword_until_end_of_turn",
-                    "modify_stats_until_end_of_turn",
-                }
-                for effect in effects
-            )
-            and {
-                "cr-115-targets",
-                "cr-611-continuous-effects",
-            }.issubset(mechanics)
-        )
-    )
+    closed_target_sequence = _has_closed_activation_result_sequence(effects, mechanics)
     if (
         capability_shaped_effect or has_activation_mana_value_target(target_schema)
         or closed_prevention_effect
@@ -955,7 +1039,16 @@ def _compiled_activated_effect(
     from .temporary_self_copy_templates import temporary_self_copy_template
     from .fixed_effect_clause_sequences import fixed_proliferate_sequence_template
     from .directional_control import directional_control_template
+    from ..rules.next_turn_attack_restrictions import directional_attack_template
+    from .untargeted_untap_templates import draw_then_next_end_step_untap_template
+    from .suspect_templates import harness_effect_template
 
+    if delayed_untap := draw_then_next_end_step_untap_template(text):
+        return delayed_untap
+    if directional_attack := directional_attack_template(text):
+        return directional_attack
+    if harness := harness_effect_template(text, source_name=card_name):
+        return harness
     if rotation := directional_control_template(text, source_name=card_name):
         return rotation
     if dragon_search := dragon_graveyard_copy_search_template(text, source_name=card_name):

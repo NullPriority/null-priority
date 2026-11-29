@@ -264,8 +264,41 @@ def affected_artifact_life_template(text):
             ({**effects[0], "followup": followup.to_dict()},), schema, (*mechanics, DESTRUCTION_RESULT_MECHANIC))
 
 
+def _optional_destroyed_creature_toughness(text, *, compile_literal):
+    expected = (
+        "you may destroy another target creature. if a creature is destroyed this way, "
+        "you gain life equal to its toughness."
+    )
+    if " ".join(text.split()).casefold() != expected:
+        return None
+    from ..rules.destroyed_creature_toughness_life import (
+        DestroyedCreatureToughnessLife, destroyed_creature_toughness_dependencies,
+    )
+    from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC, FixedOptionalEffectTemplate
+
+    _, destroy, schema, mechanics = compile_literal("Destroy another target creature.")
+    if destroy != ({"op": "destroy", "card": "$target.0"},):
+        return None
+    if schema is None or schema.get("source_exclusion") is not True:
+        return None
+    schema = {key: value for key, value in schema.items() if key != "source_exclusion"}
+    schema["exclude_source_incarnation"] = True
+    effect = DestroyedCreatureToughnessLife().effect()
+    try:
+        destroyed_creature_toughness_dependencies(effect, schema)
+    except (TypeError, ValueError):
+        return None
+    return FixedOptionalEffectTemplate(
+        component_template_id="destroy-another-creature-toughness-life-v1",
+        _component_effects=(effect,), _target_schema=schema,
+        mechanic_ids=(FIXED_OPTIONAL_EFFECT_MECHANIC, *mechanics, DESTRUCTION_RESULT_MECHANIC),
+    ).compiled()
+
+
 def destruction_followup_template(text, *, compile_literal):
     normalized = text.strip()
+    if toughness := _optional_destroyed_creature_toughness(normalized, compile_literal=compile_literal):
+        return toughness
     if life := affected_artifact_life_template(normalized):
         return life
     if copies := _destroyed_creature_half_copy_template(normalized, compile_literal=compile_literal):

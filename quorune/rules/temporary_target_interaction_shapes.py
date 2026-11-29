@@ -16,8 +16,9 @@ from ..rules.permanent_predicate_capability_shapes import (
     direct_target_predicate_capabilities,
 )
 from .temporary_target_interactions import (
-    TEMPORARY_TARGET_INTERACTION_CAPABILITY,
-    TargetConditionSpec,
+    TEMPORARY_TARGET_INTERACTION_CAPABILITY, CHOSEN_COLOR_TARGET_GRANT_CAPABILITY,
+    CHOSEN_COLOR_TARGET_GRANT_FIELD, CHOSEN_COLOR_TARGET_GRANT_MECHANIC,
+    TargetConditionSpec, chosen_color_target_grant_effect,
     TemporaryTargetInteractionError,
 )
 
@@ -47,6 +48,112 @@ def _protection_fragment(value: object) -> bool:
         return False
 
 
+def _chosen_color_target_grant_capabilities(effects, target_schema, mechanics):
+    from ..replacement.immutable import FrozenMap
+    from ..fixed_blocker_restrictions import CAPABILITY as BLOCKER_CAPABILITY
+    from ..qualified_hexproof import QUALIFIED_HEXPROOF_CAPABILITY
+    from .temporary_ability_grant import decode_temporary_ability_grant
+
+    target = DirectPermanentTargetSpec(
+        types_any=("creature",), controller_relation="you", source_exclusion=True,
+    ).to_target_schema()
+    if (FrozenMap(target_schema or {}) != FrozenMap(target)
+            or not {TEMPORARY_TARGET_INTERACTION_MECHANIC, CHOSEN_COLOR_TARGET_GRANT_MECHANIC,
+                    "cr-115-targets", "cr-611-continuous-effects", "cr-509-declare-blockers-step"} <= mechanics
+            or len(effects) != 1 or type(effects[0].get(CHOSEN_COLOR_TARGET_GRANT_FIELD)) is not int
+            or FrozenMap(effects[0]) != FrozenMap(chosen_color_target_grant_effect())):
+        return ()
+    try:
+        for grant, _restriction in effects[0]["then_by_choice"].values():
+            decode_temporary_ability_grant(grant)
+    except (KeyError, TypeError, ValueError):
+        return ()
+    return (
+        CHOSEN_COLOR_TARGET_GRANT_CAPABILITY, TEMPORARY_TARGET_INTERACTION_CAPABILITY,
+        QUALIFIED_HEXPROOF_CAPABILITY, "damage.result.toxic", BLOCKER_CAPABILITY,
+        "combat.declaration.typed_components", "continuous.resolution.declaration_rules_until_end_of_turn",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "target.revalidate_resolution", *direct_target_predicate_capabilities(target_schema),
+    )
+
+
+def chosen_color_target_grants_runtime_dependencies(program):
+    if (CHOSEN_COLOR_TARGET_GRANT_MECHANIC not in program.coverage
+            and CHOSEN_COLOR_TARGET_GRANT_CAPABILITY not in program.capability_dependencies
+            and not any(CHOSEN_COLOR_TARGET_GRANT_FIELD in effect for effect in program.effects)):
+        return ()
+    required = _chosen_color_target_grant_capabilities(
+        program.effects, program.target_schema, set(program.coverage),
+    )
+    if not required or (program.event, program.active_zone) != ("activate", "battlefield"):
+        raise ValueError("Chosen-color grants require their exact battlefield activation and original creature target")
+    return required
+
+
+def _keyword_choice_capabilities(
+    effect: Mapping[str, Any],
+    target_schema: Mapping[str, Any],
+    mechanics: set[str],
+) -> tuple[str, ...]:
+    dependencies: set[str] = set()
+    options = effect.get("options")
+    branches = effect.get("then_by_choice")
+    if (
+        set(effect)
+        != {"op", "player", "prompt", "options", "then_by_choice"}
+        or effect.get("player")
+        not in {"$controller", "$target.current_controller.0"}
+        or not isinstance(options, (list, tuple))
+        or not isinstance(branches, Mapping)
+        or not isinstance(effect.get("prompt"), str)
+        or not effect.get("prompt")
+    ):
+        return ()
+    identities = [
+        option.get("id") for option in options
+        if isinstance(option, Mapping) and set(option) == {"id", "label"}
+        and type(option.get("label")) is str and option.get("label")
+    ]
+    if (
+        len(identities) != len(options)
+        or any(type(value) is not str for value in identities)
+        or len(set(identities)) != len(identities)
+        or set(identities) != set(branches)
+        or not (
+            set(identities) == {"W", "U", "B", "R", "G"}
+            or (len(identities) == 2 and set(identities) <= _KEYWORDS - {"Protection"})
+        )
+        or (len(identities) == 2 and effect.get("player") != "$controller")
+    ):
+        return ()
+    for identity, branch in branches.items():
+        if not isinstance(branch, (list, tuple)) or len(branch) != 1:
+            return ()
+        grant = branch[0]
+        if (
+            not isinstance(grant, Mapping)
+            or grant.get("op") != "grant_keyword_until_end_of_turn"
+            or grant.get("keyword") != (
+                "Protection" if identity in "WUBRG" else identity
+            )
+        ):
+            return ()
+        if identity in "WUBRG":
+            try:
+                fragment = ability_fragment_from_dict(grant.get("ability_fragment"))
+            except (TypeError, ValueError):
+                return ()
+            if not isinstance(fragment, ProtectionSpec) or fragment.quality != identity:
+                return ()
+        owned = temporary_target_interaction_node_capabilities(
+            effects=branch, target_schema=target_schema, mechanic_ids=mechanics
+        )
+        if not owned:
+            return ()
+        dependencies.update(owned)
+    return tuple(sorted(dependencies))
+
+
 def temporary_target_interaction_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -56,6 +163,8 @@ def temporary_target_interaction_node_capabilities(
     """Recognize one closed temporary program over one direct target."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
+    if CHOSEN_COLOR_TARGET_GRANT_MECHANIC in mechanics:
+        return _chosen_color_target_grant_capabilities(effects, target_schema, mechanics)
     if (
         TEMPORARY_TARGET_INTERACTION_MECHANIC not in mechanics
         or not 1 <= len(effects) <= 4
@@ -117,61 +226,10 @@ def temporary_target_interaction_node_capabilities(
                 dependencies.add("protection.typed.debt")
             continue
         if operation == "choose_option":
-            options = effect.get("options")
-            branches = effect.get("then_by_choice")
-            if (
-                set(effect)
-                != {"op", "player", "prompt", "options", "then_by_choice"}
-                or effect.get("player")
-                not in {"$controller", "$target.current_controller.0"}
-                or not isinstance(options, (list, tuple))
-                or not isinstance(branches, Mapping)
-                or not isinstance(effect.get("prompt"), str)
-                or not effect.get("prompt")
-            ):
+            owned = _keyword_choice_capabilities(effect, target_schema, mechanics)
+            if not owned:
                 return ()
-            identities = [
-                option.get("id") for option in options
-                if isinstance(option, Mapping) and set(option) == {"id", "label"}
-                and type(option.get("label")) is str and option.get("label")
-            ]
-            if (
-                len(identities) != len(options)
-                or any(type(value) is not str for value in identities)
-                or len(set(identities)) != len(identities)
-                or set(identities) != set(branches)
-                or not (
-                    set(identities) == {"W", "U", "B", "R", "G"}
-                    or (len(identities) == 2 and set(identities) <= _KEYWORDS - {"Protection"})
-                )
-                or (len(identities) == 2 and effect.get("player") != "$controller")
-            ):
-                return ()
-            for identity, branch in branches.items():
-                if not isinstance(branch, (list, tuple)) or len(branch) != 1:
-                    return ()
-                grant = branch[0]
-                if (
-                    not isinstance(grant, Mapping)
-                    or grant.get("op") != "grant_keyword_until_end_of_turn"
-                    or grant.get("keyword") != (
-                        "Protection" if identity in "WUBRG" else identity
-                    )
-                ):
-                    return ()
-                if identity in "WUBRG":
-                    try:
-                        fragment = ability_fragment_from_dict(grant.get("ability_fragment"))
-                    except (TypeError, ValueError):
-                        return ()
-                    if not isinstance(fragment, ProtectionSpec) or fragment.quality != identity:
-                        return ()
-                owned = temporary_target_interaction_node_capabilities(
-                    effects=branch, target_schema=target_schema, mechanic_ids=mechanics
-                )
-                if not owned:
-                    return ()
-                dependencies.update(owned)
+            dependencies.update(owned)
             continue
         if operation == "grant_declaration_restriction_until_end_of_turn":
             if (

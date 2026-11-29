@@ -11,9 +11,11 @@ from ..public_alternative_costs import (
     FIXED_PUBLIC_ALTERNATIVE_COST_EVENT,
     FIXED_PUBLIC_ALTERNATIVE_COST_MECHANIC,
     LIFE_AND_BLUE_HAND_EXILE_PRICE_VERSION,
+    WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION,
     FixedPublicAlternativeCostKind,
     life_and_blue_hand_exile_price_payload_dependencies,
     fixed_public_alternative_cost_handler_descriptor,
+    white_and_four_flying_taps_payload_dependencies,
 )
 from ..rules.capabilities import CapabilityRegistry
 from .fixed_public_alternative_costs import (
@@ -35,6 +37,12 @@ def _compiled(spec: Any) -> tuple[str, dict[str, Any], tuple[str, ...]]:
         fixed_life_payment_additional_cost_node_capabilities,selected_zone_cost_payload_dependencies,
     )
     descriptor = fixed_public_alternative_cost_handler_descriptor(spec)
+    if spec.schema_version == WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION:
+        return (
+            "fixed-public-alternative-cost-white-and-four-flying-taps-v4",
+            descriptor,
+            (FIXED_PUBLIC_ALTERNATIVE_COST_CAPABILITY, *white_and_four_flying_taps_payload_dependencies(descriptor)),
+        )
     if spec.schema_version == LIFE_AND_BLUE_HAND_EXILE_PRICE_VERSION:
         return (
             "fixed-public-alternative-cost-life-and-blue-hand-exile-v3",

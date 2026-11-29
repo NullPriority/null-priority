@@ -200,6 +200,14 @@ def _hand_entry_subtype_life_effect(entry, tail: str):
 
 def fixed_draw_then_hand_entry_template(text: str):
     from .draw_templates import fixed_draw_effect_template
+
+    added_life = re.fullmatch(
+        r"You gain 3 life and (?P<body>draw a card, then you may put a land card "
+        r"from your hand onto the battlefield\.)",
+        text.strip(), re.I,
+    )
+    if added_life is not None:
+        text = added_life["body"]
     match = re.fullmatch(
         r'(?P<draw>(?:You )?draw [^.]+?)(?:, then|\.)(?: then)? '
         r'(?P<entry>you may put .+)\.', text.strip(), re.IGNORECASE,
@@ -221,6 +229,10 @@ def fixed_draw_then_hand_entry_template(text: str):
             return None
         return ("fixed-draw-then-private-hand-entry-subtype-life-v1",
                 (*draw[1], conditional_entry), None, mechanics)
+    if added_life is not None:
+        life = {"op": "life", "player": "$controller", "delta": 3}
+        return ("fixed-life-draw-then-private-land-entry-v1", (life, *draw[1], *entry.effects),
+                None, (*mechanics, "cr-119-life"))
     return ("fixed-draw-then-private-hand-entry-v1", (*draw[1], *entry.effects), None, mechanics)
 
 

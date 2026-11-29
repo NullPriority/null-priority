@@ -39,6 +39,32 @@ def validate_two_controller_creature_transfer(effect, *, resolved_source=None):
     return opponent
 
 
+DAMAGED_PLAYER_ARTIFACT_CONTROL_VERSION = "damaged_player_artifact_control_version"
+
+
+def damaged_player_artifact_control_effect(player="$context.target", source="$source"):
+    return {"op": "gain_control_set", DAMAGED_PLAYER_ARTIFACT_CONTROL_VERSION: 1,
+            "player": player, "source": source}
+
+
+def damaged_player_artifact_query(player):
+    from .object_predicate import ObjectQuerySpec
+
+    return ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",), controller=player)
+
+
+def validate_damaged_player_artifact_control(effect, *, resolved_source=None):
+    player = effect.get("player")
+    expected = damaged_player_artifact_control_effect()
+    if resolved_source is not None:
+        if type(player) is not str or not player or player.startswith("$"):
+            raise ValueError("Artifact control requires the player who took combat damage")
+        expected = damaged_player_artifact_control_effect(player, resolved_source)
+    if (dict(effect) != expected or type(effect.get(DAMAGED_PLAYER_ARTIFACT_CONTROL_VERSION)) is not int):
+        raise ValueError("Artifact control requires its exact damaged-player result")
+    return player
+
+
 def validate_recipient_control_effect(effect,*,allow_reason=False,resolved=False):
     fields={'op','schema_version','card','controller','source'}
     if (not isinstance(effect,Mapping) or not fields<=set(effect)

@@ -44,12 +44,30 @@ from .all_player_turn_rule_model import (
 )
 from .protected_attack_payment_model import EFFECT_KIND as ATTACK_PAYMENT_KIND, ResolvedProtectedAttackPayment
 from .chosen_attack_turn_model import KIND as CHOSEN_ATTACK_TURN_KIND, ResolvedChosenAttackTurn
-from .next_turn_attack_restriction_model import ATTACK_RESTRICTION_EFFECT_KIND, ResolvedNextTurnAttackRestriction
+from .next_turn_attack_restriction_model import (
+    ATTACK_RESTRICTION_EFFECT_KIND, DIRECTIONAL_ATTACK_EFFECT_KIND,
+    ResolvedNextTurnAttackRestriction, ResolvedDirectionalAttackRestriction,
+)
 from .counter_bound_attack_model import COUNTER_BOUND_ATTACK_KIND, ResolvedCounterBoundAttackRestriction
 
 
 RESOLUTION_DECLARATION_RULE_EFFECT_KIND = "resolution_declaration_rule"
 RESOLVED_ACTIVATION_PROHIBITION_KIND = "resolved_activation_prohibition"
+TARGET_TAP_ACTIVATION_LOCK_FIELD = "target_tap_activation_lock"
+TARGET_TAP_ACTIVATION_LOCK_CAPABILITY = "activation.restriction.target_tap_until_cleanup"
+
+
+def tap_and_lock_activations_effect():
+    return {"op": "tap", "card": "$target.0", TARGET_TAP_ACTIVATION_LOCK_FIELD: 1}
+
+
+def target_tap_activation_lock_dependencies(effect):
+    if TARGET_TAP_ACTIVATION_LOCK_FIELD not in effect:
+        return ()
+    if (type(effect[TARGET_TAP_ACTIVATION_LOCK_FIELD]) is not int
+            or dict(effect) != tap_and_lock_activations_effect()):
+        raise ContinuousEffectError("Activation lock requires the original targeted tap instruction")
+    return TARGET_TAP_ACTIVATION_LOCK_CAPABILITY, "permanent.tap.effect", "target.revalidate_resolution"
 OPPONENT_BLOCKING_PROHIBITION_KIND = "unblockable_by_opponents"
 OPPONENT_BLOCKING_PROHIBITION = DeclarationRestrictionTemplate(
     template_id="temporary-blocking-opponents-prohibition-v1",
@@ -437,6 +455,7 @@ ContinuousJournalEffect: TypeAlias = (
     | ResolvedProtectedAttackPayment | ResolvedDrawRedirect | ResolvedActivationProhibition | ResolvedNextDrawReplacement
     | ResolvedTurnMatchOutcomeProtection | ResolvedAllPlayerTurnRule | ResolvedTurnLandManaTrigger | ResolvedSacrificeProhibition | ResolvedNoMaximumHandSize
     | ResolvedNextTurnSorceryTiming | ResolvedNextTurnAttackRestriction | ResolvedTargetCombatDamageMultiplier
+    | ResolvedDirectionalAttackRestriction
     | ResolvedCounterBoundAttackRestriction
     | ResolvedChosenAttackTurn
 )
@@ -460,6 +479,8 @@ def continuous_journal_effect_from_dict(
             return ResolvedProtectedAttackPayment.from_dict(value)
         if value["effect_kind"] == ATTACK_RESTRICTION_EFFECT_KIND:
             return ResolvedNextTurnAttackRestriction.from_dict(value)
+        if value["effect_kind"] == DIRECTIONAL_ATTACK_EFFECT_KIND:
+            return ResolvedDirectionalAttackRestriction.from_dict(value)
         if value["effect_kind"] == COUNTER_BOUND_ATTACK_KIND:
             return ResolvedCounterBoundAttackRestriction.from_dict(value)
         if value["effect_kind"] == CHOSEN_ATTACK_TURN_KIND:

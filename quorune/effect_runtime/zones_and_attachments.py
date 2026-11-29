@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-import random
-from typing import Any, Mapping, Sequence
+from typing import Any, Mapping
 
 from ..attachments import attach_objects, detach_object
 from ..attachment_source_return import apply_attachment_source_return
 from ..rules.reconfigure import source_has_reconfigure, commit_reconfigure_attachment_effect
 from ..rules.attachment_actions import (
     ENTRY_ATTACHMENT_VERSION, PLANESWALKER_EQUIP_RESULT, PLANESWALKER_EQUIP_SEMANTIC_KEY,
-    TARGETED_EQUIPMENT_VERSION, equipment_attachment_is_legal,
+    TARGETED_EQUIPMENT_VERSION, equipment_attachment_is_legal, uses_controlled_attachment_pair,
     resolve_targeted_equipment_attachment, validate_entry_equipment_attachment,
 )
 from ..aura import legal_aura_target_refs
@@ -42,6 +41,7 @@ from ..util import unique_preserving_order
 from ..zone_trigger_events import ZoneTransitionKind
 from .linked_zone_movement import (
     apply_move_if_in_zone, apply_shuffle_into_library, commit_resolved_zone_movement,
+    graveyard_bottom_orders,
 )
 from .stack_spell_exile import apply_stack_spell_exile
 from .recover import apply_recover_source_result
@@ -65,6 +65,7 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..rules.linked_hand_copy_cast import PAIR_FIELD
     from ..rules.linked_hand_mana_model import PAIR
 
     op = operation
@@ -73,7 +74,7 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
 
         if FIELD in effect:
             return apply_selected_commander_entry(host, effect, actor=actor, reason=reason)
-    if op == "exile" and PAIR in effect:
+    if op == "exile" and (PAIR in effect or PAIR_FIELD in effect):
         from .linked_hand_mana import apply_linked_hand_imprint
 
         return apply_linked_hand_imprint(host, effect, actor=actor, reason=reason)
@@ -162,9 +163,13 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
                          if op == "sacrifice" else ZoneTransitionKind.ORDINARY),
     )
     if followup is not None:
-        from ..rules.hand_entry_followup import HandEntrySubtypeLife, committed_hand_entry_life
+        from ..rules.hand_entry_followup import (
+            HandEntryDrawRepeat, HandEntrySubtypeLife, committed_hand_entry_draw_repeat, committed_hand_entry_life,
+        )
         from ..rules.reanimation_followup import commit_battlefield_entry_followup
 
+        if isinstance(followup, HandEntryDrawRepeat):
+            return committed_hand_entry_draw_repeat(host, actor=actor, source=source)
         if isinstance(followup, HandEntrySubtypeLife):
             return committed_hand_entry_life(host, moved, previous_zone_counter=previous_zone_counter,
                 actor=actor, source=source, followup=followup)
@@ -422,6 +427,16 @@ def _planeswalker_equip_is_current(host, effect, *, equipment, target, actor):
 
 
 def _resolution_attachment_is_legal(host, effect, attachment, target, *, kind, actor):
+    if uses_controlled_attachment_pair(effect):
+        if attachment.controller != actor or target.controller != actor:
+            return False
+        types, subtypes, _ = host._type_parts(str(host._effective_card_data(attachment).get("type_line") or ""))
+        if "battle" in types or "aura" in subtypes and "creature" in types:
+            return False
+        if kind == "equipment" and "aura" in subtypes and not _attachment_target_is_legal(
+            host, attachment, target, attachment_kind="aura",
+        ):
+            return False
     if PLANESWALKER_EQUIP_RESULT not in effect:
         return _attachment_target_is_legal(host, attachment, target, attachment_kind=kind)
     return (
@@ -450,6 +465,8 @@ def _apply_attach_instruction(host, effect, *, actor, operation, reason):
         if attachment is None or recipient is None:
             return None
         effect = {**effect, "source": attachment, "target": recipient}
+        if uses_controlled_attachment_pair(effect):
+            effect["attachment_kind"] = None
     return _apply_attach(host, effect, actor=actor, operation=operation, reason=reason)
 
 
@@ -840,6 +857,19 @@ def _apply_reanimate(
     effect = current_death_source_return_effect(host, effect)
     if effect is None:
         return None
+    from ..rules.reanimation_toughness_life import (
+        RETURNED_TOUGHNESS_LIFE_FIELD, bind_returned_toughness_life, life_from_returned_toughness,
+        uses_returned_toughness_life,
+    )
+
+    toughness_subject = None
+    if uses_returned_toughness_life(effect):
+        toughness_subject = bind_returned_toughness_life(host, effect, actor)
+        if toughness_subject is None:
+            from ..rules.committed_quantity_followups import CommittedQuantityFollowup
+
+            return CommittedQuantityFollowup(())
+        effect = {key: value for key, value in effect.items() if key not in {RETURNED_TOUGHNESS_LIFE_FIELD, "target_snapshot"}}
     followup = None
     if effect.get("schema_version") in REANIMATION_FOLLOWUP_VERSIONS:
         from ..continuous_effect_state import ResolutionEffectSource
@@ -929,6 +959,8 @@ def _apply_reanimate(
         replacement_selections=tuple(selections),
         aura_target_ref=aura_target_ref,
     )
+    if toughness_subject is not None:
+        return life_from_returned_toughness(host, entered, toughness_subject)
     if followup is not None:
         from ..rules.reanimation_followup import commit_battlefield_entry_followup
 
@@ -1111,12 +1143,17 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
     operation: str,
     reason: str,
 ) -> Any:
+    from ..rules.chosen_creature_departure import CHOSEN_CREATURE_DEBUFF
     from ..rules.combat_keyword_share import VERSION as COMBAT_KEYWORD_SHARE_VERSION
     from ..rules.attack_food_bonus import ATTACK_FOOD_STATS_VERSION_FIELD
     from ..rules.same_name_creature_modifiers import SAME_NAME_STAT_VERSION_FIELD, resolve_same_name_creature_stats
     from ..rules.target_player_stat_untap import TARGET_PLAYER_STAT_UNTAP_VERSION
     from .combat_keyword_share import apply_combat_keyword_share
 
+    if CHOSEN_CREATURE_DEBUFF in effect:
+        from .chosen_creature_departure import apply_chosen_creature_debuff
+
+        return apply_chosen_creature_debuff(host, effect, actor=actor, commit_stats=_commit_temporary_stat_set)
     if COMBAT_KEYWORD_SHARE_VERSION in effect:
         return apply_combat_keyword_share(host, effect, actor=actor)
     from ..rules.counter_snapshot_protection import FIELD as COUNTER_SNAPSHOT_FIELD
@@ -1417,33 +1454,11 @@ def _apply_shuffle_graveyard_bottom_random(
     operation: str,
     reason: str,
 ) -> Any:
-    op = operation
-    raw_players = effect.get("players")
-    players = (
-        [str(value) for value in raw_players]
-        if isinstance(raw_players, Sequence)
-        and not isinstance(raw_players, (str, bytes))
-        else (
-            [str(raw_players)]
-            if raw_players
-            else []
-        )
-    )
     moved_by_player: dict[str, list[str]] = {}
-    for seat in players:
-        if seat not in host.active_seats:
-            continue
-        graveyard_ids = list(
-            host.state.players[seat].zones["graveyard"]
-        )
+    for seat, graveyard_ids in graveyard_bottom_orders(host, effect.get("players")):
         if not graveyard_ids:
             moved_by_player[seat] = []
             continue
-        randomizer = random.Random(
-            f"{host.state.config.seed}|{host.state.turn_sequence}|"
-            f"{seat}|graveyard-bottom|{host.state.event_sequence}"
-        )
-        randomizer.shuffle(graveyard_ids)
         host._move_cards_simultaneously(
             [
                 (object_id, "library")

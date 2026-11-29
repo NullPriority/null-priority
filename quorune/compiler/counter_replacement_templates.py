@@ -136,6 +136,19 @@ def static_counter_quantity_replacement_handler(
     normalized = " ".join(text.casefold().split())
     if source_is_class and normalized != _CONTROLLER_COUNTER_DOUBLING_TEXT:
         return None
+    if normalized == (
+        "if you would get one or more counters, you get that many plus one "
+        "of each of those kinds of counters instead."
+    ):
+        return (
+            "static-controller-received-counter-plus-one-v2",
+            _descriptor(
+                effect_scope="any", placing_player_relation="any",
+                target=CounterReplacementTarget(("player",), "source_controller"),
+                counters="counters", quantity="that many plus one",
+            ),
+            _CAPABILITY,
+        )
     if _MIXED_CONTROLLED_COUNTER_RECIPIENTS.fullmatch(text):
         from ..semantic_runtime.counter_replacements import (
             MIXED_CONTROLLED_COUNTER_RECIPIENT_CAPABILITY, MIXED_CONTROLLED_COUNTER_RECIPIENT_HANDLER_ID,

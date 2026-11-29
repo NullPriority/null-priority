@@ -605,10 +605,12 @@ def trigger_occurrence_observations(host, program, event, context):
     from .rules.entry_creature_type_mana import entry_creature_type_trigger_context
     from .rules.entrant_power_branch import entrant_power_trigger_context
     from .rules.entrant_name_absence import entrant_name_trigger_context
+    from .rules.defended_attack_draw import defended_attack_draw_trigger_context
     from .rules.entry_control_exchange import entry_exchange_trigger_context
     from .rules.discarded_card_exile import discarded_card_exile_trigger_context
     from .saga_lifecycle import final_saga_life_drain_context
     from .rules.combat_receiving_life import combat_receiving_life_trigger_context
+    from .rules.event_player_result_shapes import damaged_player_artifact_treasure_context
 
     try:
         return {
@@ -618,10 +620,12 @@ def trigger_occurrence_observations(host, program, event, context):
             **entry_creature_type_trigger_context(program, event, context),
             **entrant_power_trigger_context(program, event, context),
             **entrant_name_trigger_context(program, event, context),
+            **defended_attack_draw_trigger_context(program, event, context),
             **entry_exchange_trigger_context(program, event, context),
             **discarded_card_exile_trigger_context(program, event),
             **final_saga_life_drain_context(program, event, context, host.state.cards.values()),
             **combat_receiving_life_trigger_context(host, program, event, context),
+            **damaged_player_artifact_treasure_context(program, event, context),
         }
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
@@ -702,6 +706,7 @@ def pin_upkeep_hand_at_departure(host, departing: Sequence[str]) -> None:
 
 def pin_zone_departure_trigger_facts(host, cards: Sequence[CardInstance], *, error_type=StateInvariantError):
     """Retain the observed public trigger facts before their subjects leave."""
+    from .rules.increment_condition import pin_paid_cast_power_source_departures
     from .rules.entrant_name_absence import pin_entrant_names_before_departure
     from .rules.entrant_power_branch import pin_entrant_power_departures
     from .rules.entry_type_return import pin_entry_type_return_departures
@@ -709,9 +714,13 @@ def pin_zone_departure_trigger_facts(host, cards: Sequence[CardInstance], *, err
     from .rules.entry_control_exchange import pin_entry_exchange_departures
     from .rules.event_counter_threshold import pin_event_counter_threshold_departures
     from .rules.evolve_entrant import pin_evolve_entrant_departures
+    from .rules.opposing_owner_entry_life import pin_graveyard_quest_source_departures
     from .rules.trigger_source_information import pin_untapped_damage_source_departures
+    from .rules.attack_recipient_continuity import pin_attack_recipient_departures
 
+    pin_attack_recipient_departures(host, cards, error_type=error_type)
     pin_event_counter_threshold_departures(host, cards, error_type=error_type)
+    pin_graveyard_quest_source_departures(host, cards, error_type=error_type)
     pin_entry_type_return_departures(host, cards, error_type=error_type)
     pin_entry_creature_type_departures(host, cards, error_type=error_type)
     pin_entrant_power_departures(host, cards, error_type=error_type)
@@ -719,20 +728,26 @@ def pin_zone_departure_trigger_facts(host, cards: Sequence[CardInstance], *, err
     pin_entry_exchange_departures(host, cards, error_type=error_type)
     pin_evolve_entrant_departures(host, cards, error_type=error_type)
     pin_untapped_damage_source_departures(host, cards, error_type=error_type)
+    pin_paid_cast_power_source_departures(host, cards, error_type=error_type)
 
 
 def pin_player_departure_trigger_facts(host, departing: Sequence[str]) -> None:
+    from .rules.increment_condition import pin_paid_cast_power_source_departures
     from .rules.entrant_name_absence import pin_entrant_names_before_departure
     from .rules.entrant_power_branch import pin_entrant_power_departures
     from .rules.entry_type_return import pin_entry_type_return_departures
     from .rules.entry_creature_type_mana import pin_entry_creature_type_departures
     from .rules.entry_control_exchange import pin_entry_exchange_departures
     from .rules.event_counter_threshold import pin_event_counter_threshold_departures
+    from .rules.opposing_owner_entry_life import pin_graveyard_quest_source_departures
 
     from .rules.trigger_source_information import pin_untapped_damage_source_departures
+    from .rules.attack_recipient_continuity import pin_attack_recipient_departures
 
     pin_upkeep_hand_at_departure(host, departing)
     departing_cards = tuple(card for card in host.state.cards.values() if card.owner in departing)
+    pin_attack_recipient_departures(host, departing_cards, error_type=StateInvariantError)
+    pin_graveyard_quest_source_departures(host, departing_cards, error_type=StateInvariantError)
     pin_entry_type_return_departures(host, departing_cards, error_type=StateInvariantError)
     pin_entry_creature_type_departures(host, departing_cards, error_type=StateInvariantError)
     pin_entrant_power_departures(host, departing_cards, error_type=StateInvariantError)
@@ -745,6 +760,10 @@ def pin_player_departure_trigger_facts(host, departing: Sequence[str]) -> None:
         card for card in host.state.cards.values()
         if card.owner in departing and card.zone == "battlefield" and card.face_down
     ), error_type=StateInvariantError)
+    pin_paid_cast_power_source_departures(host, departing_cards, error_type=StateInvariantError)
+    from .rules.event_player_result_shapes import pin_damaged_player_artifact_treasure_departures
+
+    pin_damaged_player_artifact_treasure_departures(host, departing)
 
 
 def enqueue_trigger_batch(

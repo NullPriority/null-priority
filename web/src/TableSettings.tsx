@@ -12,6 +12,7 @@ import {
   type TableColors,
   type TablePreferences,
 } from "./tablePreferences";
+import "./table-settings-owner.css";
 
 const tableColorPresets = [
   ["Forest", DEFAULT_TABLE_COLORS],
@@ -33,6 +34,7 @@ export function CardSizeSlider({ label, value, onChange }: {
 }
 
 export function TableSettings({
+  ownerName,
   value,
   colors,
   onChange,
@@ -40,6 +42,7 @@ export function TableSettings({
   onReset,
   opponentSeats = [],
 }: {
+  ownerName: string;
   value: TablePreferences;
   colors: TableColors;
   onChange: <K extends keyof TablePreferences>(key: K, next: TablePreferences[K]) => void;
@@ -56,6 +59,10 @@ export function TableSettings({
   return (
     <details className="table-settings" data-testid="table-settings">
       <summary>Table settings</summary>
+      <section className="table-settings-owner" aria-label="Settings owner">
+        <p>Signed in as <strong>{ownerName}</strong></p>
+        <p>Your layout and colors follow this sign-in across games on this server.</p>
+      </section>
       <div className="table-settings-grid">
         <div className="compact-table-size">
           <CardSizeSlider label="Table card size" value={value.cardScale} onChange={(next) => onChange("cardScale", next)} />
@@ -78,7 +85,7 @@ export function TableSettings({
           type="range" min={35} max={76} value={value.handWidth}
           onChange={(event) => onChange("handWidth", Number(event.target.value))} /></label>
         <label className="check-setting"><input type="checkbox" checked={value.handArtFocused}
-          onChange={(event) => onChange("handArtFocused", event.target.checked)} /> Art-focused hand</label>
+          onChange={(event) => onChange("handArtFocused", event.target.checked)} /> Use art crops at medium hand height</label>
         <label>Right rail width <input aria-label="Right rail width" type="range" min={260} max={520} step={10} value={value.rightRailWidth} onChange={(event) => onChange("rightRailWidth", Number(event.target.value))} /></label>
         <label>Right rail first <select value={firstPanel} onChange={(event) => setFirstPanel(event.target.value as RightRailPanel)}><option value="stack">Stack</option><option value="activity">Activity</option><option value="card">Card viewer</option></select></label>
         <label>Board density <select value={value.boardDensity} onChange={(event) => onChange("boardDensity", event.target.value as TablePreferences["boardDensity"])}><option value="comfortable">Comfortable</option><option value="compact">Compact</option></select></label>

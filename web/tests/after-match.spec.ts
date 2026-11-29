@@ -9,24 +9,61 @@ test("@browser-lifecycle visually editing a saved deck keeps its tags and chosen
   await page.getByTestId("create-room").click();
   await page.getByTestId("deck-name").fill("Original editor list");
   await page.getByTestId("commander-name").fill("Krenko, Tin Street Kingpin");
-  await page.getByTestId("deck-list").fill("Commander:\n1 Krenko, Tin Street Kingpin\nMainboard:\n99 Mountain");
+  await page.getByTestId("deck-list").fill(
+    "Commander:\n1 Krenko, Tin Street Kingpin\nMainboard:\n98 Mountain\n1 Command Tower (cmr) 479 #Ramp",
+  );
   await page.getByTestId("submit-deck").click();
   await page.getByTestId("unready-deck").click();
+  const current = { set_code: "cmr", collector_number: "479", language: "en", scryfall_id: "64e72ac3-2b4f-43d8-9708-afe1b67c5d00" };
+  const printing = { set_code: "sld", collector_number: "758", language: "en", scryfall_id: "bdbf73e9-91ff-4c25-b618-62d652e75587" };
+  const alternate = { set_code: "cmr", collector_number: "350", language: "ja", scryfall_id: "ba96faa9-2e4f-45b8-851a-0cdb7b40270b" };
+  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const name = params.get("name");
+    if (name !== "Command Tower") return route.abort();
+    const includeOtherLanguages = params.get("include_other_languages") === "true";
+    const secondPage = params.get("page") === "2";
+    return route.fulfill({ json: {
+      name, cid: "0895c9b7", mana_cost: "", mana_value: 0, type_line: "Land",
+      has_more: !secondPage,
+      printings: secondPage
+        ? [{ printing, set_name: "Secret Lair Drop", finishes: ["nonfoil"] }]
+        : [
+          { printing: current, set_name: "Commander Legends", finishes: ["nonfoil", "foil"] },
+          ...(includeOtherLanguages ? [{ printing: alternate, set_name: "Commander Legends", finishes: ["nonfoil"] }] : []),
+        ],
+    } });
+  });
   await page.getByRole("button", { name: "Edit visually", exact: true }).click();
   const editor = page.getByRole("region", { name: "Visual deck editor" });
-  await editor.getByRole("button", { name: /99 × Mountain/ }).click();
-  await editor.getByRole("textbox", { name: "Tags", exact: true }).fill("Mana, Terrain");
-  await editor.getByLabel("Order cards").selectOption("tag");
-  await editor.getByLabel("Filter cards and tags").fill("Terrain");
-  await expect(editor.getByRole("button", { name: /99 × Mountain/ })).toHaveCount(1);
-  const printing = { set_code: "dmu", collector_number: "272", language: "en", scryfall_id: "00000000-0000-4891-8060-00000000da01" };
-  await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.fulfill({ json: {
-    name: "Mountain", cid: "ac0628b9", has_more: false,
-    printings: [{ printing, set_name: "Dominaria United", finishes: ["foil"] }],
-  } }));
-  await editor.getByRole("button", { name: "Find printings", exact: true }).click();
-  await editor.getByLabel("Choose printing").selectOption(printing.scryfall_id);
-  await expect(editor).toContainText("DMU #272");
+  await editor.getByLabel("Filter cards, types, and tags").fill("Ramp");
+  const tower = editor.getByRole("button", { name: /Command Tower/ });
+  await expect(tower).toHaveCount(1);
+  await tower.click();
+  const opener = editor.getByRole("button", { name: "Browse printings" });
+  await opener.press("Enter");
+  const gallery = page.getByRole("dialog", { name: "Printings for Command Tower" });
+  await expect(gallery.getByRole("heading")).toBeFocused();
+  await expect(gallery.getByRole("button", { name: /CMR #479/ })).toHaveAttribute("aria-current", "true");
+  await expect(gallery.getByRole("button", { name: /Japanese/ })).toHaveCount(0);
+  await gallery.getByRole("checkbox", { name: "Show alternate languages" }).check();
+  await expect(gallery.getByRole("button", { name: /CMR #350.*Japanese/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(gallery).toBeHidden();
+  await expect(opener).toBeFocused();
+  await expect(editor).toContainText("CMR #479");
+  await opener.click();
+  await gallery.getByRole("button", { name: /CMR #350.*Japanese/ }).click();
+  await expect(editor).toContainText("CMR #350 · Japanese");
+  await opener.click();
+  await gallery.getByRole("checkbox", { name: "Show alternate languages" }).uncheck();
+  await expect(gallery.getByText(/Current · CMR #350 · Japanese/)).toBeVisible();
+  await expect(gallery.getByRole("button", { name: /Japanese/ })).toHaveCount(0);
+  await gallery.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(gallery.getByText("1–1 of 1 · Page 2")).toBeVisible();
+  await gallery.getByRole("button", { name: /Secret Lair Drop/ }).press("Enter");
+  await expect(gallery).toBeHidden();
+  await expect(editor).toContainText("SLD #758");
   await page.getByTestId("deck-name").fill("Edited visual list");
   const updated = page.waitForResponse((response) => response.url().endsWith("/deck") && response.request().method() === "PUT");
   await page.getByTestId("submit-deck").click();
@@ -40,8 +77,8 @@ test("@browser-lifecycle visually editing a saved deck keeps its tags and chosen
     if (!response.ok) throw new Error(`Could not read the saved deck: ${response.status}`);
     return (await response.json()).deck;
   }, saved.deck_id);
-  expect(edited.entries.find((entry: { name: string }) => entry.name === "Mountain")).toMatchObject({
-    tags: ["Mana", "Terrain"], printing: { ...printing, finish: "foil" },
+  expect(edited.entries.find((entry: { name: string }) => entry.name === "Command Tower")).toMatchObject({
+    tags: ["#Ramp"], printing: { ...printing, finish: "nonfoil" },
   });
 });
 

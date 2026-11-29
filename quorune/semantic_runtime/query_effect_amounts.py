@@ -162,7 +162,12 @@ def resolve_public_query_amount(
 
 def resolve_cast_x_amount(value: Mapping[str, Any], item: Any) -> int:
     """Consume, never choose or price, the cost owner's persisted stack X."""
+    from ..query_effect_amount_model import CAST_X_HALF_LIFE_DRAW_VERSION
+    from ..rules.cast_x_half_life_draw import resolve_cast_x_half_life_draw_amount
+
     spec = CastXAmountSpec.from_dict(value)
+    if spec.schema_version == CAST_X_HALF_LIFE_DRAW_VERSION:
+        return resolve_cast_x_half_life_draw_amount(item)
     amount = getattr(item, "x_value", None)
     if amount is None:
         if spec.schema_version == 3:

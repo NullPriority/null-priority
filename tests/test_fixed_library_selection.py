@@ -104,8 +104,12 @@ class LibrarySelectionPredicateNativeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name)/'library-predicate.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/library-selection-predicate-cards.json'], path)
+        build_fixture_database(
+            [ROOT / 'tests/fixtures/bound-effect-program-cards.json',
+             ROOT / 'tests/fixtures/library-selection-predicate-cards.json',
+             ROOT / 'tests/fixtures/controlled-transformed-permanent-static-count-cards.json'],
+            path,
+        )
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Library predicate witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
@@ -191,6 +195,88 @@ class LibrarySelectionPredicateNativeTests(unittest.TestCase):
         self.replay(session, load=True)
 
 
+    def _cast_library_choice_creature(self, seed, card_names):
+        session = self.session(seed)
+        engine = session.engine
+        for oid in tuple(session.state.players['A'].zones['library']):
+            engine.move_card(oid, 'outside', log=False)
+        library = tuple(
+            self.add(engine, name, zone='library', ref=f'pest-library-{i}')
+            for i, name in enumerate(card_names)
+        )
+        source = self.add(engine, 'Overgrown Pest', zone='hand', ref='printed-overgrown-pest')
+        program = compile_best_available_card_program(
+            self.db, self.db.lookup(source.printed_name), semantic_registry=SemanticRegistry(),
+            capability_registry=self.registry, capability_profile='commander_review',
+        )
+        self.assertTrue(bind_card_program_runtime(
+            program, capability_registry=self.registry, profile='commander_review',
+        )['strict_capability_ready'])
+        action = self.ready(session, source, {'G': 1, 'C': 2})
+        self.checkpoint(session)
+        self.assertTrue(session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'}).ok)
+        return session, library
+
+    def test_original_overgrown_pest_reveals_only_one_qualifying_pinned_card_and_replays(self):
+        session, library = self._cast_library_choice_creature(
+            3640703,
+            ('Generic Bound Plains', 'Generic Bound Body', 'Generic Bound Plains',
+             'Kessig Prowler // Sinuous Predator', 'Bala Ged Recovery // Bala Ged Sanctuary', 'Graf Rats'),
+        )
+        outside, single_faced, land, nonmodal, modal, meld = library
+        self.assertEqual('semantic.choice', self.resolve(session).kind)
+        offer = session.packet('pilot:A', full=True)['decision']
+        schema = offer['legal_actions'][0]['choice_schema']
+        self.assertEqual({card.ref for card in (land, nonmodal, modal, meld)}, set(schema['legal_refs']))
+        for seat in 'BCD':
+            projected = json.dumps(session.packet('pilot:' + seat, full=True))
+            self.assertTrue(all(card.ref not in projected for card in library))
+        session = self.replay(session, load=True)
+        before = authoritative_state_hash(session.state)
+        for principal, cards in (
+            ('pilot:B', [meld.ref]),
+            ('pilot:A', [outside.ref]),
+            ('pilot:A', [single_faced.ref]),
+            ('pilot:A', [land.ref, modal.ref]),
+            ('pilot:A', {'hand': [meld.ref], 'bottom': []}),
+        ):
+            rejected = session.act(principal, {'action_id': 'choose', 'cards': cards})
+            self.assertFalse(rejected.ok, rejected.summary)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        chosen = session.act('pilot:A', {'action_id': 'choose', 'cards': [meld.ref]})
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual('hand', session.state.cards[meld.object_id].zone)
+        ids = session.state.players['A'].zones['library']
+        self.assertEqual(outside.object_id, ids[-1])
+        self.assertEqual({card.object_id for card in library if card is not meld}, set(ids))
+        event = next(event for event in reversed(session.state.events) if event.code == 'library.selection')
+        self.assertEqual([meld.ref], list(event.details['objects']))
+        self.assertEqual(4, event.details['remainder_count'])
+        self.replay(session, load=True)
+
+    def test_original_overgrown_pest_can_decline_or_bottom_a_short_no_match_library(self):
+        for names, selectable in (
+            (('Generic Bound Body', 'Generic Bound Plains'), True),
+            (('Generic Bound Body', 'Generic Bound Growth'), False),
+        ):
+            with self.subTest(selectable=selectable):
+                session, library = self._cast_library_choice_creature(3640704, names)
+                pending = self.resolve(session)
+                if selectable:
+                    self.assertEqual('semantic.choice', pending.kind)
+                    self.assertTrue(session.act('pilot:A', {'action_id': 'choose', 'cards': []}).ok)
+                    self.assertIsNone(self.resolve(session))
+                else:
+                    self.assertIsNone(pending)
+                self.assertEqual({card.object_id for card in library},
+                                 set(session.state.players['A'].zones['library']))
+                event = next(event for event in reversed(session.state.events) if event.code == 'library.selection')
+                self.assertEqual([], list(event.details['objects']))
+                self.assertEqual(2, event.details['remainder_count'])
+                self.replay(session, load=True)
+
+
 class FixedLibrarySelectionCompilerTests(unittest.TestCase):
     def test_card_qualifiers_and_optional_slots_preserve_independent_meaning(self):
         for phrase, expected in (
@@ -217,6 +303,30 @@ class FixedLibrarySelectionCompilerTests(unittest.TestCase):
         self.assertEqual(2, len(template.predicate_groups))
         self.assertEqual(['creature'], template.predicate_groups[0][0]['types_any'])
         self.assertEqual(['land'], template.predicate_groups[1][0]['types_any'])
+
+    def test_land_or_double_faced_library_shape_requires_private_optional_reveal_and_random_bottom(self):
+        from copy import deepcopy
+
+        text = ('Look at the top five cards of your library. You may reveal a land or double-faced card '
+                'from among them and put that card into your hand. Put the rest on the bottom of your library '
+                'in a random order.')
+        template = fixed_library_selection_effect_template(text)
+        effect = template.compiled()[1][0]
+        def capabilities(value):
+            return fixed_library_selection_node_capabilities(
+                effects=(value,), target_schema=None, mechanic_ids=(FIXED_LIBRARY_SELECTION_MECHANIC,),
+            )
+        self.assertEqual((FIXED_LIBRARY_SELECTION_CAPABILITY,), capabilities(effect))
+        for fields in (
+            {'public_reveal': True}, {'selected_reveal': False}, {'remainder_order': 'chosen'},
+            {'maximum': 2}, {'look_count': True},
+        ):
+            with self.subTest(fields=fields):
+                self.assertEqual((), capabilities({**effect, **fields}))
+        malformed = deepcopy(effect)
+        malformed['predicate_groups'][0][1]['double_faced_card'] = 1
+        self.assertEqual((), capabilities(malformed))
+        self.assertIsNone(fixed_library_selection_effect_template(text.replace('double-faced', 'two-faced')))
 
     def test_unknown_library_qualifiers_fail_closed_and_real_subtypes_remain_literal(self):
         for phrase in ('double-faced', 'creature with flying', 'card with the chosen name', 'invented magic qualifier'):

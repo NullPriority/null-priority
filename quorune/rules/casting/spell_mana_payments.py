@@ -2,11 +2,29 @@ from __future__ import annotations
 
 """Seal paid spell mana and capture its triggers before later casting costs."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 from ...expend_model import EXPEND_CAPABILITY, SPELL_MANA_PAYMENT_EVENT, SpellManaPaymentEvent
-from ...mana_restrictions import bind_exiled_spell_mana_spending
+from ...mana_restrictions import bind_exiled_spell_mana_spending, granted_spell_mana_spend_context
 from ...turn_history import current_turn_history_events
 from ..event_subscriptions import FixedEventSubscriptionSet
 from ..mana_pool_payment import ManaPoolAllocation
+
+
+_GRAVEYARD_MANA_PERMISSION = ContextVar("quorune_resolving_graveyard_mana_permission", default=None)
+
+
+@contextmanager
+def resolving_graveyard_mana_permission(host, caster, card):
+    """Bind only the resolving offer or payment for this card incarnation."""
+    if card.zone != "graveyard":
+        raise ValueError("The resolving mana permission requires its current graveyard card")
+    token = _GRAVEYARD_MANA_PERMISSION.set((host, caster, card.object_id, card.logical_object_id))
+    try:
+        yield
+    finally:
+        _GRAVEYARD_MANA_PERMISSION.reset(token)
 
 
 def _exile_cast_mana_relevant(host):
@@ -25,6 +43,13 @@ def _exile_cast_mana_relevant(host):
 def cast_mana_spend_context(host, seat, card, type_line):
     """Bind spend permission while the offered or announced cast is still in its origin zone."""
     context = host._spell_mana_spend_context(type_line)
+    if card.zone == "graveyard":
+        from .source_placement import _CastAffordabilityHost
+
+        authority_host = host.original if isinstance(host, _CastAffordabilityHost) else host
+        grant = _GRAVEYARD_MANA_PERMISSION.get()
+        if grant is not None and grant[0] is authority_host and grant[1:] == (seat, card.object_id, card.logical_object_id):
+            return granted_spell_mana_spend_context(context, seat)
     if card.zone == "exile":
         from ...mana_restrictions import with_exile_cast_origin
 

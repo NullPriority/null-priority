@@ -17,7 +17,9 @@ from ..land_entry_condition_model import (
 from ..event_spell_copy_model import EVENT_SPELL_COPY_MECHANIC
 from ..other_spell_history_model import OTHER_SPELL_CAST_MECHANIC, is_other_spell_self_cast_condition
 from ..preparation_model import PREPARATION_RESULT_MECHANIC
-from ..rules.attacked_player_life import ATTACKED_PLAYER_LIFE_COVERAGE
+from ..rules.attacked_player_life import (
+    ATTACKED_PLAYER_LIFE_COVERAGE, MOST_LIFE_ATTACK_COVERAGE, MOST_LIFE_ATTACK_VARIANT,
+)
 from ..rules.attacking_opponent_library_exile import ATTACKED_PLAYER_OR_WALKER_VARIANT
 from ..rules.combat_damage_entry_history import COMBAT_DAMAGE_ENTRY_COVERAGE, is_combat_damage_entry_condition
 from ..rules.entrant_name_absence import ENTRANT_NAME_ABSENCE_CAPABILITY, ENTRANT_NAME_ABSENCE_COVERAGE
@@ -26,38 +28,61 @@ from ..spell_history_transform_model import SPELL_HISTORY_TRANSFORM_COVERAGE
 
 
 def fixed_typed_result_requires_current_ability(binding, template, required):
+    from ..event_player_result_values import DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE
+    from ..rules.milled_creature_land_to_hand import MILL_ATTACK_LAND_TEMPLATE
+
+    if template in {DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, MILL_ATTACK_LAND_TEMPLATE}:
+        return True
+    from .impulse_access_templates import UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE
+
+    if template == UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE:
+        return True
+    from ..rules.reflexive_payment_shapes import BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE
+
+    if template == BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE:
+        return True
+    from ..rules.keep_three_sacrifice import KEEP_UP_TO_TWO_TEMPLATE
     from ..rules.combat_keyword_share import TEMPLATE as COMBAT_KEYWORD_SHARE_TEMPLATE
     from ..entry_designations import LINKED_PLAYER_CAST_MILL_TEMPLATE, LINKED_PLAYER_RECEIVED_DAMAGE_TEMPLATE
     from ..rules.event_damage_sources import PAIRED_RECEIVING_DAMAGE_RESULT, TARGETED_RECEIVING_DAMAGE_RESULT
     from ..rules.counter_placement_blocking import COUNTER_PLACEMENT_BLOCKING_TEMPLATE
     from ..rules.counter_recipient_control import COUNTER_RECIPIENT_CONTROL_TEMPLATE
-    from ..rules.entrant_power_branch import ENTRANT_GREATEST_POWER_DRAW_TEMPLATE
+    from ..rules.entrant_power_branch import ENTRANT_GREATEST_POWER_DRAW_TEMPLATE, ENTRANT_STAT_GAP_LIFE_TEMPLATE
     from ..rules.source_power_opponent_damage import SOURCE_POWER_OPPONENT_DAMAGE_TEMPLATE
     from ..rules.exile_origin_creature_counters import TEMPLATE as EXILE_ORIGIN_COUNTER_TEMPLATE
     from ..power_sacrifice_model import (
         ATTACK_SACRIFICE_STAT_TEMPLATE, CONTROLLER_SACRIFICE_LIFE_TEMPLATE, ENTRY_SACRIFICE_POWER_DRAW_TEMPLATE,
     )
     from .bounded_hand_cast_templates import LEGENDARY_WIZARD_HAND_CAST_TEMPLATE
+    from ..rules.bounded_hand_cast import EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE
+    from ..rules.target_player_sequences import OPPONENT_SACRIFICE_DISCARD_TEMPLATE
+    from ..rules.upkeep_game_win import ARTIFACT_COPY_UPKEEP_WIN_TEMPLATE
     from .fixed_source_combat_growth import FIXED_SOURCE_COMBAT_GROWTH_TEMPLATE_IDS
     from ..rules.attached_copy_payment import TEMPLATE as ATTACHED_COPY_PAYMENT_TEMPLATE
     from ..rules.cast_coin_transform import TEMPLATE as CAST_COIN_TRANSFORM_TEMPLATE
     from ..rules.combat_receiving_life import COMBAT_RECEIVING_LIFE_TEMPLATE
+    from ..rules.target_creature_power_results import TARGET_POWER_HASTE_TEMPLATE
 
-    return template == ENTRANT_GREATEST_POWER_DRAW_TEMPLATE or required and (
+    return template in {ENTRANT_GREATEST_POWER_DRAW_TEMPLATE, ENTRANT_STAT_GAP_LIFE_TEMPLATE, TARGET_POWER_HASTE_TEMPLATE} or required and (
         template in FIXED_SOURCE_COMBAT_GROWTH_TEMPLATE_IDS
+        or binding.variant == "source_dealt_damage" and template == "fixed-source-creature-fight-v1"
         or binding.variant == "fixed_entry_return_requirement"
         or template in {
         "captured-legendary-cast-counter-keyword-v3",
+            ARTIFACT_COPY_UPKEEP_WIN_TEMPLATE,
+            "optional-entering-equipment-attachment-v1",
             LEGENDARY_WIZARD_HAND_CAST_TEMPLATE, COUNTER_PLACEMENT_BLOCKING_TEMPLATE, COUNTER_RECIPIENT_CONTROL_TEMPLATE,
             SOURCE_POWER_OPPONENT_DAMAGE_TEMPLATE, CAST_COIN_TRANSFORM_TEMPLATE, COMBAT_RECEIVING_LIFE_TEMPLATE,
+            EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE,
             EXILE_ORIGIN_COUNTER_TEMPLATE,
             "scheduled-player-hand-difference-v1", "linked-entry-opponent-upkeep-damage-v1",
             "fixed-counter-upkeep-target-hand-life-v1", "upkeep-fixed-other-controlled-creature-damage-v1",
             CONTROLLER_SACRIFICE_LIFE_TEMPLATE, ENTRY_SACRIFICE_POWER_DRAW_TEMPLATE, ATTACK_SACRIFICE_STAT_TEMPLATE,
             LINKED_PLAYER_RECEIVED_DAMAGE_TEMPLATE, LINKED_PLAYER_CAST_MILL_TEMPLATE, ATTACHED_COPY_PAYMENT_TEMPLATE,
-            COMBAT_KEYWORD_SHARE_TEMPLATE,
+            COMBAT_KEYWORD_SHARE_TEMPLATE, OPPONENT_SACRIFICE_DISCARD_TEMPLATE,
             TARGETED_RECEIVING_DAMAGE_RESULT,
             PAIRED_RECEIVING_DAMAGE_RESULT,
+            KEEP_UP_TO_TWO_TEMPLATE,
         }
     )
 
@@ -68,6 +93,10 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 
     if binding.variant == NONHAND_ENTRY_PUMP_VARIANT:
         values.extend(("intervening_condition", NONHAND_ENTRY_PUMP_COVERAGE))
+    from ..rules.death_battlefield_return import COUNTERLESS_DEATH_RETURN_VARIANT
+
+    if binding.variant == COUNTERLESS_DEATH_RETURN_VARIANT:
+        values.append("intervening_condition")
     from ..rules.attacker_mana_payment import DEFENDED_ATTACK_COVERAGE, DEFENDED_ATTACK_VARIANT
 
     if binding.variant == DEFENDED_ATTACK_VARIANT:
@@ -76,6 +105,7 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
     from .fixed_effect_clause_sequences import FIXED_PROLIFERATE_SEQUENCE_TEMPLATE
     from .recipient_control_templates import SOURCE_UPKEEP_HANDOFF_TEMPLATE
     from ..rules.die_roll_draw import MECHANIC as DIE_DRAW_HAND_SIZE_MECHANIC
+    from ..rules.die_roll_token_count import MECHANIC as DIE_TOKEN_COUNT_MECHANIC
     from ..rules.trigger_source_information import UNTAPPED_DAMAGE_DRAW_COVERAGE, UNTAPPED_DAMAGE_DRAW_VARIANT
     from ..rules.opposing_death_delayed_return import OPPOSING_DEATH_DELAYED_RETURN_MECHANIC
     from ..triggered_mana_model import SOURCE_MANA_TAP_TARGET_TOKEN_CAPABILITY
@@ -85,9 +115,13 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
         values.append(SPELL_HISTORY_TRANSFORM_COVERAGE)
     from ..rules.draw_step_drawing_settlement import DRAW_STEP_SETTLEMENT_MECHANIC
 
+    from ..rules.event_player_result_shapes import OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE
+
+    if result_template_id == OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE:
+        current_ability = True
     if DRAW_STEP_SETTLEMENT_MECHANIC in effect_mechanics:
         current_ability = True
-    if DIE_DRAW_HAND_SIZE_MECHANIC in effect_mechanics:
+    if {DIE_DRAW_HAND_SIZE_MECHANIC, DIE_TOKEN_COUNT_MECHANIC}.intersection(effect_mechanics):
         current_ability = True
     if SOURCE_MANA_TAP_TARGET_TOKEN_CAPABILITY in binding.public_capabilities:
         current_ability = True
@@ -100,15 +134,18 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
         current_ability = True
     if (binding.event.value == FIRST_LIFE_GAIN_EVENT or PREPARATION_RESULT_MECHANIC in effect_mechanics
             or OPPOSING_DEATH_DELAYED_RETURN_MECHANIC in effect_mechanics
-            or binding.variant in {"source_graveyard_arrival_shuffle", "unpaid_creature_entry_group"}):
+            or binding.variant in {"source_graveyard_arrival_shuffle", "source_graveyard_arrival_owner_shuffle",
+                                   "unpaid_creature_entry_group"}):
         current_ability = True
     from ..additional_beginning_model import ADDITIONAL_BEGINNING_VARIANTS
     from ..rules.monarch_transition import MONARCH_BECAME_VARIANT
 
-    from ..rules.qualified_entry_effects import ENTRY_FLYING_HASTE_VARIANT, ENTRY_SUBTYPE_DAMAGE_VARIANT
+    from ..rules.qualified_entry_effects import (
+        ENTRY_COUNTER_HASTE_VARIANT, ENTRY_FLYING_HASTE_VARIANT, ENTRY_SUBTYPE_DAMAGE_VARIANT,
+    )
 
     if binding.variant in {*ADDITIONAL_BEGINNING_VARIANTS, MONARCH_BECAME_VARIANT,
-                           ENTRY_FLYING_HASTE_VARIANT, ENTRY_SUBTYPE_DAMAGE_VARIANT}:
+                           ENTRY_COUNTER_HASTE_VARIANT, ENTRY_FLYING_HASTE_VARIANT, ENTRY_SUBTYPE_DAMAGE_VARIANT}:
         current_ability = True
     from ..rules.combat_point_counters import COMBAT_POINT_COUNTER_CAPABILITY
 
@@ -141,6 +178,10 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"))
     if ENTRANT_NAME_ABSENCE_CAPABILITY in binding.public_capabilities:
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", ENTRANT_NAME_ABSENCE_COVERAGE))
+    from ..rules.defended_attack_draw import DEFENDED_ATTACK_DRAW_CAPABILITY, DEFENDED_ATTACK_DRAW_COVERAGE
+
+    if DEFENDED_ATTACK_DRAW_CAPABILITY in binding.public_capabilities:
+        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", DEFENDED_ATTACK_DRAW_COVERAGE))
     if is_combat_damage_entry_condition(binding.event_condition):
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", COMBAT_DAMAGE_ENTRY_COVERAGE))
     if binding.variant == OTHER_LAND_ARRIVAL_VARIANT:
@@ -173,6 +214,8 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
         values.append(DEATH_KEYWORD_ABSENCE_COVERAGE)
     if binding.attacked_player_life:
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, 'intervening_condition', ATTACKED_PLAYER_LIFE_COVERAGE))
+    if binding.variant == MOST_LIFE_ATTACK_VARIANT:
+        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, 'intervening_condition', MOST_LIFE_ATTACK_COVERAGE))
     if binding.minimum_declared_attack_power is not None:
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, 'intervening_condition', DECLARED_ATTACK_POWER_COVERAGE))
     if TRIGGERED_SOURCE_TRANSFORM_MECHANIC in effect_mechanics:

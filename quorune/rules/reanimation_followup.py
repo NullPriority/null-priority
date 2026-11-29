@@ -322,6 +322,10 @@ def reanimation_entry_handler(effect):
         return apply_ordered_graveyard_reanimation
     if is_enchanted_departure_return(effect):
         return apply_enchanted_departure_return
+    from .sacrifice_battlefield_return import apply_sacrifice_return, uses_sacrifice_return
+
+    if uses_sacrifice_return(effect):
+        return apply_sacrifice_return
     return reanimation_death_occurrence_owner(effect)
 
 

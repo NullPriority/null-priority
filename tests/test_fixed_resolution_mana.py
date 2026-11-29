@@ -379,6 +379,174 @@ class PostcombatLifeLossManaTests(InheritedNativeFixture, unittest.TestCase):
             program_dependencies(native)
 
 
+class FirstMainSourceCounterManaTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        helpers = []
+        for filename, names in (
+            ("cast-counter-and-source-depletion-threshold-cards.json", {"Flicker of Fate"}),
+            ("activation-public-state-cards.json", {"Plains", "Swamp"}),
+        ):
+            payload = json.loads((fixtures / filename).read_bytes())
+            payload["cards"] = [row for row in payload["cards"] if row["name"] in names]
+            assert {row["name"] for row in payload["cards"]} == names
+            payload["rulings"] = []
+            piece = folder / filename
+            piece.write_text(json.dumps(payload), encoding="utf-8")
+            helpers.append(piece)
+        database = folder / "first-main-source-counter-mana.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", fixtures / "fixed-resolution-mana-cards.json",
+                                *helpers], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Source counter mana", [DeckEntry(commander, 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], [commander])
+
+    def before_first_main(self, game):
+        from quorune.turn_step_owner import TURN_STEPS
+
+        self.prepare(game)
+        engine = game.engine
+        engine.state.config.semantic_policy = "trusted_only"
+        engine.permissions.invalidate_current()
+        game.state.pending_decision = None
+        game.state.phase, game.state.step = "beginning", "draw"
+        game.state.phase_index = TURN_STEPS.index(("beginning", "draw"))
+        engine._grant_priority("A")
+        engine.pump()
+        self.checkpoint(game)
+        self.until(game, lambda current: current.state.phase == "precombat_main")
+
+    def assert_pending_main_mana(self, game, source):
+        self.assertEqual(("A", "precombat_main", "priority"),
+                         (game.state.active_player, game.state.phase, game.state.pending_decision.kind))
+        trigger, = game.state.stack
+        self.assertEqual(("triggered_ability", "A", source.object_id, "step.begin"),
+                         (trigger.kind, trigger.controller, trigger.source_object_id, trigger.context["event"]))
+        self.assertEqual(0, game.state.players["A"].mana_pool["B"])
+        return trigger
+
+    def test_actual_black_market_reads_live_and_departed_charge_counts_and_replays(self):
+        from quorune.rules.public_quantity_mana_shapes import SOURCE_COUNTER_MANA_CONTEXT
+
+        game = self.session(50510601)
+        engine = game.engine
+        source = self.add(engine, "Black Market")
+        source.counters.update({"charge": 2, "time": 5})
+        body = self.add(engine, "Grizzly Bears", seat="B")
+        death = self.add(engine, "Murder", seat="B", zone="hand")
+        flicker = self.add(engine, "Flicker of Fate", seat="C", zone="hand")
+        for i in range(3):
+            self.add(engine, "Swamp", seat="B", ref=f"black-market-swamp-{i}")
+        for i in range(2):
+            self.add(engine, "Plains", seat="C", ref=f"black-market-plains-{i}")
+        for card in (source, death, flicker):
+            self.assert_closed(game, card)
+        self.before_first_main(game)
+        trigger = self.assert_pending_main_mana(game, source)
+        self.cast_for(game, "B", death, [body.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[body.object_id].zone)
+        self.assertNotEqual(trigger.ref, game.state.stack[-1].ref)
+        self.resolve_top(game)
+        self.assertEqual(3, game.state.cards[source.object_id].counters["charge"])
+        self.assertEqual(trigger.ref, self.assert_pending_main_mana(game, source).ref)
+        departure = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(3, game.state.players["A"].mana_pool["B"])
+        self.replay(game, load=True)
+
+        initial = departure.state.cards[source.object_id].logical_object_id
+        self.cast_for(departure, "C", flicker, [source.ref])
+        self.resolve_top(departure)
+        returned = departure.state.cards[source.object_id]
+        self.assertEqual(("battlefield", 0), (returned.zone, returned.counters.get("charge", 0)))
+        self.assertNotEqual(initial, returned.logical_object_id)
+        observed = self.assert_pending_main_mana(departure, source).context[SOURCE_COUNTER_MANA_CONTEXT]
+        self.assertEqual((initial, 3), (observed["subject"]["logical_object_id"], observed["departure_count"]))
+        departure = self.replay(departure, load=True)
+        self.assertIsNone(self.resolve(departure))
+        self.assertEqual(3, departure.state.players["A"].mana_pool["B"])
+        self.replay(departure, load=True)
+
+    def test_actual_black_market_with_zero_counters_triggers_only_on_its_first_main(self):
+        game = self.session(50510602)
+        source = self.add(game.engine, "Black Market")
+        self.assert_closed(game, source)
+        self.before_first_main(game)
+        self.assert_pending_main_mana(game, source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(0, game.state.players["A"].mana_pool["B"])
+        self.until(game, lambda current: current.state.phase == "postcombat_main")
+        self.assertFalse(game.state.stack)
+        self.until(game, lambda current: (current.state.active_player, current.state.phase) == ("B", "precombat_main"))
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_actual_altar_activation_updates_the_pending_first_main_mana(self):
+        game = self.session(50510603)
+        source = self.add(game.engine, "Altar of Shadows")
+        source.counters["charge"] = 1
+        body = self.add(game.engine, "Grizzly Bears", seat="B")
+        for index in range(7):
+            self.add(game.engine, "Generic Bound Plains", ref=f"altar-payment-{index}")
+        self.assert_closed(game, source)
+        self.before_first_main(game)
+        trigger = self.assert_pending_main_mana(game, source)
+        self.priority(game, "A")
+        offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activation, = (offer for offer in offers if offer["id"].startswith(f"activate:{source.ref}:"))
+        accepted = game.act("pilot:A", {"action_id": activation["id"], "targets": [body.ref], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(0, game.state.players["A"].mana_pool["B"])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[body.object_id].zone)
+        self.assertEqual(2, game.state.cards[source.object_id].counters["charge"])
+        self.assertEqual(trigger.ref, self.assert_pending_main_mana(game, source).ref)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.players["A"].mana_pool["B"])
+        self.replay(game, load=True)
+
+    def test_source_counter_mana_rejects_widened_source_timing_and_amount(self):
+        from types import SimpleNamespace
+        from quorune.rules.public_quantity_mana_shapes import source_counter_mana_program_dependencies
+
+        text = "At the beginning of your first main phase, add {B} for each charge counter on this enchantment."
+        record = replace(query_record(text), type_line="Enchantment")
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(("step.begin", "mana", "charge", "B"),
+                         (node.event, node.effects[0]["op"], node.effects[0]["amount"]["counter"], node.effects[0]["color"]))
+        self.assertIn("mana.production.public_quantity", node.capability_dependencies)
+        for altered in (
+            text.replace("first main phase", "upkeep"),
+            text.replace("your first main phase", "your second main phase"),
+            text.replace(", add", ", you may add"),
+            text.replace("this enchantment", "another enchantment"),
+            text + " Then choose a creature.",
+        ):
+            with self.subTest(text=altered):
+                probe = compile_oracle_card(replace(record, oracle_text=altered), capability_registry=self.registry)
+                self.assertTrue(probe.material_residuals, probe)
+        native = dict(event=node.event, active_zone=node.active_zone, effects=node.effects, event_condition=node.event_condition,
+                      target_schema=None, cost_schema=None, handlers=(), trigger_limit=None)
+        self.assertIn("mana.production.public_quantity", source_counter_mana_program_dependencies(SimpleNamespace(**native)))
+        effect = node.effects[0]
+        for change in (
+            {"event_condition": {"all": node.event_condition["all"][:-1]}},
+            {"effects": ({**effect, "amount": {**effect["amount"], "schema_version": True}},)},
+            {"effects": ({**effect, "amount": {**effect["amount"], "counter": "CHARGE"}},)},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                source_counter_mana_program_dependencies(SimpleNamespace(**{**native, **change}))
+
+
 class PlayerAttackCombatManaTests(InheritedNativeFixture, unittest.TestCase):
     name = "Avatar Roku, Firebender"
 

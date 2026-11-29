@@ -338,10 +338,9 @@ def _activation_effect_context(
     )
 
 
-def _collect_activation_payment(host, actor, source, ability, response, targets):
+def _collect_activation_payment(host, actor, source, ability, response, targets, announced_x):
     """Collect the same announced mana and object choices for proposal and commit."""
     mana_option = None
-    announced_x = None
     if ability.mana_cost_options:
         try:
             mana_option = select_activation_mana_option(
@@ -351,6 +350,7 @@ def _collect_activation_payment(host, actor, source, ability, response, targets)
                 ability,
                 response.get("cost_option"),
                 targets=targets,
+                announced_x=announced_x,
             )
         except ValueError as exc:
             raise ActivationProposalError(
@@ -392,29 +392,8 @@ def _collect_activation_payment(host, actor, source, ability, response, targets)
     return requirements, announced_x, mana_option, details
 
 
-def build_activation_proposal(
-    host: ActivationProposalHost,
-    request: ActivationProposalRequest,
-    *,
-    record_optimization: bool = True,
-) -> ActivationProposal:
-    """Build an immutable activation plan, optionally counting target evaluation metrics."""
-
-    host._check_priority(request.actor)
-    response = request.response()
-    if response.get("semantic_key") is not None:
-        raise ActivationProposalError(
-            "Pilots cannot select semantic program identifiers",
-            reason="pilot_semantic_key",
-        )
-    source = _resolve_activation_source(host, request)
-    ability = _select_ability(host, source, request.ability_selector, actor=request.actor)
-    from ...activation_x import chosen_activation_x
-    try: announced_x = chosen_activation_x(ability, response)
-    except ValueError as exc: raise ActivationProposalError(str(exc),reason='invalid_activation_x') from exc
-    semantic_key = host._semantic_key_for_ability(source, ability)
-    program = host.semantics.get(semantic_key)
-    random_target = has_random_activation_target(program)
+def _validate_submitted_activation_offer(host, request, source, ability, response, *, random_target):
+    """Resolve and verify the issued offer when the submission depends on it."""
     if random_target and response.get("targets"):
         raise ActivationProposalError(
             "This activation chooses its target at random", reason="random_target_override",
@@ -442,6 +421,35 @@ def build_activation_proposal(
                 "The advertised activation proposal is stale",
                 reason="stale_proposal",
             )
+    return advertised
+
+
+def build_activation_proposal(
+    host: ActivationProposalHost,
+    request: ActivationProposalRequest,
+    *,
+    record_optimization: bool = True,
+) -> ActivationProposal:
+    """Build an immutable activation plan, optionally counting target evaluation metrics."""
+
+    host._check_priority(request.actor)
+    response = request.response()
+    if response.get("semantic_key") is not None:
+        raise ActivationProposalError(
+            "Pilots cannot select semantic program identifiers",
+            reason="pilot_semantic_key",
+        )
+    source = _resolve_activation_source(host, request)
+    ability = _select_ability(host, source, request.ability_selector, actor=request.actor)
+    from ...activation_x import chosen_activation_x
+    try: announced_x = chosen_activation_x(ability, response)
+    except ValueError as exc: raise ActivationProposalError(str(exc),reason='invalid_activation_x') from exc
+    semantic_key = host._semantic_key_for_ability(source, ability)
+    program = host.semantics.get(semantic_key)
+    random_target = has_random_activation_target(program)
+    advertised = _validate_submitted_activation_offer(
+        host, request, source, ability, response, random_target=random_target,
+    )
     equip_payment = response.get(EQUIP_PAYMENT_FIELD)
     priced_ability = selected_equip_price(host, request.actor, source, ability, equip_payment)
     if priced_ability is not ability and any(field in response for field in ("cost_cards", "cost_option")):
@@ -479,6 +487,12 @@ def build_activation_proposal(
         announcing_targets=True,
         record_optimization=record_optimization,
     )
+    from ..matching_discard_counter import bound_target, is_matching_counter, validate_pair
+
+    matching_price = None
+    if is_matching_counter(program):
+        matching_price = validate_pair(host, request.actor, priced_ability, targets, response)
+        target_schema = bound_target(matching_price["value"])
     effective_target_schema = (
         target_schema
         if target_schema is not None
@@ -499,7 +513,7 @@ def build_activation_proposal(
     context = host._fetch_context(request.actor, ability, response, program=program)
     context.update(_activation_effect_context(host, source, program, effective_target_schema, targets, response))
     requirements, announced_x, mana_option, price_details = _collect_activation_payment(
-        host, request.actor, source, priced_ability, response, tuple(targets),
+        host, request.actor, source, priced_ability, response, tuple(targets), announced_x,
     )
     from ..hand_artifact_mana import artifact_hand_activation_details
     try:
@@ -529,6 +543,7 @@ def build_activation_proposal(
                 "builtin_context": context,
                 **({'announced_x':announced_x} if announced_x is not None else {}),
                 **price_details,
+                **({"matching_discard_price": matching_price} if matching_price is not None else {}),
                 **({EQUIP_PAYMENT_FIELD: equip_payment} if equip_payment == ZERO_EQUIP_PAYMENT else {}),
                 **artifact_hand_details,
                 **(
@@ -667,6 +682,34 @@ def _creature_power_damage_offer_result(
     )
 
 
+def _activation_announced_cost_choices(host, seat, source, selected, hint, public_schema, choice_schema):
+    """Attach announced X and its bound object-cost choices to one quoted activation."""
+    if selected.chooses_activation_x:
+        from .graveyard_copy import announced_activation_choice
+
+        x_choice = announced_activation_choice(public_schema)
+        if selected.announced_x_minimum:
+            x_choice.update(minimum=selected.announced_x_minimum, default=selected.announced_x_minimum)
+        if selected.loyalty_x:
+            x_choice["maximum"] = source.counters.get("loyalty", 0)
+        choice_schema = {**(choice_schema or {}), "x": x_choice}
+        from .announced_selected_zone_cost import variable_object_activation_offer
+
+        choice_schema.update(variable_object_activation_offer(host, seat, selected, hint, choice_schema["x"]))
+    from ..announced_artifact_sacrifice_return import has_announced_artifact_sacrifice
+
+    if has_announced_artifact_sacrifice(selected):
+        choice, = hint["choose_cost"]
+        maximum = choice_schema["x"]["maximum"]
+        choice.update(minimum=1, maximum=maximum)
+        choice_schema["cost_cards"] = {
+            "type": "object_ref_array", "legal_refs": choice["legal_refs"], "zone": "battlefield",
+            "minimum": 1, "maximum": maximum, "distinct": True,
+            "count_parameter": "x", "label": "Sacrifice X artifacts you control",
+        }
+    return choice_schema
+
+
 def _build_priced_activation_offer(
     host: ActivationProposalHost,
     seat: str,
@@ -726,6 +769,22 @@ def _build_priced_activation_offer(
     if cost_hint is None:
         return ActivationProposalResult('unpayable', 'granting_equipment_payment_unpayable')
     hint, attachment_label = cost_hint
+    from ..matching_discard_counter import available_pairs, is_matching_counter
+
+    pairs = None
+    if is_matching_counter(program):
+        from ...selection.target_validation import public_target_schema_for_witnesses
+
+        choice, = hint["choose_cost"]
+        pairs = available_pairs(host, seat, choice["legal_refs"], public_schema["legal_refs"])
+        if not pairs:
+            return ActivationProposalResult("unpayable", "matching_discard_target_unavailable")
+        group, = public_schema["groups"]
+        public_schema = public_target_schema_for_witnesses(
+            public_schema, ({"targets": {group["id"]: [ref]}} for ref in pairs),
+        )
+        eligible = {ref for refs in pairs.values() for ref in refs}
+        choice["legal_refs"] = [ref for ref in choice["legal_refs"] if ref in eligible]
     random_refs = tuple(public_schema["legal_refs"]) if random_target and public_schema else ()
     from .pricing import activation_priced_offer_payload
     try:
@@ -759,33 +818,20 @@ def _build_priced_activation_offer(
         payment=activation_waterbend_plan(host,seat,source,selected,requirements,{},hint=True)
         if payment is None:return ActivationProposalResult('unpayable','waterbend_unpayable')
         choice_schema={**(choice_schema or {}),**payment[3]}
-    if selected.chooses_activation_x:
-        from .graveyard_copy import announced_activation_choice
-
-        x_choice = announced_activation_choice(public_schema)
-        if selected.announced_x_minimum:
-            x_choice.update(minimum=selected.announced_x_minimum, default=selected.announced_x_minimum)
-        if selected.loyalty_x:
-            x_choice["maximum"] = source.counters.get("loyalty", 0)
-        choice_schema = {**(choice_schema or {}), "x": x_choice}
-        from .announced_selected_zone_cost import variable_object_activation_offer
-
-        choice_schema.update(variable_object_activation_offer(host, seat, selected, hint, choice_schema["x"]))
-    from ..announced_artifact_sacrifice_return import has_announced_artifact_sacrifice
-
-    if has_announced_artifact_sacrifice(selected):
-        choice, = hint["choose_cost"]
-        maximum = choice_schema["x"]["maximum"]
-        choice.update(minimum=1, maximum=maximum)
-        choice_schema["cost_cards"] = {
-            "type": "object_ref_array", "legal_refs": choice["legal_refs"], "zone": "battlefield",
-            "minimum": 1, "maximum": maximum, "distinct": True,
-            "count_parameter": "x", "label": "Sacrifice X artifacts you control",
-        }
+    choice_schema = _activation_announced_cost_choices(
+        host, seat, source, selected, hint, public_schema, choice_schema,
+    )
     if not offer_price.mana_cost_options:
         from .pricing import activation_price_choice_schema
         price_choices=activation_price_choice_schema(host,seat,source,offer_price)
         if price_choices:choice_schema={**(choice_schema or {}),**price_choices}
+    if pairs is not None:
+        choice_schema = {**(choice_schema or {}), "cost_cards": {
+            "type": "object_ref_array", "zone": "hand", "minimum": 1, "maximum": 1,
+            "distinct": True, "legal_refs": hint["choose_cost"][0]["legal_refs"],
+            "label": "Discard a card with the target spell's mana value",
+            "legal_refs_by_target": pairs,
+        }}
     if choice_schema is not None:
         payload["choice_schema"] = choice_schema
     if public_schema is not None:

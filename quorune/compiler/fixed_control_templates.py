@@ -176,6 +176,19 @@ def is_attached_temporary_control_body(text: str) -> bool:
     return " ".join(text.split()).casefold() == _ATTACHED_TEMPORARY_CONTROL_BODY
 
 
+def damaged_player_artifact_control_trigger_result(binding, body):
+    if (binding.active_zone != "battlefield" or body != binding.body
+            or " ".join(body.casefold().split()) != "gain control of all artifacts that player controls."):
+        return None
+    from ..recipient_control_model import damaged_player_artifact_control_effect
+    from ..rules.event_player_targets import is_source_combat_damage_player_binding
+
+    if not is_source_combat_damage_player_binding(binding.event.value, binding.event_condition):
+        return None
+    return ("source-combat-damage-artifact-control-v1", (damaged_player_artifact_control_effect(),),
+            None, (FIXED_CONTROL_MECHANIC, "cr-611-continuous-effects")), True
+
+
 def attached_temporary_control_trigger_result(binding, body):
     from ..rules.attached_temporary_control import (
         ATTACHED_TEMPORARY_CONTROL_MECHANICS, attached_temporary_control_condition, attached_temporary_control_effect,

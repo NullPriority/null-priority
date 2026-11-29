@@ -112,9 +112,15 @@ def commit_prepared_composition_departures(owner,batch,*,damage_clears=(),simult
     )
     if not isinstance(batch,PreparedCompositionDepartureBatch):
         raise GameRuleError('Physical departure requires its typed prepared batch')
+    from .semantic_runtime.zone_life_followup import (
+        commit_zone_life_batches, publish_zone_life_records, validate_zone_life_batches,
+    )
+
     order=batch.request.ordered_ids(batch.orders)
     with owner.host.transaction():
         batch.validate_roots(owner)
+        zone_plans = tuple(group.plan.prepared_replacement for group in batch.groups)
+        validate_zone_life_batches(owner.host, zone_plans)
         if simultaneous_life is not None:
             from .life_change import validate_life_change_batch
 
@@ -169,30 +175,35 @@ def commit_prepared_composition_departures(owner,batch,*,damage_clears=(),simult
             owner._commit_move(plans[oid],departures[oid],controller=None,tapped=None,enter_face=None,
                 aura_target_ref=None,zone_timestamp=owner.next_timestamp(),reveal_to=(),already_detached=oid in composed)
         finish_self_graveyard_shuffles(owner, reveals, physical_components=physical_reveals)
-        counter_results=[]
+        counter_results = []
+        committed_counters = []
         for group,cards,_before,members in committed:
             if group.storage is not None:
                 result=project_composition_counters(owner.host,group.plan.prepared_replacement,
                     tuple(cards[oid] for oid in members))
-                commit_counter_events_from_resolution(owner.host,result,reason=batch.reason,log=False,
+                placements = commit_counter_events_from_resolution(owner.host,result,reason=batch.reason,log=False,
                     error_type=GameRuleError,dispatch_events=False)
             else:
                 result=group.plan.prepared_replacement
-                commit_prepared_entry_results(owner.host,result,group.plan.card,reason=batch.reason,
+                placements = commit_prepared_entry_results(owner.host,result,group.plan.card,reason=batch.reason,
                     log=False,error_type=StateInvariantError)
             counter_results.append(result)
+            committed_counters.extend(placements)
             log_applied_zone_replacements(owner.host,group.plan.prepared_replacement,group.plan.card,
                 requested_destination=group.plan.requested_destination,error_type=StateInvariantError)
         if simultaneous_life is not None:
             from .life_change import commit_life_change_batch
 
             commit_life_change_batch(owner.host, simultaneous_life, dispatch_events=False)
-        publish_composition_departure_batch(owner,batch,tuple(committed),tuple(counter_results))
+        zone_life_records = commit_zone_life_batches(owner.host, zone_plans)
+        publish_composition_departure_batch(owner, batch, tuple(committed), tuple(counter_results),
+                                            tuple(committed_counters))
         if simultaneous_life is not None:
             from .player_result_events import dispatch_life_gain_records, dispatch_life_loss_records
 
             dispatch_life_loss_records(owner.host, simultaneous_life.records)
             dispatch_life_gain_records(owner.host, simultaneous_life.records)
+        publish_zone_life_records(owner.host, zone_life_records)
         for group,cards,_before,_members in committed:
             if group.storage is not None:
                 owner.host._log(group.actor,'composition.departure',f'{group.plan.card.ref} separated into its physical parts.',

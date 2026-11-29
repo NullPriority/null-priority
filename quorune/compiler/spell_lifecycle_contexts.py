@@ -76,6 +76,7 @@ def finish_contextual_face(context, leveler, oracle_id, face_id, face_name, orac
     from .linked_exile_characteristics import paired_linked_exile_characteristics
     from .linked_exile_owner_tokens import paired_linked_exile_owner_tokens
     from .linked_hand_mana import paired_linked_hand_mana
+    from .linked_hand_copy_cast import paired_linked_hand_copy_cast
     from .linked_graveyard_mana import paired_linked_graveyard_mana
     from .linked_color_cast_exile import paired_linked_color_cast_exile
     from .linked_graveyard_play_templates import paired_linked_graveyard_play
@@ -93,6 +94,9 @@ def finish_contextual_face(context, leveler, oracle_id, face_id, face_name, orac
         face_id=face_id, source_types=context.single_face_types,
         capability_registry=capability_registry, capability_profile=capability_profile)
     nodes = paired_linked_hand_mana(nodes, residuals, oracle_id=oracle_id, face_id=face_id,
+        source_types=context.single_face_types, capability_registry=capability_registry,
+        capability_profile=capability_profile)
+    nodes = paired_linked_hand_copy_cast(nodes, residuals, oracle_id=oracle_id, face_id=face_id,
         source_types=context.single_face_types, capability_registry=capability_registry,
         capability_profile=capability_profile)
     nodes = paired_linked_graveyard_play(nodes, residuals, source_name=face_name or oracle_id, oracle_id=oracle_id,

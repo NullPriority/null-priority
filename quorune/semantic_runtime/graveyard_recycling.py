@@ -50,7 +50,9 @@ class GraveyardRecyclingHandler:
             spec = GraveyardRecyclingSpec.from_dict(effect['recycling'])
             context.query.require_active_seat(context.actor)
             player = effect['player']
-            if spec.scope != 'all_players' and (player is not None or not spec.random_bottom):
+            if spec.scope != 'all_players' and not spec.arrival_owner and (
+                player is not None or not spec.random_bottom
+            ):
                 context.query.require_active_seat(player)
             intent = GraveyardRecyclingIntent(
                 context.actor, player, spec, str(effect.get('reason') or context.default_reason),

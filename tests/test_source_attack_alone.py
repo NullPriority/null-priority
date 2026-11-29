@@ -251,7 +251,8 @@ class MotivatedPonyCompilerTests(unittest.TestCase):
     def test_current_attack_and_food_history_are_both_closed(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.public_history_query_model import (
-            ARTIFACT_SUBTYPE_ENTRY_HISTORY_CAPABILITY, PublicHistoryQuerySpec, controller_food_entry_query,
+            ARTIFACT_SUBTYPE_ENTRY_HISTORY_CAPABILITY, ARTIFACT_SUBTYPE_ENTRY_QUERY_VERSION,
+            PublicHistoryQuerySpec, controller_food_entry_query,
         )
         from quorune.rules.attack_food_bonus import (
             ATTACK_FOOD_SOURCE_CONDITION, ATTACK_FOOD_STATS_CAPABILITY, attack_food_stats_effect,
@@ -275,7 +276,7 @@ class MotivatedPonyCompilerTests(unittest.TestCase):
             self.assertIsNone(node.target_schema)
 
         scope = controller_food_entry_query().to_dict()
-        self.assertEqual((9, "controller", "food"),
+        self.assertEqual((ARTIFACT_SUBTYPE_ENTRY_QUERY_VERSION, "controller", "food"),
                          (scope["schema_version"], scope["relation"], scope["artifact_subtype"]))
         for off_scope in ({"artifact_subtype": "treasure"}, {"relation": "opponents"}, {"schema_version": 4}):
             with self.assertRaises(ValueError):

@@ -1,9 +1,10 @@
 from __future__ import annotations
-from .characteristic_query_boundary_model import PUBLIC_ZONE_FRONT_FACE_VERSION
+from .characteristic_query_boundary_model import public_zone_front_faces_enabled
 from .entry_copy import copiable_oracle_id
 from .ring_effects import ring_legendary_effects
 from .ring_state import current_ring_rule_views
 from .characteristic_read_frames import memoized_characteristic_read
+from .continuous_stat_operations import has_expiring_stat_effect
 
 import copy
 from dataclasses import dataclass
@@ -58,6 +59,15 @@ class _StaticComponentKeySnapshot:
 
     def __deepcopy__(self, _memo):
         # The read-only mapping contains only string keys and tuples of strings.
+        return self
+
+
+@dataclass(frozen=True, slots=True)
+class _BattlefieldProgramEffectSnapshot:
+    effects: tuple[ContinuousEffect, ...]
+
+    def __deepcopy__(self, _memo):
+        # The typed plan and its operation payloads are immutable.
         return self
 
 
@@ -232,6 +242,7 @@ class CharacteristicEvaluationHostMixin:
         equipped: bool = False,
         modified: bool = False,
         _enforce_static_component_applicability: bool = True,
+        temporary_pt: dict[str, int | None] | None = None,
     ) -> dict[str, Any]:
         """Delegate CR 613 evaluation to its rules-owned subsystem."""
 
@@ -279,6 +290,7 @@ class CharacteristicEvaluationHostMixin:
                 type_order=type_order,
                 linked_exile_resolver=self._resolve_linked_exile_characteristics,
                 dependency_order_version=getattr(self.state, 'continuous_dependency_order_version', None),
+                temporary_pt=temporary_pt,
             ),
         )
 
@@ -773,7 +785,10 @@ class CharacteristicEvaluationHostMixin:
             ),
         )
 
-    def _effective_card_data(
+    def _effective_card_data(self, value: str | CardInstance, **options: Any) -> dict[str, Any]:
+        return self._effective_card_evaluation(value, **options)[0]
+
+    def _effective_card_evaluation(
         self,
         value: str | CardInstance,
         *,
@@ -782,7 +797,7 @@ class CharacteristicEvaluationHostMixin:
         maximum_layer: Layer | None = None,
         include_base_power: bool = False,
         _enforce_static_component_applicability: bool = True,
-    ) -> dict[str, Any]:
+    ) -> tuple[dict[str, Any], dict[str, int | None] | None]:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
         key = ('card', id(card), printed_entry_characteristics, ignore_face_down,
             maximum_layer, include_base_power, _enforce_static_component_applicability)
@@ -797,9 +812,9 @@ class CharacteristicEvaluationHostMixin:
     ) -> tuple[ContinuousEffect, ...]:
         """Collect board-wide effects once per layer in the current read frame."""
 
-        def collect() -> tuple[ContinuousEffect, ...]:
+        def collect() -> _BattlefieldProgramEffectSnapshot:
             fragments = self._effective_static_component_fragment_map() if keys is not None else None
-            return collect_card_program_continuous_effects(
+            effects = collect_card_program_continuous_effects(
                 self.state,
                 self.semantics,
                 self.semantic_program_is_current_trusted,
@@ -838,15 +853,18 @@ class CharacteristicEvaluationHostMixin:
                 ),
             )
 
-        return memoized_characteristic_read(
+            return _BattlefieldProgramEffectSnapshot(effects)
+
+        snapshot = memoized_characteristic_read(
             self, ("battlefield-program-characteristics", maximum_layer, enforce_static_components), collect,
         )
+        return snapshot.effects
 
     def _read_effective_card_data(
         self, value: str | CardInstance, *, printed_entry_characteristics: bool = False,
         ignore_face_down: bool = False, maximum_layer: Layer | None = None,
         include_base_power: bool = False, _enforce_static_component_applicability: bool = True,
-    ) -> dict[str, Any]:
+    ) -> tuple[dict[str, Any], dict[str, int | None] | None]:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
         record = self.card_record(card)
         base = self._compiled_base_characteristics(
@@ -854,16 +872,22 @@ class CharacteristicEvaluationHostMixin:
             record,
             error_type=GameRuleError,
             public_zone_front_faces=(not printed_entry_characteristics
-                and getattr(self.state, 'characteristic_query_boundary_version', None) == PUBLIC_ZONE_FRONT_FACE_VERSION),
+                and public_zone_front_faces_enabled(getattr(self.state, "characteristic_query_boundary_version", None))),
         )
         static_component_key_map = (
             self._effective_static_component_key_map()
             if card.zone == "battlefield" and _enforce_static_component_applicability
             else None
         )
+        resolution_effects = active_resolution_effects(self.state, card) if card.zone == "battlefield" else ()
+        temporary_pt = (
+            {} if maximum_layer is None and not (card.face_down or card.phased_out)
+            and has_expiring_stat_effect(resolution_effects)
+            else None
+        )
         runtime_effects = (
             (
-                *active_resolution_effects(self.state, card),
+                *resolution_effects,
                 *ring_legendary_effects(current_ring_rule_views(self), maximum_layer=maximum_layer),
                 *(
                     self._static_component_applicability_effects(
@@ -894,11 +918,11 @@ class CharacteristicEvaluationHostMixin:
                     *stack_cascade_grant_effects(self, card), *stack_ripple_grant_effects(self, card))
         if card.zone != "battlefield":
             from .rules.cross_zone_characteristics import cross_zone_type_effects_for_card
-            from .semantic_runtime.continuous_registry import off_battlefield_activation_grant_effects
+            from .semantic_runtime.continuous_registry import off_battlefield_ability_grant_effects
 
             runtime_effects = (*runtime_effects, *cross_zone_type_effects_for_card(self, card, maximum_layer=maximum_layer))
             if _enforce_static_component_applicability:
-                runtime_effects += off_battlefield_activation_grant_effects(self, card, maximum_layer=maximum_layer)
+                runtime_effects += off_battlefield_ability_grant_effects(self, card, maximum_layer=maximum_layer)
         enchanted, equipped, modified = (
             self._attachment_public_state(
                 card,
@@ -923,6 +947,7 @@ class CharacteristicEvaluationHostMixin:
             enchanted=enchanted,
             equipped=equipped,
             modified=modified,
+            temporary_pt=temporary_pt,
             _enforce_static_component_applicability=(
                 _enforce_static_component_applicability
             ),
@@ -941,7 +966,7 @@ class CharacteristicEvaluationHostMixin:
             base["defense"] = str(
                 max(0, int(card.counters.get("defense", 0)))
             )
-        return base
+        return base, temporary_pt
 
 
 __all__ = ["CharacteristicEvaluationHostMixin"]

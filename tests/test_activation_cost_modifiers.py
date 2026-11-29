@@ -31,6 +31,108 @@ import test_announced_activation_x as actions
 
 
 class ActivationCostModifierModelTests(unittest.TestCase):
+    def test_reads_only_current_cost_provider_records_and_preserves_copied_face(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        from quorune.activation_cost_modifiers import ACTIVATION_GENERIC_COST_EVENT
+        from quorune.copiable_program_source import COPIABLE_ORACLE_FIELD
+        from quorune.entry_copy import COPIABLE_FACE_FIELD
+        from quorune.model import CardInstance
+        from quorune.rules.activation.cost_modifiers import current_activation_cost_modifiers
+        from quorune.semantics import SemanticProgram, SemanticRegistry
+
+        def permanent(ref, seat, oracle_id):
+            return CardInstance(
+                object_id=ref, ref=ref, oracle_id=oracle_id,
+                printed_name=ref, controller=seat, owner=seat, zone="battlefield",
+            )
+
+        seats = ("A", "B", "C", "D")
+        unrelated = [permanent(f"{seat}{index}", seat, "irrelevant")
+                     for seat in seats for index in range(4)]
+        copied_provider = permanent("copy", "A", "copy-carrier")
+        copied_provider.annotations["copy_overrides"] = {
+            COPIABLE_ORACLE_FIELD: "copied-provider",
+            COPIABLE_FACE_FIELD: "Front face",
+        }
+        _, descriptor, _ = static_activation_cost_modifier_handler(
+            "Activated abilities cost {2} more to activate."
+        )
+        registry = SemanticRegistry(include_builtin_packs=False)
+        program = SemanticProgram(
+            key="back-cost-provider", label="Back face",
+            oracle_id="copied-provider", active_zone="battlefield",
+            ability_id="static:cost:back", event=ACTIVATION_GENERIC_COST_EVENT,
+            provenance={"face_id": "back"}, handlers=[descriptor],
+        )
+        registry.put(program)
+        pinned_record = SimpleNamespace(
+            oracle_id=program.oracle_id, faces=({"name": "Front face"}, {"name": "Back face"}),
+        )
+        custom_objects = [
+            permanent("token", "A", "custom-token:fixture"),
+            permanent("token copy", "B", "custom-copy:fixture"),
+            permanent("emblem", "C", "custom-emblem:fixture"),
+        ]
+        for custom in custom_objects:
+            registry.put(replace(program, key=custom.ref, oracle_id=custom.oracle_id,
+                                 provenance={"face_id": "front"}))
+
+        def load_card_record(obj):
+            if obj is copied_provider:
+                return pinned_record
+            if obj in custom_objects:
+                return None
+            return SimpleNamespace(oracle_id=obj.oracle_id, faces=())
+
+        card_record = Mock(side_effect=load_card_record)
+        checking = Mock(return_value=True)
+        board = [*unrelated, *custom_objects]
+
+        def require_oracle_id(oracle_id):
+            if oracle_id != "irrelevant":
+                raise KeyError(f"Unknown oracle_id: {oracle_id}")
+
+        validate = Mock(side_effect=require_oracle_id)
+        host = SimpleNamespace(
+            semantics=registry, active_seats=seats, card_db=SimpleNamespace(require_oracle_id=validate),
+            _semantic_event_sources=lambda **kwargs: board,
+            semantic_program_is_current_trusted=checking,
+            card_record=card_record,
+        )
+        ability = SimpleNamespace()
+        source = unrelated[0]
+
+        self.assertEqual((), current_activation_cost_modifiers(host, "A", source, ability))
+        card_record.assert_not_called()
+        checking.assert_not_called()
+        self.assertEqual(["irrelevant"] * len(unrelated), [args[0] for args, _ in validate.call_args_list])
+
+        board.append(permanent("missing", "D", "unavailable"))
+        with self.assertRaisesRegex(KeyError, "Unknown oracle_id: unavailable"):
+            current_activation_cost_modifiers(host, "A", source, ability)
+        board.pop()
+        card_record.assert_not_called()
+
+        board.append(copied_provider)
+        self.assertEqual((), current_activation_cost_modifiers(host, "A", source, ability))
+        card_record.assert_called_once_with(copied_provider)
+        checking.assert_called_once_with(program)
+        card_record.reset_mock()
+
+        copied_provider.annotations["copy_overrides"][COPIABLE_FACE_FIELD] = "Back face"
+        modifiers = current_activation_cost_modifiers(host, "A", source, ability)
+        self.assertEqual([2], [item.generic_adjustment for item in modifiers])
+        card_record.assert_called_once_with(copied_provider)
+
+        checking.return_value = False
+        self.assertEqual((), current_activation_cost_modifiers(host, "A", source, ability))
+
+        card_record.side_effect = KeyError("Unknown oracle_id: copied-provider")
+        with self.assertRaisesRegex(KeyError, "Unknown oracle_id: copied-provider"):
+            current_activation_cost_modifiers(host, "A", source, ability)
+
     def test_complex_prices_query_legendary_creatures_only_for_a_real_discount(self):
         from types import SimpleNamespace
         from quorune.abilities import parse_activated_abilities
@@ -55,23 +157,27 @@ class ActivationCostModifierModelTests(unittest.TestCase):
 
     def test_zero_legendary_coefficient_does_not_read_an_unrelated_battlefield_quantity(self):
         from types import SimpleNamespace
+        from quorune.abilities import parse_activated_abilities
         from quorune.rules.activation.pricing import _ordinary_prices
+
         def unrelated(seat):
-            self.fail('An ordinary activation must not depend on an unused legendary-creature query')
-        host=SimpleNamespace(_legendary_creatures_controlled=unrelated)
-        ability=SimpleNamespace(mana={'GENERIC':5,'U':1},announced_x_symbols=None,
-            generic_reduction_per_legendary_creature=0)
-        prices,_,_=_ordinary_prices(host,'B',None,ability,())
-        self.assertEqual((5,1),tuple(prices[0].requirements[key] for key in ('GENERIC','U')))
-        ability.mana={}
-        prices,_,_=_ordinary_prices(host,'B',None,ability,(self.spec(2),))
-        self.assertEqual(2,prices[0].requirements['GENERIC'])
-        calls=[]
-        host._legendary_creatures_controlled=lambda seat:calls.append(seat) or 2
-        ability.mana={'GENERIC':5,'U':1};ability.generic_reduction_per_legendary_creature=2
-        prices,_,_=_ordinary_prices(host,'B',None,ability,())
-        self.assertEqual((1,1),tuple(prices[0].requirements[key] for key in ('GENERIC','U')))
-        self.assertEqual(['B'],calls)
+            self.fail("An ordinary activation must not read an unused legendary-creature quantity")
+
+        host = SimpleNamespace(_legendary_creatures_controlled=unrelated)
+        ability, = parse_activated_abilities(
+            card_name="Price scope witness", oracle_text="{5}{U}: You gain 1 life.", keywords=(),
+        )
+        prices, _, _ = _ordinary_prices(host, "B", None, ability, ())
+        self.assertEqual((5, 1), tuple(prices[0].requirements[key] for key in ("GENERIC", "U")))
+        prices, _, _ = _ordinary_prices(host, "B", None, replace(ability, mana={}), (self.spec(2),))
+        self.assertEqual(2, prices[0].requirements["GENERIC"])
+
+        calls = []
+        host._legendary_creatures_controlled = lambda seat: calls.append(seat) or 2
+        reduced = replace(ability, generic_reduction_per_legendary_creature=2)
+        prices, _, _ = _ordinary_prices(host, "B", None, reduced, ())
+        self.assertEqual((1, 1), tuple(prices[0].requirements[key] for key in ("GENERIC", "U")))
+        self.assertEqual(["B"], calls)
 
     def spec(self, amount, *, minimum=0):
         return FixedActivationCostModifierSpec(amount, minimum_mana=minimum, subject_relation='any')

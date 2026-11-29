@@ -150,8 +150,9 @@ def execute_extra_combat_intent(sink: Any, intent: ScheduleExtraCombatIntent) ->
             card = next((row for row in sink.state.cards.values() if row.ref == intent.permanent_ref), None)
             if card is not None and card.logical_object_id == intent.logical_object_id:
                 excluded = card.ref
-        spec = (_ATTACKING_CREATURES if intent.untap is ExtraCombatUntap.ATTACKING_CREATURES
-                else replace(_CONTROLLED_CREATURES, exclude_source=excluded is not None))
+        spec = (_ATTACKING_CREATURES if intent.untap in {
+                    ExtraCombatUntap.ATTACKING_CREATURES, ExtraCombatUntap.MOST_LIFE_ATTACKING_CREATURES,
+                } else replace(_CONTROLLED_CREATURES, exclude_source=excluded is not None))
         resolve_public_tap_state_set(
             sink, actor=intent.actor, spec=spec,
             tapped=False, reason=intent.reason, source_ref=excluded or intent.source_ref,

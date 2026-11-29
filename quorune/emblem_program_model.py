@@ -11,6 +11,8 @@ from .rules.turn_cast_grant_model import (
 )
 
 EMBLEM_PROGRAM_CAPABILITY = 'object.emblem.compiled_abilities'
+EMBLEM_THEN_LAND_SEARCH_CAPABILITY = "activation.loyalty.emblem_then_land_search"
+EMBLEM_THEN_LAND_SEARCH_MECHANIC = "emblem-then-tapped-land-type-search"
 EMBLEM_CHILD_COVERAGE = 'compiled-emblem-child'
 EMBLEM_PROGRAM_ANNOTATION = 'compiled_emblem_v1'
 
@@ -102,7 +104,9 @@ def compiled_emblem_runtime_dependencies(program):
         validate_artifact_graveyard_return,
     )
 
-    required = set()
+    from .rules.emblem_cast_target_control import emblem_cast_target_control_dependencies
+
+    required = set(emblem_cast_target_control_dependencies(program))
     def visit(value):
         if isinstance(value, Mapping):
             required.update(compiled_emblem_effect_dependencies(value))
@@ -121,6 +125,22 @@ def compiled_emblem_runtime_dependencies(program):
             for child in value:
                 visit(child)
     visit(program.effects)
+    if EMBLEM_THEN_LAND_SEARCH_MECHANIC in program.coverage or EMBLEM_THEN_LAND_SEARCH_CAPABILITY in program.capability_dependencies:
+        cost = (program.cost_schema or {}).get("loyalty_delta")
+        continuation = compiled_emblem_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+        )
+        if ((program.event, program.active_zone) != ("activate", "battlefield")
+                or type(cost) is not int or cost >= 0 or len(program.handlers) != 1 or program.event_condition is not None
+                or EMBLEM_THEN_LAND_SEARCH_CAPABILITY not in continuation
+                or CompiledEmblemSpec.from_dict(program.effects[0]["emblem"]).oracle_id != program.oracle_id):
+            raise ValueError("An emblem then a tapped land search requires its original loyalty activation")
+        from .semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+        ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+        if ability.mana_ability or ability.builtin_semantic_key != program.key or ability.loyalty_delta != cost:
+            raise ValueError("An emblem then a tapped land search must use its own paid loyalty activation")
+        required.update(continuation)
     command_cast = program.active_zone == 'command' and program.event == TURN_CAST_GRANT_EVENT
     if command_cast:
         if not program.handlers or any(h.get('handler_id') != COMMAND_GRAVEYARD_CAST_HANDLER for h in program.handlers):
@@ -143,12 +163,20 @@ def compiled_emblem_runtime_dependencies(program):
 
 
 def compiled_emblem_node_capabilities(*, effects, target_schema, mechanic_ids):
-    if len(effects) != 1 or target_schema is not None:
+    from .library_search_model import ANY_NUMBER_TAPPED_LAND_TYPE_VERSION, counted_search_bound_dependencies
+
+    if target_schema is not None or not effects:
         return ()
     try:
-        return compiled_emblem_effect_dependencies(effects[0])
-    except (TypeError, ValueError):
+        emblem = compiled_emblem_effect_dependencies(effects[0])
+        if len(effects) == 1:
+            return emblem
+        if (len(effects) == 2 and emblem and EMBLEM_THEN_LAND_SEARCH_MECHANIC in mechanic_ids
+                and effects[1].get("schema_version") == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION):
+            return (*emblem, *counted_search_bound_dependencies(effects[1]), EMBLEM_THEN_LAND_SEARCH_CAPABILITY)
+    except (TypeError, ValueError, KeyError):
         return ()
+    return ()
 
 
 def is_closed_compiled_emblem_program(program):

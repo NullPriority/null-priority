@@ -7,7 +7,8 @@ from . import regex_working_set as re
 from ..event_card_return import (EVENT_CARD_RETURN_MECHANIC, event_card_return_effect,
     EVENT_BATTLEFIELD_RETURN_MECHANIC, event_battlefield_return_effect,
     EVENT_LIBRARY_MOVE_CAPABILITY, GRAVEYARD_SOURCE_ARRIVAL_CAPABILITY, GRAVEYARD_SOURCE_ARRIVAL_EVENT,
-    GRAVEYARD_SOURCE_SHUFFLE_TEMPLATE, graveyard_source_arrival_condition,
+    GRAVEYARD_SOURCE_SHUFFLE_TEMPLATE, GRAVEYARD_SOURCE_OWNER_SHUFFLE_TEMPLATE,
+    GRAVEYARD_SOURCE_OWNER_SHUFFLE_VARIANT, graveyard_source_arrival_condition,
     CONTROLLED_CREATURE_DEATH_LIBRARY_TEMPLATE, CONTROLLED_CREATURE_DEATH_LIBRARY_VARIANT,
     controlled_creature_death_library_condition,
     event_library_departure_condition, event_library_move_effect,
@@ -26,7 +27,7 @@ _DEPARTURE_LIBRARY_TRIGGER = re.compile(
 _LIBRARY_ORDINALS = {"second": 2, "third": 3, "fourth": 4, "fifth": 5}
 _ARRIVAL_LIBRARY_TRIGGER = re.compile(
     r"When (?P<source>.+?) is put into a graveyard from anywhere, "
-    r"(?P<body>shuffle it into its owner['’]s library\.)", re.I,
+    r"(?P<body>shuffle it into its owner['’]s library\.|its owner shuffles their graveyard into their library\.)", re.I,
 )
 
 
@@ -110,6 +111,15 @@ def source_departure_library_binding(material_line: str, *, card_name: str | Non
         )
     arrival = _ARRIVAL_LIBRARY_TRIGGER.fullmatch(material_line)
     if arrival is not None and card_name and _source_subject(arrival["source"], card_name=card_name):
+        if arrival["body"].casefold() == "its owner shuffles their graveyard into their library.":
+            from ..graveyard_recycling_model import ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY
+
+            return _spec(
+                GRAVEYARD_SOURCE_ARRIVAL_EVENT, GRAVEYARD_SOURCE_OWNER_SHUFFLE_VARIANT, arrival["body"],
+                GRAVEYARD_SOURCE_OWNER_SHUFFLE_TEMPLATE, "trigger-event-normalized-zone-change",
+                condition=graveyard_source_arrival_condition(), active_zone="graveyard",
+                capabilities=(GRAVEYARD_SOURCE_ARRIVAL_CAPABILITY, ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY),
+            )
         return _spec(
             GRAVEYARD_SOURCE_ARRIVAL_EVENT, "source_graveyard_arrival_shuffle", arrival["body"],
             GRAVEYARD_SOURCE_SHUFFLE_TEMPLATE, "trigger-event-normalized-zone-change",
@@ -230,7 +240,20 @@ def self_death_return_binding(material_line: str, *, card_name: str | None = Non
     if match is None or not (match['source'].casefold() == 'this creature' or card_name and SourceReferenceSpec(card_name).matches(match['source'])):
         return None
     from ..rules.entry_and_death_characteristics import DEATH_ENCHANTMENT_RETURN_VARIANT
+    from ..rules.death_battlefield_return import (
+        COUNTERLESS_DEATH_RETURN_CAPABILITY, COUNTERLESS_DEATH_RETURN_VARIANT, counterless_death_return_condition,
+    )
 
+    if re.fullmatch(
+        r"if it had no counters on it, return it to the battlefield tapped under its owner['’]s control "
+        r"with two stun counters on it[.]",
+        match["body"], re.I,
+    ):
+        return _spec(
+            "creature.dies.self", COUNTERLESS_DEATH_RETURN_VARIANT, match["body"],
+            "fixed-counter-source-counterless-death-stun-return-v1", "trigger-event-normalized-zone-change",
+            condition=counterless_death_return_condition(), capabilities=(COUNTERLESS_DEATH_RETURN_CAPABILITY,),
+        )
     if re.fullmatch(
         r"if it was a creature, return it to the battlefield under its owner['’]s control\. it['’]s an enchantment\.",
         match["body"], re.I,
@@ -331,6 +354,13 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
     if binding.variant in {CREATURE_ENTRY_PUMP_VARIANT, NONHAND_ENTRY_PUMP_VARIANT} and body == binding.body:
         power = int(re.search(r"\+([1-9][0-9]*)/\+0", body)[1])
         return (binding.template_id, (creature_entry_pump_effect(power),), None, (CREATURE_ENTRY_PUMP_MECHANIC,))
+    from ..rules.death_battlefield_return import (
+        COUNTERLESS_DEATH_RETURN_MECHANIC, COUNTERLESS_DEATH_RETURN_VARIANT, counterless_death_return_effect,
+    )
+
+    if binding.variant == COUNTERLESS_DEATH_RETURN_VARIANT and body == binding.body:
+        return (binding.template_id, (counterless_death_return_effect(),), None,
+                (COUNTERLESS_DEATH_RETURN_MECHANIC,))
     if binding.variant == DEATH_ENCHANTMENT_RETURN_VARIANT and body == binding.body:
         return (binding.template_id, (death_enchantment_return_effect(),), None,
                 (DEATH_ENCHANTMENT_RETURN_MECHANIC,))
@@ -347,6 +377,11 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
     controlled = _controlled_nonflying_death_return(binding, body)
     if controlled is not None:
         return controlled
+    if binding.variant == GRAVEYARD_SOURCE_OWNER_SHUFFLE_VARIANT and body == binding.body:
+        from ..graveyard_recycling_model import arrival_owner_graveyard_recycling_effect
+
+        return (binding.template_id, (arrival_owner_graveyard_recycling_effect(),),
+                None, (FIXED_OWNER_ZONE_MOVE_MECHANIC,))
     if binding.variant == "source_graveyard_arrival_shuffle" and body == binding.body:
         return (binding.template_id, (event_library_move_effect(position="top", shuffle=True, version=1),),
                 None, (FIXED_OWNER_ZONE_MOVE_MECHANIC,))

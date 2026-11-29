@@ -136,10 +136,12 @@ def _linked_zone_move_requirements(program, required, blockers):
 
     _library_search_runtime_requirements(program, required, blockers)
     try:
+        from ..rules.linked_hand_copy_cast import linked_hand_copy_requirements
         from ..rules.linked_hand_mana import linked_hand_mana_program_dependencies
         from ..rules.linked_graveyard_mana import linked_graveyard_mana_program_dependencies
 
         required.update(library_imprint_program_dependencies(program))
+        required.update(linked_hand_copy_requirements(program))
         required.update(linked_hand_mana_program_dependencies(program))
         required.update(linked_graveyard_mana_program_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
@@ -176,6 +178,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
     from ..public_zone_moves import stack_spell_exile_runtime_dependencies
     from ..rules.opponent_spell_or_permanent_return import opponent_spell_or_permanent_return_runtime_dependencies
     from ..rules.mill_capability_shapes import committed_mill_followup_program_dependencies
+    from ..rules.impulse_spawn_settlement import upkeep_exile_type_tokens_program_dependencies
     from ..rules.milled_permanent_recovery import milled_permanent_recovery_runtime_dependencies
     from ..rules.destruction_regeneration_capability_shapes import kicked_entry_destruction_runtime_dependencies
     from ..rules.opponent_greatest_power_destruction import greatest_power_destruction_runtime_dependencies
@@ -189,6 +192,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
     from ..rules.linked_exile_copy import linked_exile_copy_runtime_dependencies
     from ..rules.announced_artifact_copy import announced_artifact_copy_runtime_dependencies
     from ..rules.graveyard_exile_copy import graveyard_exile_copy_runtime_dependencies
+    from ..rules.land_self_copy import land_self_copy_runtime_dependencies
     from ..rules.temporary_occurrence_copy import temporary_occurrence_copy_runtime_dependencies
     from ..rules.token_creation_capability_shapes import graveyard_target_token_copy_runtime_dependencies
     from ..rules.control_capability_shapes import (
@@ -201,9 +205,10 @@ def _zone_move_runtime_requirements(program, required, blockers):
     from ..rules.owner_control_shapes import owner_control_runtime_dependencies
     from ..rules.aggregated_arrival_counters import matching_arrival_counter_program_dependencies
     from ..counter_placement_sets import (
-        source_and_controlled_subtype_program_dependencies, source_power_combat_counter_program_dependencies,
+        source_and_controlled_subtype_program_dependencies, scalar_counter_set_program_dependencies,
     )
     from ..rules.controlled_counter_monstrosity import controlled_counter_monstrosity_runtime_dependencies
+    from ..rules.suspect_shapes import harness_infinity_runtime_dependencies
     from ..rules.event_counter_threshold import event_counter_threshold_program_dependencies
     from ..rules.graveyard_card_targets import (
         graveyard_copy_cast_runtime_dependencies,
@@ -211,6 +216,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
         targeted_graveyard_cast_runtime_dependencies,
     )
     from ..rules.controlled_return import controlled_return_runtime_dependencies
+    from ..rules.sacrifice_battlefield_return import program_dependencies as sacrifice_return_dependencies
     from ..rules.commander_return_choice import commander_return_runtime_dependencies
     from ..rules.void_counter_play import runtime_dependencies as void_play_dependencies
     from ..rules.silver_exile_loyalty import silver_loyalty_runtime_dependencies
@@ -228,6 +234,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
     from ..rules.source_bound_delayed_return import source_bound_return_runtime_dependencies
     from ..rules.enchanted_departure_events import enchanted_departure_return_runtime_dependencies
     from ..rules.death_battlefield_return import death_battlefield_return_runtime_dependencies
+    from ..rules.reanimation_toughness_life import returned_toughness_life_program_dependencies
     from ..rules.discarded_card_exile import discarded_card_exile_runtime_dependencies
 
     for resolver, label in (
@@ -236,9 +243,11 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (source_bound_return_runtime_dependencies, 'source_bound_delayed_return'),
         (target_death_return_runtime_dependencies, 'target_death_return_to_hand'),
         (death_battlefield_return_runtime_dependencies, 'death_battlefield_return'),
+        (returned_toughness_life_program_dependencies, 'returned_toughness_life'),
         (source_and_controlled_subtype_program_dependencies, 'source_and_controlled_subtype_counter'),
-        (source_power_combat_counter_program_dependencies, 'source_power_combat_counter_set'),
+        (scalar_counter_set_program_dependencies, 'source_power_combat_counter_set'),
         (controlled_counter_monstrosity_runtime_dependencies, 'controlled_counter_monstrosity'),
+        (harness_infinity_runtime_dependencies, "harness_infinity"),
         (event_counter_threshold_program_dependencies, 'event_counter_threshold'),
         (matching_arrival_counter_program_dependencies, 'matching_arrival_counter'),
         (other_controller_ability_counter_runtime_dependencies, 'other_controller_ability_counter'),
@@ -264,12 +273,14 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (source_power_reanimation_runtime_dependencies, 'source_power_reanimation'),
         (checked_entry_return_runtime_dependencies, 'checked_entry_return'),
         (controlled_return_runtime_dependencies, 'controlled_return'),
+        (sacrifice_return_dependencies, 'sacrifice_battlefield_return'),
         (commander_return_runtime_dependencies, 'commander_return'),
         (void_play_dependencies, 'void_counter_play'),
         (silver_loyalty_runtime_dependencies, 'silver_exile_loyalty'),
         (stack_spell_exile_runtime_dependencies, 'stack_spell_exile'),
         (opponent_spell_or_permanent_return_runtime_dependencies, 'opponent_spell_or_permanent_return'),
         (committed_mill_followup_program_dependencies, 'milled_creature_tokens'),
+        (upkeep_exile_type_tokens_program_dependencies, 'upkeep_exile_type_tokens'),
         (milled_permanent_recovery_runtime_dependencies, 'milled_permanent_recovery'),
         (kicked_entry_destruction_runtime_dependencies, 'kicked_entry_destruction'),
         (greatest_power_destruction_runtime_dependencies, 'opponent_greatest_power_destruction'),
@@ -282,6 +293,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (announced_artifact_copy_runtime_dependencies, 'announced_artifact_self_copy'),
         *_announced_zone_activation_checks(),
         (graveyard_exile_copy_runtime_dependencies, 'graveyard_exile_self_copy'),
+        (land_self_copy_runtime_dependencies, 'land_self_copy'),
         (temporary_creature_copy_set_runtime_dependencies, 'temporary_creature_copy_set'),
         (temporary_copy_subject_runtime_dependencies, 'temporary_copy_subject'),
         (persistent_public_copy_runtime_dependencies, 'persistent_public_copy'),

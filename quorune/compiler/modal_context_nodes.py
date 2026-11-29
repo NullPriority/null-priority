@@ -13,6 +13,7 @@ from .captured_counter_keyword_mode import captured_counter_keyword_mode
 
 
 _MODAL_BODY_SENTINEL = "__quorune_fixed_nonrepeating_modal_body__"
+_SORCERY_TIMING_SUFFIX = " Activate only as a sorcery."
 NodeCompiler = Callable[..., OracleNode | None]
 
 
@@ -136,6 +137,20 @@ def _bind_distinct_graveyard_mode_occurrence(node, target_schema):
     )
 
 
+def _bind_bounded_counter_removal_modes(node, target_schema):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.chosen_counter_removal import bounded_counter_removal_modes_match, uses_bounded_counter_removal
+
+    if node is None or not uses_bounded_counter_removal(target_schema):
+        return node
+    if not bounded_counter_removal_modes_match(
+        event=node.event, active_zone=node.active_zone,
+        event_condition=node.event_condition, target_schema=target_schema,
+    ):
+        return None
+    return replace(node, runtime_coverage=tuple(dict.fromkeys((*node.runtime_coverage, CURRENT_ABILITY_FRAGMENT_COVERAGE))))
+
+
 def _context_node(
     *,
     node_id: str,
@@ -185,8 +200,15 @@ def _context_node(
         granted_children.append(child)
         return compiled
 
+    header_line, header_material, header_span = rows[0]
+    timing = ""
+    modal_rows = rows
+    if header_material.casefold().endswith(": choose one." + _SORCERY_TIMING_SUFFIX.casefold()):
+        timing = header_material[-len(_SORCERY_TIMING_SUFFIX):]
+        prefix = header_material[:-len("Choose one.") - len(timing)]
+        modal_rows = ((header_line, prefix + "Choose one —", header_span), *rows[1:])
     modal = fixed_nonrepeating_modal_template(
-        rows,
+        modal_rows,
         compile_effect=compile_mode,
     )
     if modal is None or not modal.context_prefix:
@@ -206,7 +228,7 @@ def _context_node(
             return template, effects, target_schema, mechanics
         return effect_template(body, **kwargs)
 
-    synthetic_line = f"{modal.context_prefix}{_MODAL_BODY_SENTINEL}"
+    synthetic_line = f"{modal.context_prefix}{_MODAL_BODY_SENTINEL}{timing}"
     span = SourceSpan(rows[0][2].start, rows[-1][2].end, rows[0][2].line)
     scratch_residuals: list[OracleResidual] = []
     node = activated_or_event_node(
@@ -223,7 +245,7 @@ def _context_node(
         residuals=scratch_residuals,
         effect_template=modal_effect_template,
     )
-    if node is None:
+    if node is None and not timing:
         node = trigger_node(
             node_id=node_id,
             line=synthetic_line,
@@ -237,7 +259,8 @@ def _context_node(
         )
     node = _bind_combat_recipient_modes(node, target_schema)
     node = _bind_distinct_graveyard_mode_occurrence(node, target_schema)
-    if node is None or not node.lowerable:
+    node = _bind_bounded_counter_removal_modes(node, target_schema)
+    if node is None or not node.lowerable or (timing and node.event != "activate"):
         return None
     if modal.minimum_modes == 0:
         from ..rules.modal_selection import optional_trigger_mode_context_dependencies

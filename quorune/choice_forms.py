@@ -308,7 +308,7 @@ def _field(
             field["minimum"] = int(minimum)
         if maximum is not None:
             field["maximum"] = int(maximum)
-        for constraint in ('subset_maxima','maximal_refs','distinct','count_from'):
+        for constraint in ('subset_maxima','maximal_refs','distinct','count_from','legal_refs_by_target'):
             if constraint in value:
                 field[constraint] = copy.deepcopy(value[constraint])
         if value.get("allowed_cardinalities") is not None:
@@ -793,7 +793,10 @@ def build_action_form(
             for option in variants["options"]
         )
     ):
-        fields.append(target)
+        if any("legal_refs_by_target" in field for field in fields):
+            fields.insert(0, target)
+        else:
+            fields.append(target)
     if not fields and variants is None:
         fields = _special_fields(action, decision_kind, context)
     pool_rows = context.get("mana_pool_rows")

@@ -738,6 +738,11 @@ change when its source later departs. Source control, phasing and ability
 removal affect future offers; old tax and intrinsic target-reduction schemas
 retain their implicit scopes and encodings.
 
+An intrinsic maximum artifact reduction queries each active opponent's
+current battlefield artifacts independently. It takes the largest count,
+shares the ordinary cast lock, and reduces only generic mana. A tie uses the
+same count once.
+
 An established source-self event can bind optional pronouns such as
 "you may have it deal" to that source before composing the existing optional
 result owner. The complete leaf retains its target restrictions and original
@@ -786,6 +791,16 @@ established source-self event. Earlier cost encodings remain unchanged.
 Paid and optional legacy library searches pass their existing complete
 battlefield or hand shape validator before ordinary search execution resumes;
 counted-search schema 2 retains its existing model validation.
+
+A qualified search can
+choose an instant or a card with actual Flash, using the card's applicable
+front-face characteristics inside its permitted library window. Only the
+selected card is revealed, and placement in hand precedes the shuffle.
+A typed disjunction also admits a basic land or an artifact with a current
+activated or triggered mana ability. Search candidates use the same current
+ability data as the rules engine, including intrinsic mana. The query
+checks whether the card has the ability separately from whether the card
+could use it in its current zone or produce mana in the current game state.
 
 Resolution-time payment schema 4 composes one existing fixed action with a
 `reflexive_trigger_program`. This immutable body retains unbound targets and
@@ -948,7 +963,13 @@ Printed X is zero. The ordinary cast transaction pays the life price and
 any additional costs, lets independent permissions keep their own prices,
 and reveals the new private top card after payment finishes. Projection
 distinguishes a controller-private look from a
-public reveal and exposes no deeper library object. Additional-land components
+public reveal and exposes no deeper library object. Battlefield sources can also
+grant actual Flash in layer six to creature cards their current controller
+owns in game zones outside the battlefield. Ordinary cast and Suspend timing
+consult the live keyword on the proposed spell face, including the alternative
+characteristics of a face-down creature spell. Other permissions and
+prohibitions still apply. A scoped library query can read intrinsic and granted Flash
+without exposing an unsearched library. Additional-land components
 contribute to the current total allowance, while a versioned turn ledger counts
 successful ordinary land plays independently of source provenance. Removing,
 returning, phasing, or changing control of a source recomputes the allowance
@@ -1502,6 +1523,12 @@ commit:
 - [counter placement](counter-placement.md)
 - token creation through `quorune/token_creation.py`
 - [continuous-effect decisions](../adr/0020-continuous-effect-duration-and-applicability.md)
+
+The token owner collects controller-scoped components for the affected creator
+and global quantity components from active battlefield sources. The creator
+chooses among applicable replacements before token identities are allocated.
+Whole-event multiplication keeps each specification, including copy values,
+entry state, and attack-destination associations.
 
 The [extension guide](../extension/runtime-component.md) defines the contributor
 workflow. Architectural rationale remains in

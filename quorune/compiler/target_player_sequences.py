@@ -45,6 +45,20 @@ def _half_library_draw_life_sequence(normalized):
     return "fixed-target-player-effect-sequence-v1", effects, loss.target_schema, mechanics
 
 
+def opponent_sacrifice_discard_trigger_result(binding, body):
+    from ..rules.target_player_sequences import OPPONENT_SACRIFICE_DISCARD_TEMPLATE, opponent_sacrifice_discard_sequence
+
+    if ((binding.event.value, binding.variant, binding.active_zone) !=
+            ("permanent.enter", "source_enters_or_attacks", "battlefield")
+            or body != binding.body or " ".join(body.split()).casefold() != (
+                "target opponent sacrifices a creature or planeswalker of their choice, discards a card, "
+                "and loses 3 life. you draw a card and gain 3 life."
+            )):
+        return None
+    effects, schema, mechanics = opponent_sacrifice_discard_sequence()
+    return OPPONENT_SACRIFICE_DISCARD_TEMPLATE, effects, schema, mechanics
+
+
 def fixed_target_player_sequence_template(text):
     normalized=' '.join(text.strip().split())
     if fractional := _half_library_draw_life_sequence(normalized):

@@ -111,10 +111,20 @@ class FixedOverloadModelCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact', self.compile(self.record(**change)).status)
         combined_each = self.record(body='Target creature you control gets +0/+1 and gains hexproof until end of turn.')
         self.assertEqual('exact', self.compile(combined_each).status)
-        unclosed_each = self.record(body='Target creature you control gains protection from each color until end of turn.')
-        normal_only = replace(unclosed_each, oracle_text=unclosed_each.oracle_text.splitlines()[0], keywords=())
+        each_color = self.record(body='Target creature you control gains protection from each color until end of turn.')
+        normal_only = replace(each_color, oracle_text=each_color.oracle_text.splitlines()[0], keywords=())
         self.assertEqual('exact', self.compile(normal_only).status)
-        self.assertNotEqual('exact', self.compile(unclosed_each).status)
+        protection = self.compile(each_color)
+        self.assertEqual('exact', protection.status, protection.material_residuals)
+        ordinary, overloaded = protection.faces[0].nodes
+        self.assertIsNotNone(ordinary.target_schema)
+        self.assertIsNone(overloaded.target_schema)
+        self.assertTrue(all('continuous.ability.temporary_quoted_grant' in node.capability_dependencies
+                            for node in (ordinary, overloaded)))
+        delayed_protection = self.record(
+            body='Target creature you control gains protection from each color until the end of your next turn.',
+        )
+        self.assertNotEqual('exact', self.compile(delayed_protection).status)
         raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
         for cap in (OVERLOAD_CAPABILITY, 'damage.amount.positive', 'target.revalidate_resolution'):
             changed = deepcopy(raw)
@@ -169,7 +179,8 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name) / 'overload.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE], path)
+        build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE,
+                                ROOT / 'tests/fixtures/entry-x-result-cards.json'], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Overload witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
@@ -290,6 +301,51 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual(["C"], [event.actor for event in session.state.events[start:] if event.code == "library.shuffle"])
         self.replay(session, load=True)
+
+    def test_winds_publishes_each_accepted_compensation_search(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                session = self.session(70296269)
+                if legacy:
+                    session.state.committed_library_search_version = None
+                engine = session.engine
+                source = self.add(engine, "Winds of Abandon", zone="hand")
+                watcher = self.add(engine, "Wan Shi Tong, Librarian", seat="A")
+                for seat in "BC":
+                    self.add(engine, "Generic Bound Body", seat=seat, ref=f"winds-search-body-{seat}")
+                self.assert_closed(session, source)
+                self.assert_closed(session, watcher)
+                self.prepare(session, mana={"C": 4, "W": 2})
+                self.checkpoint(session)
+                land = session.state.cards[session.state.players["C"].zones["library"][-1]]
+                self.cast_overloaded(session, source)
+                decision = self.resolve(session)
+                self.assertEqual(("semantic.search", ["B"]), (decision.kind, decision.actors))
+                accepted = session.act("pilot:B", {"action_id": "choose", "search_cards": []})
+                self.assertTrue(accepted.ok, accepted.summary)
+                pending = [item for batch in session.state.pending_trigger_batches for group in batch.groups for item in group.items]
+                self.assertEqual([] if legacy else ["B"], [item.event_facts["player"] for item in pending])
+                self.assertEqual(["pilot:C"], session.pending_principals())
+                self.assertNotIn(land.ref, json.dumps(session.packet("pilot:B", full=True)))
+                session = self.replay(session, load=True)
+                accepted = session.act("pilot:C", {"action_id": "choose", "search_cards": [land.ref]})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual("battlefield", session.state.cards[land.object_id].zone)
+                if not legacy:
+                    decision = session.state.pending_decision
+                    self.assertEqual(("trigger.order", ["A"]), (decision.kind, decision.actors))
+                    batch, = session.state.pending_trigger_batches
+                    group, = batch.groups
+                    self.assertEqual(["B", "C"], [item.event_facts["player"] for item in group.items])
+                    refs = [item.ref for item in group.items]
+                    self.assertEqual(2, len(set(refs)))
+                    session = self.replay(session, load=True)
+                    ordered = session.act("pilot:A", {"action_id": "order", "triggers": refs})
+                    self.assertTrue(ordered.ok, ordered.summary)
+                    self.assertEqual(refs, [item.ref for item in session.state.stack if item.context.get("event") == "library.searched"])
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual(0 if legacy else 2, session.state.cards[watcher.object_id].counters.get("+1/+1", 0))
+                self.replay(session, load=True)
 
     def test_actual_winds_replays_a_private_entry_replacement_before_shuffling(self):
         from quorune.record import authoritative_state_hash

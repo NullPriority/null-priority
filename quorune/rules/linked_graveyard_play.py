@@ -23,6 +23,7 @@ PLAY_DEPENDENCIES = (PLAY_CAPABILITY, REPLACEMENT_CAPABILITY, LINKED_ABILITY_EXI
 
 PRIOR_CONTROL_FIELD = "linked_graveyard_prior_controller_v1"
 EXILE_LINK_FIELD = "linked_graveyard_exile_source_v1"
+ZONE_LIFE_FIELD = "selected_zone_replacement_life_v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,8 +67,11 @@ class LinkedGraveyardPlaySpec:
 
 
 def checked_exile_marker(raw, effect_id):
+    from .linked_death_exile_life import DEATH_EXILE_LIFE_HANDLER
+
+    prefixes = (REPLACEMENT_HANDLER + ":", DEATH_EXILE_LIFE_HANDLER + ":")
     if (not isinstance(raw, Mapping) or set(raw) != {"effect_id", "source", "ability_pair"}
-            or type(effect_id) is not str or not effect_id.startswith(REPLACEMENT_HANDLER + ":")
+            or type(effect_id) is not str or not effect_id.startswith(prefixes)
             or effect_id != raw["effect_id"]):
         raise ValueError("Linked exile requires the original replacement identity")
     return ContinuousObjectIdentity.from_dict(raw["source"]), LinkedGraveyardPlaySpec(raw["ability_pair"])

@@ -1,4 +1,6 @@
 """Current permanent components that retain a color of mana across step boundaries."""
+from collections.abc import Mapping
+
 from ..ability_fragments import StaticComponentSpec
 from ..replacement.immutable import FrozenMap
 
@@ -7,15 +9,16 @@ RETENTION_HANDLER = "rule.mana.step-color-retention.v1"
 RETENTION_CAPABILITY = "mana.pool.static_color_retention"
 
 
-def retention_descriptor():
-    return {"handler_id":RETENTION_HANDLER,"schema_version":1,"event":RETENTION_EVENT,"color":"R"}
+def retention_descriptor(color="R"):
+    return {"handler_id": RETENTION_HANDLER, "schema_version": 1, "event": RETENTION_EVENT, "color": color}
 
 
 def validate_retention_descriptor(descriptor):
-    if (FrozenMap(descriptor)!=FrozenMap(retention_descriptor())
+    color = descriptor.get("color") if isinstance(descriptor, Mapping) else None
+    if (color not in ("R", "G") or FrozenMap(descriptor) != FrozenMap(retention_descriptor(color))
             or type(descriptor["schema_version"]) is not int):
-        raise ValueError("Step retention requires the exact static red-mana descriptor")
-    return descriptor["color"]
+        raise ValueError("Step retention requires an exact static red or green mana descriptor")
+    return color
 
 
 def current_mana_retention(host):

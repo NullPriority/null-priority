@@ -39,6 +39,7 @@ export default defineConfig({
         changeOrigin: false,
         ws: true,
       },
+      "/shared-deck": `http://127.0.0.1:${apiPort}`,
     },
   },
 });

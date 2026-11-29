@@ -15,6 +15,41 @@ TARGET_FULL_COUNTER_TEMPLATE = "target-full-damage-counter-aftermath-v2"
 TARGET_FULL_COUNTER_CAPABILITY = "damage.prevention.target_full_counter_aftermath"
 COMBAT_TOKEN_AFTERMATH_TEMPLATE = "controller-combat-prevention-token-aftermath-v1"
 COMBAT_TOKEN_AFTERMATH_CAPABILITY = "damage.prevention.aftermath.token_creation"
+OTHER_CREATURE_COUNTER_PREVENTION_HANDLER = "prevention.damage.other_controlled_creature_counters.v1"
+OTHER_CREATURE_COUNTER_PREVENTION_TEMPLATE = "other-controlled-creature-prevention-counters-v1"
+OTHER_CREATURE_COUNTER_PREVENTION_CAPABILITY = "damage.prevention.other_controlled_creature_counters"
+OTHER_CREATURE_COUNTER_PREVENTION_DEPENDENCIES = (
+    OTHER_CREATURE_COUNTER_PREVENTION_CAPABILITY,
+    "damage.prevention.persistent_amount",
+    "counter.placement.quantity_replacement",
+)
+
+
+def other_creature_counter_prevention_descriptor():
+    return {
+        "handler_id": OTHER_CREATURE_COUNTER_PREVENTION_HANDLER,
+        "schema_version": 1,
+        "event": "damage",
+    }
+
+
+def other_creature_counter_prevention_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    handlers = program.handlers
+    if (OTHER_CREATURE_COUNTER_PREVENTION_CAPABILITY not in program.capability_dependencies
+            and not any(handler.get("handler_id") == OTHER_CREATURE_COUNTER_PREVENTION_HANDLER for handler in handlers)):
+        return ()
+    if (
+        (program.event, program.active_zone) != ("damage", "battlefield")
+        or program.target_schema is not None or program.cost_schema is not None
+        or program.event_condition is not None or program.effects or program.trigger_limit is not None
+        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+        or len(handlers) != 1 or type(handlers[0].get("schema_version")) is not int
+        or dict(handlers[0]) != other_creature_counter_prevention_descriptor()
+    ):
+        raise ValueError("Other-creature prevention counters require their exact current battlefield ability")
+    return OTHER_CREATURE_COUNTER_PREVENTION_DEPENDENCIES
 
 
 def decode_combat_token_aftermath(value):

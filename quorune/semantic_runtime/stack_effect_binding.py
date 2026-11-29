@@ -1,0 +1,296 @@
+"""Bind stack-resolution results and check their availability before execution."""
+
+from __future__ import annotations
+
+from typing import Any, Mapping
+
+from ..combat_removal import unavailable_optional_combat_removal
+from ..rules.announced_x_player_rounds import is_zero_announced_x_player_round
+from ..rules.counter_scaled_annihilator import bind_counter_scaled_annihilator
+from ..rules.upkeep_source_counter_sacrifice import bind_upkeep_source_counter_sacrifice
+from ..rules.qualified_token_creators import bind_qualified_token_creators
+from .context import SemanticNodeError
+
+
+def _optional_result_scope(host, item, instruction):
+    from ..variable_resolution_mana_model import is_optional_target_mana_choice
+
+    limited_mana = is_optional_target_mana_choice(instruction)
+    if not limited_mana and instruction.get("op") != "offer_optional_effect":
+        return None, True
+    from ..rules.trigger_limits import optional_result_usage_available, optional_result_usage_binding
+
+    try:
+        binding = optional_result_usage_binding(host, item)
+        if limited_mana and binding is None:
+            raise ValueError("Optional opponent mana requires its original triggered ability")
+        return binding, binding is None or optional_result_usage_available(host.state, binding)
+    except (TypeError, ValueError) as exc:
+        raise SemanticNodeError(str(exc)) from exc
+
+
+def _can_choose_limited_optional_result(host, item, effect: Mapping[str, Any]) -> bool:
+    from ..permanent_event_state_model import optional_draw_proliferate_is_closed
+
+    actor = effect['player']
+    children = effect['effects']
+    if optional_draw_proliferate_is_closed(children, player=actor):
+        child = children[0]
+    else:
+        child, = children
+    operation = child['op']
+    if operation == 'draw':
+        from .draw_restrictions import current_draw_permission
+
+        return current_draw_permission(host, actor).allows_complete_draw(child['count'])
+    if operation == 'life' and child['delta'] > 0:
+        from .life_prohibitions import collect_life_gain_permissions
+
+        return collect_life_gain_permissions(host).allows_gain(actor)
+    if operation == 'create_token':
+        from ..rules.trigger_limits import uses_enchantment_entry_copy_limit
+        from ..token_copy_runtime import enchantment_copy_available
+
+        program = host.semantics.get(item.semantic_key)
+        if program is not None and uses_enchantment_entry_copy_limit(program):
+            return enchantment_copy_available(host, item, actor, child)
+    if operation == 'offer_optional_mana_payment':
+        return bool(host.state.players[actor].zones['hand'])
+    return True
+
+
+def _prepare_available_optional_effect(host, item, raw_effect, effect):
+    """Filter impossible choices using each represented result owner."""
+    from ..combat_removal import prepare_optional_blocked_attacker_return
+    from ..event_card_return import unavailable_optional_event_library_move
+    from ..effect_runtime.linked_library_imprint import unavailable_optional_linked_artifact_return
+    from ..permanent_transform import prepare_optional_counter_source_flip, prepare_optional_source_transform
+    from ..rules.attachment_actions import unavailable_optional_equipment_attachment
+    from ..rules.graveyard_aura_entry import prepare_optional_graveyard_aura_entry
+
+    if unavailable_optional_combat_removal(host, raw_effect, effect):
+        return None
+    try:
+        effect = prepare_optional_counter_source_flip(host, item, raw_effect, effect)
+        if effect is not None:
+            effect = prepare_optional_source_transform(host, item, raw_effect, effect)
+        if effect is not None:
+            effect = prepare_optional_blocked_attacker_return(host, item, raw_effect, effect)
+        if effect is None:
+            return None
+        if (unavailable_optional_equipment_attachment(host, raw_effect, effect)
+            or unavailable_optional_event_library_move(host, raw_effect, effect)
+            or unavailable_optional_linked_artifact_return(host, item, effect)):
+            return None
+        return prepare_optional_graveyard_aura_entry(host, item, raw_effect, effect)
+    except (TypeError, ValueError) as exc:
+        raise SemanticNodeError(str(exc)) from exc
+
+
+def _is_zero_declared_result(effect, raw_effect, item):
+    from ..entry_x_amount_model import is_zero_entry_x_token_batch
+    from ..rules.source_counter_attacking_tokens import uses_source_counter_attacking_tokens
+
+    if (uses_source_counter_attacking_tokens(raw_effect)
+            and type(effect.get("quantity")) is int and effect["quantity"] == 0):
+        return True
+    if is_zero_announced_x_player_round(raw_effect, effect) or is_zero_entry_x_token_batch(raw_effect, effect):
+        return True
+    if type(effect.get("amount")) is not int or effect["amount"] != 0:
+        return False
+    if effect.get("op") in {"place_counters", "place_counters_on_set"}:
+        from ..counter_placement_sets import uses_source_power_combat_counter_set
+        from ..query_effect_amount_model import CAST_X_AMOUNT_KIND
+
+        raw_amount = raw_effect.get("amount")
+        return uses_source_power_combat_counter_set(raw_effect) or (
+            effect["op"] == "place_counters_on_set"
+            and isinstance(raw_amount, Mapping) and raw_amount.get("kind") == CAST_X_AMOUNT_KIND
+        )
+    if effect.get("op") != "place_counters_on_targets":
+        return False
+    from ..scalar_effect_amount_model import SCALAR_AMOUNT_KIND, ScalarAmountOrigin
+    from ..rules.multikicker_target_shapes import RESULT_FIELD as MULTIKICKER_TARGET_RESULT_FIELD
+    from ..source_entry_cast_information import uses_paid_white_entry_amount
+    from ..split_two_counter_target_amount import is_optional_split_two_counter_amount
+
+    raw_amount = raw_effect.get("amount")
+    return (
+        MULTIKICKER_TARGET_RESULT_FIELD in raw_effect
+        or not item.targets and is_optional_split_two_counter_amount(raw_amount)
+        or uses_paid_white_entry_amount(raw_amount)
+        or isinstance(raw_amount, Mapping) and raw_amount.get("kind") == SCALAR_AMOUNT_KIND
+        and raw_amount.get("origin") == ScalarAmountOrigin.CAST_SPELL_MANA_VALUE.value
+    )
+
+
+def _bind_event_resolution_results(host, item, raw_effect):
+    from ..rules.entry_and_death_characteristics import DEATH_ENCHANTMENT_RETURN_FIELD, verify_enchantment_return_origin
+    from ..rules.emblem_cast_target_control import bind_emblem_cast_target_control
+
+    if DEATH_ENCHANTMENT_RETURN_FIELD in raw_effect:
+        verify_enchantment_return_origin(host, item, raw_effect)
+    from ..rules.casting.spell_text import scoped_cast_text_instruction
+    from ..rules.event_player_result_shapes import bind_damaged_player_artifact_treasures, bind_event_player_count_effect
+    from ..rules.fractional_player_result_shapes import bind_half_library_draw
+    from ..rules.other_spell_history_shapes import bind_other_spell_draw
+    from ..rules.scheduled_player_shapes import bind_upkeep_source_counter_draw
+    from ..rules.owner_library_position_shapes import bind_draw_source_owner_top_move
+    from ..rules.attack_batches import bind_attacking_opponent_token
+    from ..rules.death_controller_opponents import bind_death_opponent_result
+    from ..rules.announced_token_sweep import TOKEN_SWEEP_RESULT_FIELD, validate_token_sweep_result
+
+    from ..rules.source_counter_mill_choice import bind_source_counter_mill
+    from ..rules.repeat_top_hand_life import bind_repeat_top_hand_life
+    from ..rules.recipient_counter_damage import bind_recipient_counter_damage
+    from ..rules.paid_discard_damage import bind_paid_nonland_damage
+    from ..rules.private_look_land_or_hand import bind_private_land_hand
+    from ..rules.apnap_type_return import bind_type_return
+    from ..rules.linked_landfall_play import bind_exploration_settlement
+    from ..rules.prior_qualified_cast_copy import bind_prior_cast_copy
+    from ..rules.impulse_spawn_settlement import RECEIPT_FIELD, bind_spawn_settlement
+    from ..rules.loyalty_spell_results import (
+        bind_loyalty_hand_count_counters, is_loyalty_hand_count_counters,
+    )
+    from ..rules.token_creation_reflexive import bind_empower_jace
+    from ..rules.loyalty_spell_results import bind_loyalty_removal_impulse
+    from ..rules.power_counted_impulse import bind_resolution as bind_power_counted_impulse
+    from ..rules.entrant_x_reflexive import bind_paid_entrant_counters
+
+    from ..rules.combat_receiving_life import bind_combat_receiving_life
+    try:
+        if TOKEN_SWEEP_RESULT_FIELD in raw_effect:
+            validate_token_sweep_result(host, item, raw_effect)
+        raw_effect = bind_paid_entrant_counters(host, item, raw_effect)
+        if raw_effect is None:
+            return item, None
+        raw_effect = bind_emblem_cast_target_control(host.state, item, raw_effect)
+        if raw_effect is None:
+            return item, None
+        if is_loyalty_hand_count_counters(raw_effect):
+            hand_size = len(host.state.players[item.controller].zones["hand"])
+            raw_effect = bind_loyalty_hand_count_counters(item, raw_effect, amount=hand_size)
+            if raw_effect is None:
+                return item, None
+        scoped_item, raw_effect = scoped_cast_text_instruction(item, raw_effect)
+        raw_effect = bind_draw_source_owner_top_move(scoped_item, raw_effect)
+        raw_effect = bind_half_library_draw(host.state, scoped_item, raw_effect)
+        raw_effect = bind_event_player_count_effect(host.state, scoped_item, raw_effect)
+        raw_effect = bind_damaged_player_artifact_treasures(host, scoped_item, raw_effect)
+        raw_effect = bind_upkeep_source_counter_draw(host, scoped_item, raw_effect)
+        raw_effect = bind_upkeep_source_counter_sacrifice(host, scoped_item, raw_effect)
+        from ..rules.source_power_firebending import bind_source_power_firebending
+
+        raw_effect = bind_source_power_firebending(host, scoped_item, raw_effect)
+        raw_effect = bind_counter_scaled_annihilator(host, scoped_item, raw_effect)
+        raw_effect = bind_other_spell_draw(host.state, scoped_item, raw_effect)
+        raw_effect = bind_qualified_token_creators(host, raw_effect)
+        raw_effect = bind_loyalty_removal_impulse(host, scoped_item, raw_effect)
+        raw_effect = bind_empower_jace(host, scoped_item, raw_effect)
+        raw_effect = bind_power_counted_impulse(host, scoped_item, raw_effect)
+        if raw_effect is not None:
+            raw_effect = bind_death_opponent_result(host, scoped_item, raw_effect)
+        if raw_effect is not None:
+            raw_effect = bind_attacking_opponent_token(host, scoped_item, raw_effect)
+        if raw_effect is not None:
+            from ..rules.cast_coin_transform import bind_owner_transform_resolution
+
+            raw_effect = bind_owner_transform_resolution(host, scoped_item, raw_effect)
+            if raw_effect is not None:
+                raw_effect = bind_source_counter_mill(host, scoped_item, raw_effect)
+            if raw_effect is not None:
+                raw_effect = bind_repeat_top_hand_life(host, scoped_item, raw_effect)
+            if raw_effect is not None:
+                raw_effect = bind_recipient_counter_damage(host, scoped_item, raw_effect)
+            if raw_effect is not None:
+                raw_effect = bind_paid_nonland_damage(host, scoped_item, raw_effect)
+            if raw_effect is not None:
+                raw_effect = bind_private_land_hand(host, scoped_item, raw_effect)
+            if raw_effect is not None:
+                raw_effect = bind_type_return(host, scoped_item, raw_effect)
+            if raw_effect is not None:
+                raw_effect = (bind_spawn_settlement(host, scoped_item, raw_effect) if RECEIPT_FIELD in raw_effect
+                              else bind_exploration_settlement(host, scoped_item, raw_effect))
+            if raw_effect is not None:
+                raw_effect = bind_prior_cast_copy(host, scoped_item, raw_effect)
+
+            if raw_effect is not None:
+                raw_effect = bind_combat_receiving_life(host, scoped_item, raw_effect)
+            if raw_effect is not None:
+                from ..rules.end_step_nonattacker_damage import bind_end_step_nonattacker_damage
+
+                raw_effect = bind_end_step_nonattacker_damage(host, scoped_item, raw_effect)
+    except ValueError as exc:
+        raise SemanticNodeError(str(exc)) from exc
+    return scoped_item, raw_effect
+
+
+def _bound_recipient_has_left(host, item, raw_effect, effect):
+    if effect.get("op") == "place_player_counters":
+        from ..rules.unblocked_attackers import unblocked_poison_recipient_has_left
+        if unblocked_poison_recipient_has_left(host, item, raw_effect, effect):
+            return True
+    if effect.get("op") == "prohibit_casting_until_end_of_turn":
+        from ..rules.temporary_cast_restrictions import attacked_defender_cast_recipient_has_left
+
+        if attacked_defender_cast_recipient_has_left(host, raw_effect, effect):
+            return True
+    if effect.get("op") == "choose_cards_apnap" and effect.get("then") in {"exile", "return_owner_hand"}:
+        from ..rules.event_player_choice_shapes import event_bound_public_choice_recipient_has_left
+
+        if event_bound_public_choice_recipient_has_left(host, raw_effect, effect):
+            return True
+    if effect.get("op") == "discard_random_cards":
+        from ..random_discard import blocked_defender_discard_recipient_has_left
+
+        if blocked_defender_discard_recipient_has_left(host, raw_effect, effect):
+            return True
+    if effect.get("op") == "mill":
+        from ..milling import event_mill_recipient_has_left
+        if event_mill_recipient_has_left(host, raw_effect, effect):
+            return True
+    return False
+
+
+def _finalize_stack_resolution_effect(host, item, scoped_item, raw_effect, effect, optional_usage):
+    """Apply availability checks to a bound instruction and finish its context."""
+    from ..event_card_return import prepare_event_library_order
+    from ..rules.casting.spell_text import cast_text_instruction_has_no_target
+
+    if raw_effect.get('op') == 'offer_optional_effect':
+        if optional_usage is not None and not _can_choose_limited_optional_result(host, item, effect):
+            return None
+        effect = _prepare_available_optional_effect(host, scoped_item, raw_effect, effect)
+        if effect is None:
+            return None
+    if raw_effect.get("players") == "$targets":
+        if effect.get("players") == []:
+            return None
+        amount_field = {"life": "delta", "choose_cards_apnap": "count"}.get(effect.get("op"))
+        amount = raw_effect.get(amount_field)
+        if isinstance(amount, Mapping) and type(effect.get(amount_field)) is int and effect[amount_field] == 0:
+            from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND
+            if amount.get("kind") == PUBLIC_QUERY_AMOUNT_KIND:
+                return None
+    if _is_zero_declared_result(effect, raw_effect, scoped_item):
+        return None
+    if _bound_recipient_has_left(host, item, raw_effect, effect):
+        return None
+    from ..turn_skip_model import TURN_SKIP_OPERATION
+
+    if (any(key in effect and effect.get(key) is None for key in ('target', 'stack', 'card', 'object'))
+        or (scoped_item is not item or raw_effect.get("op") == TURN_SKIP_OPERATION)
+        and cast_text_instruction_has_no_target(raw_effect, effect)):
+        host._log(
+            item.controller, 'effect.target.skipped',
+            f'Skipped a target-dependent part of {item.ref}.',
+            {'stack': item.ref, 'operation': effect.get('op'), 'reason': 'that target is illegal'},
+            importance=1,
+        )
+        return None
+    from ..discard_effect_origin import bind_discard_effect_origin
+    try:
+        effect = bind_discard_effect_origin(host.state, scoped_item, effect)
+    except (TypeError, ValueError) as exc:
+        raise SemanticNodeError(str(exc)) from exc
+    return prepare_event_library_order(host, effect)

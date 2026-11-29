@@ -178,36 +178,6 @@
   min-height: min(10.5rem, 52%);
 }
 .game-shell .has-active-stack .stack-items { overflow-y: auto; overscroll-behavior: contain; }
-.battlefield-lands { --stagger-fraction: .44; }
-.battlefield-lands > .same-land-mana:not(:first-child) {
-  margin-inline-start: calc(-1 * var(--battlefield-slot-width) * var(--stagger-fraction));
-}
-.battlefield-card-counters {
-  position: absolute;
-  inset: 50% auto auto 50%;
-  translate: -50% -50%;
-  z-index: 1;
-  display: grid;
-  justify-items: center;
-  gap: .14rem;
-  width: max-content;
-  max-width: 88%;
-  color: #fbf6df;
-  font: 700 .64rem/1.15 system-ui, sans-serif;
-  text-align: center;
-  pointer-events: none;
-}
-.battlefield-card-counters > span {
-  padding: .12rem .25rem;
-  border: 1px solid rgb(244 229 171 / 55%);
-  border-radius: .23rem;
-  background: rgb(15 19 18 / 92%);
-  overflow-wrap: anywhere;
-}
-.battlefield-card-footer { display: flex; flex-wrap: wrap; min-width: 0; justify-content: center; align-items: center; gap: .12rem .18rem; }
-.game-shell .battlefield-card-footer :is(.card-stats, .plus-counters) { position: static; }
-.game-shell .battlefield-card-footer .card-stats { display: flex; flex-wrap: wrap; justify-content: center; }
-.game-shell .battlefield-card-footer :is(.card-stats > *, .plus-counters) { font-size: .64rem; padding: .06rem .15rem; white-space: nowrap; }
 .plus-counters {
   position: absolute; z-index: 1; inset: .12rem .1rem auto auto;
   pointer-events: none;
@@ -215,53 +185,6 @@
   background: #101b14; color: #edf9d9; border: 1px solid #89aa71;
   font: 750 .7rem/1.1 system-ui, sans-serif;
 }
-.attacker-block-status { color: #ffdb9e; font-weight: 700; }
-.attacker-block-status[data-blocked="true"] { color: #c8edb0; }
-/* The two banks wrap independently, and P/T has its own row outside art. */
-.combat-assignment { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); align-items: start; }
-.combat-source-bank { padding: 0; overflow: hidden; }
-.combat-source-paged { flex: none; height: clamp(88px, 18dvh, 176px); padding: .16rem; }
-.combat-source-paged > .combat-source { flex: 0 0 auto; width: min(100%, 10.4rem); min-height: 64px; }
-.combat-assignment :is(.combat-lanes, .combat-lane, .combat-source, .combat-destination, .combat-connections, .combat-connections li) { min-width: 0; }
-.combat-assignment :is(.combat-source, .combat-destination) {
-  justify-items: stretch;
-  white-space: normal;
-  text-align: start;
-}
-.combat-source-status { align-self: end; line-height: 1.14; }
-.combat-assignment .combat-lanes {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.8rem), 1fr));
-  align-items: start;
-  max-height: clamp(106px, 27dvh, 245px);
-  overflow: auto;
-}
-.combat-assignment .combat-lane { justify-items: stretch; min-width: 0; }
-.combat-assignment .combat-lane .combat-destination { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); }
-.combat-card-face { display: grid; grid-template-columns: 2.45rem minmax(0, 1fr); align-items: center; gap: .28rem; min-width: 0; }
-.combat-card-art { display: block; min-height: 2rem; overflow: hidden; border-radius: .18rem; background: var(--surface-raised); }
-.combat-card-art img { display: block; width: 100%; height: 2rem; object-fit: cover; }
-.combat-card-details { display: grid; align-content: center; gap: .12rem; min-width: 0; }
-.combat-card-details strong {
-  display: -webkit-box;
-  min-width: 0;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  font: 650 .69rem/1.14 system-ui, sans-serif;
-}
-.combat-card-stats {
-  justify-self: start;
-  border: 1px solid #8da68d;
-  border-radius: .2rem;
-  padding: .04rem .21rem;
-  background: var(--surface);
-  color: var(--ink);
-  font: 750 .73rem/1.14 var(--mono);
-}
-.combat-assignment .combat-connections { display: grid; grid-template-columns: minmax(0, 1fr); }
-.combat-assignment .combat-connections button { width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .card-choice-pages.from-library .card-choice-button {
   width: min(100%, max(7.35rem, calc(var(--picker-card-height) * 63 / 88 + .8rem)));
   height: calc(var(--picker-card-height) + 3.55rem);

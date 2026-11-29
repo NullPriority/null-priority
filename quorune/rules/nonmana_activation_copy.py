@@ -12,6 +12,44 @@ from .effect_shape_walkers import nested_effects
 
 OPERATION = "offer_optional_mana_payment"
 PAYMENT = FixedEffectPaymentSpec("mana", requirements={"GENERIC": 2, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0})
+ATTACHED_ACTIVATION_COPY_CAPABILITY = "stack.copy.attached_nonmana_activation"
+ATTACHED_ACTIVATION_COPY_FIELD = "equipped_creature_nonmana_activation"
+ATTACHED_ACTIVATION_COPY_MECHANIC = "copy-equipped-creature-nonmana-activation"
+QUALIFIED_NONMANA_ACTIVATION_CAPABILITY = "trigger.event.artifact_or_creature_nonmana_activation"
+QUALIFIED_NONMANA_SOURCE_TYPES = ("artifact", "creature")
+QUALIFIED_NONMANA_TEMPLATE = "fixed-artifact-or-creature-nonmana-activation-pump-v1"
+
+
+def qualified_nonmana_activation_condition():
+    return {"all": [
+        nonmana_activation_condition(),
+        {"field": "source_types", "op": "contains_any", "value": list(QUALIFIED_NONMANA_SOURCE_TYPES)},
+    ]}
+
+
+def qualified_nonmana_activation_pump():
+    return {"op": "modify_stats_until_end_of_turn", "card": "$source.zone_object", "power": 1, "toughness": 1}
+
+
+def observes_qualified_nonmana_activation(host):
+    from .event_subscriptions import event_has_capability_subscriber
+
+    return event_has_capability_subscriber(
+        host, ABILITY_ACTIVATION_COPY_EVENT, QUALIFIED_NONMANA_ACTIVATION_CAPABILITY,
+    )
+
+
+def _qualified_nonmana_activation_dependencies(program, condition):
+    effects = tuple(thaw_value(program.effects))
+    if ((program.event, program.active_zone) != (ABILITY_ACTIVATION_COPY_EVENT, "battlefield")
+            or condition != qualified_nonmana_activation_condition()
+            or program.target_schema is not None or program.handlers
+            or program.cost_schema is not None or program.trigger_limit is not None
+            or effects != (qualified_nonmana_activation_pump(),)
+            or any(type(effects[0][field]) is not int for field in ("power", "toughness"))):
+        raise ValueError("A qualified activation observer requires its exact untargeted source pump")
+    return (QUALIFIED_NONMANA_ACTIVATION_CAPABILITY, "trigger.event.normalized_public_action",
+            "trigger.effect.fixed_event", "trigger.placement.apnap")
 
 
 def marks_activation_copy_payment(effect):
@@ -22,6 +60,51 @@ def marks_activation_copy_payment(effect):
 
 def nonmana_activation_condition():
     return {"field": "player", "op": "eq", "value": "$source.controller"}
+
+
+def attached_activation_condition():
+    return {"field": ATTACHED_ACTIVATION_COPY_FIELD, "op": "truthy", "value": True}
+
+
+def attached_activation_copy_effect():
+    return {"op": "copy_stack_item", "stack": "$context.stack",
+            "copy_source": "$context." + ACTIVATION_COPY_CONTEXT}
+
+
+def uses_attached_activation_copy(effect):
+    return (isinstance(effect, Mapping) and effect.get("op") == "copy_stack_item"
+            and effect.get("copy_source") == "$context." + ACTIVATION_COPY_CONTEXT)
+
+
+def attached_activation_copy_node_dependencies(effects, target_schema, mechanics):
+    if (target_schema is None and thaw_value(effects) == [attached_activation_copy_effect()]
+            and ATTACHED_ACTIVATION_COPY_MECHANIC in mechanics):
+        return (ATTACHED_ACTIVATION_COPY_CAPABILITY,)
+    return ()
+
+
+def _committed_activation(host, context):
+    original = next((item for item in host.state.stack if item.ref == context.get("stack")), None)
+    if (original is None or original.kind != "activated_ability" or original.stack_id != context.get("event_id")
+            or original.controller != context.get("player")):
+        raise ValueError("An activation copy lost its committed stack object")
+    return original
+
+
+def equipped_activation_condition_holds(host, condition, context, equipment):
+    from ..attachments import attached_object_identity
+    from ..characteristic_evaluation import type_parts
+
+    if thaw_value(condition) != attached_activation_condition() or condition.get("value") is not True:
+        raise ValueError("Equipped activation copying requires its original committed condition")
+    original = _committed_activation(host, context)
+    equipped = attached_object_identity(host.state.cards, equipment)
+    if (equipped is None or equipped.object_id != original.source_object_id
+            or equipped.logical_object_id != original.context.get("source_logical_object_id")):
+        return False
+    creature = host.state.cards[equipped.object_id]
+    return ("equipment" in type_parts(host._effective_card_data(equipment)["type_line"])[1]
+            and "creature" in type_parts(host._effective_card_data(creature)["type_line"])[0])
 
 
 def nonmana_activation_copy_payment(*, actor="$controller", target="$context.stack",
@@ -53,25 +136,39 @@ def nonmana_activation_copy_node_dependencies(effects, target_schema):
 
 def nonmana_activation_copy_runtime_dependencies(program, subscriptions):
     nested = subscriptions is not None and subscriptions.subscription_for(ABILITY_ACTIVATION_COPY_EVENT) is not None
-    marked = any(marks_activation_copy_payment(effect) or ACTIVATION_COPY_CONTEXT in effect
-                 for effect in nested_effects((program.effects, program.handlers)))
-    if program.event != ABILITY_ACTIVATION_COPY_EVENT and not nested and not marked:
+    instructions = tuple(nested_effects((program.effects, program.handlers)))
+    condition = thaw_value(program.event_condition)
+    if (condition == qualified_nonmana_activation_condition()
+            or QUALIFIED_NONMANA_ACTIVATION_CAPABILITY in program.capability_dependencies):
+        return _qualified_nonmana_activation_dependencies(program, condition)
+    attached = (any(uses_attached_activation_copy(effect) for effect in instructions)
+                or isinstance(condition, Mapping) and condition.get("field") == ATTACHED_ACTIVATION_COPY_FIELD
+                or ATTACHED_ACTIVATION_COPY_MECHANIC in program.coverage)
+    marked = any(marks_activation_copy_payment(effect) or ACTIVATION_COPY_CONTEXT in effect for effect in instructions)
+    if program.event != ABILITY_ACTIVATION_COPY_EVENT and not nested and not marked and not attached:
         return ()
-    required = nonmana_activation_copy_node_dependencies(program.effects, program.target_schema)
+    required = (attached_activation_copy_node_dependencies(program.effects, program.target_schema, program.coverage)
+                if attached else nonmana_activation_copy_node_dependencies(program.effects, program.target_schema))
+    expected = attached_activation_condition() if attached else nonmana_activation_condition()
     if (program.event != ABILITY_ACTIVATION_COPY_EVENT or program.active_zone != "battlefield"
-            or thaw_value(program.event_condition) != nonmana_activation_condition()
+            or condition != expected
+            or attached and (condition.get("value") is not True or "intervening_condition" in program.coverage)
             or program.handlers or program.cost_schema is not None or program.trigger_limit is not None or not required):
-        raise ValueError("Paid activation copying requires the exact observed nonmana activation and ordinary payment")
+        raise ValueError("Activation copying requires the complete original nonmana observer and result")
     return (*required, "trigger.event.normalized_public_action", "trigger.effect.fixed_event", "trigger.placement.apnap")
 
 
-def publish_nonmana_activation_copy_occurrence(host, item):
+def publish_nonmana_activation_copy_occurrence(host, item, *, source_types=()):
     from .event_subscriptions import event_has_capability_subscriber
 
-    if event_has_capability_subscriber(host, ABILITY_ACTIVATION_COPY_EVENT, ABILITY_ACTIVATION_COPY_CAPABILITY):
+    if source_types or any(event_has_capability_subscriber(host, ABILITY_ACTIVATION_COPY_EVENT, capability) for capability in (
+        ABILITY_ACTIVATION_COPY_CAPABILITY, ATTACHED_ACTIVATION_COPY_CAPABILITY,
+    )):
+        context = {"event_id": item.stack_id, "player": item.controller, "stack": item.ref}
+        if source_types:
+            context["source_types"] = list(source_types)
         host._dispatch_semantic_event(
-            ABILITY_ACTIVATION_COPY_EVENT,
-            {"event_id": item.stack_id, "player": item.controller, "stack": item.ref},
+            ABILITY_ACTIVATION_COPY_EVENT, context,
             sources=host._semantic_event_sources(zones={"battlefield"}),
         )
 
@@ -96,11 +193,10 @@ def capture_activation_copy_source(host, item, *, departed=False, schema_version
 
 
 def retained_nonmana_activation_context(host, program, event, context):
-    if not any(marks_activation_copy_payment(effect) for effect in program.effects):
+    if not any(marks_activation_copy_payment(effect) or uses_attached_activation_copy(effect)
+               for effect in program.effects):
         return {}
     if event != ABILITY_ACTIVATION_COPY_EVENT:
         raise ValueError("An activation copy must retain its actual activation occurrence")
-    original = next((item for item in host.state.stack if item.ref == context.get("stack")), None)
-    if original is None or original.stack_id != context.get("event_id") or original.controller != context.get("player"):
-        raise ValueError("An activation copy lost its committed stack object")
+    original = _committed_activation(host, context)
     return {ACTIVATION_COPY_CONTEXT: capture_activation_copy_source(host, original).to_dict()}

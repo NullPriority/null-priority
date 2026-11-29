@@ -103,6 +103,10 @@ def fixed_mill_node_capabilities(
     if uses_milled_permanent_recovery(effect):
         return milled_permanent_recovery_node_capabilities(effect, target_schema)
     if "followup" in effect:
+        from .mill_land_return_reflexive import mill_land_reflexive_node_capabilities, uses_mill_land_reflexive
+
+        if uses_mill_land_reflexive(effect):
+            return mill_land_reflexive_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
         from .milled_creature_land_to_hand import mill_hand_node_capabilities, uses_milled_creature_land_to_hand
 
         if uses_milled_creature_land_to_hand(effect):
@@ -236,9 +240,10 @@ def mill_covered_mechanics(supplied):
 
 
 def committed_mill_followup_program_dependencies(program):
+    from .mill_land_return_reflexive import mill_land_reflexive_program_dependencies
     from .milled_creature_land_to_hand import mill_hand_program_dependencies
 
-    hand_dependencies = mill_hand_program_dependencies(program)
+    hand_dependencies = mill_land_reflexive_program_dependencies(program) or mill_hand_program_dependencies(program)
     if hand_dependencies:
         return hand_dependencies
     from .committed_mill_cards import committed_mill_card_program_dependencies

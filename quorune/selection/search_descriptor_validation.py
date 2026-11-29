@@ -28,7 +28,7 @@ from ..library_search_model import (
     DRAGON_GRAVEYARD_COPY_SEARCH_VERSION,
     SEARCH_ALTERNATIVES,
     is_bargain_search_effect, is_up_to_two_forest_search,
-    AnyNumberCreatureSubtypeSearch,
+    AnyNumberCreatureSubtypeSearch, AnyNumberTappedLandTypeSearch, ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
     CreatureSubsetManaValueSearch,
     FixedCountedLibrarySearchTemplate,
     RecruitingLibrarySearchSpec,
@@ -79,6 +79,11 @@ def semantic_search_actor(
 def validate_semantic_search_response(effect: Mapping[str, Any], response: Mapping[str, Any]) -> None:
     from ..rules.searched_library_pairs import is_searched_pair_search
 
+    if effect.get("schema_version") == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION and (
+        set(response) - {"action", "action_id", "choice_schema", "search_cards"}
+        or not isinstance(response.get("search_cards", ()), (list, tuple))
+    ):
+        raise GameRuleError("The tapped land search accepts only the original private card selection")
     if is_searched_pair_search(effect) and (
         set(response) - {"action", "action_id", "choice_schema", "search_cards"}
         or not isinstance(response.get("search_cards"), (list, tuple))
@@ -156,8 +161,8 @@ def _validate_search_land_untap(effect: Mapping[str, Any]) -> None:
 
 
 def validated_search_completion(effect):
-    from ..conditional_search_model import OPTIONAL_CONDITIONAL_PLACEMENT_FIELD, OPTIONAL_CONDITIONAL_SEARCH_VERSION
-    from .forest_search_entry import FOREST_ENTRY_PAID_REFS
+    from ..conditional_search_model import CHOSEN_SEARCH_PLACEMENT_VERSIONS, OPTIONAL_CONDITIONAL_PLACEMENT_FIELD
+    from .forest_search_entry import FOREST_ENTRY_PAID_REFS, LAND_ENTRY_PENDING_PAID_REFS
 
     fields = {"actor", "choice_id", "selected_refs"}
     raw_completion = effect.get(_SEARCH_COMPLETION_FIELD)
@@ -167,12 +172,13 @@ def validated_search_completion(effect):
             fields,
             fields | {"entry_pay_life"},
             fields | {FOREST_ENTRY_PAID_REFS},
+            fields | {LAND_ENTRY_PENDING_PAID_REFS},
             fields | {OPTIONAL_CONDITIONAL_PLACEMENT_FIELD},
         )
     ):
         raise GameRuleError("Malformed semantic search completion")
     if ((OPTIONAL_CONDITIONAL_PLACEMENT_FIELD in raw_completion)
-            != (effect.get("schema_version") == OPTIONAL_CONDITIONAL_SEARCH_VERSION)):
+            != (effect.get("schema_version") in CHOSEN_SEARCH_PLACEMENT_VERSIONS)):
         raise GameRuleError("The optional placement completion requires its matching search version")
     actor = raw_completion.get("actor")
     choice_id = raw_completion.get("choice_id")
@@ -259,6 +265,13 @@ def materialize_semantic_search_bound(host, item, effect, instruction_pointer, *
 
     retained = {key: value for key, value in effect.items()
                 if key not in {_SEARCH_COMPLETION_FIELD, _REPLACEMENT_SELECTIONS_FIELD}} if moving else effect
+    from ..library_search_model import is_colorless_nonland_exile_search
+
+    if is_colorless_nonland_exile_search(effect):
+        from ..rules.qualified_library_search import require_resolving_colorless_exile_search
+
+        require_resolving_colorless_exile_search(host, item, retained)
+        return effect
     from ..linked_library_imprint_model import uses_linked_saga_library_instruction
     from ..rules.linked_library_imprint import require_linked_artifact_library_search
 
@@ -458,6 +471,10 @@ def validate_semantic_search_descriptor(effect: Mapping[str, Any]) -> None:
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
         return
+    return _validate_versioned_search_result(effect)
+
+
+def _validate_versioned_search_result(effect: Mapping[str, Any]):
     version = effect.get("schema_version")
     if version == TARGET_PLAYER_BASIC_LAND_SEARCH_VERSION:
         retained = {key: value for key, value in effect.items()
@@ -488,6 +505,14 @@ def validate_semantic_search_descriptor(effect: Mapping[str, Any]) -> None:
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
         return
+    if version == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION:
+        retained = {key: value for key, value in effect.items()
+                    if key not in {_SEARCH_COMPLETION_FIELD, _REPLACEMENT_SELECTIONS_FIELD}}
+        try:
+            AnyNumberTappedLandTypeSearch.from_effect(retained)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        return
     if effect.get("schema_version") in (*ANY_NUMBER_CREATURE_BATTLEFIELD_VERSIONS, ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION, SUBTYPE_GRAVEYARD_SEARCH_VERSION):
         try:
             (SubtypeGraveyardSearchSpec if is_subtype_graveyard_search(effect) else AnyNumberCreatureSubtypeSearch).from_effect({
@@ -505,6 +530,16 @@ def validate_semantic_search_descriptor(effect: Mapping[str, Any]) -> None:
         return
     if effect.get("schema_version") in (6, 7, 8):
         _validate_search_zone_binding(effect)
+        return
+    from ..library_search_model import is_colorless_nonland_exile_search, validate_colorless_nonland_exile_search
+
+    if is_colorless_nonland_exile_search(effect):
+        retained = {key: value for key, value in effect.items()
+                    if key not in {_SEARCH_COMPLETION_FIELD, _REPLACEMENT_SELECTIONS_FIELD}}
+        try:
+            validate_colorless_nonland_exile_search(retained)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
         return
     if is_counted_library_search(effect):
         try:
@@ -576,6 +611,7 @@ def semantic_search_choice_schema(
     from ..semantic_runtime.life_prohibitions import life_payment_prohibited
 
     if (entry_choice and not is_up_to_two_forest_search(effect)
+            and effect.get("schema_version") != ANY_NUMBER_TAPPED_LAND_TYPE_VERSION
             and (str(effect.get("destination")) == "battlefield" or effect.get('schema_version')==4)
             and not life_payment_prohibited(host, seat)):
         choice_schema["entry_pay_life"] = "boolean"

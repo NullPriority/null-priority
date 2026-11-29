@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from ..life_change import PreparedLifeChangeBatch
+
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,6 +22,7 @@ from ..replacement_effects import (
 from ..zone_trigger_events import ZoneTransitionKind
 from ..composition_commander_replacement_model import CommanderZoneComponent,commander_subject_components
 from ..composition_zone_replacement_model import CardZoneComponent,card_zone_components
+from .entry_admission import BattlefieldEntryAdmission
 _EXILE_ZONE = "exile"
 _LIBRARY_ZONE = "library"
 SUPPORTED_ZONE_DESTINATIONS = frozenset(
@@ -238,8 +241,17 @@ class ZoneChangeSubjectSnapshot:
     entry_time_counter_types: EntryTimeCounterTypes | None = None
     discard_effect_origin: DiscardEffectOrigin | None = None
     granted_read_ahead_chapters: tuple[int, ...] = ()
+    entry_admission: BattlefieldEntryAdmission | None = None
 
     def __post_init__(self) -> None:
+        if self.entry_admission is not None and (
+            not isinstance(self.entry_admission, BattlefieldEntryAdmission)
+            or not self.entry_admission.matches(
+                object_id=self.object_id, logical_object_id=self.logical_object_id,
+                origin=self.origin, destination=self.destination,
+            )
+        ):
+            raise ZoneReplacementError("Entry admission must retain the exact original subject")
         _validate_discard_replacement_origin(self)
         if (type(self.active_players) is not tuple or any(type(p) is not str or not p for p in self.active_players)
                 or len(set(self.active_players))!=len(self.active_players)):
@@ -333,6 +345,9 @@ class ZoneChangeSubjectSnapshot:
             raise ZoneReplacementError(
                 "Zone replacement opponent count must be nonnegative"
             )
+        self._freeze_entry_context()
+
+    def _freeze_entry_context(self) -> None:
         basic_types = tuple(sorted(set(self.controller_basic_land_types)))
         if any(
             type(value) is not str or not value for value in basic_types
@@ -480,6 +495,12 @@ class PreparedZoneChange:
     graveyard_copy_exiles: tuple[PreparedZoneChange,...] = ()
     entry_land_discard: PreparedZoneChange | None = None
     entry_chosen_card_name: str | None = None
+    replacement_life: PreparedLifeChangeBatch | None = None
+    entry_admission: BattlefieldEntryAdmission | None = None
+
+    @property
+    def entry_prohibited(self) -> bool:
+        return self.entry_admission is not None and self.entry_admission.prohibited
 
     @property
     def entry_chosen_basic_land_type(self) -> str | None:
@@ -509,6 +530,16 @@ class PreparedZoneChange:
         return self.event.payload["destination_controller"]
 
     def __post_init__(self) -> None:
+        if self.entry_admission is not None and (
+            not isinstance(self.entry_admission, BattlefieldEntryAdmission)
+            or not self.entry_admission.matches(
+                object_id=self.object_id, logical_object_id=self.logical_object_id,
+                origin=self.origin, destination=self.requested_destination,
+            )
+            or self.entry_prohibited and (self.destination != self.origin or self.journal
+                                           or self.entry_life_payment or self.counter_events)
+        ):
+            raise ZoneReplacementError("Prepared entry admission must retain the exact original attempt")
         sacrifices=tuple(self.devour_sacrifices)
         if (any(not isinstance(v,PreparedZoneChange) or v.devour_sacrifices or v.origin!='battlefield'
                 or v.requested_destination!='graveyard' or v.transition_kind is not ZoneTransitionKind.SACRIFICE

@@ -12,11 +12,13 @@ from .announced_counter_allocation import public_target_allocation_shares
 from .carddb import CardDatabase
 from .characteristic_evaluation import evaluate_card_characteristics
 from .choice_forms import build_action_form
+from .combat_constraints import captured_allows_empty_declaration
 from .permissions import CapabilityManager, current_turn_controller, decision_context_for_capability
 from .attachments import attachment_target_ref
 from .commander import commander_damage_source
 from .commander_cast_counts import commander_cast_count
 from .continuous_effect_state import active_resolution_effects, is_fixed_target_color_effect
+from .continuous_stat_operations import has_expiring_stat_effect
 from .counter_state import player_counter_snapshot
 from .omen import omen_characteristic_face
 from .rules.action_catalog import visible_decision_payload
@@ -98,7 +100,8 @@ class StateProjector:
         state: GameState,
         *,
         characteristic_resolver: (
-            Callable[[CardInstance], Mapping[str, Any]] | None
+            Callable[[CardInstance], Mapping[str, Any] | tuple[Mapping[str, Any], dict[str, int | None] | None]]
+            | None
         ) = None,
         action_explanation_resolver: (
             Callable[[str], Mapping[str, Mapping[str, Any]]] | None
@@ -310,18 +313,27 @@ class StateProjector:
                 base = base_card_characteristics(card, self.card_db.by_oracle_id(card.oracle_id))
                 data.pop("face", None)
                 data["room_doors"] = {"locked": list(doors.locked), "unlocked": list(doors.unlocked)}
-        evaluated = (
-            dict(self.characteristic_resolver(card))
-            if self.characteristic_resolver is not None
-            else evaluate_card_characteristics(
+        if self.characteristic_resolver is not None:
+            evaluated = self.characteristic_resolver(card)
+            if isinstance(evaluated, tuple):
+                evaluated, temporary_pt = evaluated
+            else:
+                temporary_pt = None
+        else:
+            effects = active_resolution_effects(self.state, card)
+            temporary_pt = (
+                {} if card.zone == "battlefield" and not (card.face_down or card.phased_out)
+                and has_expiring_stat_effect(effects) else None
+            )
+            evaluated = evaluate_card_characteristics(
                 card,
                 base,
-                runtime_effects=active_resolution_effects(
-                    self.state, card
-                ),
+                runtime_effects=effects,
                 dependency_order_version=getattr(self.state, 'continuous_dependency_order_version', None),
+                temporary_pt=temporary_pt,
             )
-        )
+        if temporary_pt:
+            data["temporary_pt"] = temporary_pt
         characteristic_override = any(
             evaluated.get(field) != base.get(field)
             for field in (
@@ -415,10 +427,21 @@ class StateProjector:
                     "power": effective["p"],
                     "toughness": effective["q"],
                 }
+                temporary_pt: dict[str, int] = {}
+                layered_temporary = effective.get("temporary_pt", {})
+                legacy_temporary = card.annotations.get("until_end_of_turn") or {}
                 for key, stat in (("p", "power"), ("q", "toughness")):
                     current = exact_numeric_characteristic(card, characteristics, stat)
-                    if current is not None:
-                        obj[key] = current
+                    if current is None:
+                        continue
+                    obj[key] = current
+                    adjustment = 0 if f"continuous_{stat}" in card.annotations else layered_temporary.get(key, 0)
+                    if adjustment is not None:
+                        delta = adjustment + int(legacy_temporary.get(stat, 0))
+                        if delta and not card.phased_out:
+                            temporary_pt[key] = delta
+                if temporary_pt:
+                    obj["temp_pt"] = temporary_pt
         else:
             obj["n"] = "?"
         if public_characteristics and any(is_fixed_target_color_effect(effect) for effect in resolution_effects):
@@ -469,6 +492,8 @@ class StateProjector:
             obj["suspected"] = True
         if card.renowned:
             obj["renowned"] = True
+        if card.harnessed:
+            obj["harnessed"] = True
         from .saddle import is_saddled
         if is_saddled(card):
             obj["saddled"] = True
@@ -510,6 +535,10 @@ class StateProjector:
             return None
         actor_key = capability.actor or principal
         context = copy.deepcopy(decision_context_for_capability(decision, capability))
+        if decision.kind == "combat.attackers" and "attack" in capability.allowed_actions:
+            context["allows_empty_attack"] = captured_allows_empty_declaration(
+                context.get("declaration_constraints"),
+            )
         self._present_resolution_choice(decision, context, principal)
         if decision.kind == "trigger.order":
             self._present_trigger_order(decision, context, capability.actor)
@@ -650,7 +679,7 @@ class StateProjector:
             row["id"]: row["name"] for row in rows
             if isinstance(row, Mapping) and "id" in row and "name" in row
         }
-        previews = []
+        previews = {}
         entry_costs: dict[str, int] = {}
         for card in self.state.cards.values():
             if card.zone != "library" or card.ref not in allowed or card.face_down:
@@ -665,8 +694,8 @@ class StateProjector:
                     entry_costs[card.oracle_id] = amount
                 if amount:
                     preview["entry_life"] = amount
-            previews.append(preview)
-        return previews
+            previews[card.ref] = preview
+        return [previews[ref] for ref in allowed if ref in previews]
 
     def _turn_snapshot(self) -> dict[str, Any]:
         graveyard_activity = next((
@@ -867,6 +896,7 @@ class StateProjector:
                 "poison": p.poison,
                 "energy": p.energy,
                 "in": 1 if p.in_game else 0,
+                "turns_begun": p.turns_begun,
                 "hand_n": len(p.zones["hand"]),
                 "lib_n": len(p.zones["library"]),
                 "mana": {k: v for k, v in p.mana_pool.items() if v},

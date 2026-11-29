@@ -35,6 +35,8 @@ LINKED_TRANSFORMED_OWNER_RETURN_VERSION = 16
 LINKED_RETURN_SUBTYPE_COUNTER_VERSION = 17
 LINKED_RETURN_SUBTYPE_COUNTER_PHASE = "post_return_counter"
 CONDITIONAL_EXILE_CAST_VERSION = 20
+LINKED_FRONT_FACE_UP_RETURN_VERSION = 21
+LINKED_FRONT_FACE_UP_RETURN_BINDING = "blink:saga-opponent-land-tap-front-return"
 CONDITIONAL_EXILE_CAST_BINDING = "blink:conditional-exile-cast-incarnation"
 
 
@@ -146,6 +148,8 @@ def validate_linked_instruction(effect: Mapping[str, Any]) -> None:
         raise ValueError("Linked exile/return binding identity is malformed")
     if spec.schema_version == CONDITIONAL_EXILE_CAST_VERSION and binding != CONDITIONAL_EXILE_CAST_BINDING:
         raise ValueError("Conditional cast access requires its original exile and return pair")
+    if spec.front_face_up and binding != LINKED_FRONT_FACE_UP_RETURN_BINDING:
+        raise ValueError("Front-face return requires its original linked pair")
     if spec.schema_version == CONTROLLER_LIBRARY_TOP_HAND_VERSION:
         if binding != CONTROLLER_LIBRARY_TOP_HAND_BINDING or (
             phase == "exile" and (type(effect.get("cards")) is not str or not effect["cards"])
@@ -258,7 +262,7 @@ class LinkedExileReturnSpec:
             CONTROLLER_LIBRARY_TOP_HAND_VERSION,
             LINKED_TRANSFORMED_OWNER_RETURN_VERSION,
             LINKED_RETURN_SUBTYPE_COUNTER_VERSION,
-            CONDITIONAL_EXILE_CAST_VERSION,
+            CONDITIONAL_EXILE_CAST_VERSION, LINKED_FRONT_FACE_UP_RETURN_VERSION,
             LINKED_BEHOLD_HAND_RETURN_VERSION,
         }:
             raise ValueError("Unsupported linked exile/return schema")
@@ -270,52 +274,33 @@ class LinkedExileReturnSpec:
         if type(self.announced_opponents) is not bool:
             raise ValueError("Announced opponent exile requires its typed marker")
         if self.linked_behold_hand_return:
-            if (self.controller != "owner" or self.tapped
-                    or self.entry_counters or self.keywords or self.transformed or self.announced_opponents
-                    or any(scope is not None for scope in (self.public_end_step_scope,
-                        self.batch_departure_scope, self.fading_scope, self.same_name_scope,
-                        self.selected_departure_scope))):
+            if self.controller != "owner" or self._has_return_riders_or_other_scopes():
                 raise ValueError("Linked Behold exile requires a source departure and the owner's hand")
             version = LINKED_BEHOLD_HAND_RETURN_VERSION
         elif self.schema_version == CONTROLLER_LIBRARY_TOP_HAND_VERSION:
             if (
                 self.timing != "controller_next_end_step" or self.controller != "owner"
-                or self.tapped or self.entry_counters or self.keywords or self.transformed
-                or self.announced_opponents or any(scope is not None for scope in (
-                    self.public_end_step_scope, self.batch_departure_scope, self.fading_scope,
-                    self.same_name_scope, self.selected_departure_scope,
-                ))
+                or self._has_return_riders_or_other_scopes()
             ):
                 raise ValueError("Private library exile requires the controller's next end step and own hand")
             version = CONTROLLER_LIBRARY_TOP_HAND_VERSION
         elif self.schema_version == CONDITIONAL_EXILE_CAST_VERSION:
-            if (self.timing != "source_departure" or self.controller != "owner" or self.tapped
-                    or self.entry_counters or self.keywords or self.transformed or self.announced_opponents
-                    or any(scope is not None for scope in (
-                        self.public_end_step_scope, self.batch_departure_scope, self.fading_scope,
-                        self.same_name_scope, self.selected_departure_scope,
-                    ))):
+            if (self.timing != "source_departure" or self.controller != "owner" or self._has_return_riders_or_other_scopes()):
                 raise ValueError("Conditional exile cast requires the exact source-departure owner return")
             version = CONDITIONAL_EXILE_CAST_VERSION
+        elif self.front_face_up:
+            if (self.timing != "immediate" or self.controller != "actor" or self._has_return_riders_or_other_scopes()):
+                raise ValueError("Front-face return requires immediate entry under the resolving controller")
+            version = LINKED_FRONT_FACE_UP_RETURN_VERSION
         elif self.schema_version in LINKED_TYPE_ENTRY_COUNTER_VERSIONS:
             if (
-                self.timing != "next_end_step" or self.controller != "owner" or self.tapped
-                or self.entry_counters or self.keywords or self.transformed or self.announced_opponents
-                or any(scope is not None for scope in (
-                    self.public_end_step_scope, self.batch_departure_scope, self.fading_scope,
-                    self.same_name_scope, self.selected_departure_scope,
-                ))
+                self.timing != "next_end_step" or self.controller != "owner" or self._has_return_riders_or_other_scopes()
             ):
                 raise ValueError("Prospective entry counters require the exact delayed owner return")
             version = self.schema_version
         elif self.schema_version == LINKED_RETURN_SUBTYPE_COUNTER_VERSION:
             if (
-                self.timing != "immediate" or self.controller != "owner" or self.tapped
-                or self.entry_counters or self.keywords or self.transformed or self.announced_opponents
-                or any(scope is not None for scope in (
-                    self.public_end_step_scope, self.batch_departure_scope, self.fading_scope,
-                    self.same_name_scope, self.selected_departure_scope,
-                ))
+                self.timing != "immediate" or self.controller != "owner" or self._has_return_riders_or_other_scopes()
             ):
                 raise ValueError("Post-return counters require an ordinary immediate owner return")
             version = LINKED_RETURN_SUBTYPE_COUNTER_VERSION
@@ -394,6 +379,23 @@ class LinkedExileReturnSpec:
         if self.keywords and self.timing not in ("immediate", "next_combat"):
             raise ValueError("Other delayed keyword-result riders are not represented")
 
+    def _has_return_riders_or_other_scopes(self) -> bool:
+        """Check the modifiers forbidden by the closed specialized return forms."""
+        return bool(
+            self.tapped
+            or self.entry_counters
+            or self.keywords
+            or self.transformed
+            or self.announced_opponents
+            or any(scope is not None for scope in (
+                self.public_end_step_scope,
+                self.batch_departure_scope,
+                self.fading_scope,
+                self.same_name_scope,
+                self.selected_departure_scope,
+            ))
+        )
+
     def _validate_public_next_combat(self):
         if (
             self.controller != "owner" or self.tapped or self.entry_counters or self.keywords != ("Haste",)
@@ -403,6 +405,10 @@ class LinkedExileReturnSpec:
             ))
         ):
             raise ValueError("Next-combat return requires its exact owned creature return and temporary haste")
+
+    @property
+    def front_face_up(self):
+        return self.schema_version == LINKED_FRONT_FACE_UP_RETURN_VERSION
 
     @property
     def linked_behold_hand_return(self):

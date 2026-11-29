@@ -92,6 +92,24 @@ def fixed_impulse_access_effect_template(
     return FixedImpulseAccessTemplate(count=count, duration=duration.value)
 
 
+UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE = "upkeep-exile-type-tokens-v1"
+
+
+def upkeep_exile_type_tokens_trigger_result(binding, text):
+    from ..impulse_access_model import upkeep_exile_type_tokens_effect
+
+    if (binding.event.value, binding.variant) != ("step.begin", "your upkeep"):
+        return None
+    if " ".join(text.casefold().split()) != (
+        "exile the top two cards of your library. you may play them this turn. "
+        "if you exiled a land card this way, create a 3/1 red dinosaur creature token. "
+        "if you exiled a nonland card this way, create a treasure token."
+    ):
+        return None
+    return (UPKEEP_EXILE_TYPE_TOKENS_TEMPLATE, (upkeep_exile_type_tokens_effect(),),
+            None, (IMPULSE_ACCESS_MECHANIC_ID,))
+
+
 def shuffled_top_free_play_activation(ability, text, *, public_timing):
     if " ".join(text.casefold().split()) != (
         "shuffle your library, then exile the top card. until end of turn, "

@@ -204,6 +204,9 @@ def expire_temporary_cast_ability_grants(stats):
     from ..temporary_graveyard_escape import TEMPORARY_ESCAPE_STATS_FIELD
     from .target_graveyard_flashback import GRAVEYARD_FLASHBACK_STATS_FIELD
 
+    from .resolved_graveyard_creature_cast import STATS_FIELD as GRAVEYARD_CREATURE_CAST_FIELD
+
+    stats.pop(GRAVEYARD_CREATURE_CAST_FIELD, None)
     stats.pop(TEMPORARY_ESCAPE_STATS_FIELD, None)
     stats.pop(GRAVEYARD_FLASHBACK_STATS_FIELD, None)
     from .owned_graveyard_turn_play import STATS_FIELD as GRAVEYARD_TURN_PLAY_FIELD

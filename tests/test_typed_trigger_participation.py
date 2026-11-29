@@ -760,9 +760,10 @@ class PowerGatedDelneyNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_actual_delney_uses_departure_power_at_the_trigger_occurrence(self):
-        for counters, count in ((1, 2), (2, 1)):
-            with self.subTest(counters=counters):
+        for counters, count, order_version in ((1, 2, 1), (1, 2, None), (2, 1, 1)):
+            with self.subTest(counters=counters, order_version=order_version):
                 game = self.session(6032000 + counters)
+                game.state.config.identical_trigger_order_version = order_version
                 delney = self.add(game.engine, "Delney, Streetwise Lookout")
                 sire = self.add(game.engine, "Myr Sire")
                 murder = self.add(game.engine, "Murder", seat="B", zone="hand")
@@ -774,7 +775,7 @@ class PowerGatedDelneyNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.checkpoint(game)
                 self.cast(game, "B", murder, [sire.ref])
                 decision = self.resolve(game)
-                if count == 2:
+                if count == 2 and order_version is None:
                     self.assertEqual("trigger.order", decision.kind)
                     refs = [row["id"] for row in decision.payload_by_actor["A"]["triggers"]]
                     self.assertEqual(2, len(refs))

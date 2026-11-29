@@ -101,8 +101,8 @@ class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(1, len(restored.session.commands))
 
     def test_verified_recovery_reuses_runtime_trust_on_the_first_save(self):
-        from quorune.record import replay_record
-        from quorune.record_trust import runtime_trust_provenance
+        from quorune.record import authoritative_state_hash, replay_record
+        from quorune.record_trust import RecordRulesMismatch, runtime_trust_provenance
 
         session = self.make_session(33016)
         with tempfile.TemporaryDirectory() as tmp:
@@ -111,14 +111,29 @@ class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
             game_id = session.state.game_id
             directory = original.game_directory(game_id)
             manifest_path = directory / "manifest.json"
-            runtime = json.loads(manifest_path.read_bytes())["runtime_trust"]
+            initial_manifest = manifest_path.read_bytes()
+            runtime = json.loads(initial_manifest)["runtime_trust"]
+            initial_hash = authoritative_state_hash(session.state)
 
             fresh = DirectoryGamePersistence(tmp)
-            with mock.patch(
-                "quorune.persistence.runtime_trust_provenance",
-                side_effect=AssertionError("Recovery already validated this runtime trust"),
+            with (
+                mock.patch("quorune.record_trust.runtime_trust_provenance", wraps=runtime_trust_provenance) as validate,
+                mock.patch(
+                    "quorune.session.runtime_trust_provenance", create=True,
+                    side_effect=AssertionError("Restore already validated this runtime trust"),
+                ) as redundant,
+                mock.patch(
+                    "quorune.persistence.runtime_trust_provenance",
+                    side_effect=AssertionError("Recovery already validated this runtime trust"),
+                ),
             ):
                 restored = fresh.load(self.db, game_id, verify_rules=True)
+                validate.assert_called_once()
+                redundant.assert_not_called()
+                self.assertEqual(initial_hash, authoritative_state_hash(restored.session.state))
+                self.assertEqual(initial_manifest, manifest_path.read_bytes())
+                self.assertEqual(runtime, restored.session._verified_runtime_trust)
+                self.assertIsNot(restored.session._verified_runtime_trust, fresh._runtime_trust)
                 command = self.envelope(restored.session, command_id="verified-recovery-keep")
                 receipt = restored.command(command, principal="pilot:A")
                 self.assertTrue(receipt.ok, receipt.summary)
@@ -127,6 +142,15 @@ class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
             replay = replay_record(directory, self.db, verify=True)
             self.assertTrue(replay["ok"], replay)
             self.assertEqual(1, replay["commands"])
+            self.assertEqual(authoritative_state_hash(restored.session.state), replay["final_state_hash"])
+
+            saved = manifest_path.read_bytes()
+            mismatched = json.loads(saved)
+            mismatched["runtime_trust"]["capability_registry_fingerprint"] = "0" * 64
+            manifest_path.write_text(json.dumps(mismatched), encoding="utf-8")
+            with self.assertRaisesRegex(RecordRulesMismatch, "Runtime trust provenance mismatch"):
+                DirectoryGamePersistence(tmp).load(self.db, game_id, verify_rules=True)
+            manifest_path.write_bytes(saved)
 
             for verify_rules in (False, True):
                 with self.subTest(legacy_manifest=verify_rules):
@@ -139,6 +163,9 @@ class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
                                     wraps=runtime_trust_provenance) as derive:
                         restored = fresh.load(self.db, game_id, verify_rules=verify_rules)
                         derive.assert_not_called()
+                        if verify_rules:
+                            self.assertIsNone(restored.session._verified_runtime_trust)
+                            self.assertNotIn("runtime_trust", json.loads(manifest_path.read_bytes()))
                         fresh.save(restored)
                         derive.assert_called_once()
                     self.assertEqual(runtime, json.loads(manifest_path.read_bytes())["runtime_trust"])

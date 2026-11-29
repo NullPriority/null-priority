@@ -14,12 +14,12 @@ def has_entry_land_discard(snapshot):
 
 
 def _ordered_prefix(snapshot, *, selections, host, error_type, prospective_objects):
-    from .zone_replacements import prepare_zone_change_replacement_snapshot
+    from .zone_replacements import _prepare_zone_change_snapshot
 
     # Each prefix reuses the ordinary ordering and requires exact selections.
     for count in range(len(selections) + 1):
         try:
-            prepared = prepare_zone_change_replacement_snapshot(snapshot, selections=selections[:count],
+            prepared = _prepare_zone_change_snapshot(snapshot, selections=selections[:count],
                 host=host, error_type=error_type, prospective_objects=prospective_objects,
                 prepare_entry_discards=False)
         except ReplacementChoiceRequired:
@@ -31,7 +31,7 @@ def _ordered_prefix(snapshot, *, selections, host, error_type, prospective_objec
 
 
 def prepare_entry_land_discard_snapshot(host, snapshot, *, selections, error_type, prospective_objects):
-    from .zone_replacements import capture_zone_change_replacement_snapshot, prepare_zone_change_replacement_snapshot
+    from .zone_replacements import capture_zone_change_replacement_snapshot, _prepare_zone_change_snapshot
 
     prepared, consumed = _ordered_prefix(snapshot, selections=selections, host=host, error_type=error_type,
                                          prospective_objects=prospective_objects)
@@ -54,7 +54,7 @@ def prepare_entry_land_discard_snapshot(host, snapshot, *, selections, error_typ
     changes = tuple((oid, "graveyard") for oid in discards.values())
     discard_snapshot = capture_zone_change_replacement_snapshot(host, changes,
         transition_kinds={oid: ZoneTransitionKind.DISCARD for oid in discards.values()}, error_type=error_type)
-    children = prepare_zone_change_replacement_snapshot(discard_snapshot, selections=selections[consumed:],
+    children = _prepare_zone_change_snapshot(discard_snapshot, selections=selections[consumed:],
                                                         host=host, error_type=error_type)
     return {oid: replace(parent, entry_land_discard=children[discards[oid]]) if oid in discards else parent
             for oid, parent in prepared.items()}

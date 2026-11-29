@@ -67,6 +67,25 @@ def _validate_prevention_life_scope(effect, operations, decline_operations):
         raise ReplacementEffectError("Prevention life gain requires one mandatory noncombat controller prevention")
 
 
+def _validate_recipient_counter_prevention_scope(effect, operations, decline_operations):
+    placing_players = tuple(
+        operation.counter_placing_player for operation in (*operations, *decline_operations)
+        if isinstance(operation, PreventAmount) and operation.counter_placing_player is not None
+    )
+    if not placing_players:
+        return
+    from ..damage_prevention_scope import other_controlled_creature_prevention_scope
+
+    scope = other_controlled_creature_prevention_scope(effect.source_id)
+    expected = {**scope.event_conditions(controller=placing_players[0]), "amount": {"not_in": [0]}}
+    if (
+        len(placing_players) != 1 or len(operations) != 1 or decline_operations
+        or effect.event_kind != "damage" or effect.replacement_class is not ReplacementClass.OTHER
+        or effect.optional or effect.application_group_id is not None or thaw_value(effect.conditions) != expected
+    ):
+        raise ReplacementEffectError("Prevention counters require one mandatory other-controlled-creature prevention")
+
+
 def _validate_combat_prevention_draw_scope(effect, operations, decline_operations):
     marked = [operation for operation in (*operations, *decline_operations)
               if isinstance(operation, PreventAmount) and operation.draw_for_combat_players]
@@ -559,6 +578,7 @@ class ReplacementEffect:
         validate_tribute_replacement(self,lowered,lowered_decline)
         _validate_shared_replacement_occurrence(self, lowered, lowered_decline)
         _validate_prevention_life_scope(self, lowered, lowered_decline)
+        _validate_recipient_counter_prevention_scope(self, lowered, lowered_decline)
         _validate_combat_prevention_draw_scope(self, lowered, lowered_decline)
         from .damage_redirection import validate_exclusive_damage_scope, validate_finite_damage_redirection
 

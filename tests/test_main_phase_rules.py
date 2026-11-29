@@ -4,15 +4,11 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
-from common import keep_all, load_assets, make_session
-from quorune.carddb import CardRecord
+from common import keep_all, load_assets, make_session, register_current_fixture_programs
 from quorune.engine import GameRuleError, TURN_STEPS
-from quorune.model import StackItem
-from quorune.oracle_ir import generated_programs
+from quorune.model import CardInstance, StackItem
 from quorune.record import checkpoint_envelope, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 
 
 class MainPhaseRuleTests(unittest.TestCase):
@@ -177,7 +173,12 @@ class MainPhaseRuleTests(unittest.TestCase):
         self.assertEqual(2, saga.counters["lore"])
         self.assertTrue(engine.state.stack)
         self.assertEqual("A", engine.state.priority_player)
-        self.assertIn("chapter II", engine.state.stack[-1].label)
+        chapter = engine.state.stack[-1]
+        self.assertEqual("triggered_ability", chapter.kind)
+        self.assertEqual(saga.object_id, chapter.source_object_id)
+        program = engine.semantics.get(chapter.semantic_key)
+        self.assertIsNotNone(program)
+        self.assertEqual("saga.chapter.2", program.event)
 
     def test_active_player_gets_main_priority_and_sorcery_timing_is_exact(
         self,
@@ -270,112 +271,55 @@ class MainPhaseRuleTests(unittest.TestCase):
     def test_modal_dfc_land_face_prompts_for_exact_life_and_enters_as_land(self):
         session = self.make_session(50507)
         engine = session.engine
-        card = self.card(engine, "A", "Island")
-        engine.move_card(card.object_id, "hand", log=False)
+        agadeem = self.db.lookup("Agadeem's Awakening // Agadeem, the Undercrypt")
+        self.assertIsNotNone(agadeem)
+        register_current_fixture_programs(self.db, engine.semantics, (agadeem,))
+        card = CardInstance(
+            object_id="main-phase:modal-dfc",
+            ref="MAIN-PHASE-MDFC",
+            oracle_id=agadeem.oracle_id,
+            printed_name=agadeem.name,
+            owner="A",
+            controller="A",
+            zone="hand",
+            known_to=["A"],
+        )
+        engine.state.cards[card.object_id] = card
+        engine.state.players["A"].zones["hand"].append(card.object_id)
         engine.state.active_player = "A"
         engine.state.phase = "precombat_main"
         engine.state.step = "main"
         engine.state.priority_player = "A"
         engine.state.stack.clear()
         engine.state.players["A"].land_plays_remaining = 1
-        original_card_record = engine.card_record
-        agadeem = CardRecord(
-            oracle_id=card.oracle_id,
-            name="Agadeem's Awakening // Agadeem, the Undercrypt",
-            mana_cost="{X}{B}{B}{B} // ",
-            mana_value=3,
-            type_line="Sorcery // Land",
-            oracle_text=(
-                "Agadeem's Awakening: Return creature cards.\n//\n"
-                "Agadeem, the Undercrypt: As this land enters, you may pay "
-                "3 life. If you don't, it enters tapped.\n{T}: Add {B}."
-            ),
-            power=None,
-            toughness=None,
-            loyalty=None,
-            defense=None,
-            colors=("B",),
-            color_identity=("B",),
-            keywords=(),
-            produced_mana=("B",),
-            layout="modal_dfc",
-            released_at="2020-09-25",
-            legalities={"commander": "legal"},
-            faces=(
-                {
-                    "name": "Agadeem's Awakening",
-                    "mana_cost": "{X}{B}{B}{B}",
-                    "type_line": "Sorcery",
-                    "oracle_text": "Return creature cards.",
-                },
-                {
-                    "name": "Agadeem, the Undercrypt",
-                    "mana_cost": "",
-                    "type_line": "Land",
-                    "oracle_text": (
-                        "As this land enters, you may pay 3 life. If you don't, "
-                        "it enters tapped.\n{T}: Add {B}."
-                    ),
-                },
-            ),
-            raw={},
+
+        action = next(
+            action
+            for action in engine._priority_action_hints("A")["actions"]
+            if action.get("card") == card.ref and action["action"] == "play_land"
         )
-        for program in generated_programs(
-            self.db,
-            agadeem,
-            trust_level="trusted",
-            capability_registry=load_default_capability_registry(),
-            capability_profile="commander_review",
-        ):
-            if any(
-                handler.get("handler_id")
-                == "replacement.zone.entry-state.v1"
-                for handler in program.handlers
-            ):
-                engine.semantics.put(program)
+        self.assertEqual("Play Agadeem, the Undercrypt", action["label"])
+        self.assertEqual(
+            "Pay 3 life to enter untapped",
+            action["choice_schema"]["pay_life"]["label"],
+        )
+        engine._play_land("A", {**action, "pay_life": True})
 
-        def record_for(value):
-            instance = value if hasattr(value, "object_id") else engine.state.cards[value]
-            return agadeem if instance.object_id == card.object_id else original_card_record(value)
-
-        with (
-            patch.object(engine, "card_record", side_effect=record_for),
-            patch.object(
-                engine.card_db, "by_oracle_id", return_value=agadeem
-            ),
-        ):
-            action = next(
-                action
-                for action in engine._priority_action_hints("A")["actions"]
-                if action.get("card") == card.ref
-                and action["action"] == "play_land"
-            )
-            self.assertEqual("Play Agadeem, the Undercrypt", action["label"])
-            self.assertEqual(
-                "Pay 3 life to enter untapped",
-                action["choice_schema"]["pay_life"]["label"],
-            )
-            engine._play_land("A", {**action, "pay_life": True})
-
-            self.assertEqual("battlefield", card.zone)
-            self.assertEqual("Agadeem, the Undercrypt", card.active_face)
-            self.assertFalse(card.tapped)
-            self.assertEqual(37, engine.state.players["A"].life)
-            with patch.object(
-                session.projector.card_db,
-                "by_oracle_id",
-                return_value=agadeem,
-            ):
-                projected = session.projector._obj(card, "pilot:A")
+        self.assertEqual("battlefield", card.zone)
+        self.assertEqual("Agadeem, the Undercrypt", card.active_face)
+        self.assertFalse(card.tapped)
+        self.assertEqual(37, engine.state.players["A"].life)
+        for principal in ("pilot:A", "pilot:B"):
+            projected = session.projector._obj(card, principal)
             self.assertEqual("Agadeem, the Undercrypt", projected["n"])
             self.assertEqual("Land", projected["t"])
             self.assertEqual(1, projected["face"])
-            self.assertEqual(
-                0,
-                engine.state.players["A"].stats.get(
-                    "decision_optimization", {}
-                ).get("suppressed_meaningful_windows", 0),
-            )
+        self.assertEqual(
+            0,
+            engine.state.players["A"].stats.get(
+                "decision_optimization", {}
+            ).get("suppressed_meaningful_windows", 0),
+        )
 
     def test_land_hints_require_the_actual_active_main_phase(self):
         session = self.make_session(50507)

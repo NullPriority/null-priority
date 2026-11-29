@@ -204,8 +204,8 @@ def keyword_runtime_dependencies(program):
     if 'banding' in program.coverage:
         required.add('combat.banding')
     required.update(_fragment_descriptor_requirements((program.handlers, program.effects)))
-    from .mana_point_result import mana_point_runtime_dependencies
-    required.update(mana_point_runtime_dependencies(program))
+    from .mana_point_result import mana_counter_runtime_dependencies
+    required.update(mana_counter_runtime_dependencies(program))
     if program.provenance.get('granted_only') and program.ability_id.startswith('ability:granted:'):
         from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
         from ..granted_activation_model import RESTRICTED_MANA_GRANT_CAPABILITY

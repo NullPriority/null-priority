@@ -9,6 +9,12 @@ from .effect_shape_walkers import nested_effects
 
 CHOSEN_COUNTER_PLACEMENT_OPERATION = "place_chosen_counter"
 CHOSEN_COUNTER_PLACEMENT_CAPABILITY = "counter.producer.chosen_kind"
+CAST_CHOSEN_COUNTER_CAPABILITY = "counter.producer.noncreature_cast_chosen_kind"
+_CAST_TARGET_SCHEMA = FrozenMap({"zones": ["battlefield"], "categories": ["permanent"], "count": 1})
+_CAST_CONDITION = FrozenMap({"all": [
+    {"field": "controller", "op": "eq", "value": "$source.controller"},
+    {"not": {"field": "types", "op": "contains_any", "value": ["creature"]}},
+]})
 CHOSEN_COUNTER_PLACEMENT_FIELDS = frozenset({"op", "schema_version", "target", "source"})
 _TARGET_SCHEMA = {"zones": ["player", "battlefield"], "categories": ["player", "permanent"], "count": 1}
 _DEPENDENCIES = (
@@ -37,6 +43,18 @@ _ACTIVATION_COST = stable_json({
 
 def chosen_counter_placement_target_schema():
     return thaw_value(FrozenMap(_TARGET_SCHEMA))
+
+
+def cast_chosen_counter_result(binding, body):
+    if (binding.event.value != "spell.cast" or binding.active_zone != "battlefield"
+            or FrozenMap(binding.event_condition or {}) != _CAST_CONDITION
+            or " ".join(body.split()).casefold() != (
+                "choose a counter on target permanent. "
+                "put an additional counter of that kind on that permanent."
+            )):
+        return None
+    return ("noncreature-cast-chosen-permanent-counter-v1", (chosen_counter_placement_effect(),),
+            thaw_value(_CAST_TARGET_SCHEMA), ("cr-122-counters", "cr-115-targets"))
 
 
 def chosen_counter_placement_effect():
@@ -72,13 +90,15 @@ def chosen_counter_placement_price_is_closed(ability):
 def chosen_counter_placement_node_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None):
     if (len(effects) != 1 or not isinstance(target_schema, Mapping)
             or type(target_schema.get("count")) is not int
-            or FrozenMap(target_schema) != FrozenMap(_TARGET_SCHEMA)
+            or FrozenMap(target_schema) not in (FrozenMap(_TARGET_SCHEMA), _CAST_TARGET_SCHEMA)
             or not {"cr-115-targets", "cr-122-counters"}.issubset(mechanic_ids)):
         return ()
     try:
         decode_chosen_counter_placement(effects[0])
     except (TypeError, ValueError):
         return ()
+    if FrozenMap(target_schema) == _CAST_TARGET_SCHEMA:
+        return (*_DEPENDENCIES, CAST_CHOSEN_COUNTER_CAPABILITY, "trigger.placement.apnap")
     return _DEPENDENCIES
 
 
@@ -90,8 +110,18 @@ def chosen_counter_placement_program_dependencies(program):
     effects = tuple(program.effects)
     marked = tuple(effect for effect in nested_effects((*effects, *program.handlers))
                    if effect.get("op") == CHOSEN_COUNTER_PLACEMENT_OPERATION)
-    if not marked and CHOSEN_COUNTER_PLACEMENT_CAPABILITY not in program.capability_dependencies:
+    if not marked and not {CHOSEN_COUNTER_PLACEMENT_CAPABILITY, CAST_CHOSEN_COUNTER_CAPABILITY}.intersection(program.capability_dependencies):
         return ()
+    if (program.event == "spell.cast" or CAST_CHOSEN_COUNTER_CAPABILITY in program.capability_dependencies):
+        required = chosen_counter_placement_node_capabilities(
+            effects=effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+        )
+        if (len(marked) != 1 or effects != marked or program.event != "spell.cast"
+                or program.active_zone != "battlefield" or program.handlers or program.cost_schema is not None
+                or FrozenMap(program.event_condition or {}) != _CAST_CONDITION
+                or CAST_CHOSEN_COUNTER_CAPABILITY not in required):
+            raise ValueError("Chosen placement requires its original controlled noncreature cast and permanent target")
+        return required
     if (len(marked) != 1 or effects != marked or (program.event, program.active_zone) != ("activate", "battlefield")
             or program.event_condition is not None or len(program.handlers) != 1
             or program.handlers[0].get("handler_id") != ACTIVATED_ABILITY_CATALOG_HANDLER_ID):

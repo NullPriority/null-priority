@@ -801,6 +801,8 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
 
     def test_global_granted_triggers_preserve_multiplicity_apnap_and_privacy(self):
         session = self.session(1190705, players=4)
+        # Saved games before automatic identical-trigger placement still ask for an order.
+        session.state.config.identical_trigger_order_version = None
         engine = session.engine
         sources = tuple(
             self.add_source(
@@ -923,11 +925,12 @@ class IndividuallyLimitedQueryGrantTests(grant_actions.InheritedNativeFixture, u
         self.checkpoint(session)
 
         self.tap_for_mana(session, recipient)
-        self.assertEqual("trigger.order", session.state.pending_decision.kind)
-        pending = [item for batch in session.state.pending_trigger_batches for item in batch.items]
-        self.assertEqual(2, len(pending))
-        response = session.act("pilot:A", {"action_id": "order", "triggers": [item.ref for item in pending]})
-        self.assertTrue(response.ok, response.summary)
+        self.assertEqual("priority", session.state.pending_decision.kind)
+        self.assertFalse(session.state.pending_trigger_batches)
+        self.assertEqual(
+            [("triggered_ability", recipient.object_id)] * 2,
+            [(item.kind, item.source_object_id) for item in session.state.stack],
+        )
         prior_identity = session.state.cards[provider_one.object_id].logical_object_id
         self.cast(session, "A", blink, [provider_one.ref])
         self.settle(session)

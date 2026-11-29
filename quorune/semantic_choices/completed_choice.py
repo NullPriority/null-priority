@@ -30,7 +30,7 @@ def _intent_types():
         MultiownerFrontFaceGraveyardReturnIntent,
         ExileGraveyardCopiesIntent,
         ResolveRippleCastIntent,RippleBottomIntent,typed.ResolvingSharedTypeLibraryPlayIntent,
-        typed.ResolveQualifiedLibraryCastIntent,
+        typed.ResolveQualifiedLibraryCastIntent, typed.SettleNamedCardCopyIntent,
         LifeGainCostBatchIntent, typed.LifeChangeIntent, typed.ZoneMoveIntent, typed.MoveObjectsSimultaneouslyIntent,
         typed.DestroyPermanentIntent, typed.ExilePermanentIntent, typed.ReturnPermanentToOwnerHandIntent,
         typed.ReturnGraveyardCardToOwnerHandIntent,
@@ -98,6 +98,8 @@ def _intent_data(intent):
             values.pop("library_order")
         if not intent.entry_life_payment_refs:
             values.pop("entry_life_payment_refs")
+    if isinstance(intent, typed.GraveyardCastIntent) and intent.assist_payment is None:
+        values.pop("assist_payment")
     if isinstance(intent, typed.ReturnGraveyardCardToOwnerHandIntent) and intent.scope is GraveyardReturnScope.OWN:
         values.pop("scope")
     return _data(values)
@@ -160,6 +162,8 @@ def decode_remaining_completion(value):
         if cls is None or not isinstance(values, Mapping):
             raise SemanticChoiceError('Completed choice intent has unknown kind or fields')
         expected_fields = {field.name for field in fields(cls)}
+        if cls is typed.GraveyardCastIntent and "assist_payment" not in values:
+            expected_fields.remove("assist_payment")
         if cls is typed.PlaceCountersIntent and "effect_generated" not in values:
             expected_fields.remove("effect_generated")
         if cls is typed.QueueReflexiveTriggerIntent:
@@ -190,7 +194,8 @@ def decode_remaining_completion(value):
         if cls is typed.ResolveRippleCastIntent:
             if not isinstance(values['response'],Mapping):raise SemanticChoiceError('Ripple cast response is malformed')
             values['response']=FrozenMap(values['response'])
-        if cls in (typed.ResolvingSharedTypeLibraryPlayIntent, typed.ResolveQualifiedLibraryCastIntent):
+        if cls in (typed.ResolvingSharedTypeLibraryPlayIntent, typed.ResolveQualifiedLibraryCastIntent,
+                   typed.SettleNamedCardCopyIntent):
             if not isinstance(values["effect"], Mapping) or not isinstance(values["response"], Mapping):
                 raise SemanticChoiceError("Revealed library play proof is malformed")
             values["effect"] = FrozenMap(values["effect"])

@@ -20,6 +20,26 @@ from .creature_subtypes import canonical_creature_subtype
 
 LOCKED_CREATURE_SUBTYPE_CAPABILITY = "continuous.resolution.locked_creature_subtype_addition"
 LOCKED_CREATURE_SUBTYPE_VERSION = 2
+TARGET_CREATURE_SUBTYPE_VERSION = 3
+
+
+def targeted_creature_subtype_effect(subtype):
+    normalized = canonical_creature_subtype(subtype)
+    if normalized is None:
+        raise ValueError("A targeted subtype addition requires a canonical subtype")
+    return {"op": "add_subtype", "schema_version": TARGET_CREATURE_SUBTYPE_VERSION,
+            "card": "$target.0", "subtype": normalized}
+
+
+def targeted_creature_subtype_from_effect(effect, *, resolved=False):
+    if (not isinstance(effect, Mapping) or set(effect) != {"op", "schema_version", "card", "subtype"}
+            or type(effect["schema_version"]) is not int or type(effect["subtype"]) is not str
+            or type(effect["card"]) is not str or not effect["card"]
+            or effect["card"].startswith("$") == resolved
+            or {**effect, "card": "$target.0"} != targeted_creature_subtype_effect(effect["subtype"])
+            or not resolved and effect["card"] != "$target.0"):
+        raise ValueError("A targeted subtype addition requires its single bound recipient")
+    return effect["subtype"]
 
 
 def locked_creature_subtype_effect(subtype):

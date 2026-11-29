@@ -6,7 +6,7 @@ from collections.abc import Mapping
 PUBLIC_ZONE_CONDITION_CAPABILITY = 'state_query.public_zone.condition'
 _COUNT_FACTS = frozenset({'any_library_count_at_most', 'any_graveyard_count_at_least'})
 PUBLIC_ZONE_FACTS = frozenset({
-    'opponent_hand_empty', 'opponent_owns_exiled_card', *_COUNT_FACTS,
+    'opponent_hand_empty', 'opponent_owns_exiled_card', 'controller_library_empty', *_COUNT_FACTS,
 })
 
 
@@ -26,6 +26,8 @@ def public_zone_fact_value(state, source_controller: str, fact: str, parameter: 
     """Return public count/owner verdicts without inspecting card identities."""
     if fact not in PUBLIC_ZONE_FACTS:
         return None
+    if fact == 'controller_library_empty':
+        return int(not state.players[source_controller].zones['library'])
     seats = tuple(seat for seat in state.turn_order if state.players[seat].in_game)
     opponents = frozenset(seat for seat in seats if seat != source_controller)
     if fact == 'opponent_hand_empty':

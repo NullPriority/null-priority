@@ -167,7 +167,7 @@ class QuestingDruidCastCounterTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_actual_questing_druid_uses_committed_colors_and_one_multicolor_event(self):
         game = self.session(60322201)
-        druid = self.add(game.engine, "Questing Druid // Seek the Beast")
+        druid = self.add(game.engine, "Questing Druid // Seek the Beast", zone="hand")
         creature = self.add(game.engine, "Grizzly Bears", seat="B")
         spells = (
             (self.add(game.engine, "Revitalize", zone="hand"), {"W"}, []),
@@ -181,9 +181,13 @@ class QuestingDruidCastCounterTests(InheritedNativeFixture, unittest.TestCase):
         foreign = self.add(game.engine, "Shock", seat="B", zone="hand", ref="questing-foreign-cast")
         self.assert_closed(game, druid)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"C": 6, "W": 4, "U": 4, "B": 3, "R": 5, "G": 4})
+        self.prepare(game, mana={"C": 7, "W": 4, "U": 4, "B": 3, "R": 5, "G": 5})
         game.state.players["B"].mana_pool["R"] = 1
         self.checkpoint(game)
+        self.cast(game, "A", druid)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[druid.object_id].zone)
+        self.assertEqual(0, self.druid_counter_count(game, druid))
 
         for count, (spell, colors, targets) in enumerate(spells, 1):
             with self.subTest(spell=spell.printed_name):
@@ -216,14 +220,22 @@ class QuestingDruidCastCounterTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_actual_questing_druid_ignores_uncast_spell_copy(self):
         game = self.session(60322202)
-        druid = self.add(game.engine, "Questing Druid // Seek the Beast")
+        druid = self.add(game.engine, "Questing Druid // Seek the Beast", zone="hand")
         original = self.add(game.engine, "Revitalize", seat="B", zone="hand")
         copier = self.add(game.engine, "Reverberate", zone="hand")
         self.assert_closed(game, druid)
         game.state.config.semantic_policy = "trusted_only"
-        self.prepare(game, mana={"R": 2})
+        self.prepare(game, mana={"C": 1, "G": 1, "R": 2})
         game.state.players["B"].mana_pool.update({"C": 1, "W": 1})
         self.checkpoint(game)
+        offer = self.action(game, "A", druid)
+        chosen = game.act("pilot:A", {
+            "action_id": offer["id"], "pay": "manual", "payment": {"C": 1, "G": 1}, "targets": [],
+        })
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[druid.object_id].zone)
+        self.assertEqual(2, game.state.players["A"].mana_pool.get("R", 0))
         self.cast(game, "B", original)
         self.assertFalse(self.druid_triggers(game, druid))
         self.cast(game, "A", copier, [game.state.stack[-1].ref])
@@ -237,7 +249,10 @@ class QuestingDruidCastCounterTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(1, self.druid_counter_count(game, druid))
-        self.assertEqual(2, len(game.engine._current_turn_history("spell_cast")))
+        self.assertEqual(
+            ["A", "B", "A"],
+            [event.actor for event in game.engine._current_turn_history("spell_cast")],
+        )
         self.replay(game, load=True)
 
     def test_actual_questing_druid_adventure_keeps_its_printed_play_window(self):

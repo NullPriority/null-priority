@@ -5,37 +5,16 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..replacement.immutable import thaw_value
-from ..util import stable_json
 from .effect_shape_walkers import contains_nested_key
 from .random_selection import sample_identity_rows
 
 
 RANDOM_ACTIVATION_TARGET_FIELD = "random_activation_target_version"
 RANDOM_ACTIVATION_TARGET_CAPABILITY = "target.announcement.random_public_single"
-_TAP_ONLY_COST = {
-    "text": "{T}",
-    "mana": {key: 0 for key in ("B", "C", "G", "GENERIC", "R", "U", "W")},
-    "complex_symbols": [],
-    "tap_source": True,
-    "untap_source": False,
-    "discard_source": False,
-    "sacrifice_source": False,
-    "exile_source": False,
-    "life_payment": 0,
-    "energy_payment": 0,
-    "loyalty_delta": None,
-    "source_counter_removal_cost": None,
-    "choices": [],
-    "uncompiled_costs": [],
-}
-
-
 def random_activation_has_tap_price(cost: Mapping | None) -> bool:
-    return (
-        isinstance(cost, Mapping)
-        and cost.get("tap_source") is True
-        and stable_json(thaw_value(cost)) == stable_json(_TAP_ONLY_COST)
-    )
+    from ..compiler.activated_costs import plain_tap_activation_price_is_closed
+
+    return plain_tap_activation_price_is_closed(cost)
 
 
 def has_random_activation_target(program) -> bool:

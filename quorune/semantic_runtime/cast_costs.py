@@ -983,9 +983,9 @@ def active_fixed_spell_cost_reductions(
     from ..cast_cost_modifiers import CHOSEN_TYPE_CAST_COST_HANDLER_ID
     from ..compiled_cast_timing import prospective_conditional_flash_spell_data
     from ..linked_card_type import COST_HANDLER as LINKED_CARD_TYPE_COST_HANDLER, bound_card_type
-    from .chosen_type_cast_costs import chosen_type_cost_spell_row
+    from ..rules.casting.source_placement import prospective_cost_spell_row
 
-    chosen_row = None
+    prospective_row = None
     effective = dict(prospective_conditional_flash_spell_data(host,card,seat,face_down_method=face_down_method))
     if cast_type_line is not None:
         effective["type_line"] = cast_type_line
@@ -1022,12 +1022,15 @@ def active_fixed_spell_cost_reductions(
             ):
                 continue
             spell_row = row
-            if handler_id in chosen_handlers:
-                if chosen_row is None:
-                    chosen_row = chosen_type_cost_spell_row(
+            power_bound = spec.minimum_spell_power if isinstance(spec, PublicCastCostModifierV2Spec) else None
+            if handler_id in chosen_handlers or power_bound is not None:
+                if prospective_row is None:
+                    prospective_row = prospective_cost_spell_row(
                         host, seat, card, cast_type_line=cast_type_line, face_down_method=face_down_method,
                     )
-                spell_row = chosen_row
+                spell_row = prospective_row
+            if power_bound is not None and (spell_row.effective_power is None or spell_row.effective_power < power_bound):
+                continue
             if (
                 _modifier_context_applies(
                     host,

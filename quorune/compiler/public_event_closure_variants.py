@@ -3,6 +3,7 @@ from .received_damage_bindings import RECEIVED_PERMANENT_VARIANTS
 from .qualified_zone_event_bindings import ATTACHED_PLAYER_CREATURE_ENTRY_VARIANT
 from .designation_event_bindings import DESIGNATION_EVENT_VARIANTS
 from ..rules.phase_occurrence_model import PHASE_IN_TOKEN_VARIANT, SPELL_TARGET_PHASE_OUT_VARIANT
+from ..rules.event_damage_sources import COMMANDER_COMBAT_DAMAGE_RESULT
 from ..damage_recipient_model import DAMAGE_PERMANENT_VARIANT
 from ..event_card_return import OTHER_LEGENDARY_HAND_RETURN_VARIANT
 from ..rules.enchanted_departure_events import ENCHANTED_DEPARTURE_VARIANT
@@ -27,6 +28,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         "source_transforms_into",
         OTHER_LEGENDARY_HAND_RETURN_VARIANT,
         "controlled_permanent_transforms_into",
+        COMMANDER_COMBAT_DAMAGE_RESULT,
         DAMAGE_PERMANENT_VARIANT,
         *DIRECT_PLAYER_ATTACK_VARIANTS,
         ATTACHED_PLAYER_CREATURE_ENTRY_VARIANT,
@@ -105,6 +107,70 @@ MULTI_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         SOURCE_POWER_OPPONENT_DAMAGE_VARIANT,
         SOURCE_ATTACK_OR_SPELL_TARGET_VARIANT,
         "source_attacks_or_blocks_with_controlled_dinosaur",
+    }
+)
+
+
+PUBLIC_ACTION_VARIANTS = frozenset(
+    {
+        "controller_attack_batch",
+        "controller_attack_batch_at_least_2",
+        "controller_attack_batch_at_least_3",
+        "one_or_more_qualified_attack",
+        "controller_cycles",
+        "controller_discards_one_or_more_cards",
+        "one_or_more_controlled_tokens_enter",
+        "controlled_token_leaves",
+        "another_controlled_creature_leaves",
+        "another_controlled_creature_or_artifact_graveyard",
+        "nontoken_creature_enters_controller_graveyard",
+        "controlled_nontoken_artifact_graveyard",
+        "another_controlled_nontoken_dragon_enters",
+        "land_enters_during_controller_turn",
+        "source_land_enters_untapped",
+        "one_or_more_controlled_creatures_combat_damage_player",
+        "one_or_more_controlled_artifact_creatures_combat_damage_player",
+        "source_combat_damage_player_or_planeswalker",
+        "source_combat_damage_player_or_battle",
+        "opponent_dealt_noncombat_damage",
+        "controller_sacrifices_source_or_another",
+        *{
+            f"{actor}_sacrifices_{subject}"
+            for actor in ("controller", "opponent", "player")
+            for subject in (
+                "clue",
+                "food",
+                "blood_token",
+                "token",
+                "land",
+                "creature",
+                "artifact",
+                "enchantment",
+                "permanent",
+                "artifact_or_creature",
+                "qualified_permanent",
+            )
+        },
+        *{
+            f"source_{subject}_sacrificed"
+            for subject in ("aura", "artifact", "creature")
+        },
+        *{
+            f"{actor}_discards_{subject}"
+            for actor in ("controller", "opponent", "player")
+            for subject in ("card", "land", "creature", "nonland", "noncreature_nonland")
+        },
+        *{
+            "one_or_more_controller_"
+            f"{subject}_leave_graveyard{turn}"
+            for subject in (
+                "cards",
+                "creature_cards",
+                "artifact_cards",
+                "artifact_or_creature_cards",
+            )
+            for turn in ("", "_during_turn")
+        },
     }
 )
 

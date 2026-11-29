@@ -504,18 +504,19 @@ def _owned_zone_exile_spec(material_line: str) -> FixedPublicEventBindingSpec | 
     )
 
 
-def _library_creature_arrival_spec(material_line):
-    from ..rules.library_creature_arrival import CAPABILITY, EVENT, VARIANT, arrival_condition
+def _library_arrival_spec(material_line):
+    from ..rules.library_creature_arrival import RETURNS, arrival_condition
 
     match = re.fullmatch(
-        r"Whenever one or more creature cards are put into your graveyard from your library, (?P<body>.+)",
-        material_line,re.IGNORECASE,
+        r"Whenever one or more (?P<type>creature|land) cards are put into your graveyard from your library, (?P<body>.+)",
+        material_line, re.IGNORECASE,
     )
     if match is None:
         return None
-    return _spec(EVENT,VARIANT,match["body"],"fixed-counter-public-zone-trigger-v1",
-                 "trigger-event-normalized-zone-change",condition=arrival_condition(),
-                 capabilities=(CAPABILITY,"trigger.effect.fixed_event"))
+    family = next(family for family in RETURNS if family.card_type == match["type"].casefold())
+    return _spec(family.event, family.variant, match["body"], "fixed-counter-public-zone-trigger-v1",
+                 "trigger-event-normalized-zone-change", condition=arrival_condition(),
+                 capabilities=(family.dependencies[0], "trigger.effect.fixed_event"))
 
 
 def _public_token_zone_spec(
@@ -702,7 +703,7 @@ def _public_zone_spec(
         or _public_entry_zone_spec(material_line)
         or _graveyard_departure_spec(material_line)
         or _owned_zone_exile_spec(material_line)
-        or _library_creature_arrival_spec(material_line)
+        or _library_arrival_spec(material_line)
         or _public_sacrifice_spec(material_line, card_name=card_name)
         or _public_discard_spec(material_line)
     )
@@ -826,6 +827,19 @@ def fixed_source_combat_damage_recipient_condition(recipient):
 def _public_damage_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    token = re.fullmatch(
+        r"Whenever a creature token you control deals combat damage to a player, (?P<body>draw a card[.]?)",
+        material_line, re.I,
+    )
+    if token is not None:
+        from ..permanent_event_state_model import CREATURE_TOKEN_DAMAGE_CAPABILITY, creature_token_combat_damage_condition
+
+        return _spec(
+            "damage.dealt", QUALIFIED_DAMAGE_SINGULAR_VARIANT, token["body"],
+            "fixed-counter-public-damage-trigger-v1", "trigger-event-normalized-damage",
+            condition=creature_token_combat_damage_condition(),
+            capabilities=(QUALIFIED_DAMAGE_SINGULAR_CAPABILITY, CREATURE_TOKEN_DAMAGE_CAPABILITY),
+        )
     countered_batch = re.fullmatch(
         r"Whenever one or more creatures you control with counters on them deal combat damage to a player, "
         r"(?P<body>you may draw a card and proliferate[.]?)", material_line, re.IGNORECASE,
@@ -1061,6 +1075,22 @@ def _creature_activation_draw_spec(material_line: str) -> FixedPublicEventBindin
     )
 
 
+def _loyalty_activation_token_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
+    from ..rules.creature_ability_activation import (
+        LOYALTY_ABILITY_ACTIVATED, LOYALTY_ABILITY_ACTIVATION_CAPABILITY, loyalty_ability_activator_condition,
+    )
+
+    match = re.fullmatch(r"Whenever you activate a loyalty ability, (?P<body>create .+? tokens? named .+\.)",
+                         material_line, re.I)
+    if match is None:
+        return None
+    return _spec(
+        LOYALTY_ABILITY_ACTIVATED, "controller_activates_loyalty_ability", match["body"],
+        "fixed-loyalty-activation-token-v1", "trigger-event-normalized-public-action",
+        condition=loyalty_ability_activator_condition(), capabilities=(LOYALTY_ABILITY_ACTIVATION_CAPABILITY,),
+    )
+
+
 def _gift_given_draw_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
     from ..rules.gift_occurrence import (
         GIFT_GIVEN_CAPABILITY, GIFT_GIVEN_EVENT, GIFT_GIVEN_VARIANT, gift_giver_condition,
@@ -1139,7 +1169,6 @@ def fixed_public_action_event_binding_spec(
         or _source_mana_tap_token_spec(material_line)
         or _source_mana_tap_damage_spec(material_line)
         or artifact_mana_tap_control_binding(material_line, _spec)
-        or _source_mana_tap_target_token_spec(material_line)
         or _land_mana_tap_damage_spec(material_line)
         or _mana_tapped_land_untap_spec(material_line)
         or _public_expend_spec(material_line)
@@ -1150,6 +1179,7 @@ def fixed_public_action_event_binding_spec(
         or _public_zone_spec(material_line, card_name=card_name)
         or _public_cycle_spec(material_line)
         or _creature_activation_draw_spec(material_line)
+        or _loyalty_activation_token_spec(material_line)
         or _gift_given_draw_spec(material_line)
         or _public_ninjutsu_spec(material_line)
         or nonmana_activation_copy_binding(material_line)
@@ -1210,6 +1240,7 @@ def _source_mana_tap_damage_spec(material_line):
 
 
 def _source_mana_tap_target_token_spec(material_line):
+    """Reconstruct the historical descriptor for compatibility verification."""
     from ..triggered_mana_model import (
         SOURCE_MANA_TAP_EVENT, SOURCE_MANA_TAP_TARGET_TOKEN_CAPABILITY, SOURCE_MANA_TAP_TARGET_TOKEN_TEMPLATE,
         SOURCE_MANA_TAP_VARIANT, source_mana_tap_condition,

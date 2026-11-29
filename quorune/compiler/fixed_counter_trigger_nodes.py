@@ -67,6 +67,7 @@ from .chosen_type_event_bindings import CHOSEN_TYPE_EVENT_VARIANTS
 from .explore_event_bindings import CREATURE_EXPLORE_VARIANT
 from .mutate_event_bindings import MUTATE_SOURCE_VARIANT,MUTATE_TRIGGER_TEMPLATE
 from ..rules.first_own_turn_life_loss import TEMPLATE as FIRST_OWN_TURN_LIFE_LOSS_TEMPLATE
+from ..rules.event_damage_sources import COMMANDER_COMBAT_DAMAGE_BINDING
 
 
 FIXED_COUNTER_EVENT_TRIGGER_MECHANIC = "fixed-counter-event-trigger"
@@ -78,6 +79,7 @@ FIXED_SPELL_CAST_CHARACTERISTIC_MECHANIC = (
 )
 FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS = frozenset(
     {
+        COMMANDER_COMBAT_DAMAGE_BINDING,
         MUTATE_TRIGGER_TEMPLATE,
         FIRST_OWN_TURN_LIFE_LOSS_TEMPLATE,
         'fixed-counter-creature-explore-trigger-v1',
@@ -118,6 +120,7 @@ FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS = frozenset(
         "fixed-counter-public-damage-trigger-v1",
         "fixed-counter-public-damage-dealer-response-v1",
         "fixed-counter-source-graveyard-arrival-shuffle-v1",
+        "fixed-counter-source-graveyard-arrival-owner-shuffle-v1",
         "fixed-counter-opponent-damage-source-counters-optional-v1",
         "fixed-counter-recipient-damage-source-counters-optional-v1",
         "fixed-counter-opponent-damage-untapped-source-draw-v1",
@@ -174,7 +177,14 @@ _ABILITY_WORD_PUBLIC_EVENT_VARIANTS = frozenset(
     }
 )
 from ..rules.event_subscriptions import OWNED_ZONE_EXILE_VARIANT
+from ..rules.entry_permanent_results import UNTAPPED_ENTRY_TAP_VARIANT
 from ..rules.library_creature_arrival import VARIANT as LIBRARY_CREATURE_ARRIVAL_VARIANT
+from ..rules.library_creature_arrival import LAND_VARIANT as LIBRARY_LAND_ARRIVAL_VARIANT
+
+from .public_event_closure_variants import (
+    MULTI_EVENT_BINDING_CLOSURE_VARIANTS, PUBLIC_ACTION_VARIANTS,
+    PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS,
+)
 
 PUBLIC_ACTION_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
     {
@@ -187,6 +197,7 @@ PUBLIC_ACTION_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         'player_expend',
         OWNED_ZONE_EXILE_VARIANT,
         LIBRARY_CREATURE_ARRIVAL_VARIANT,
+        LIBRARY_LAND_ARRIVAL_VARIANT,
         'ordinary_land_mana_tap',
         'opponent_land_enters_with_other_arrival',
         'public_waterbend',
@@ -194,68 +205,9 @@ PUBLIC_ACTION_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         QUALIFIED_DAMAGE_BATCH_VARIANT, QUALIFIED_DAMAGE_SINGULAR_VARIANT,
         TAP_STATE_EVENT_VARIANT,
         "source_" + TAP_STATE_EVENT_VARIANT,
-        "controller_attack_batch",
-        "controller_attack_batch_at_least_2",
-        "controller_attack_batch_at_least_3",
-        "one_or_more_qualified_attack",
-        "controller_cycles",
-        "controller_discards_one_or_more_cards",
-        "one_or_more_controlled_tokens_enter",
-        "controlled_token_leaves",
-        "another_controlled_creature_leaves",
-        "another_controlled_creature_or_artifact_graveyard",
-        "nontoken_creature_enters_controller_graveyard",
-        "controlled_nontoken_artifact_graveyard",
-        "another_controlled_nontoken_dragon_enters",
-        "land_enters_during_controller_turn",
-        "source_land_enters_untapped",
-        "one_or_more_controlled_creatures_combat_damage_player",
-        "one_or_more_controlled_artifact_creatures_combat_damage_player",
-        "source_combat_damage_player_or_planeswalker",
-        "source_combat_damage_player_or_battle",
-        "opponent_dealt_noncombat_damage",
-        "controller_sacrifices_source_or_another",
-        *{
-            f"{actor}_sacrifices_{subject}"
-            for actor in ("controller", "opponent", "player")
-            for subject in (
-                "clue",
-                "food",
-                "blood_token",
-                "token",
-                "land",
-                "creature",
-                "artifact",
-                "enchantment",
-                "permanent",
-                "artifact_or_creature",
-                "qualified_permanent",
-            )
-        },
-        *{
-            f"source_{subject}_sacrificed"
-            for subject in ("aura", "artifact", "creature")
-        },
-        *{
-            f"{actor}_discards_{subject}"
-            for actor in ("controller", "opponent", "player")
-            for subject in ("card", "land", "creature", "nonland", "noncreature_nonland")
-        },
-        *{
-            "one_or_more_controller_"
-            f"{subject}_leave_graveyard{turn}"
-            for subject in (
-                "cards",
-                "creature_cards",
-                "artifact_cards",
-                "artifact_or_creature_cards",
-            )
-            for turn in ("", "_during_turn")
-        },
+        *PUBLIC_ACTION_VARIANTS,
+        UNTAPPED_ENTRY_TAP_VARIANT,
     }
-)
-from .public_event_closure_variants import (
-    MULTI_EVENT_BINDING_CLOSURE_VARIANTS, PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS,
 )
 _ALL_PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
     {
@@ -273,6 +225,7 @@ _ONE_OR_MORE_PUBLIC_EVENT_VARIANTS = frozenset(
         "one_or_more_qualified_attack",
         OWNED_ZONE_EXILE_VARIANT,
         LIBRARY_CREATURE_ARRIVAL_VARIANT,
+        LIBRARY_LAND_ARRIVAL_VARIANT,
         AGGREGATED_ZONE_VARIANT,
         "controller_attack_batch",
         "controller_attack_batch_at_least_2",
@@ -1200,6 +1153,10 @@ def _event_runtime_coverage(binding: FixedCounterTriggerBinding, *, current_abil
 
 
 def _binding_effect_template(binding, body, *, card_name, effect_template):
+    from .impulse_access_templates import upkeep_exile_type_tokens_trigger_result
+
+    if exile_tokens := upkeep_exile_type_tokens_trigger_result(binding, body):
+        return exile_tokens, True
     from .entrant_x_reflexive import entrant_x_binding_result
     from ..rules.first_own_turn_life_loss import VARIANT, first_own_turn_loss_results
 
@@ -1210,10 +1167,19 @@ def _binding_effect_template(binding, body, *, card_name, effect_template):
 
     if binding.variant == VARIANT:
         return departure_artifact_return_result(), True
+    from ..rules.chosen_counter_placement import cast_chosen_counter_result
+
+    if chosen_counter := cast_chosen_counter_result(binding, body):
+        return chosen_counter, True
     compiled, current = entrant_x_binding_result(binding, body) or trigger_result_templates.bound_trigger_effect_template(binding, body, card_name=card_name,
         effect_template=effect_template, source_counter_variants=_NONCOUNTER_PUBLIC_EVENT_VARIANTS)
     from .cycle_or_discard_bindings import CYCLE_OR_DISCARD_CAPABILITY
-    if CYCLE_OR_DISCARD_CAPABILITY in binding.public_capabilities:
+    from ..continuous_conditions import FixedPublicStateConditionKind
+
+    older_source = getattr(binding.public_state_condition, "kind", None) is (
+        FixedPublicStateConditionKind.SOURCE_ENTERED_BEFORE_THIS_TURN
+    )
+    if CYCLE_OR_DISCARD_CAPABILITY in binding.public_capabilities or older_source:
         from .source_self_effect_templates import pin_source_result_incarnation
         compiled = pin_source_result_incarnation(compiled)
     from .room_bindings import EERIE_VARIANT, OWN_DOOR_VARIANT
@@ -1455,6 +1421,12 @@ def fixed_typed_event_effect_trigger_node(
             effect_template=effect_template,
         )
     template, effects, target_schema, body_mechanics = compiled
+    from ..rules.bounded_hand_cast import EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE
+
+    if template == EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE:
+        from ..replacement.immutable import thaw_value
+
+        binding = replace(binding, public_condition=thaw_value(EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE))
     if (
         template is None
         or (

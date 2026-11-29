@@ -254,3 +254,142 @@ class BattlefieldActivationGrantTests(InheritedNativeFixture, unittest.TestCase)
         self.assertTrue(game.state.cards[marvin.object_id].tapped)
         self.assertFalse(game.state.cards[donor.object_id].tapped)
         self.replay(game,load=True)
+
+
+class GraveyardCreatureActivationGrantTests(InheritedNativeFixture, unittest.TestCase):
+    source = "Necrotic Ooze"
+    grant_prefix = "graveyard-creature:"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "all-graveyards-creature-grants.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
+            "battlefield-activation-grant-cards.json", "bound-effect-program-cards.json",
+            "static-incarnation-prevention-cards.json", "rakdos-charm-cards.json",
+            "different-name-creature-search-cards.json", "self-zone-move-cards.json",
+            "targeted-same-turn-graveyard-return-cards.json",
+        )], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Graveyard creature ability grants", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    accept = BattlefieldActivationGrantTests.accept
+
+    def options(self, game, seat, recipient):
+        self.priority(game, seat)
+        actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        prefix = f"activate:{recipient.ref}:{self.grant_prefix}"
+        return [row for row in actions if row["id"].startswith(prefix)]
+
+    def test_original_graveyard_static_binds_and_malformed_domain_fails_closed(self):
+        from quorune.rules.activation.battlefield_grants import GRAVEYARD_CREATURE_ACTIVATION_GRANT_CAPABILITY
+
+        record = self.db.lookup(self.source, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("characteristics.evaluate", node.event)
+        self.assertEqual(record.oracle_text, node.text)
+        card = compile_best_available_card_program(self.db, record, semantic_registry=SemanticRegistry(), **options)
+        report = bind_card_program_runtime(card, capability_registry=self.registry, profile=PROFILE)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = card.abilities
+        with self.assertRaisesRegex(SemanticNodeError, "closed static descriptor"):
+            replace(program, handlers=[{**program.handlers[0], "zones": ["exile"]}])
+        omitted = replace(program, capability_dependencies=(), capability_closure=None)
+        receipt = bind_semantic_program_runtime(omitted, capability_registry=self.registry, profile=PROFILE)
+        self.assertIn("capability:undeclared_runtime_dependency:" + GRAVEYARD_CREATURE_ACTIVATION_GRANT_CAPABILITY,
+                      receipt["blockers"])
+        for suspect in ("all graveyards", "all creature cards", "all activated abilities"):
+            bad = {"all graveyards": "your graveyard", "all creature cards": "all cards",
+                   "all activated abilities": "all abilities"}[suspect]
+            with self.subTest(bad=bad):
+                changed = replace(record, oracle_text=record.oracle_text.replace(suspect, bad))
+                self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+        with patch("quorune.compiler.battlefield_activation_grant_nodes.battlefield_activation_grant_node", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+
+    def test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers(self):
+        import json
+
+        game = self.session(613161001)
+        host = game.engine
+        ooze = self.add(host, self.source)
+        ooze.acquired_control_turn_count = -1
+        inactive_ooze = self.add(host, self.source, zone="graveyard", ref="inactive-ooze")
+        elf = self.add(host, "Llanowar Elves", seat="C", zone="graveyard")
+        donor = self.add(host, "Phyrexian Devourer", seat="B", zone="graveyard")
+        self.add(host, "Sol Ring", seat="D", zone="graveyard")
+        self.add(host, "Reassembling Skeleton", zone="graveyard")
+        self.add(host, "Phyrexian Devourer", seat="D", zone="exile", ref="exile-not-donor")
+        top = self.add(host, "Phyrexian Devourer", zone="library", ref="ooze-top-six")
+        for card in (ooze, donor, elf):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={})
+        self.checkpoint(game)
+
+        self.assertEqual((), host._activated_abilities(inactive_ooze))
+        options = self.options(game, "A", ooze)
+        self.assertEqual(2, len(options))
+        self.assertNotIn(top.ref, json.dumps(options))
+        abilities = {ability.ability_id: ability for ability in host._activated_abilities(ooze)}
+        offered = {abilities[row["id"].removeprefix("activate:" + ooze.ref + ":")].mana_ability: row for row in options}
+        self.accept(game, "A", offered[True]["id"])
+        self.assertEqual(1, game.state.players["A"].mana_pool["G"])
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        self.assertTrue(game.state.cards[ooze.object_id].tapped)
+        self.assertFalse(game.state.cards[elf.object_id].tapped)
+        price, = self.options(game, "A", ooze)
+        self.assertEqual(offered[False]["id"], price["id"])
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:C", {"action_id": price["id"], "pay": "auto"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.accept(game, "A", price["id"])
+        self.assertEqual("exile", game.state.cards[top.object_id].zone)
+        self.assertEqual(4, game.engine._numeric_stat(ooze.object_id, "power"))
+        self.assertEqual("graveyard", game.state.cards[donor.object_id].zone)
+        pending, = game.state.stack
+        self.assertEqual(ooze.object_id, pending.source_object_id)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(10, game.engine._numeric_stat(ooze.object_id, "power"))
+        self.assertEqual("battlefield", game.state.cards[ooze.object_id].zone)
+        self.assertEqual([], game.state.stack)
+        self.replay(game, load=True)
+
+    def test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile(self):
+        game = self.session(613161002)
+        host = game.engine
+        ooze = self.add(host, self.source)
+        donor = self.add(host, "Phyrexian Devourer", seat="B", zone="graveyard")
+        next_card = self.add(host, "Generic Bound Plains", zone="library", ref="ooze-later-card")
+        top = self.add(host, "Phyrexian Devourer", zone="library", ref="ooze-paid-card")
+        cremate = self.add(host, "Cremate", seat="B", zone="hand")
+        for card in (ooze, donor, cremate):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={})
+        game.state.players["B"].mana_pool["B"] = 1
+        self.checkpoint(game)
+
+        offer, = self.options(game, "A", ooze)
+        self.accept(game, "A", offer["id"])
+        self.assertEqual("exile", game.state.cards[top.object_id].zone)
+        self.cast_for(game, "B", cremate, [donor.ref])
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[donor.object_id].zone)
+        self.assertEqual([], self.options(game, "A", ooze))
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertEqual("library", game.state.cards[next_card.object_id].zone)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual({"+1/+1": 6}, game.state.cards[ooze.object_id].counters)
+        self.assertEqual("battlefield", game.state.cards[ooze.object_id].zone)
+        self.assertEqual([], game.state.stack)
+        self.replay(game, load=True)

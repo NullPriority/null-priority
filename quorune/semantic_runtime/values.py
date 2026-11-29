@@ -452,6 +452,9 @@ def _bind_ring_damage_outcome(host, value, item):
 
 def _bind_target_damage(host, value, item):
     from ..announced_damage import ANNOUNCED_DAMAGE_EFFECT_FIELD, bind_announced_damage_recipients
+    from ..rules.combat_player_creature_damage import (
+        uses_combat_player_creature_damage, validate_combat_player_creature_damage_occurrence,
+    )
     from ..rules.announced_x_damage_sets import SCALED_ANNOUNCED_TARGET_DAMAGE_FIELD, bind_scaled_announced_target_damage
 
     if "fixed_target_role_damage" in value:
@@ -469,10 +472,19 @@ def _bind_target_damage(host, value, item):
     if value.get(ANNOUNCED_DAMAGE_EFFECT_FIELD) is True:
         total, recipients = bind_announced_damage_recipients(host, value, item)
         value = {**value, "amount": total, ANNOUNCED_DAMAGE_EFFECT_FIELD: recipients}
+    if uses_combat_player_creature_damage(value):
+        validate_combat_player_creature_damage_occurrence(host, value, item)
     return value
 
 
 def _resolve_counted_source_result(host, value, item):
+    from ..rules.combat_point_counters import bind_attack_counter_hand_win, uses_attack_counter_hand_win
+
+    if uses_attack_counter_hand_win(value):
+        try:
+            return bind_attack_counter_hand_win(host, value, item)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if uses_point_game_loss(value):
         return bind_point_game_loss(host, value, item)
     from ..rules.attack_trigger_copy import resolved_quest_copy, uses_quest_copy
@@ -511,8 +523,10 @@ def _resolve_effect_mapping(host, value, item):
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc
         return {**value, "player": resolve_semantic_value(host, value["player"], item)}
+    from ..token_copy_recipes import ENCHANTED_ARTIFACT_COPY_VERSION
+
     if (value.get("op") == "create_token" and isinstance(value.get("copy_spec"), Mapping)
-            and value["copy_spec"].get("schema_version") in {3, 4, 5, 7}):
+            and value["copy_spec"].get("schema_version") in {3, 4, 5, 7, ENCHANTED_ARTIFACT_COPY_VERSION}):
         return _resolve_token_copy_creation(host, value, item)
     from ..colored_hand_reveal_model import REVEAL_RESULT_KIND, ColoredRevealResult
     if value.get('kind')==REVEAL_RESULT_KIND:
@@ -582,14 +596,23 @@ def _resolve_effect_mapping(host, value, item):
         value = _bind_condition_cast_fact(host, value, item)
         if value["schema_version"] in {10, 11}:
             return value
+    return _resolve_effect_subject_values(host, value, item)
+
+
+def _resolve_effect_subject_values(host, value, item):
     from ..rules.stack_damage_sources import bind_source_relative_damage, bound_stack_damage_source
     from ..rules.damage_capability_shapes import SOURCE_RELATIVE_DAMAGE_VERSION_FIELD
     from ..rules.random_opponent_damage import RANDOM_OPPONENT_DAMAGE_FIELD, bind_random_opponent_damage
+    from ..rules.combat_player_creature_damage import (
+        uses_combat_player_creature_damage, validate_combat_player_creature_damage_occurrence,
+    )
     from .direct_target_fields import bound_graveyard_return_target_snapshot
     try:
         if SOURCE_RELATIVE_DAMAGE_VERSION_FIELD in value:
             value = bind_source_relative_damage(host, value, item, resolve=lambda operand: resolve_semantic_value(host, operand, item))
         value = _bind_target_damage(host, value, item)
+        if uses_combat_player_creature_damage(value):
+            validate_combat_player_creature_damage_occurrence(host, value, item)
         if RANDOM_OPPONENT_DAMAGE_FIELD in value:
             value = bind_random_opponent_damage(host, value, item)
         missing = bound_mutation_target_overrides(host, value, item,
@@ -684,7 +707,13 @@ def _resolve_wrapped_effect(host, value, item):
     from ..rules.loyalty_damage import LOYALTY_X_DAMAGE_FIELD, bind_loyalty_x_target_damage
 
     from ..rules.announced_three_target_damage import FIELD as SPELL_X_TARGET_FIELD, bind_spell_x_target_damage
+    from ..rules.multikicker_target_shapes import RESULT_FIELD, bind_result as bind_multikicker_target_result
 
+    if RESULT_FIELD in value:
+        try:
+            value = bind_multikicker_target_result(host, value, item)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if SPELL_X_TARGET_FIELD in value:
         try:
             value = bind_spell_x_target_damage(host, value, item)
@@ -695,6 +724,10 @@ def _resolve_wrapped_effect(host, value, item):
             value = bind_loyalty_x_target_damage(host, value, item)
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    from ..rules.loyalty_land_animation import check_loyalty_land_animation_target, uses_loyalty_land_animation
+
+    if uses_loyalty_land_animation(value):
+        return check_loyalty_land_animation_target(host, item, value)
     token = _bind_conditional_exile_token(value, item)
     return token if token is not None else _resolve_effect_mapping(host, value, item)
 
@@ -731,6 +764,13 @@ def resolve_semantic_value(host: SemanticValueHost, value: Any, item: Any) -> An
             return resolve_stack_target_mana_value_loss(host, value, item)
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc
+    if isinstance(value, Mapping) and value.get("kind") == "first_main_source_counter_mana_amount":
+        from ..rules.public_quantity_mana_shapes import resolve_source_counter_mana
+
+        try:
+            return resolve_source_counter_mana(host, value, item)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if isinstance(value, Mapping) and value.get("kind") == "source_charge_life_total":
         from ..rules.source_charge_life_totals import resolve_source_charge_life_value
 
@@ -756,6 +796,15 @@ def resolve_semantic_value(host: SemanticValueHost, value: Any, item: Any) -> An
         try:
             return resolve_experience_amount(host, value, item)
         except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.selected_opponent_creature_tokens import (
+        resolve_opponent_creature_token_count, uses_opponent_creature_token_count,
+    )
+
+    if uses_opponent_creature_token_count(value):
+        try:
+            return resolve_opponent_creature_token_count(host, value, item)
+        except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
     if isinstance(value, Mapping) and value.get('kind') in (PUBLIC_QUERY_AMOUNT_KIND, CAST_X_AMOUNT_KIND, SCALAR_AMOUNT_KIND, 'source_entry_x_amount','devoured_entry_creatures_amount','selected_target_count', 'source_entry_designation_predicate','source_entry_designation_scope','source_entry_designation_library_filter','unique_player_maximum','target_player_public_query_amount','per_player_public_query_damage_amount','bound_per_player_public_query_damage_amount','per_player_current_life_damage_amount','bound_per_player_current_life_damage_amount','per_player_public_query_life_loss_amount','bound_per_player_public_query_life_loss_amount','all_player_turn_life_loss_amount','current_controller_life_effect_amount','target_player_greatest_creature_power',
             'postcombat_opponent_life_loss_mana_amount'):

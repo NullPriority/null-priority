@@ -76,7 +76,11 @@ def opponent_color_extra_turn_effect(color: str):
 
 
 def fixed_extra_turn_effect_template(text: str):
+    from .main_phase_combats import controlled_attacker_combat_template
+
     normalized = " ".join(text.split())
+    if controlled_attackers := controlled_attacker_combat_template(normalized):
+        return controlled_attackers
     if match := _OPPONENT_COLOR_EXTRA_TURN.fullmatch(normalized):
         color = _COLOR_NAMES[match["color"].casefold()]
         return ("fixed-opponent-cast-color-extra-turn-v1", (opponent_color_extra_turn_effect(color),),

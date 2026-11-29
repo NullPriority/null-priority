@@ -39,6 +39,7 @@ def persistent_copy_effect_handler(effect):
     from ..rules.announced_graveyard_copy import is_announced_graveyard_copy_effect
     from ..rules.color_retaining_copy import is_retained_color_upkeep_copy
     from ..rules.graveyard_exile_copy import is_graveyard_exile_copy_effect
+    from ..rules.land_self_copy import is_land_self_copy_effect
     from ..rules.linked_exile_copy import is_linked_exile_copy_effect
     from ..rules.persistent_public_copy import is_controlled_artifact_copy_effect, is_persistent_public_copy_effect
     from ..rules.persistent_self_copy_trigger import is_persistent_self_copy_trigger
@@ -63,6 +64,10 @@ def persistent_copy_effect_handler(effect):
         from .linked_exile_copy import apply_linked_exile_copy
 
         return apply_linked_exile_copy
+    if is_land_self_copy_effect(effect):
+        from .land_self_copy import apply_land_self_copy
+
+        return apply_land_self_copy
     if is_graveyard_exile_copy_effect(effect):
         from .graveyard_exile_copy import apply_graveyard_exile_copy
 

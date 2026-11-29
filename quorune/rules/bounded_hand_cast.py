@@ -7,8 +7,9 @@ from ..bounded_hand_cast_model import (
     BOUNDED_HAND_CAST_MECHANIC, BoundedHandCastSpec, LEGENDARY_WIZARD_HAND_CAST_CONDITION,
     LEGENDARY_WIZARD_HAND_CAST_VERSION, bounded_hand_cast_payload_dependencies, is_legendary_wizard_hand_cast_effect,
     DAMAGED_PLAYER_HAND_CAST_VERSION, SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION, is_damaged_player_hand_cast_effect,
-    ANNOUNCED_X_HAND_CAST_VERSION,
-    ANNOUNCED_X_HAND_CAST_VERSION, has_announced_x_hand_cast_amount,
+    ANNOUNCED_X_HAND_CAST_VERSION, has_announced_x_hand_cast_amount, is_announced_x_hand_cast_effect,
+    EQUIPPED_DAMAGE_HAND_CAST_VERSION, EQUIPPED_DAMAGE_HAND_CAST_CAPABILITY,
+    equipped_damage_hand_cast_effect, is_equipped_damage_hand_cast_effect,
 )
 from ..characteristic_evaluation import type_parts
 from ..discover_model import discover_options_fingerprint
@@ -50,6 +51,80 @@ def damaged_player_hand_cast_runtime_dependencies(program):
             or FrozenMap(program.event_condition or {}) != SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION):
         raise ValueError("The inspected hand cast requires the original source's combat damage to a player")
     return bounded_hand_cast_payload_dependencies(effects[0])
+
+
+EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE = "equipped-player-combat-damage-draw-hand-cast-v1"
+EQUIPPED_PLAYER_COMBAT_DAMAGE = FrozenMap({"all": [
+    {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"},
+    {"field": "target_kind", "op": "eq", "value": "player"},
+    {"field": "combat", "op": "truthy", "value": True},
+]})
+EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE = FrozenMap({
+    "all": [*thaw_value(EQUIPPED_PLAYER_COMBAT_DAMAGE)["all"],
+            {"field": "source_types", "op": "contains_any", "value": ["creature"]}],
+})
+
+
+def equipped_damage_hand_cast_instructions():
+    return (
+        {"op": "draw", "player": "$controller", "count": 1, "private": True},
+        equipped_damage_hand_cast_effect(),
+    )
+
+
+def equipped_damage_hand_cast_node_capabilities(effects, target_schema, cost_schema):
+    if not any(is_equipped_damage_hand_cast_effect(effect) for effect in nested_effects(effects)):
+        return None
+    if (target_schema is not None or cost_schema is not None or len(effects) != 2
+            or type(effects[0].get("count")) is not int or effects[0].get("private") is not True
+            or tuple(FrozenMap(effect) for effect in effects)
+            != tuple(FrozenMap(effect) for effect in equipped_damage_hand_cast_instructions())):
+        return ()
+    try:
+        return bounded_hand_cast_payload_dependencies(effects[1])
+    except (TypeError, ValueError, KeyError):
+        return ()
+
+
+def equipped_damage_hand_cast_runtime_dependencies(program):
+    required = equipped_damage_hand_cast_node_capabilities(program.effects, program.target_schema, program.cost_schema)
+    if required is None and EQUIPPED_DAMAGE_HAND_CAST_CAPABILITY not in program.capability_dependencies:
+        return ()
+    if (not required or (program.event, program.active_zone) != ("damage.dealt", "battlefield")
+            or program.handlers or program.trigger_limit is not None
+            or not {BOUNDED_HAND_CAST_MECHANIC, CURRENT_ABILITY_FRAGMENT_COVERAGE} <= set(program.coverage)
+            or FrozenMap(program.event_condition or {}) != EQUIPPED_CREATURE_PLAYER_COMBAT_DAMAGE):
+        raise ValueError("Equipped damage hand cast needs its exact original combat trigger and ordered draw")
+    return required
+
+
+def _require_equipped_damage_hand_cast(host, item, spec):
+    from ..attachment_references import AttachmentReferenceKind, SourceAttachmentSnapshot
+
+    program = host.semantics.get(item.semantic_key)
+    context = item.context
+    amount = context.get("amount")
+    try:
+        required = equipped_damage_hand_cast_runtime_dependencies(program) if program is not None else ()
+        snapshot = SourceAttachmentSnapshot.from_dict(context.get("source_attachment_snapshot"))
+        attached = snapshot.attached_object
+        if (
+            not required or not set(required) <= set(program.capability_dependencies)
+            or not host.semantic_program_is_current_trusted(program)
+            or item.kind != "triggered_ability" or item.targets or context.get("event") != "damage.dealt"
+            or context.get("combat") is not True or context.get("target_kind") != "player"
+            or context.get("target") not in host.state.players
+            or type(amount) is not int or amount < 1 or spec.mana_value_limit.maximum != amount
+            or snapshot.relation is not AttachmentReferenceKind.EQUIPPED or attached is None
+            or snapshot.source.object_id != item.source_object_id
+            or snapshot.source.logical_object_id != context.get("source_logical_object_id")
+            or attached.reference != context.get("source") or attached.object_id != context.get("source_object_id")
+            or context.get("source_identity_key") != f"{attached.logical_object_id}|battlefield"
+            or "creature" not in context.get("source_types", ())
+        ):
+            raise ValueError("Equipped damage hand cast lost its committed damage or original attachment")
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
 
 
 def _live_item(host, actor, stack_ref):
@@ -123,22 +198,39 @@ def _require_announced_x_cast(host, item, spec):
 
 
 def _require_announced_x_hand_cast(host, item, spec):
-    program = host.semantics.get(item.semantic_key)
-    x = item.x_value
-    if (program is None or (program.event, program.active_zone) != ("resolve", "stack")
+    program = host.semantics.get(item.semantic_key) if item is not None else None
+    ceilings = tuple(
+        effect for effect in nested_effects(program.effects)
+        if is_announced_x_hand_cast_effect(effect)
+    ) if program is not None else ()
+    if any(not has_announced_x_hand_cast_amount(effect) for effect in ceilings):
+        _require_announced_x_cast(host, item, spec)
+        return
+
+    x = item.x_value if item is not None else None
+    error = "The hand cast ceiling changed from its resolving spell's announced X"
+    if (not ceilings or (program.event, program.active_zone) != ("resolve", "stack")
             or item.kind not in {"spell", "spell_copy"} or not host.semantic_program_is_current_trusted(program)
-            or not any(has_announced_x_hand_cast_amount(effect) for effect in nested_effects(program.effects))
             or type(x) is not int or x < 0 or spec.mana_value_limit.maximum != x):
-        raise GameRuleError("The hand cast ceiling changed from its resolving spell's announced X")
+        raise GameRuleError(error)
+    try:
+        required = {
+            capability for effect in ceilings
+            for capability in bounded_hand_cast_payload_dependencies(effect)
+        }
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(error) from exc
+    if not required.issubset(program.capability_dependencies):
+        raise GameRuleError(error)
 
 
 def _option_pairs(host, actor, spec, *, item=None):
     pairs = []
     owner = actor
     if spec.schema_version == ANNOUNCED_X_HAND_CAST_VERSION:
-        _require_announced_x_cast(host, item, spec)
-    if spec.schema_version == ANNOUNCED_X_HAND_CAST_VERSION:
         _require_announced_x_hand_cast(host, item, spec)
+    if spec.schema_version == EQUIPPED_DAMAGE_HAND_CAST_VERSION:
+        _require_equipped_damage_hand_cast(host, item, spec)
     if spec.schema_version == DAMAGED_PLAYER_HAND_CAST_VERSION:
         owner = _require_damage_recipient_hand(host, item, spec)
         if owner not in host.active_seats:

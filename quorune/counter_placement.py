@@ -8,6 +8,7 @@ from .turn_history_model import (
 )
 
 from .counter_placement_event_model import counter_quantity_provenance_version
+from .counter_transition_model import CommittedCounterTransition, committed_counter_transition, counter_transitions_enabled
 from .counter_state import (
     apply_counter_changes,
     CounterChange,
@@ -212,6 +213,7 @@ class CounterPlacementResult:
     placed: int
     before: int
     after: int
+    committed_transition: CommittedCounterTransition | None = None
 
     @property
     def object_id(self) -> str:
@@ -801,6 +803,7 @@ def finish_counter_placement_commit(
             if event.kind != PERMANENT_COUNTER_RECEIVED_EVENT or event.object_incarnation not in received
         )
     results: list[CounterPlacementResult] = []
+    capture_transitions = counter_transitions_enabled(host)
     for row, transition in zip(
         plan.rows, transitions, strict=True
     ):
@@ -813,6 +816,7 @@ def finish_counter_placement_commit(
                 placed=row.amount,
                 before=transition.before,
                 after=transition.after,
+                committed_transition=committed_counter_transition(host, row, transition) if capture_transitions else None,
             )
         )
         if log:

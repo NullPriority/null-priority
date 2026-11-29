@@ -1444,7 +1444,7 @@ def commit_damage_result_plan(
         LifeStateError,
     ) as exc:
         raise DamageResultError(str(exc)) from exc
-    commit_counter_placement_plan(
+    placements = commit_counter_placement_plan(
         host,
         plan.counter_placements,
         reason="damage result",
@@ -1463,7 +1463,8 @@ def commit_damage_result_plan(
     for battle in defeated:
         host._queue_siege_defeated_trigger(battle)
     from .counter_placement_events import capture_counter_damage_occurrences
-    counter_occurrences=capture_counter_damage_occurrences(host, plan.counter_placements.prepared.events, reason="damage result")
+    counter_occurrences=capture_counter_damage_occurrences(
+        host, plan.counter_placements.prepared.events, reason="damage result", results=placements)
     return DamageResultCommit(
         records=plan.records,
         changed_players=plan.changed_players,

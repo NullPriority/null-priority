@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Iterable, Literal, Mapping, Sequence
+from typing import Iterable, Literal, Mapping, Sequence, get_args
 
 DeclarationSelection = str | tuple[str,...]
 
@@ -375,3 +375,32 @@ class DeclarationProblem:
         if self.capacities and any(value>1 for value in self.capacities.values()):
             result['capacities']={variable:self.capacities.get(variable,1) for variable in sorted(self.domains)}
         return result
+
+
+def captured_allows_empty_declaration(constraints: object) -> bool:
+    """Read the issued problem's free maximum and check its restrictions on no selections."""
+    if not isinstance(constraints, Mapping):
+        return False
+    maximum = constraints.get("maximum_requirements")
+    rows = constraints.get("restrictions")
+    if type(maximum) is not int or maximum != 0 or not isinstance(rows, list):
+        return False
+    # No selection satisfies any requirement or elects a costed option. Issue
+    # already searched the free domain, so only the restrictions need checking.
+    try:
+        for row in rows:
+            if not isinstance(row, Mapping):
+                return False
+            fields = dict(row)
+            fields["restriction_id"] = fields.pop("id")
+            fields["variables"] = tuple(fields.get("variables", ()))
+            if (
+                fields["kind"] not in get_args(RestrictionKind)
+                or type(fields["count"]) is not int
+                or type(fields["when_used"]) is not bool
+                or DeclarationRestriction(**fields).error({}) is not None
+            ):
+                return False
+    except (KeyError, TypeError, ValueError):
+        return False
+    return True

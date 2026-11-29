@@ -9,7 +9,11 @@ from typing import Any, Mapping, Sequence
 from .attachment_references import AttachmentObjectIdentity
 from .replacement.immutable import FrozenMap, thaw_value
 from .rules.attached_copy_payment import FALLBACK_FIELD, attached_copy_payment_parts
-from .token_copy_recipes import GRAVEYARD_TARGET_TOKEN_COPY_ORIGIN, TokenCopyRecipeError, TokenCopyRecipeSpec, copy_recipes
+from .rules.paid_entrant_artifact_copy import marks_paid_entrant_artifact_copy
+from .token_copy_recipes import (
+    ENCHANTED_ARTIFACT_COPY_VERSION, GRAVEYARD_TARGET_TOKEN_COPY_ORIGIN,
+    TokenCopyRecipeError, TokenCopyRecipeSpec, copy_recipes,
+)
 from .token_copy_recipient_model import has_occurrence_copy_recipient
 from .rules.token_copy_recipients import represents_occurrence_controller_copy
 from .rules.cast_target_copy import (
@@ -63,20 +67,23 @@ def triggered_copy_reference_context(host, program, event, context):
             raise TokenCopyRecipeError("Cast target copy lost its matching original target")
         return {COPY_REFERENCE_CONTEXT: {"event_object": _snapshot(host, card)}}
     enchantment_copy = _enchantment_entry_copy(program)
-    if not (enchantment_copy or represents_temporary_occurrence_copy(program.effects)
+    artifact_copy = marks_paid_entrant_artifact_copy(program.effects)
+    if not (enchantment_copy or artifact_copy or represents_temporary_occurrence_copy(program.effects)
             or represents_occurrence_controller_copy(program.effects)):
         return retained
     logical_id = context.get("card_object_identity")
     object_id = logical_id.rpartition("@")[0] if type(logical_id) is str else ""
     card = host.state.cards.get(object_id)
-    expected_event = "permanent.enter" if enchantment_copy else "creature.enter"
+    expected_event = "artifact.enter" if artifact_copy else (
+        "permanent.enter" if enchantment_copy else "creature.enter"
+    )
     if (event != expected_event or card is None or card.ref != context.get("card")
             or card.logical_object_id != logical_id or card.zone != "battlefield"):
         raise TokenCopyRecipeError("Occurrence copy lost its original entering incarnation")
     return {**retained, COPY_REFERENCE_CONTEXT: {"event_object": _snapshot(host, card)}}
 
 
-def source_attachment_copy_identity(host: Any, item: Any, attachment_kind: str) -> tuple[str, str, str] | None:
+def source_attachment_copy_identity(host: Any, item: Any, attachment_kind: str, *, attachment_type="creature") -> tuple[str, str, str] | None:
     """Read the canonical relation, keeping the original source incarnation."""
     from .attachment_references import (
         ATTACHMENT_INFORMATION_VERSION, AttachmentReferenceKind,
@@ -89,8 +96,8 @@ def source_attachment_copy_identity(host: Any, item: Any, attachment_kind: str) 
     source_id = item.source_object_id or item.card_object_id
     logical_id = item.context.get("source_logical_object_id")
     relation = AttachmentReferenceKind.EQUIPPED if attachment_kind == "equipped" else AttachmentReferenceKind.ENCHANTED
-    spec = AttachmentReferenceSpec(relation, "creature", schema_version=2)
-    # This validates the source identity even when the referenced creature left.
+    spec = AttachmentReferenceSpec(relation, attachment_type, schema_version=2)
+    # The original source identity remains authoritative after either permanent leaves.
     current = resolve_source_attachment(
         host.state.cards, snapshot.to_dict(), spec,
         source_object_id=source_id, source_logical_object_id=logical_id,
@@ -228,13 +235,15 @@ def _current_graveyard_copy_target_identity(host, item, *, target_index):
     return card.object_id, card.logical_object_id, "graveyard"
 
 
-def _identity(host: Any, item: Any, origin: str, *, target_index=None, attachment_kind=None) -> tuple[str, str, str] | None:
+def _identity(host: Any, item: Any, origin: str, *, target_index=None, attachment_kind=None,
+              attachment_type="creature") -> tuple[str, str, str] | None:
     if origin == GRAVEYARD_TARGET_TOKEN_COPY_ORIGIN:
         return _current_graveyard_copy_target_identity(host, item, target_index=target_index)
     if target_index is not None and (origin!='target' or type(target_index) is not int or not 0<=target_index<len(item.targets)):
         raise TokenCopyRecipeError('Copy target index is invalid')
     if origin == "source_attachment":
-        return source_attachment_copy_identity(host, item, attachment_kind or "enchanted")
+        return source_attachment_copy_identity(host, item, attachment_kind or "enchanted",
+                                               attachment_type=attachment_type)
     context = item.context.get(COPY_REFERENCE_CONTEXT)
     key = _copy_reference_key(origin, target_index)
     cached = context.get(key) if isinstance(context, Mapping) else None
@@ -316,7 +325,8 @@ def copy_reference_snapshot(host: Any, item: Any, recipe: TokenCopyRecipeSpec, *
         identity = _paid_attachment_copy_identity(item, required=True)
         paid_ref = _AttachedCopySeal.from_item(item).qualified.reference
     else:
-        identity = _identity(host, item, recipe.origin, target_index=target_index, attachment_kind=recipe.attachment_kind)
+        identity = _identity(host, item, recipe.origin, target_index=target_index,
+                             attachment_kind=recipe.attachment_kind, attachment_type=recipe.attachment_type)
     if identity is None and recipe.origin in {"source_attachment", GRAVEYARD_TARGET_TOKEN_COPY_ORIGIN}:
         return None
     if identity is None:
@@ -363,7 +373,8 @@ def _pin_original_occurrence_copy_departures(host, departing):
             continue
         program = host.semantics.get(semantic_key) if semantic_key else None
         if program is None or not (
-            _enchantment_entry_copy(program) or represents_temporary_occurrence_copy(program.effects)
+            _enchantment_entry_copy(program) or marks_paid_entrant_artifact_copy(program.effects)
+            or represents_temporary_occurrence_copy(program.effects)
             or represents_occurrence_controller_copy(program.effects)
             or any(represents_cast_target_copy(effect) for effect in program.effects)
         ):
@@ -402,11 +413,17 @@ def _pin_pending_attached_copy_departures(host, departing):
         for group in data["groups"]:
             for frame in group["items"]:
                 program = host.semantics.get(frame.get("semantic_key"))
-                if (program is None or len(program.effects) != 1
-                        or not uses_attached_copy_payment(program.effects[0])):
+                if program is None:
+                    continue
+                paid = len(program.effects) == 1 and uses_attached_copy_payment(program.effects[0])
+                artifact = any(recipe.schema_version == ENCHANTED_ARTIFACT_COPY_VERSION
+                               for recipe in copy_recipes(program.effects))
+                if not paid and not artifact:
                     continue
                 item = StackItem.from_dict(frame)
-                identity = source_attachment_copy_identity(host, item, "enchanted")
+                identity = source_attachment_copy_identity(
+                    host, item, "enchanted", attachment_type="artifact" if artifact else "creature",
+                )
                 if identity is None:
                     continue
                 object_id, logical_id, zone = identity
@@ -415,7 +432,8 @@ def _pin_pending_attached_copy_departures(host, departing):
                     continue
                 context = frame["context"]
                 context.setdefault(COPY_REFERENCE_CONTEXT, {})["source_attachment"] = _snapshot(host, model)
-                context[ATTACHED_COPY_PAYMENT_CONTEXT] = _observe_attachment_copy_departure(host, item, model)
+                if paid:
+                    context[ATTACHED_COPY_PAYMENT_CONTEXT] = _observe_attachment_copy_departure(host, item, model)
                 changed = True
         if changed:
             replace_pending_trigger_batch(host, index, PendingTriggerBatch.from_dict(data))
@@ -430,6 +448,7 @@ def pin_copy_characteristic_departures(host: Any, cards: Sequence[Any], *, error
     updates = []
     try:
         _pin_original_occurrence_copy_departures(host, departing)
+        _pin_grouped_graveyard_copy_departures(host, departing)
         if phase_out:
             from .target_controller_information import pin_occurrence_controller_departures
 
@@ -455,6 +474,7 @@ def pin_copy_characteristic_departures(host: Any, cards: Sequence[Any], *, error
                 qualified = _paid_attachment_copy_identity(item) if scoped else None
                 identity = qualified or _identity(
                     host, item, recipe.origin, target_index=index, attachment_kind=recipe.attachment_kind,
+                    attachment_type=recipe.attachment_type,
                 )
                 if identity is None:continue
                 object_id,logical_object_id,zone=identity
@@ -469,3 +489,58 @@ def pin_copy_characteristic_departures(host: Any, cards: Sequence[Any], *, error
                 item.context[ATTACHED_COPY_PAYMENT_CONTEXT] = observation
     except (KeyError, TypeError, ValueError) as error:
         raise error_type(str(error)) from error
+
+
+def grouped_graveyard_copy_reference_context(host, program, source, context):
+    from .rules.unpaid_creature_entry import (
+        GRAVEYARD_COPY_CAPABILITY, graveyard_copy_members, graveyard_copy_reference_key,
+    )
+
+    if GRAVEYARD_COPY_CAPABILITY not in program.capability_dependencies:
+        return {}
+    members = graveyard_copy_members(context, controller=source.controller, excluded_id=source.object_id)
+    references = {}
+    for member in members:
+        card = host.state.cards.get(member["object_id"])
+        if card is None or card.logical_object_id != member["identity"] or card.zone != "battlefield":
+            raise TokenCopyRecipeError("An original grouped copy model is unavailable at discovery")
+        references[graveyard_copy_reference_key(member["identity"])] = _snapshot(host, card)
+    return {COPY_REFERENCE_CONTEXT: references}
+
+
+def named_occurrence_copy_reference(host, item, key):
+    from .rules.unpaid_creature_entry import graveyard_copy_reference_key
+
+    references = item.context.get(COPY_REFERENCE_CONTEXT, {})
+    original = references.get(key)
+    if (not isinstance(original, Mapping) or original.get("zone") != "battlefield"
+            or key != graveyard_copy_reference_key(str(original.get("logical_object_id")))):
+        raise TokenCopyRecipeError("A selected copy requires its original battlefield incarnation")
+    view = replace(item, context={**item.context, COPY_REFERENCE_CONTEXT: {"event_object": original}})
+    return copy_reference_snapshot(host, view, TokenCopyRecipeSpec("event_object"), use_phased_lki=True)
+
+
+def _pin_grouped_graveyard_copy_departures(host, departing):
+    from .rules.unpaid_creature_entry import GRAVEYARD_COPY_REF_PREFIX
+    from .trigger_processing import pin_trigger_context_entry
+
+    snapshots = {}
+    def capture(context):
+        references = context.get(COPY_REFERENCE_CONTEXT)
+        if not isinstance(references, Mapping):
+            return None
+        updates = {}
+        for key, model in references.items():
+            if not key.startswith(GRAVEYARD_COPY_REF_PREFIX):
+                continue
+            card = departing.get(model["object_id"])
+            if (card is None or card.phased_out or card.logical_object_id != model["logical_object_id"]):
+                continue
+            if card.ref != model["ref"] or model["zone"] != "battlefield":
+                raise TokenCopyRecipeError("A grouped copy model lost its original reference")
+            if card.object_id not in snapshots:
+                snapshots[card.object_id] = _snapshot(host, card)
+            updates[key] = snapshots[card.object_id]
+        return {**references, **updates} if updates else None
+
+    pin_trigger_context_entry(host, COPY_REFERENCE_CONTEXT, capture)

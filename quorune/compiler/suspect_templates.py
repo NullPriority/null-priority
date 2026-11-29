@@ -33,3 +33,54 @@ def suspect_effect_template(text, *, source_is_permanent, source_attachment_rela
 
 def normalize_entering_source_suspect(body):
     return re.sub(r"^Suspect it(?=\.|$)", "Suspect this permanent", body, count=1, flags=re.I)
+
+
+def harness_effect_template(text, *, source_name):
+    from ..permanent_designations import HARNESS_MECHANIC, harness_effect
+    from ..rules.source_references import SourceReferenceSpec
+
+    match = re.fullmatch(r"Harness (?P<source>.+?)\.", text, re.I)
+    if match is None:
+        return None
+    subject = match["source"]
+    if subject.casefold() not in {"this permanent", "this artifact"} and not SourceReferenceSpec(source_name).matches(subject):
+        return None
+    return "harness-original-source-v1", (harness_effect(),), None, (HARNESS_MECHANIC,)
+
+
+def infinity_upkeep_reanimation_node(*, node_id, line, material_line, span,
+        capability_registry, capability_profile, residuals):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..permanent_designations import INFINITY_UPKEEP_MECHANIC
+    from ..rules.suspect_shapes import infinity_upkeep_condition, infinity_upkeep_reanimation_capabilities
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+    from .reanimation_templates import fixed_target_reanimation_effect_template
+
+    prefix = "∞ — at the beginning of your upkeep, "
+    if not material_line.casefold().startswith(prefix):
+        return None
+    parsed = fixed_target_reanimation_effect_template(material_line[len(prefix):])
+    if parsed is None:
+        return None
+    _, effects, target_schema, mechanics = parsed.compiled()
+    required = infinity_upkeep_reanimation_capabilities(effects, target_schema)
+    if not required:
+        return None
+    gate = explicit_capabilities_gate(required, capability_registry=capability_registry,
+                                      capability_profile=capability_profile)
+    residual_ids = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Infinity requires its trusted designation, grant, and reanimation owners", blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="step.begin", lowerable=True, exact=not gate.blockers,
+        template_id="infinity-harnessed-upkeep-reanimate-v1", effects=effects,
+        target_schema=target_schema, event_condition=infinity_upkeep_condition(),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        mechanics=(*mechanics, INFINITY_UPKEEP_MECHANIC), residual_ids=residual_ids,
+        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable if gate.closure else (),
+        capability_profile=gate.closure.profile if gate.closure else None,
+        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+    )

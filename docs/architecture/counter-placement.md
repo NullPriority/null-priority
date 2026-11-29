@@ -17,6 +17,17 @@ matching occurrence per subject and kind; singular subscriptions consume one
 `counter.single_put` occurrence per actual counter. Requested quantities,
 removed counters, zero results and state-based counter annihilation do not
 manufacture put events.
+
+The committed transition event groups positive placement results by original
+battlefield incarnation and counter kind across placing players. Its before
+and after counts come from the canonical commit. Entry, token, composition,
+damage and prevention owners carry those facts to discovery. The versioned
+event is opt-in and preserves the earlier grouped and singular events.
+
+The fixed hour-counter threshold checks the committed transition from below
+twelve to at least twelve. The resolving controller shuffles their own hand
+and graveyard and draws seven. The final exile checks the original source
+incarnation independently of those instructions.
 Active singular wording filters that occurrence by the placing player. A
 printed once-per-turn restriction applies after the placing player and
 recipient have qualified. Runtime admission derives counter-event authority
@@ -24,6 +35,11 @@ from the declared event.
 Grouped subscriptions for a named kind can read the final amount for their
 qualifying recipient through the committed-event scalar owner. Admission
 associates that quantity with the named grouped placement event.
+A first-main mana trigger reads the original source's named counter count at
+resolution. A pending trigger retains the source's count if it leaves the
+battlefield, including when that card returns with a new incarnation. The
+mana uses the ordinary stack and goes to the trigger controller.
+
 An optional controller-upkeep movement reads the original source's current
 +1/+1 counters at resolution. The controller can allocate any number of them
 among other battlefield creatures through one public nontarget choice. The
@@ -83,6 +99,16 @@ original source's effective power at resolution. If the source left the
 battlefield, the placement uses its last known power. The trigger selects
 and revalidates the target through ordinary targeting, then sends its positive
 quantity to the counter transaction.
+
+A beginning-of-combat intervening condition can count the active source
+controller's completed draws this turn. A resolving trigger checks its
+controller's draw threshold again, including after a change of controller by
+copying the ability. Its mandatory controlled creature target uses ordinary
+targeting. The placement samples that controller's completed turn draws
+less the first once at resolution and delegates the concrete quantity to the
+counter transaction. Earlier draws remain in scope regardless of the source's
+entry or departure, and responding with an actual draw can increase the amount.
+Only the count feeds the result.
 
 Controlled-creature counter Monstrosity binds the resolving ability
 controller's current battlefield counter total once. A positive quantity
@@ -1126,6 +1152,12 @@ pins physical and logical permanent identity plus every positive counter kind;
 one additional counter of each kind then enters one simultaneous
 replacement-aware batch. The transaction permits an empty selection and
 rejects a changed subject or counter-kind snapshot before any counter changes.
+A controlled noncreature spell cast can trigger one separate chosen-counter
+result. The trigger announces an ordinary permanent target, then checks that
+original object's current positive counter kinds at resolution. The ability
+controller chooses one kind to place through the ordinary counter transaction.
+A legal permanent without counters completes the instruction without placement.
+
 A complete activated result or a single source entry-or-attack trigger with
 `Proliferate twice.` composes two ordinary instructions in printed order. The
 trigger has separate source-bound subscriptions for entry and attack
@@ -1327,3 +1359,8 @@ experience. The later instruction reads distinct players in the committed
 current-turn discard journal and includes an accepted discard. The activated
 source modifier reads the ability controller's current experience at resolution
 and grants Menace even when that count is zero.
+
+A replacement can qualify the player who receives counters independently of
+the player who placed them. The controller-only plus-one replacement adds
+one to each kind in a positive placement on that player. Permanent and
+player replacements retain their separate recipient predicates.

@@ -20,6 +20,7 @@ _NUMBER_WORDS = {
     "ten": 10,
     "thirteen": 13,
     "twenty": 20,
+    "thirty": 30,
 }
 
 

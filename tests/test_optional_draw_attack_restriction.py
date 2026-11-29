@@ -78,18 +78,24 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual(libraries["A"][:-1], after_initial["A"])
         self.assertEqual([libraries[seat] for seat in "BCD"], [after_initial[seat] for seat in "BCD"])
         self.assertEqual(["A"], [card.controller for card in self._tempt_tokens(game)])
+        initial_card = game.state.cards[libraries["A"][-1]]
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(json.dumps(initial_card.ref), json.dumps(game.packet(principal, full=True)))
         before = authoritative_state_hash(game.state)
-        for actor, body in (("C", {"choice": "accept"}), ("B", {"choice": "accept", "beneficiary": "B"})):
-            self.assertFalse(game.act(f"pilot:{actor}", {"action_id": "choose", **body}).ok)
+        for actor, body in (("C", {"choice": "draw"}), ("B", {"choice": "draw", "cast_participant": "B"})):
+            rejected = game.act(f"pilot:{actor}", {"action_id": "choose", **body})
+            self.assertFalse(rejected.ok, rejected.summary)
+            if actor == "B":
+                self.assertIn("cannot change its participant or instruction", rejected.summary)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        self._tempt_choose(game, "B", "accept", ())
+        self._tempt_choose(game, "B", "draw", ())
         self.assertEqual(after_initial, self.libraries(game))
         game = self.replay(game, load=True)
-        self._tempt_choose(game, "C", "decline", (("B", "accept"),))
+        self._tempt_choose(game, "C", "decline", (("B", "draw"),))
         self.assertEqual(after_initial, self.libraries(game))
         self.assertEqual(["A"], [card.controller for card in self._tempt_tokens(game)])
-        self._tempt_choose(game, "D", "accept", (("B", "accept"), ("C", "decline")))
+        self._tempt_choose(game, "D", "draw", (("B", "draw"), ("C", "decline")))
         self.assertIsNone(self.resolve(game))
         self.assertEqual({"A": 3, "B": 2, "C": 0, "D": 1},
                          {seat: len(libraries[seat]) - len(current) for seat, current in self.libraries(game).items()})
@@ -119,17 +125,18 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
 
     def test_tempt_rejects_missing_ordered_draw_and_authority(self):
         from test_controller_creature_keyword_absence import register_card
-        from quorune.rules.tempt_draw_token import CAPABILITY
+        from quorune.rules.event_optional_draw_shapes import EVENT_OPTIONAL_DRAW_CAPABILITY
 
         report, semantics = register_card(self.db, self.registry, "Tempt with Bunnies")
         self.assertTrue(report["strict_capability_ready"], report["blockers"])
         record = self.db.lookup("Tempt with Bunnies", fuzzy=False)
         program, = semantics.programs_for_oracle(record.oracle_id)
         first, token, offer = program.effects
-        deps = tuple(cap for cap in program.capability_dependencies if cap != CAPABILITY)
+        self.assertIn(EVENT_OPTIONAL_DRAW_CAPABILITY, program.capability_dependencies)
+        deps = tuple(cap for cap in program.capability_dependencies if cap != EVENT_OPTIONAL_DRAW_CAPABILITY)
         for invalid in (
             replace(program, effects=(token, first, offer)),
-            replace(program, effects=(first, token, {**offer, "beneficiary": "$context.player"})),
+            replace(program, effects=(first, token, {**offer, "cast_participant": "$context.player"})),
             replace(program, capability_dependencies=deps,
                     capability_closure=self.registry.closure(deps, profile="commander_review").to_dict()),
         ):

@@ -8,7 +8,8 @@ from . import regex_working_set as re
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.temporary_ability_grant import (
     TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_CAPABILITY, TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_MECHANIC,
-    TEMPORARY_COMBAT_FIREBENDING_TEMPLATE,
+    TEMPORARY_COMBAT_FIREBENDING_TEMPLATE, POWER_BOUNDED_COMBAT_DRAW_CAPABILITY,
+    POWER_BOUNDED_COMBAT_DRAW_MECHANIC, POWER_BOUNDED_COMBAT_DRAW_TEMPLATE,
     TEMPORARY_QUOTED_GRANT_CAPABILITY, TEMPORARY_QUOTED_GRANT_MECHANIC,
     temporary_combat_draw_unblockable_rule,
 )
@@ -126,6 +127,13 @@ def temporary_land_mana_mode_nodes(*, body, line, span, oracle_id, face_id, comp
     return compiled, replace(inner, kind=plan.node_kind, text=quoted, active_zone="battlefield")
 
 
+_UNTAP_AND_TAP_DAMAGE = re.compile(
+    r'Untap target creature\. Until end of turn, it gains (?:hexproof, reach|reach, hexproof), and '
+    r'"(?P<quoted>Whenever this creature becomes tapped, it deals damage equal to its power '
+    r'to up to one target creature\.)"[.]?', re.I,
+)
+
+
 _PAID_COMBAT_DRAW_UNBLOCKABLE = re.compile(
     r"\{3\}, \{T\}: (?P<grant>Until end of turn, target creature gains \"[^\"\n]+\") "
     r"and it can['’]t be blocked this turn\.?",
@@ -139,11 +147,23 @@ _PAID_RECEIVING_GRANT_DAMAGE = re.compile(
 )
 
 
-def _paid_grant_parts(line, source_name, keywords, effects, mechanics, damage_offer):
+_POWER_BOUNDED_COMBAT_DRAW = re.compile(
+    r'\{T\}: Until end of turn, (?P<target>target creature you control with power [1-9][0-9]* or greater) '
+    r'gains trample and "(?P<quoted>Whenever this creature deals combat damage to a player, draw a card\.)"\.?', re.I,
+)
+
+
+def _paid_grant_parts(line, source_name, keywords, effects, mechanics, damage_offer, power_bounded):
     abilities, timing = parse_compiled_activation_line(line, card_name=source_name, keywords=keywords)
     if len(abilities) != 1 or timing is not None or abilities[0].zones != ("battlefield",):
         return None
     ability, = abilities
+    if power_bounded:
+        return (
+            POWER_BOUNDED_COMBAT_DRAW_TEMPLATE, POWER_BOUNDED_COMBAT_DRAW_CAPABILITY, effects,
+            (*mechanics, POWER_BOUNDED_COMBAT_DRAW_MECHANIC, "trample"),
+            activated_ability_cost(ability), activated_ability_cost_capabilities(ability),
+        )
     if damage_offer is None:
         return (
             "temporary-combat-draw-unblockable-eot-v1", TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_CAPABILITY,
@@ -394,10 +414,18 @@ def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_l
         capability_profile=capability_profile, residuals=residuals,
     ):
         return firebending
+    from ..rules import untap_tap_damage_grant
+
+    tap_damage = _UNTAP_AND_TAP_DAMAGE.fullmatch(material_line)
+    if tap_damage is not None:
+        material_line = f'Until end of turn, target creature gains "{tap_damage["quoted"]}"'
     paid = None
     damage_offer = _PAID_RECEIVING_GRANT_DAMAGE.fullmatch(line) if "artifact" in printed_card_types else None
     if damage_offer is not None:
         material_line = damage_offer["grant"]
+    power_bounded = _POWER_BOUNDED_COMBAT_DRAW.fullmatch(material_line)
+    if power_bounded is not None:
+        material_line = f'Until end of turn, {power_bounded["target"]} gains "{power_bounded["quoted"]}"'
     life_loss = _LIFE_LOSS_SELF_DEATH_GRANT.fullmatch(material_line)
     if life_loss is not None:
         material_line = f'Until end of turn, target creature gains "{life_loss["quoted"]}"'
@@ -461,6 +489,8 @@ def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_l
     if plan is None or plan.node_kind not in {'granted_activated_ability', 'granted_mana_ability', 'granted_triggered_ability'}:
         return None
     effect = _targeted_grant_effect(plan.fragment)
+    if power_bounded is not None:
+        effect["keywords"] = ["Trample"]
     if query is not None:
         effect = {'op': effect['op'], 'schema_version': 8, 'predicate': query.to_dict(),
             'ability_fragments': effect['ability_fragments']}
@@ -480,6 +510,19 @@ def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_l
     owner = TEMPORARY_QUOTED_GRANT_CAPABILITY
     template = 'temporary-quoted-ability-eot-v1'
     child_span = inner.span
+    if tap_damage is not None:
+        if not untap_tap_damage_grant.source_tap_power_damage_child_is_closed(inner):
+            return None
+        # Discovery already checks the recipient's live granted fragment.
+        inner = replace(inner, runtime_coverage=tuple(
+            tag for tag in inner.runtime_coverage if tag != CURRENT_ABILITY_FRAGMENT_COVERAGE
+        ))
+        effect["keywords"] = list(untap_tap_damage_grant.KEYWORDS)
+        effects = (untap_tap_damage_grant.UNTAP_EFFECT, effect)
+        owner, template = untap_tap_damage_grant.CAPABILITY, untap_tap_damage_grant.TEMPLATE
+        mechanics = (*mechanics, "tap-and-untap", untap_tap_damage_grant.MECHANIC)
+        offset = line.index(quoted)
+        child_span = SourceSpan(span.start + offset, span.start + offset + len(quoted), span.line)
     if death_treasure_base is not None:
         from ..rules.granted_death_treasure import PARENT_TEMPLATE
         template = PARENT_TEMPLATE
@@ -491,13 +534,15 @@ def temporary_quoted_ability_nodes(*, record, face_id, node_id, line, material_l
         if composed is None:
             return None
         template, effects, mechanics, child_span = composed
-    paid_activation = paid is not None or damage_offer is not None
+    paid_activation = paid is not None or damage_offer is not None or power_bounded is not None
     if paid_activation:
-        parts = _paid_grant_parts(line, source_name, record.keywords, effects, mechanics, damage_offer)
+        parts = _paid_grant_parts(
+            line, source_name, record.keywords, effects, mechanics, damage_offer, power_bounded is not None,
+        )
         if parts is None:
             return None
         template, owner, effects, mechanics, cost, cost_capabilities = parts
-    if damage_offer is not None:
+    if damage_offer is not None or power_bounded is not None:
         offset = line.index(quoted)
         child_span = SourceSpan(span.start + offset, span.start + offset + len(quoted), span.line)
     dependencies = capability_dependencies_for_node(effects=effects, target_schema=schema,

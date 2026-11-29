@@ -50,7 +50,7 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, onConced
   return <details className="game-menu">
     <summary data-testid="open-game-menu">Game menu</summary>
     <div className="game-menu-panel">
-      <strong>About Quorune</strong>
+      <strong>About Null Priority</strong>
       <BuildIdentity system={system} />
       <button type="button" className="secondary-button" onClick={exportFeedback}>Export playtest feedback</button>
       <div className="match-menu-actions">{children}</div>

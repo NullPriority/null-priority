@@ -1270,3 +1270,189 @@ class IntiNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(any(row['id'] == 'cast:' + timed.ref for row in view))
         self.assertFalse(game.state.cards[land.object_id].tapped)
         self.replay_inti(game, 'next-end-step-expired')
+
+
+GUIDE_OF_SOULS = "Guide of Souls"
+GUIDE_PROFILE = "commander_review"
+
+
+class GuideOfSoulsNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "guide-of-souls.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "event-damage-source-cards.json",
+            fixtures / "guide-of-souls-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Guide of Souls", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def until(self, game, predicate):
+        for _ in range(4):
+            super().until(game, lambda current: predicate(current)
+                          or current.state.pending_decision.kind == "cleanup.discard")
+            if predicate(game):
+                return
+            principal, = game.pending_principals()
+            actor = principal.removeprefix("pilot:")
+            decision = game.state.pending_decision.payload_by_actor[actor]
+            cards = [row["id"] for row in decision["hand"][:decision["count"]]]
+            result = game.act(principal, {"action_id": "discard", "cards": cards})
+            self.assertTrue(result.ok, result.summary)
+        self.fail("Unable to finish ordinary cleanup discards")
+
+    def choose(self, game, **response):
+        result = game.act("pilot:A", {"action_id": "choose", **response})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_guide_reflexive_attack_requires_exact_price_target_and_parent_occurrence(self):
+        from copy import deepcopy
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.reflexive_payment_shapes import BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY, reflexive_payment_parts
+        from test_controller_creature_keyword_absence import register_card
+
+        original = self.db.lookup(GUIDE_OF_SOULS)
+        ir = compile_oracle_card(original, capability_registry=self.registry, capability_profile=GUIDE_PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        face, = ir.faces
+        enter, attack = face.nodes
+        self.assertIn("another creature you control enters", enter.text.casefold())
+        self.assertIsNone(attack.target_schema)
+        self.assertIn(BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY, attack.capability_dependencies)
+        payment, child = reflexive_payment_parts(attack.effects[0])
+        self.assertEqual(("energy", 3), (payment.kind, payment.amount))
+        self.assertEqual("attacking", child.target_schema["combat_state"])
+        self.assertEqual(["place_counter_batch", "add_subtype"], [effect["op"] for effect in child.effects])
+        admitted, registry = register_card(self.db, self.registry, GUIDE_OF_SOULS)
+        self.assertTrue(admitted["strict_capability_ready"], admitted)
+        program, = (row for row in registry.programs_for_oracle(original.oracle_id)
+                    if BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY in row.capability_dependencies)
+        modified = deepcopy(thaw_value(program.effects[0]))
+        modified["payment"]["amount"] = 4
+        for changes in (
+            {"effects": (modified,)},
+            {"event_condition": {"field": "card", "op": "eq", "value": "$source.ref"}},
+            {"coverage": tuple(value for value in program.coverage if value != "one_or_more_event_batch")},
+        ):
+            with self.subTest(changes=changes):
+                result = bind_semantic_program_runtime(replace(program, **changes),
+                    capability_registry=self.registry, profile=GUIDE_PROFILE)
+                self.assertFalse(result["strict"], result)
+        deps = tuple(cap for cap in program.capability_dependencies if cap != BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY)
+        refused = bind_semantic_program_runtime(
+            replace(program, capability_dependencies=deps,
+                    capability_closure=self.registry.closure(deps, profile=GUIDE_PROFILE).to_dict()),
+            capability_registry=self.registry, profile=GUIDE_PROFILE,
+        )
+        self.assertIn("capability:undeclared_runtime_dependency:" + BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY,
+                      refused["blockers"])
+        with patch("quorune.compiler.reflexive_payment_templates.bound_energy_attack_angel_result", return_value=None):
+            altered = compile_oracle_card(original, capability_registry=self.registry, capability_profile=GUIDE_PROFILE)
+            self.assertTrue(altered.material_residuals)
+
+    def test_guide_gains_on_other_entry_and_pays_before_indefinite_attacker_result(self):
+        game = self.session(107_160_312)
+        guide = self.add(game.engine, GUIDE_OF_SOULS, zone="hand")
+        artifact = self.add(game.engine, "Generic Bound Mentor")
+        attacker = self.add(game.engine, "Grizzly Bears", zone="hand")
+        standby = self.add(game.engine, "Generic Bound Body")
+        self.add(game.engine, "Fervor")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        blink = self.add(game.engine, "Momentary Blink", zone="hand")
+        secret = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="guide-private-d")
+        self.add(game.engine, "Island", seat="B", ref="guide-bounce-island")
+        self.add(game.engine, "Island", ref="guide-blink-island")
+        self.add(game.engine, "Generic Bound Plains")
+        for card in (guide, bounce, blink):
+            self.assert_closed(game, card)
+        game.state.players["A"].energy = 2
+        self.prepare(game, mana={"W": 1, "G": 1, "C": 1})
+        self.checkpoint(game)
+
+        self.cast(game, "A", guide)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((40, 2), (game.state.players["A"].life, game.state.players["A"].energy))
+        self.cast(game, "A", attacker)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((41, 3), (game.state.players["A"].life, game.state.players["A"].energy))
+
+        self.attack(game, [(artifact, "B"), (attacker, "B")])
+        parent, = game.state.stack
+        self.assertEqual(guide.object_id, parent.source_object_id)
+        self.assertEqual([], parent.targets)
+        self.cast(game, "B", bounce, [guide.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[guide.object_id].zone)
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        self.assertEqual(3, game.state.players["A"].energy)
+        for seat in "ABC":
+            self.assertNotIn(secret.ref, str(game.packet("pilot:" + seat, full=True)))
+        self.choose(game, pay=True)
+        self.assertEqual(0, game.state.players["A"].energy)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        child, = game.state.stack
+        self.assertEqual(parent.ref, child.context["reflexive_parent"])
+        before = authoritative_state_hash(game.state)
+        denied = game.act("pilot:A", {"action_id": "choose", "targets": [standby.ref]})
+        self.assertFalse(denied.ok, denied.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        self.target(game, "A", [artifact.ref])
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[artifact.object_id]
+        original_id = current.logical_object_id
+        self.assertEqual({"+1/+1": 2, "flying": 1}, current.counters)
+        types, subtypes, _ = game.engine._type_parts(game.engine._effective_card_data(current)["type_line"])
+        self.assertEqual({"artifact", "creature"}, types)
+        self.assertEqual({"human", "angel"}, subtypes)
+        self.assertIn("flying", game.engine._combat_keywords(current))
+
+        self.until(game, lambda state: state.state.active_player == "B" and state.state.step == "upkeep")
+        current = game.state.cards[artifact.object_id]
+        self.assertEqual(original_id, current.logical_object_id)
+        self.assertIn("angel", game.engine._type_parts(game.engine._effective_card_data(current)["type_line"])[1])
+        self.cast(game, "A", blink, [artifact.ref])
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[artifact.object_id]
+        self.assertNotEqual(original_id, current.logical_object_id)
+        self.assertFalse(current.counters)
+        self.assertEqual({"human"}, game.engine._type_parts(game.engine._effective_card_data(current)["type_line"])[1])
+        self.replay(game, load=True)
+
+    def test_guide_decline_and_invalidated_child_do_not_apply_counters_or_subtype(self):
+        for index, pay in enumerate((False, True)):
+            with self.subTest(pay=pay):
+                game = self.session(107_160_320 + index)
+                guide = self.add(game.engine, GUIDE_OF_SOULS)
+                target = self.add(game.engine, "Generic Bound Mentor")
+                target.acquired_control_turn_count = -1
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+                self.add(game.engine, "Island", seat="B")
+                game.state.players["A"].energy = 3
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(target, "B")])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.choose(game, pay=pay)
+                if pay:
+                    self.target(game, "A", [target.ref])
+                    self.cast(game, "B", bounce, [target.ref])
+                    self.resolve_top(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(0 if pay else 3, game.state.players["A"].energy)
+                self.assertEqual("hand" if pay else "battlefield", game.state.cards[target.object_id].zone)
+                self.assertFalse(game.state.cards[target.object_id].counters)
+                self.assertFalse(any(event.code == "permanent.subtype" for event in game.state.events))
+                self.replay(game, load=True)

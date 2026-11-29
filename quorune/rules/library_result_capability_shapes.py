@@ -188,14 +188,14 @@ def library_result_payload_dependencies(value):
         validate_public_search_split(value)
         return PUBLIC_SEARCH_SPLIT_CAPABILITIES
     from .paid_artifact_library_search import (
-        PAID_ARTIFACT_SEARCH_CAPABILITY, is_paid_artifact_search, validate_paid_artifact_search_effect,
+        is_paid_artifact_search, paid_sacrifice_search_capability, validate_paid_artifact_search_effect,
     )
 
     if dragon_search := dragon_graveyard_copy_search_payload_dependencies(value):
         return dragon_search
     if is_paid_artifact_search(value):
         validate_paid_artifact_search_effect(value)
-        return (PAID_ARTIFACT_SEARCH_CAPABILITY,)
+        return (paid_sacrifice_search_capability(value),)
     if value.get('op') == EXILE_UNTIL_SAME_NAME_OPERATION:
         validate_exile_until_same_name(value)
         return (EXILE_UNTIL_SAME_NAME_CAPABILITY,)

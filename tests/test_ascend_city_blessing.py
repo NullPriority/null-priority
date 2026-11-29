@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -356,6 +357,216 @@ class AscendRuntimeTests(unittest.TestCase):
         self.assertFalse(self.blessed(session))
         self.assertNotIn('citys_blessing',session.state.players['A'].stats)
         self.replay(session,load=True)
+
+
+class OcelotPrideCopyTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        fixtures = ROOT / "tests" / "fixtures"
+        folder = Path(cls.temporary.name)
+        sources = [fixtures / "ascend-city-blessing-cards.json"]
+        support = {
+            "ability-source-counter-cards.json": {"Sol Ring"},
+            "additional-conditional-modifier-cards.json": {"Parallel Lives", "Revitalize"},
+            "bound-effect-program-cards.json": {"Generic Bound Commander", "Generic Bound Plains"},
+            "source-attack-alone-cards.json": {"Act of Treason", "Forest", "Grizzly Bears", "Island", "Unsummon", "Wastes"},
+        }
+        for name, selected in support.items():
+            data = json.loads((fixtures / name).read_bytes())
+            data["cards"] = [row for row in data["cards"] if row["name"] in selected]
+            assert {row["name"] for row in data["cards"]} == selected, name
+            ids = {row["oracle_id"] for row in data["cards"]}
+            data["rulings"] = [row for row in data.get("rulings", ()) if row["oracle_id"] in ids]
+            piece = folder / name
+            piece.write_text(json.dumps(data), encoding="utf-8")
+            sources.append(piece)
+        path = folder / "ocelot-pride.sqlite3"
+        build_fixture_database(sources, path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Ocelot Pride", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_ocelot_whole_card_compiles_and_copy_scope_is_required(self):
+        from copy import deepcopy
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from quorune.token_copy_recipes import ENTERED_TOKEN_COPY_BATCH_CAPABILITY, TOKEN_COPY_BATCH_FIELD
+        from scripts.update_capability_evidence import build_index, discover_tests
+
+        card = self.db.lookup("Ocelot Pride", fuzzy=False)
+
+        def compile_card(original, registry=self.registry):
+            return compile_oracle_card(original, capability_registry=registry, capability_profile="commander_review")
+
+        ir = compile_card(card)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual(set(card.oracle_text.splitlines()), {node.text for node in ir.faces[0].nodes})
+        ability, = [node for node in ir.faces[0].nodes if node.event == "step.begin"]
+        self.assertIn(ENTERED_TOKEN_COPY_BATCH_CAPABILITY, ability.capability_dependencies)
+        self.assertIn("trigger.condition.fixed_public_state", ability.capability_dependencies)
+        life_gain = ability.event_condition["all"][1]["condition"]
+        self.assertEqual(("controller_life_gained_this_turn", 1), (life_gain["fact"], life_gain["amount"]))
+        self.assertIn("player.designation.citys_blessing", ability.capability_dependencies)
+        cat, branch = ability.effects
+        self.assertEqual(("create_token", "apply_if_public_condition"), (cat["op"], branch["op"]))
+        self.assertEqual("controller_has_citys_blessing", branch["condition"]["kind"])
+        self.assertEqual({"schema_version": 5, "kind": "controller_entered_tokens"},
+                         branch["effects"][0][TOKEN_COPY_BATCH_FIELD])
+
+        for before, after in (
+            ("that entered this turn", "that entered under your control this turn"),
+            ("you have the city's blessing", "you have an unknown designation"),
+            ("you gained life this turn", "you expect to gain life this turn"),
+        ):
+            with self.subTest(after=after):
+                changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
+                self.assertNotEqual("exact", compile_card(changed).status)
+        source = ROOT / "quorune" / "rules" / "capability-registry.json"
+        raw = deepcopy(json.loads(source.read_bytes()))
+        owner = next(row for row in raw["capabilities"] if row["id"] == ENTERED_TOKEN_COPY_BATCH_CAPABILITY)
+        owner.update(status="blocked", blockers=["Withhold the current-entry token-copy scope"])
+        registry = CapabilityRegistry(raw)
+        index = build_index(
+            registry_value=raw,
+            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
+            discovered_test_ids=set(discover_tests(ROOT).values()),
+        )
+        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        self.assertNotEqual("exact", compile_card(card, registry).status)
+        with patch("quorune.compiler.token_copy_templates._token_copy_batch_template", return_value=None):
+            self.assertNotEqual("exact", compile_card(card).status)
+
+    def prepare_scene(self, game, source, *, mana=None):
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana=mana)
+        self.checkpoint(game)
+
+    def lands(self, game, count):
+        for index in range(count):
+            self.add(game.engine, "Generic Bound Plains", ref=f"pride-land-{index}")
+
+    def tokens(self, game, seat="A"):
+        return {card.object_id: card for card in game.state.cards.values()
+                if card.is_token and card.zone == "battlefield" and card.controller == seat}
+
+    def copy_token(self, game, source, *, seat="A", tapped=False):
+        ref, = game.engine.create_token(seat, name="", copy_of=source.ref, tapped=tapped,
+                                        reason="Prepare the authoritative token incarnation")
+        return next(card for card in game.state.cards.values() if card.ref == ref)
+
+    def current_cats(self, game):
+        return [card for card in self.tokens(game).values()
+                if "cat" in game.engine._type_parts(game.engine._effective_card_data(card)["type_line"])[1]]
+
+    def wait_end_step(self, game):
+        self.until(game, lambda current: current.state.step == "end_step"
+                   and current.state.pending_decision is not None and current.state.pending_decision.kind == "priority")
+
+    def test_ocelot_first_cat_awards_blessing_before_copy_after_earlier_life_gain(self):
+        game = self.session(767001)
+        pride = self.add(game.engine, "Ocelot Pride", zone="hand")
+        revitalize = self.add(game.engine, "Revitalize", zone="hand")
+        self.lands(game, 8)
+        self.prepare_scene(game, pride, mana={"W": 2, "C": 1})
+        self.cast_for(game, "A", revitalize, reserve={"W": 1})
+        self.resolve_top(game)
+        self.assertEqual(43, game.state.players["A"].life)
+        self.cast_for(game, "A", pride)
+        self.resolve_top(game)
+        self.assertEqual(9, len(game.state.players["A"].zones["battlefield"]))
+        self.assertFalse(game.state.players["A"].stats.get("citys_blessing", False))
+        self.assertTrue({"first strike", "lifelink"} <= set(game.engine._combat_keywords(game.state.cards[pride.object_id])))
+        self.wait_end_step(game)
+        self.assertEqual(1, self.trigger_count(game, pride))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertTrue(game.state.players["A"].stats["citys_blessing"])
+        self.assertEqual(2, len(self.current_cats(game)))
+        self.assertEqual(11, len(game.state.players["A"].zones["battlefield"]))
+        for cat in self.current_cats(game):
+            self.assertEqual(game.state.turn_sequence, cat.entered_battlefield_turn_sequence)
+            data = game.engine._effective_card_data(cat)
+            self.assertEqual(("1", "1"), (str(data["power"]), str(data["toughness"])))
+            self.assertEqual(["W"], list(data["colors"]))
+        self.replay(game)
+
+    def test_ocelot_uses_current_control_and_copiable_values_after_source_departure(self):
+        from collections import Counter
+
+        game = self.session(767002)
+        pride = self.add(game.engine, "Ocelot Pride")
+        revitalize = self.add(game.engine, "Revitalize", zone="hand")
+        steal = self.add(game.engine, "Act of Treason", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        model = self.add(game.engine, "Grizzly Bears", seat="B")
+        old_model = self.add(game.engine, "Forest")
+        lost_model = self.add(game.engine, "Wastes")
+        artifact = self.add(game.engine, "Sol Ring")
+        self.lands(game, 9)
+        turn = game.state.turn_sequence
+        game.state.turn_sequence = turn - 1
+        old = self.copy_token(game, old_model)
+        game.state.turn_sequence = turn
+        gained = self.copy_token(game, model, seat="B")
+        gained.counters["+1/+1"] = 2
+        lost = self.copy_token(game, lost_model)
+        game.engine.change_control(lost.object_id, "C", reason="Prepare an earlier transfer of a current token")
+        current_artifact = self.copy_token(game, artifact, tapped=True)
+        self.add(game.engine, "Parallel Lives")
+        self.prepare_scene(game, pride, mana={"W": 1, "R": 1, "C": 3})
+        self.cast_for(game, "A", revitalize, reserve={"R": 1, "C": 2})
+        self.resolve_top(game)
+        self.cast_for(game, "A", steal, [gained.ref])
+        self.resolve_top(game)
+        self.assertEqual("A", game.state.cards[gained.object_id].controller)
+        self.assertEqual(turn, game.state.cards[gained.object_id].entered_battlefield_turn_sequence)
+        self.assertTrue(game.state.players["A"].stats["citys_blessing"])
+        self.wait_end_step(game)
+        self.assertEqual(1, self.trigger_count(game, pride))
+        self.cast_for(game, "B", bounce, [pride.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[pride.object_id].zone)
+        before = set(self.tokens(game))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        all_tokens = self.tokens(game)
+        created = [card for oid, card in all_tokens.items() if oid not in before]
+        copied_names = Counter(card.printed_name for card in created)
+        self.assertEqual(10, len(created))
+        self.assertEqual(2, copied_names["Grizzly Bears"])
+        self.assertEqual(2, copied_names["Sol Ring"])
+        self.assertEqual(6, len(self.current_cats(game)))
+        self.assertEqual(0, copied_names[old.printed_name])
+        self.assertEqual(0, copied_names[lost.printed_name])
+        self.assertIn(old.object_id, all_tokens)
+        self.assertIn(lost.object_id, self.tokens(game, "C"))
+        self.assertTrue(game.state.cards[current_artifact.object_id].tapped)
+        for token in created:
+            self.assertFalse(token.tapped)
+            self.assertFalse(token.counters)
+            self.assertEqual(turn, token.entered_battlefield_turn_sequence)
+        self.replay(game)
+
+    def test_ocelot_does_not_trigger_from_another_players_life_gain(self):
+        game = self.session(767003)
+        pride = self.add(game.engine, "Ocelot Pride")
+        revitalize = self.add(game.engine, "Revitalize", seat="B", zone="hand")
+        game.state.players["B"].mana_pool.update({"W": 1, "C": 1})
+        self.prepare_scene(game, pride)
+        self.cast_for(game, "B", revitalize)
+        self.resolve_top(game)
+        self.assertEqual((40, 43), tuple(game.state.players[seat].life for seat in "AB"))
+        self.wait_end_step(game)
+        self.assertEqual(0, self.trigger_count(game, pride))
+        self.assertFalse(self.tokens(game))
+        self.replay(game)
 
 
 if __name__=='__main__':unittest.main()

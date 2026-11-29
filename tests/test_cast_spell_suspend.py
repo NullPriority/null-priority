@@ -1,4 +1,4 @@
-"""Actual second casts copy their original choices and suspend only the live card."""
+"""Native spell copies and counters suspend only the original cards they exile."""
 
 from dataclasses import replace
 import json
@@ -204,3 +204,141 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.effect_runtime.cast_spell_suspend.record_cast_suspension"):
             with self.assertRaises(AssertionError):
                 self.suspended_creature(70262073)
+
+
+    def _delay_case(self, seed, target_name, *, flashback=False):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        target = self.add(game.engine, target_name, zone="graveyard" if flashback else "hand", ref="delay-target-card")
+        delay = self.add(game.engine, "Delay", seat="B", zone="hand", ref="delay-counter-spell")
+        self.assert_closed(game, delay)
+        self.assert_closed(game, target)
+        self.prepare(game, mana={"C": 4, "G": 2, "U": 1})
+        game.state.players["B"].mana_pool.update({"C": 1, "U": 1})
+        self.checkpoint(game)
+        if flashback:
+            offer = self.action(game, "A", target)
+            result = game.act("pilot:A", {
+                "action_id": offer["id"], "cost_option": "flashback", "pay": "auto",
+            })
+            self.assertTrue(result.ok, result.summary)
+        else:
+            self.cast(game, "A", target)
+        victim, = [item for item in game.state.stack if item.card_object_id == target.object_id]
+        self.cast(game, "B", delay, [victim.ref])
+        self.resolve_top(game)
+        return game, victim, game.state.cards[target.object_id]
+
+    def test_delay_counters_and_suspends_the_exact_physical_spell(self):
+        game, victim, card = self._delay_case(70262081, "Grizzly Bears")
+        self.assertFalse(any(item.ref == victim.ref for item in game.state.stack))
+        self.assertEqual(("exile", 3, "A"), (card.zone, card.counters.get("time"), card.owner))
+        marker = current_cast_suspended_exile(card)
+        self.assertIsNotNone(marker)
+        self.assertTrue(marker.grants_suspend)
+        counter = next(row for row in game.state.events
+                       if row.code == "stack.counter" and row.details.get("stack") == victim.ref)
+        self.assertEqual("exile", counter.details["destination"])
+        game = self.replay(game, load=True)
+
+        upkeep = {"phase": "beginning", "step": "upkeep", "previous_upkeep_timestamp": 0}
+        owner = collect_trigger_items(game.engine, "step.begin", {**upkeep, "player": "A"})
+        opponent = collect_trigger_items(game.engine, "step.begin", {**upkeep, "player": "B"})
+        self.assertEqual([SUSPEND_UPKEEP_SEMANTIC_KEY], [item.semantic_key for item in owner])
+        self.assertFalse(opponent)
+        self.place_trigger_batch(game, owner)
+        self.checkpoint(game)
+        self.resolve_top(game)
+        card = game.state.cards[card.object_id]
+        self.assertEqual(2, card.counters["time"])
+        removal = CounterRemoval(card.object_id, "time", 2, expected_zone="exile",
+                                 expected_logical_object_id=card.logical_object_id)
+        commit_counter_removal_effect(game.engine, plan_counter_removal_effect(game.engine, removal))
+        self.place_trigger_batch(game)
+        self.checkpoint(game)
+        self.assertEqual(SUSPEND_CAST_SEMANTIC_KEY, game.state.stack[-1].semantic_key)
+        self.assertEqual("selection.exile_cast", self.resolve(game).kind)
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        game = self.replay(game, load=True)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": "cast"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        mana = dict(game.state.players["A"].mana_pool)
+        result = game.act("pilot:A", {"action_id": "cast"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(mana, game.state.players["A"].mana_pool)
+        self.settle(game)
+        new = game.state.cards[card.object_id]
+        self.assertEqual("battlefield", new.zone)
+        self.assertTrue(has_effective_haste(game.engine, new))
+        self.assertIsNone(current_cast_suspended_exile(new))
+        self.replay(game, load=True)
+
+    def test_delay_respects_counter_prohibition_and_flashback(self):
+        with self.subTest(case="uncounterable"):
+            game, victim, card = self._delay_case(70262082, "Carnage Tyrant")
+            self.assertEqual("stack", card.zone)
+            self.assertTrue(any(item.ref == victim.ref for item in game.state.stack))
+            self.assertFalse(card.counters.get("time"))
+            self.assertIsNone(current_cast_suspended_exile(card))
+            self.settle(game)
+            self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+            self.replay(game, load=True)
+        with self.subTest(case="flashback"):
+            game, victim, card = self._delay_case(70262083, "Think Twice", flashback=True)
+            self.assertFalse(any(item.ref == victim.ref for item in game.state.stack))
+            self.assertEqual(("exile", 3), (card.zone, card.counters.get("time")))
+            self.assertTrue(current_cast_suspended_exile(card).grants_suspend)
+            self.replay(game, load=True)
+
+    def test_delay_countering_a_spell_copy_creates_no_suspended_card(self):
+        game, _, original, _, _ = self.scene(70262084, "Grizzly Bears")
+        delay = self.add(game.engine, "Delay", seat="B", zone="hand", ref="delay-counter-copy")
+        game.state.players["B"].mana_pool.update({"C": 1, "U": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", original)
+        self.resolve_top(game)
+        copy, = [item for item in game.state.stack if item.kind == "spell_copy"]
+        original_exile = game.state.cards[original.object_id]
+        self.assertEqual(("exile", 4), (original_exile.zone, original_exile.counters.get("time")))
+        self.cast(game, "B", delay, [copy.ref])
+        self.resolve_top(game)
+        self.assertFalse(any(item.ref == copy.ref for item in game.state.stack))
+        self.assertFalse(any(body.zone == "exile" and current_cast_suspended_exile(body)
+                             for body in game.state.cards.values() if body.ref != original_exile.ref))
+        self.assertEqual(4, game.state.cards[original.object_id].counters.get("time"))
+        self.replay(game, load=True)
+
+    def test_delay_complete_shape_and_dependency_withdrawal(self):
+        from quorune.zone_trigger_events import COUNTER_SUSPEND_CAPABILITY, COUNTER_SUSPEND_DESTINATION
+
+        card = self.db.lookup("Delay", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        exact = compile_oracle_card(card, **options)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        node, = exact.faces[0].nodes
+        effect, = node.effects
+        self.assertEqual("counter_stack_target", effect["op"])
+        self.assertEqual(COUNTER_SUSPEND_DESTINATION, effect["counter_destination"])
+        self.assertIn(COUNTER_SUSPEND_CAPABILITY, node.capability_dependencies)
+        for before, after in (("three time counters", "two time counters"), ("gains suspend", "gains haste"),
+                             ("Counter target spell", "Counter target creature spell")):
+            changed = replace(card, oracle_text=card.oracle_text.replace(before, after, 1))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+
+        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        entry = next(row for row in raw["capabilities"] if row["id"] == COUNTER_SUSPEND_CAPABILITY)
+        entry.update(status="blocked", blockers=["Test-only counter suspension authority withdrawal"])
+        current = read_evidence_document(ROOT / "quorune/rules/capability-evidence.json")
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        registry = CapabilityRegistry(raw)
+        index = build_index(registry_value=raw, declaration_source=declarations,
+                            discovered_test_ids={row["test_id"] for row in current["declarations"]})
+        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        changed = compile_oracle_card(card, **{**options, "capability_registry": registry})
+        self.assertNotEqual("exact", changed.status)
+
+    def test_delay_native_witness_detects_missing_suspend_grant(self):
+        with patch("quorune.effect_runtime.cast_spell_suspend.record_cast_suspension"):
+            with self.assertRaises(AssertionError):
+                self.test_delay_counters_and_suspends_the_exact_physical_spell()

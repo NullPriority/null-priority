@@ -36,7 +36,8 @@ class ScheduledPlayerTriggerCompilerTests(unittest.TestCase):
         self.assertIn(SCHEDULED_PLAYER_DEPARTURE_COVERAGE, node.runtime_coverage)
         program = dict(coverage=(SCHEDULED_PLAYER_MECHANIC, SCHEDULED_PLAYER_DEPARTURE_COVERAGE),
                        effects=node.effects, capability_dependencies=node.capability_dependencies,
-                       target_schema=node.target_schema, event=node.event, event_condition=node.event_condition)
+                       target_schema=node.target_schema, event=node.event, event_condition=node.event_condition,
+                       active_zone="battlefield", handlers=(), cost_schema=None, trigger_limit=None)
         self.assertEqual((SCHEDULED_PLAYER_CAPABILITY,),
                          scheduled_player_departure_runtime_dependencies(SimpleNamespace(**program)))
         for change in (

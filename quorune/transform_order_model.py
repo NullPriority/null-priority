@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass,replace
 
 from .replacement.immutable import FrozenMap,thaw_value
+from .rules.transform_opponent_designation import TransformOpponentSubject
 
 
 class TransformTimestampModelError(ValueError):
@@ -18,6 +19,7 @@ class TransformTimestampRequest:
     reason: str
     day_night_instruction: bool
     expected_counts: FrozenMap
+    opponent_choices: tuple[TransformOpponentSubject, ...] = ()
 
     def __post_init__(self):
         from .model import CardInstance
@@ -43,6 +45,11 @@ class TransformTimestampRequest:
                 or any(type(value) is not int or value<0 for value in counts.values())):
             raise TransformTimestampModelError('Transform timestamp count snapshots are malformed')
         object.__setattr__(self,'subjects',subjects);object.__setattr__(self,'expected_counts',counts)
+        choices = tuple(self.opponent_choices)
+        if (any(not isinstance(choice, TransformOpponentSubject) for choice in choices)
+                or len({choice.identity for choice in choices}) != len(choices)):
+            raise TransformTimestampModelError('Transform opponent subjects must be exact distinct incarnations')
+        object.__setattr__(self, 'opponent_choices', choices)
 
     @property
     def groups(self):
@@ -62,17 +69,37 @@ class TransformTimestampRequest:
             cards.append(card)
         if tuple(cards)!=ordered_transform_cards(cards,host.apnap_order()):
             raise TransformTimestampModelError('Transform timestamp APNAP order changed')
+        if self.opponent_choices:
+            from .permanent_transform import _prepared_transform_faces
+            from .rules.transform_opponent_designation import opponent_subject
+
+            for choice in self.opponent_choices:
+                card = host.state.cards.get(choice.identity.object_id)
+                if card is None:
+                    raise TransformTimestampModelError('The transforming choice subject left')
+                faces = _prepared_transform_faces(host, card, expected_transform_count=choice.transform_count,
+                                                  day_night_instruction=self.day_night_instruction)
+                if opponent_subject(host, card, faces) != choice:
+                    raise TransformTimestampModelError('The transforming source, controller, or eligible opponents changed')
 
     def to_dict(self):
-        return {'subjects':[thaw_value(value) for value in self.subjects],'reason':self.reason,
+        result = {'subjects':[thaw_value(value) for value in self.subjects],'reason':self.reason,
             'day_night_instruction':self.day_night_instruction,'expected_counts':thaw_value(self.expected_counts)}
+        if self.opponent_choices:
+            result['opponent_choices'] = [choice.to_dict() for choice in self.opponent_choices]
+        return result
 
     @classmethod
     def from_dict(cls,value):
-        if (not isinstance(value,Mapping) or set(value)!={'subjects','reason','day_night_instruction','expected_counts'}
+        fields = {'subjects','reason','day_night_instruction','expected_counts'}
+        if (not isinstance(value,Mapping) or set(value) not in (fields, fields | {'opponent_choices'})
                 or not isinstance(value['subjects'],list) or any(not isinstance(item,Mapping) for item in value['subjects'])):
             raise TransformTimestampModelError('Transform timestamp request has a closed schema')
-        return cls(tuple(value['subjects']),value['reason'],value['day_night_instruction'],value['expected_counts'])
+        choices = value.get('opponent_choices', ())
+        if 'opponent_choices' in value and (not isinstance(choices, list) or not choices):
+            raise TransformTimestampModelError('Saved transform opponent choices are nonempty')
+        return cls(tuple(value['subjects']),value['reason'],value['day_night_instruction'],value['expected_counts'],
+                   tuple(TransformOpponentSubject.from_dict(choice) for choice in choices))
 
 
 class TransformTimestampOrderRequired(Exception):
@@ -90,6 +117,7 @@ class TransformTimestampContinuation:
     held_triggers: tuple[FrozenMap,...]
     orders: tuple[tuple[str,...],...]=()
     resolution: FrozenMap | None = None
+    opponents: tuple[str, ...] = ()
 
     def __post_init__(self):
         from .model import StackItem
@@ -138,6 +166,13 @@ class TransformTimestampContinuation:
         if len(orders)>len(self.request.choices):raise TransformTimestampModelError('Too many transform timestamp orders')
         for order,(_actor,refs) in zip(orders,self.request.choices):
             self.validate_order(order,refs)
+        opponents = tuple(self.opponents)
+        if (len(opponents) > len(self.request.opponent_choices)
+                or orders and len(opponents) != len(self.request.opponent_choices)
+                or any(type(seat) is not str or seat not in choice.opponents
+                       for choice, seat in zip(self.request.opponent_choices, opponents))):
+            raise TransformTimestampModelError('Saved transform opponent selections are invalid')
+        object.__setattr__(self, 'opponents', opponents)
         object.__setattr__(self,'context',context);object.__setattr__(self,'held_triggers',triggers)
         object.__setattr__(self,'orders',orders)
 
@@ -149,7 +184,9 @@ class TransformTimestampContinuation:
 
     @property
     def current_choice(self):
-        return self.request.choices[len(self.orders)] if len(self.orders)<len(self.request.choices) else None
+        if self.current_opponent_choice is not None or len(self.orders) == len(self.request.choices):
+            return None
+        return self.request.choices[len(self.orders)]
 
     def with_order(self,order):
         choice=self.current_choice
@@ -158,33 +195,58 @@ class TransformTimestampContinuation:
         return replace(self,orders=(*self.orders,tuple(order)))
 
     @property
+    def current_opponent_choice(self):
+        if len(self.opponents) == len(self.request.opponent_choices):
+            return None
+        return self.request.opponent_choices[len(self.opponents)]
+
+    def with_opponent(self, seat):
+        choice = self.current_opponent_choice
+        if choice is None or type(seat) is not str or seat not in choice.opponents:
+            raise TransformTimestampModelError('Choose a currently eligible opponent for this transformation')
+        return replace(self, opponents=(*self.opponents, seat))
+
+    @property
     def ordered_ids(self):
-        if self.current_choice is not None:raise TransformTimestampModelError('Transform timestamp orders are incomplete')
+        if self.current_choice is not None or self.current_opponent_choice is not None:
+            raise TransformTimestampModelError('Transform choices are incomplete')
         selected=dict(zip((actor for actor,_refs in self.request.choices),self.orders))
         by_ref={value['ref']:value['object_id'] for value in self.request.subjects}
         return tuple(by_ref[ref] for actor,refs in self.request.groups for ref in selected.get(actor,refs))
 
     def to_dict(self):
-        result = {'schema_version':2 if self.resolution is not None else 1,
+        version = 3 if self.request.opponent_choices else 2 if self.resolution is not None else 1
+        result = {'schema_version':version,
             'request':self.request.to_dict(),'context':thaw_value(self.context),
             'resume_kind':self.resume_kind,'priority_player':self.priority_player,
             'held_triggers':[thaw_value(value) for value in self.held_triggers],
             'orders':[list(value) for value in self.orders]}
         if self.resolution is not None:result['resolution']=thaw_value(self.resolution)
+        if self.request.opponent_choices:
+            result['opponents'] = list(self.opponents)
         return result
 
     @classmethod
     def from_dict(cls,value):
         fields={'schema_version','request','context','resume_kind','priority_player','held_triggers','orders'}
         if (not isinstance(value,Mapping) or type(value.get('schema_version')) is not int
-                or value['schema_version'] not in {1,2}
-                or set(value) != (fields if value['schema_version']==1 else fields|{'resolution'})
+                or value['schema_version'] not in {1,2,3}):
+            raise TransformTimestampModelError('Transform timestamp continuation has a closed schema')
+        version = value['schema_version']
+        expected = fields | ({'opponents'} if version == 3 else set())
+        if version == 2 or version == 3 and value.get('resume_kind') == 'resolution':
+            expected.add('resolution')
+        if (set(value) != expected
                 or any(not isinstance(value[key],list) for key in ('held_triggers','orders'))
                 or any(not isinstance(order,list) for order in value['orders'])
                 or any(not isinstance(item,Mapping) for item in value['held_triggers'])
                 or value['schema_version']==1 and value['resume_kind']=='resolution'
-                or value['schema_version']==2 and (value['resume_kind']!='resolution' or value['resolution'] is None)):
+                or version==2 and (value['resume_kind']!='resolution' or value['resolution'] is None)
+                or version==3 and not isinstance(value['opponents'], list)):
             raise TransformTimestampModelError('Transform timestamp continuation has a closed schema')
-        return cls(TransformTimestampRequest.from_dict(value['request']),value['context'],value['resume_kind'],
+        request = TransformTimestampRequest.from_dict(value['request'])
+        if bool(request.opponent_choices) != (version == 3):
+            raise TransformTimestampModelError('Transform opponent continuation has the wrong version')
+        return cls(request,value['context'],value['resume_kind'],
             value['priority_player'],tuple(value['held_triggers']),tuple(tuple(order) for order in value['orders']),
-            value.get('resolution'))
+            value.get('resolution'), tuple(value.get('opponents', ())))

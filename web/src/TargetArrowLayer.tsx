@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { asList, asRecord } from "./CardSurface";
 import type { ProjectedView } from "./protocol";
+import type { CombatAim, CombatLink } from "./combatPresentation";
+import "./combat-presentation.css";
 
 type Point = { x: number; y: number };
 type Bounds = { left: number; top: number; right: number; bottom: number };
@@ -52,6 +54,22 @@ function anchor(document: Document, ref: string, zone?: string, seat?: string, s
   if (source) selectors.push(`[data-action-source="${id}"]`);
   if (zone) selectors.push(`[data-target-zone="${CSS.escape(zone)}"]`);
   if (seat) selectors.push(`[data-seat-anchor="${CSS.escape(seat)}"]`);
+  for (const selector of selectors) {
+    for (const node of document.querySelectorAll(selector)) {
+      const bounds = visibleBounds(node);
+      if (bounds) return bounds;
+    }
+  }
+  return null;
+}
+
+function combatAnchor(document: Document, ref: string, seat?: string): Bounds | null {
+  const id = CSS.escape(ref);
+  const selectors = [
+    '.player-board [data-card-ref="' + id + '"]',
+    '.player-board > header [data-player-ref="' + id + '"]',
+  ];
+  if (ref === seat) selectors.push('[data-seat-anchor="' + id + '"]');
   for (const selector of selectors) {
     for (const node of document.querySelectorAll(selector)) {
       const bounds = visibleBounds(node);
@@ -112,20 +130,21 @@ function arrow(ctx: CanvasRenderingContext2D, from: Bounds, target: Bounds, aimi
 }
 
 export function TargetArrowLayer({
-  sourceRef, targets, candidates, zones, stackPositions, attackPairs, seats, host,
+  sourceRef, targets, candidates, zones, stackPositions, combatLinks, combatAim, seats, host,
 }: {
   sourceRef: string;
   targets: readonly string[];
   candidates: readonly string[];
   zones: Map<string, string>;
   stackPositions: ReadonlyMap<string, number>;
-  attackPairs: readonly (readonly [string, string])[];
+  combatLinks: readonly CombatLink[];
+  combatAim?: CombatAim;
   seats: ReadonlyMap<string, string>;
   host?: HTMLElement;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const pointer = useRef<Point | null>(null);
-  const active = Boolean(sourceRef && (targets.length || candidates.length)) || attackPairs.length > 0;
+  const active = Boolean(sourceRef && (targets.length || candidates.length)) || combatLinks.length > 0 || Boolean(combatAim);
 
   useLayoutEffect(() => {
     const surface = canvas.current;
@@ -150,10 +169,28 @@ export function TargetArrowLayer({
       context.clearRect(0, 0, window.innerWidth, window.innerHeight);
       const source = sourceRef ? boundsFor(sourceRef, true) : null;
       let attacks = 0;
-      for (const [attacker, defender] of attackPairs) {
-        const from = boundsFor(attacker, true);
-        const to = boundsFor(defender);
-        if (from && to && arrow(context, from, to, false, false, window.innerWidth, "#ffae87")) attacks++;
+      let blocks = 0;
+      let staged = 0;
+      const combatBounds = (ref: string) => combatAnchor(document, ref, seats.get(ref));
+      const drawCombat = (link: CombatLink) => {
+        const from = combatBounds(link.from);
+        const to = combatBounds(link.to);
+        const color = link.kind === "block" ? "#8bd9ff" : link.staged ? "#ffd489" : "#ffae87";
+        if (!from || !to || !arrow(context, from, to, Boolean(link.staged), false, window.innerWidth, color)) return;
+        if (link.kind === "block") blocks++;
+        else attacks++;
+        if (link.staged) staged++;
+      };
+      combatLinks.forEach(drawCombat);
+      if (combatAim) {
+        const point = pointer.current;
+        const pointedAt = (point && document.elementFromPoint(point.x, point.y)) ?? document.activeElement;
+        const target = pointedAt?.closest("[data-attack-ref], [data-card-ref], [data-player-ref], [data-seat-anchor]");
+        const ref = target?.getAttribute("data-attack-ref") ?? target?.getAttribute("data-card-ref")
+          ?? target?.getAttribute("data-player-ref") ?? target?.getAttribute("data-seat-anchor");
+        if (ref && combatAim.destinations.includes(ref)) {
+          drawCombat({ from: combatAim.source, to: ref, kind: "attack", staged: true });
+        }
       }
       let count = 0;
       if (source) {
@@ -180,9 +217,11 @@ export function TargetArrowLayer({
       }
       surface.dataset.arrowCount = String(count);
       surface.dataset.attackArrowCount = String(attacks);
+      surface.dataset.blockArrowCount = String(blocks);
+      surface.dataset.stagedCombatArrowCount = String(staged);
     };
     function schedule() {
-      if (!frame) frame = requestAnimationFrame(draw);
+      if (!frame) frame = window.requestAnimationFrame(draw);
     }
     function move(event: PointerEvent) {
       pointer.current = { x: event.clientX, y: event.clientY };
@@ -193,7 +232,7 @@ export function TargetArrowLayer({
       schedule();
     }
     draw();
-    if (candidates.length) {
+    if (candidates.length || combatAim) {
       window.addEventListener("pointermove", move, { passive: true });
       window.addEventListener("focusin", focus);
     }
@@ -206,7 +245,7 @@ export function TargetArrowLayer({
     if (table) sizes.observe(table);
     for (const board of document.querySelectorAll(".player-board, .table-sidebar")) sizes.observe(board);
     return () => {
-      cancelAnimationFrame(frame);
+      window.cancelAnimationFrame(frame);
       pageChanges.disconnect();
       sizes.disconnect();
       window.removeEventListener("pointermove", move);
@@ -214,7 +253,7 @@ export function TargetArrowLayer({
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
     };
-  }, [active, candidates, sourceRef, targets, zones, stackPositions, attackPairs, seats, host]);
+  }, [active, candidates, sourceRef, targets, zones, stackPositions, combatLinks, combatAim, seats, host]);
 
   return active ? createPortal(<canvas ref={canvas} className="target-arrow-layer"
     aria-hidden="true" data-testid="target-arrow-layer" />, host ?? document.body) : null;

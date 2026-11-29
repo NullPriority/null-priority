@@ -93,7 +93,7 @@ class CopyTargetModelTests(unittest.TestCase):
         ):
             with self.subTest(malformed=malformed), self.assertRaises(GameRuleError):
                 prepare(malformed)
-        with self.assertRaisesRegex(GameRuleError, "two incarnations"):
+        with self.assertRaisesRegex(GameRuleError, "different target snapshots"):
             prepare([{"retain": 0}, {"ref": "CURRENT"}])
         optional = {**schema, "count": 2, "up_to": 2}
         self.assertEqual((), prepare([], originals=(), target_schema=optional).targets)
@@ -215,6 +215,7 @@ class StormCompilerTests(unittest.TestCase):
                 "Scattershot",
                 "Sprouting Vines",
                 "Spreading Insurrection",
+                "Storm of Memories",
                 "Stormscale Scion",
                 "Tendrils of Agony",
                 "Tempest Technique",

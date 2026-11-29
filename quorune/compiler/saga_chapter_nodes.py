@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from ..read_ahead import saga_chapter_line
+from ..read_ahead import SagaChapterLine, saga_chapter_line
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.capabilities import CapabilityRegistry
 from .dependency_gate import dependency_gate
@@ -13,6 +13,7 @@ from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
 from .saga_printed_cost_search import printed_mana_cost_artifact_search_template
 from .source_tap_duration import controlled_saga_untap_restraint_template
 from .phasing_nodes import controlled_saga_phase_out_template
+from .oracle_source_text import without_ability_word_label
 
 
 def _goad_and_hand_count_chapter(parsed):
@@ -90,6 +91,71 @@ def _same_turn_noncreature_keyword(body):
     )
 
 
+def _opponent_land_tap_and_front_return_chapter(line, *, card_name, declared_chapters):
+    from ..rules.linked_exile_return_shapes import (
+        saga_opponent_land_tap_return_capabilities, saga_opponent_land_tap_return_effects,
+    )
+    from ..rules.source_references import SourceReferenceSpec
+    from . import regex_working_set as re
+
+    printed = saga_chapter_line(line)
+    if printed is None or printed.chapters != (3,) or declared_chapters != (1, 2, 3):
+        return None
+    body = without_ability_word_label(printed.body)
+    if body is None:
+        return None
+    match = re.fullmatch(
+        r"Tap all lands your opponents control\. Exile (?P<source>.+?), "
+        r"then return it to the battlefield \(front face up\)\.",
+        body, re.IGNORECASE,
+    )
+    if match is None or not SourceReferenceSpec(card_name).matches(match["source"]):
+        return None
+    effects = saga_opponent_land_tap_return_effects()
+    required = saga_opponent_land_tap_return_capabilities(effects, None)
+    if not required:
+        return None
+    return ("saga-opponent-land-tap-front-return-v1", effects, None, ()), required
+
+
+def _special_chapter_body(
+    parsed: SagaChapterLine,
+    *,
+    line: str,
+    card_name: str,
+    printed_saga: bool,
+    declared: tuple[int, ...],
+    chapter_set_closed: bool,
+    grant: tuple[CompiledEffectTemplate, tuple[OracleNode, ...], tuple[str, ...]] | None,
+) -> tuple[CompiledEffectTemplate | None, tuple[OracleNode, ...], tuple[str, ...]]:
+    """Choose a closed chapter-specific body before the generic effect compiler."""
+    prepared = _same_turn_noncreature_keyword(parsed.body) if printed_saga and parsed.chapters == (3,) else None
+    children = ()
+    grant_dependencies = ()
+    if prepared is None and printed_saga and chapter_set_closed and grant is None:
+        settlement = _opponent_land_tap_and_front_return_chapter(
+            line, card_name=card_name, declared_chapters=declared,
+        )
+        if settlement is not None:
+            prepared, grant_dependencies = settlement
+    if prepared is None and printed_saga and parsed.chapters == (1,):
+        prepared = _source_controlled_block_chapter(parsed.body)
+    if grant is not None and printed_saga and chapter_set_closed:
+        prepared, children, grant_dependencies = grant
+    if prepared is None and printed_saga and parsed.chapters == (1, 2):
+        from .conditional_exile_templates import saga_chapter_per_player_nonsaga_exile
+
+        prepared = (
+            controlled_saga_untap_restraint_template(parsed.body)
+            or controlled_saga_phase_out_template(parsed.body)
+            or saga_chapter_per_player_nonsaga_exile(parsed.body)
+        )
+    if prepared is None and printed_saga and chapter_set_closed:
+        prepared = (printed_mana_cost_artifact_search_template(parsed.body)
+                    or _announced_three_counter_chapter(parsed.body))
+    return prepared, children, grant_dependencies
+
+
 def ordinary_saga_chapter_nodes(
     *,
     node_id: str,
@@ -114,26 +180,17 @@ def ordinary_saga_chapter_nodes(
     printed_saga = "saga" in {value.casefold() for value in printed_subtypes}
     declared = tuple(declared_chapters)
     chapter_set_closed = bool(declared) and set(parsed.chapters).issubset(declared)
-    prepared = _same_turn_noncreature_keyword(parsed.body) if printed_saga and parsed.chapters == (3,) else None
-    children = ()
-    grant_dependencies = ()
-    if prepared is None and printed_saga and parsed.chapters == (1,):
-        prepared = _source_controlled_block_chapter(parsed.body)
-    if grant is not None and printed_saga and chapter_set_closed:
-        prepared, children, grant_dependencies = grant
-    if prepared is None and printed_saga and parsed.chapters == (1, 2):
-        from .conditional_exile_templates import saga_chapter_per_player_nonsaga_exile
-
-        prepared = (
-            controlled_saga_untap_restraint_template(parsed.body)
-            or controlled_saga_phase_out_template(parsed.body)
-            or saga_chapter_per_player_nonsaga_exile(parsed.body)
-        )
-    if prepared is None and printed_saga and chapter_set_closed:
-        prepared = (printed_mana_cost_artifact_search_template(parsed.body)
-                    or _announced_three_counter_chapter(parsed.body))
+    prepared, children, grant_dependencies = _special_chapter_body(
+        parsed,
+        line=line,
+        card_name=card_name,
+        printed_saga=printed_saga,
+        declared=declared,
+        chapter_set_closed=chapter_set_closed,
+        grant=grant,
+    )
     template, effects, target_schema, mechanics = prepared or effect_template(
-        parsed.body,
+        without_ability_word_label(parsed.body) or parsed.body,
         card_name=card_name,
     )
     if prepared is None and printed_saga and chapter_set_closed:

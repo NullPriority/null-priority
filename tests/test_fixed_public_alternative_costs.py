@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 import json
 import re
 from pathlib import Path
@@ -1053,3 +1054,197 @@ class ForceOfWillNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.resolve_top(game)
         self.assertEqual("graveyard", self._current(game, target).zone)
         self.replay(game, load=True)
+
+class WhiteAndFourFlyingTapsTests(InheritedNativeFixture, unittest.TestCase):
+    register_fixture_cards_on_add = False
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "white-and-four-flying-taps.sqlite3"
+        fixture = ROOT / "tests/fixtures/white-and-four-flying-taps-cards.json"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.commander_name = "Sephara, Sky's Blade"
+        cls.deck = DeckDefinition("Sephara command price", [
+            DeckEntry(cls.commander_name, 1, "commander"), DeckEntry("Plains", 30),
+        ], [cls.commander_name])
+        cls.ordinary_deck = DeckDefinition("Sephara ordinary spell", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def position(self, seed, *, commander=False):
+        if not commander:
+            self.deck = self.ordinary_deck
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        if commander:
+            commander_id, = game.state.players["A"].zones["command"]
+            source = game.state.cards[commander_id]
+            self.assertTrue(source.is_commander)
+        else:
+            source = self.add(game.engine, self.commander_name, zone="hand")
+        self.assert_closed(game, source)
+        return game, source
+
+    def donors(self, game):
+        cards = [self.add(game.engine, name, ref=f"sephara-donor-{i}")
+                 for i, name in enumerate(("Ornithopter", "Wind Drake", "Healer's Hawk"))]
+        for card in cards:
+            card.acquired_control_turn_count = game.state.players["A"].turns_begun
+        return cards
+
+    def _command(self, game, source, *, alternate=True, donors=()):
+        action = self.action(game, "A", game.state.cards[source.object_id])
+        option, = (row for row in action["cost_options"] if (row["id"] != "normal") == alternate)
+        response = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"}
+        if alternate:
+            response["tap_cost_cards"] = [card.ref for card in donors]
+        return response, option
+
+    def _reject(self, game, response):
+        before = authoritative_state_hash(game.state)
+        rejected = game.act("pilot:A", response)
+        self.assertFalse(rejected.ok, rejected.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def _cast_result(self, game, source, response, *, origin, mana, taps):
+        result = game.act("pilot:A", response)
+        self.assertTrue(result.ok, result.summary)
+        item, = (row for row in game.state.stack if row.card_object_id == source.object_id)
+        self.assertEqual((origin, mana), (item.context["cast_origin"], item.context["mana_spent_total"]))
+        history, = (event for event in game.state.events if event.code == "stack.cast"
+                    and event.details["object"] == source.ref)
+        self.assertEqual([card.ref for card in taps], history.details["tap_cost_objects"])
+        self.assertEqual(7, game.engine.card_record(game.state.cards[source.object_id]).mana_value)
+        return item
+
+    def test_sephara_uses_four_live_flyers_with_commander_tax_and_an_ordinary_cost_increase(self):
+        game, source = self.position(100906601, commander=True)
+        flyers = self.donors(game)
+        gained_flying = self.add(game.engine, "Grizzly Bears", ref="sephara-granted-flying")
+        grounded = self.add(game.engine, "Grizzly Bears", ref="sephara-grounded")
+        tapped = self.add(game.engine, "Wind Drake", ref="sephara-already-tapped")
+        tapped.tapped = True
+        opposing = self.add(game.engine, "Wind Drake", seat="B", ref="sephara-opposing-flyer")
+        hidden = self.add(game.engine, "Leap", seat="D", zone="hand", ref="sephara-hidden")
+        leap = self.add(game.engine, "Leap", seat="B", zone="hand")
+        tax = self.add(game.engine, "Sphere of Resistance", seat="C")
+        for item in (leap, tax):
+            self.assert_closed(game, item)
+        game.state.players["A"].commander_casts[source.oracle_id] = 1
+        game.state.players["B"].mana_pool.update({"C": 1, "U": 1})
+        gained_flying.acquired_control_turn_count = game.state.players["A"].turns_begun
+        self.prepare(game, mana={"C": 3, "W": 1})
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertNotIn("cast:" + source.ref, {row["id"] for row in actions})
+        self.cast_for(game, "B", leap, [gained_flying.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("flying", game.engine._combat_keywords(game.state.cards[gained_flying.object_id]))
+        self.priority(game, "A")
+        flyers.append(gained_flying)
+        response, option = self._command(game, source, donors=flyers)
+        self.assertEqual((3, 1), (option["requirements"]["GENERIC"], option["requirements"]["W"]))
+        choice = option["choice_schema"]["tap_cost_cards"]
+        self.assertEqual((4, 4, True), (choice["minimum"], choice["maximum"], choice["distinct"]))
+        self.assertEqual({card.ref for card in flyers}, set(choice["legal_refs"]))
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
+        for invalid in ([flyers[0]] * 4, [*flyers[:3], grounded], [*flyers[:3], opposing], [*flyers[:3], tapped]):
+            self._reject(game, {**response, "tap_cost_cards": [card.ref for card in invalid]})
+        self._cast_result(game, source, response, origin="command", mana=4, taps=flyers)
+        self.assertEqual(2, game.state.players["A"].commander_casts[source.oracle_id])
+        self.assertTrue(all(game.state.cards[card.object_id].tapped for card in flyers))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_sephara_revalidates_the_original_tap_incarnation_after_mana_and_rolls_back(self):
+        from quorune.rules.casting import post_mana_checks
+
+        game, source = self.position(100906602)
+        donors = [*self.donors(game), self.add(game.engine, "Wind Drake", ref="sephara-original-donor")]
+        self.prepare(game, mana={"W": 1})
+        self.checkpoint(game)
+        response, _ = self._command(game, source, donors=donors)
+        returning = donors[-1]
+        original = returning.logical_object_id
+        revalidate = post_mana_checks.revalidate_resources_after_mana
+        seen = []
+
+        def replace_donor(host, proposal, card, option, details):
+            host.move_card(returning.object_id, "hand", log=False)
+            host.move_card(returning.object_id, "battlefield", controller="A", log=False)
+            seen.append(host.state.cards[returning.object_id].logical_object_id)
+            return revalidate(host, proposal, card, option, details)
+
+        with patch.object(post_mana_checks, "revalidate_resources_after_mana", side_effect=replace_donor):
+            self._reject(game, response)
+        replacement, = seen
+        self.assertNotEqual(original, replacement)
+        self.assertEqual(original, game.state.cards[returning.object_id].logical_object_id)
+        self.assertTrue(all(not game.state.cards[card.object_id].tapped for card in donors))
+        self._cast_result(game, source, response, origin="hand", mana=1, taps=donors)
+        self.replay(game, load=True)
+
+    def test_sephara_retains_normal_mana_flying_lifelink_and_other_flyer_protection(self):
+        game, source = self.position(100906603)
+        flyers = self.donors(game)
+        victim = flyers[1]
+        self.add(game.engine, "Wind Drake", ref="sephara-extra-untapped-flyer")
+        damage = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
+        removal = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        for card in (damage, removal):
+            self.assert_closed(game, card)
+        game.state.players["B"].mana_pool.update({"R": 1, "U": 1})
+        self.prepare(game, mana={"C": 4, "W": 3})
+        self.checkpoint(game)
+        response, option = self._command(game, source, alternate=False)
+        self.assertEqual((4, 3), (option["requirements"]["GENERIC"], option["requirements"]["W"]))
+        self._cast_result(game, source, response, origin="hand", mana=7, taps=())
+        self.assertTrue(all(not game.state.cards[card.object_id].tapped for card in flyers))
+        self.assertIsNone(self.resolve(game))
+        source_words = game.engine._combat_keywords(game.state.cards[source.object_id])
+        self.assertTrue({"flying", "lifelink"}.issubset(source_words))
+        self.assertNotIn("indestructible", source_words)
+        self.assertIn("indestructible", game.engine._combat_keywords(game.state.cards[victim.object_id]))
+        self.cast_for(game, "B", damage, [victim.ref])
+        self.resolve_top(game)
+        self.assertEqual(("battlefield", 3), (game.state.cards[victim.object_id].zone,
+                                            game.state.cards[victim.object_id].marked_damage))
+        game = self.replay(game, load=True)
+        self.cast_for(game, "B", removal, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_sephara_requires_both_price_components_and_the_exact_flying_qualifier(self):
+        from quorune.public_alternative_costs import (
+            FixedPublicAlternativeCostSpec, FixedPublicAlternativeCostError,
+            WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION,
+        )
+        from quorune.rules.tap_additional_cost import WHITE_AND_FOUR_FLYING_TAPS_CAPABILITY
+
+        game, source = self.position(100906604)
+        original = self.db.lookup(self.commander_name)
+        ir = compile_oracle_card(original, capability_registry=self.registry)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = (node for node in ir.faces[0].nodes if WHITE_AND_FOUR_FLYING_TAPS_CAPABILITY in node.capability_dependencies)
+        price = node.handlers[0]["alternative_cost"]
+        self.assertEqual(WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION, price["schema_version"])
+        self.assertEqual(price, FixedPublicAlternativeCostSpec.from_dict(price).to_dict())
+        for altered in (
+            {**price, "schema_version": 1}, {**price, "additional_costs": []},
+            {**price, "additional_costs": [{**price["additional_costs"][0], "count": 3}]},
+            {**price, "additional_costs": [{**price["additional_costs"][0], "keywords_all": []}]},
+        ):
+            with self.assertRaises(FixedPublicAlternativeCostError):
+                FixedPublicAlternativeCostSpec.from_dict(altered)
+        mutation = replace(original, oracle_text=original.oracle_text.replace("with flying rather", "rather"))
+        self.assertTrue(compile_oracle_card(mutation, capability_registry=self.registry).material_residuals)

@@ -117,7 +117,7 @@ class PublicAnyCounterModelTests(unittest.TestCase):
                 saved = quantity.to_dict()
                 self.assertEqual(quantity, CharacteristicQuantitySpec.from_dict(saved))
                 self.assertIn(NAMED_COUNTER_TOTAL_CAPABILITY, characteristic_quantity_capabilities(saved))
-                with self.assertRaisesRegex(ValueError, "closed controlled creature or land"):
+                with self.assertRaisesRegex(ValueError, "closed controlled permanent query"):
                     CharacteristicQuantitySpec.from_dict({**saved, "counter_name": "charge"})
         for unsupported in (
             "+1/+1 counters on creatures your opponents control",

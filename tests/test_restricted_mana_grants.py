@@ -662,7 +662,7 @@ class TypedManaSpendRuleTests(unittest.TestCase):
             if any(desc["handler_id"] == FIXED_MANA_SPEND_RULE_HANDLER_ID for desc in program.handlers))
         descriptor = next(desc for desc in program.handlers if desc["handler_id"] == FIXED_MANA_SPEND_RULE_HANDLER_ID)
         legacy = {**descriptor, "handler_id": FIXED_MANA_HANDLER_ID, "schema_version": 1}
-        with self.assertRaisesRegex(SemanticNodeError, "schema version four"):
+        with self.assertRaisesRegex(SemanticNodeError, "Typed spending rules require their registered version"):
             default_fixed_mana_ability_registry().validate(legacy)
         with self.assertRaisesRegex(ValueError, "production-bound"):
             ManaProvenanceLot.create({"R": 1}, restriction=descriptor["ability"]["spend_restriction"])

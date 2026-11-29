@@ -729,3 +729,327 @@ class StackManaValueCounterFollowupTests(InheritedNativeFixture, unittest.TestCa
         delayed, = game.state.delayed_triggers
         self.assertEqual("C", delayed.controller)
         self.replay(game, load=True)
+
+
+class AccessDeniedThopterTests(InheritedNativeFixture, unittest.TestCase):
+    cast_x = StackManaValueCounterFollowupTests.cast_x
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        database = Path(cls.temporary.name) / "access-denied.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database(
+            [fixtures / "stack-mana-value-counter-followups-cards.json", fixtures / "access-denied-cards.json"],
+            database,
+        )
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Access Denied Thopters",
+            [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
+            ["Isamaru, Hound of Konda"],
+        )
+
+    def test_thopter_followup_requires_the_original_live_spell_scope(self):
+        from quorune.oracle_ir import generated_programs
+        from quorune.rules.stack_counter_followup import STACK_MANA_VALUE_FOLLOWUP_CAPABILITY
+
+        record = self.db.lookup("Access Denied")
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        program, = generated_programs(self.db, record, trust_level="trusted", **options)
+        instruction, = program.effects
+        self.assertEqual(("thopter", "$target.0"), (instruction["result"], instruction["stack"]))
+        self.assertEqual(["spell"], program.target_schema["categories"])
+        self.assertEqual(1, program.target_schema["count"])
+        self.assertIn(STACK_MANA_VALUE_FOLLOWUP_CAPABILITY, program.capability_dependencies)
+        self.assertTrue(bind_semantic_program_runtime(
+            program, profile=PROFILE, capability_registry=self.registry,
+        )["strict"])
+        changed = replace(program, target_schema={**program.target_schema, "categories": ["ability"]})
+        self.assertFalse(bind_semantic_program_runtime(
+            changed, profile=PROFILE, capability_registry=self.registry,
+        )["strict"])
+        with patch("quorune.compiler.stack_counter_followup._MANA_VALUE_RESULTS", {}):
+            self.assertNotEqual("exact", compile_oracle_card(record, **options).status)
+
+    def assert_thopters(self, game, controller, amount):
+        tokens = [card for card in game.state.cards.values()
+                  if card.is_token and card.zone == "battlefield" and card.controller == controller]
+        self.assertEqual(amount, len(tokens))
+        for token in tokens:
+            data = game.engine._effective_card_data(token)
+            self.assertEqual("Thopter Token", token.printed_name)
+            self.assertEqual("Artifact Creature — Thopter", data["type_line"])
+            self.assertEqual(("1", "1", ()), (str(data["power"]), str(data["toughness"]), tuple(data["colors"])))
+            self.assertIn("flying", {keyword.casefold() for keyword in data["keywords"]})
+
+    def choose_copy_target(self, game, player, target):
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertEqual([f"pilot:{player}"], game.pending_principals())
+        result = game.act(f"pilot:{player}", {"action_id": "choose", "targets": [target]})
+        self.assertTrue(result.ok, result.summary)
+        copy = game.state.stack[-1]
+        self.assertEqual("spell_copy", copy.kind)
+        return copy
+
+    def test_actual_access_copy_counts_copied_announced_x_and_original_fizzles(self):
+        game = self.session(202310801)
+        access = self.add(game.engine, "Access Denied", zone="hand")
+        target = self.add(game.engine, "Blue Sun's Zenith", seat="B", zone="hand")
+        copy_target = self.add(game.engine, "Twincast", seat="C", zone="hand", ref="copy-announced-x-target")
+        copy_access = self.add(game.engine, "Twincast", seat="D", zone="hand", ref="copy-access-denied")
+        self.assert_closed(game, access)
+        self.prepare(game, mana={"U": 5})
+        for seat, mana in (("B", 5), ("C", 2), ("D", 2)):
+            game.state.players[seat].mana_pool["U"] = mana
+        self.checkpoint(game)
+
+        original_target = self.cast_x(game, "B", target, "B", 2)
+        self.cast(game, "C", copy_target, [original_target.ref])
+        chosen = self.choose_copy_target(game, "C", "C")
+        self.assertEqual(2, chosen.x_value)
+        self.cast(game, "A", access, [chosen.ref])
+        original_access = game.state.stack[-1]
+        self.cast(game, "D", copy_access, [original_access.ref])
+        copied = self.choose_copy_target(game, "D", chosen.ref)
+        game = self.replay(game, load=True)
+
+        self.resolve_top(game)
+        self.assertFalse(any(item.ref in {chosen.ref, copied.ref} for item in game.state.stack))
+        self.assert_thopters(game, "D", 5)
+        self.assert_thopters(game, "A", 0)
+        self.assertEqual([original_target.ref, original_access.ref], [item.ref for item in game.state.stack])
+        self.resolve_top(game)
+        self.assert_thopters(game, "A", 0)
+        self.assertEqual([original_target.ref], [item.ref for item in game.state.stack])
+        self.resolve_top(game)
+        self.assert_thopters(game, "D", 5)
+        self.replay(game, load=True)
+
+    def test_actual_legal_uncounterable_and_zero_spells_keep_the_printed_order(self):
+        for protected in (False, True):
+            with self.subTest(protected=protected):
+                game = self.session(202310810 + protected)
+                access = self.add(game.engine, "Access Denied", zone="hand")
+                name = "Carnage Tyrant" if protected else "Ornithopter"
+                target = self.add(game.engine, name, seat="B", zone="hand")
+                self.prepare(game, actor="B", active="B", mana={"G": 6} if protected else None)
+                game.state.players["A"].mana_pool["U"] = 5
+                self.checkpoint(game)
+
+                self.cast(game, "B", target)
+                spell, = game.state.stack
+                self.cast(game, "A", access, [spell.ref])
+                self.resolve_top(game)
+                self.assert_thopters(game, "A", 6 if protected else 0)
+                self.assertEqual("stack" if protected else "graveyard", game.state.cards[target.object_id].zone)
+                if protected:
+                    self.resolve_top(game)
+                    self.assertEqual("battlefield", game.state.cards[target.object_id].zone)
+                self.replay(game, load=True)
+
+
+class KozilekCastAndDiscardTests(InheritedNativeFixture, unittest.TestCase):
+    """Actual cast hand boundaries and ordinary selected-card payment."""
+
+    playing = native_turns.NextPlayerUntapRestrictionTests.playing
+    cast_x = StackManaValueCounterFollowupTests.cast_x
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "kozilek.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/kozilek-cast-refill-matching-discard-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Kozilek cast and discard", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def kozilek(self, game, **changes):
+        card = self.add(game.engine, "Kozilek, the Great Distortion", **changes)
+        self.assert_closed(game, card)
+        return card
+
+    def test_exact_kozilek_source_and_each_owner_rejects_changed_input(self):
+        from quorune.rules.cast_hand_refill import CAPABILITY as REFILL, FIELD as REFILL_FIELD
+        from quorune.rules.matching_discard_counter import CAPABILITY as COUNTER, FIELD as COUNTER_FIELD
+
+        original = self.db.lookup("Kozilek, the Great Distortion", fuzzy=False)
+        ir = compile_oracle_card(original, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertFalse(ir.material_residuals)
+        self.assertEqual("{8}{C}{C}", original.mana_cost)
+        report, registry = register_card(self.db, self.registry, original.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        programs = registry.programs_for_oracle(original.oracle_id)
+        for capability, field in ((REFILL, REFILL_FIELD), (COUNTER, COUNTER_FIELD)):
+            program, = [row for row in programs if capability in row.capability_dependencies]
+            changed = replace(program, effects=[{**program.effects[0], field: True}])
+            self.assertFalse(bind_semantic_program_runtime(
+                changed, capability_registry=self.registry, profile=PROFILE,
+            )["strict"])
+        for before, after in (("fewer than seven", "fewer than six"),
+                              ("Counter target spell with mana value X.", "Counter target spell.")):
+            mutated = replace(original, oracle_text=original.oracle_text.replace(before, after))
+            changed = compile_oracle_card(mutated, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertTrue(changed.material_residuals)
+
+    def test_actual_kozilek_draws_after_its_spell_is_countered_and_copy_uses_its_controller(self):
+        game = self.playing(611281281)
+        source = self.kozilek(game, zone="hand")
+        response = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        favor = self.add(game.engine, "Return the Favor", seat="C", zone="hand")
+        self.assert_closed(game, favor)
+        while len(game.state.players["A"].zones["hand"]) < 7:
+            game.engine.move_card(game.state.players["A"].zones["library"][-1], "hand", log=False)
+        self.prepare(game, actor="A", active="A", mana={"C": 2, "R": 8})
+        game.state.players["B"].mana_pool["U"] = 2
+        game.state.players["C"].mana_pool.update({"R": 2, "C": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source)
+        spell, trigger = game.state.stack
+        self.assertEqual(("spell", "triggered_ability"), (spell.kind, trigger.kind))
+        self.assertEqual(6, len(game.state.players["A"].zones["hand"]))
+        self.cast_for(game, "B", response, [spell.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.priority(game, "C")
+        action = self.action(game, "C", favor)
+        result = game.act("pilot:C", {
+            "action_id": action["id"], "modes": ["mode_1"], "targets": [trigger.ref], "pay": "auto",
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(7, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual(7, len(game.state.players["C"].zones["hand"]))
+        self.assertEqual(3, len(game.state.players["B"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_actual_kozilek_rechecks_seven_after_cast_and_after_response(self):
+        for hand_at_cast in (7, 8):
+            with self.subTest(hand_at_cast=hand_at_cast):
+                game = self.playing(611281283 + hand_at_cast)
+                source = self.kozilek(game, zone="hand")
+                zenith = self.add(game.engine, "Blue Sun's Zenith", zone="hand")
+                while len(game.state.players["A"].zones["hand"]) < hand_at_cast:
+                    game.engine.move_card(game.state.players["A"].zones["library"][-1], "hand", log=False)
+                self.prepare(game, actor="A", active="A", mana={"C": 2, "R": 8, "U": 5})
+                self.checkpoint(game)
+                self.cast_for(game, "A", source, reserve={"U": 5})
+                if hand_at_cast == 7:
+                    self.assertEqual("triggered_ability", game.state.stack[-1].kind)
+                    self.cast_x(game, "A", zenith, "A", 2)
+                    self.resolve_top(game)
+                else:
+                    self.assertEqual(["spell"], [row.kind for row in game.state.stack])
+                self.assertEqual(7, len(game.state.players["A"].zones["hand"]))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(7, len(game.state.players["A"].zones["hand"]))
+                self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+                self.assertIn("menace", [str(key).casefold() for key in
+                                       game.engine._effective_card_data(game.state.cards[source.object_id])["keywords"]])
+                self.replay(game, load=True)
+
+    def matching_offer(self, game, source):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next((row for row in actions if row["id"].startswith("activate:" + source.ref + ":")), None)
+
+    def test_actual_kozilek_reserves_matching_discard_and_copy_keeps_the_announced_mana_value(self):
+        game = self.playing(611281285)
+        source = self.kozilek(game)
+        paid = self.add(game.engine, "Volcanic Fallout", zone="hand")
+        wrong = self.add(game.engine, "Shock", zone="hand", ref="unmatched-shock")
+        zenith = self.add(game.engine, "Blue Sun's Zenith", seat="B", zone="hand")
+        same = self.add(game.engine, "Cancel", seat="B", zone="hand")
+        other = self.add(game.engine, "Shock", seat="B", zone="hand", ref="opposing-shock")
+        favor = self.add(game.engine, "Return the Favor", seat="C", zone="hand")
+        self.prepare(game, actor="A", active="A")
+        game.state.players["B"].mana_pool.update({"U": 7, "R": 1})
+        game.state.players["C"].mana_pool.update({"R": 2, "C": 1})
+        self.checkpoint(game)
+        self.assertIsNone(self.matching_offer(game, source))
+        self.cast_for(game, "B", other, ["D"])
+        first = self.cast_x(game, "B", zenith, "B", 0)
+        self.cast_for(game, "B", same, [first.ref])
+        second = game.state.stack[-1]
+        low = next(row for row in game.state.stack if row.card_object_id == other.object_id)
+        offer = self.matching_offer(game, source)
+        self.assertIsNotNone(offer)
+        self.assertCountEqual(
+            [first.ref, second.ref, low.ref], offer["target_schema"]["legal_refs"],
+        )
+        self.assertEqual({first.ref: [paid.ref], second.ref: [paid.ref], low.ref: [wrong.ref]},
+                         offer["choice_schema"]["cost_cards"]["legal_refs_by_target"])
+        self.assertNotIn("legal_refs_by_target", json.dumps(game.packet("pilot:B", full=True)["decision"]))
+        before = authoritative_state_hash(game.state)
+        rejected = game.act("pilot:A", {
+            "action_id": offer["id"], "targets": [first.ref], "cost_cards": [wrong.ref], "pay": "auto",
+        })
+        self.assertFalse(rejected.ok, rejected.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        accepted = game.act("pilot:A", {
+            "action_id": offer["id"], "targets": [first.ref], "cost_cards": [paid.ref], "pay": "auto",
+        })
+        self.assertTrue(accepted.ok, accepted.summary)
+        activation = game.state.stack[-1]
+        self.assertEqual(3, activation.context["target_schema_override"]["mana_value"])
+        self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
+        self.priority(game, "C")
+        action = self.action(game, "C", favor)
+        copied = game.act("pilot:C", {
+            "action_id": action["id"], "modes": ["mode_1"], "targets": [activation.ref], "pay": "auto",
+        })
+        self.assertTrue(copied.ok, copied.summary)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["C"]), (pending.kind, pending.actors))
+        game = self.replay(game, load=True)
+        before = authoritative_state_hash(game.state)
+        refused = game.act("pilot:C", {"action_id": "choose", "targets": [low.ref]})
+        self.assertFalse(refused.ok, refused.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        selected = game.act("pilot:C", {"action_id": "choose", "targets": [second.ref]})
+        self.assertTrue(selected.ok, selected.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[same.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[zenith.object_id].zone)
+        self.assertEqual("hand", game.state.cards[wrong.object_id].zone)
+        self.assertEqual(38, game.state.players["D"].life)
+        self.replay(game, load=True)
+
+    def test_actual_kozilek_hand_x_is_zero_and_noncounterable_spell_still_costs_discard(self):
+        for value in (0, 2, 3):
+            with self.subTest(mana_value=value):
+                game = self.playing(611281288 + value)
+                source = self.kozilek(game)
+                paid = self.add(game.engine, {0: "Walking Ballista", 2: "Counterspell", 3: "Cancel"}[value],
+                                zone="hand")
+                spell = self.add(game.engine, {0: "Ornithopter", 2: "Walking Ballista", 3: "Volcanic Fallout"}[value],
+                                 seat="B", zone="hand")
+                self.prepare(game, actor="B", active="B", mana={"R": 3})
+                self.checkpoint(game)
+                if value == 2:
+                    action = self.action(game, "B", spell)
+                    result = game.act("pilot:B", {"action_id": action["id"], "x": 1, "pay": "auto"})
+                    self.assertTrue(result.ok, result.summary)
+                else:
+                    self.cast_for(game, "B", spell)
+                target = game.state.stack[-1].ref
+                offer = self.matching_offer(game, source)
+                self.assertIn(paid.ref, offer["choice_schema"]["cost_cards"]["legal_refs_by_target"][target])
+                accepted = game.act("pilot:A", {
+                    "action_id": offer["id"], "targets": [target], "cost_cards": [paid.ref], "pay": "auto",
+                })
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertEqual(value,
+                                 game.state.stack[-1].context["target_schema_override"]["mana_value"])
+                self.assertIsNone(self.resolve(game))
+                trace = [event for event in game.state.events if event.code.startswith(("stack.", "semantic."))]
+                self.assertEqual(("graveyard", "graveyard"), tuple(game.state.cards[row.object_id].zone
+                                                                   for row in (paid, spell)), trace[-12:])
+                self.assertEqual(38 if value == 3 else 40, game.state.players["D"].life)
+                self.replay(game, load=True)

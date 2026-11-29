@@ -54,7 +54,8 @@ class OrderedQuantityCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import capability_dependencies_for_node
         mechanics={'closed-effect-program','scalar-effect-amount','public-query-effect-amount','cr-121-drawing-a-card','cr-119-life'}
         required=capability_dependencies_for_node(effects=effects,target_schema=None,mechanic_ids=mechanics)
-        program=SimpleNamespace(effects=effects,target_schema=None,cost_schema=None,coverage=list(mechanics),capability_dependencies=list(required))
+        program=SimpleNamespace(effects=effects,target_schema=None,cost_schema=None,handlers=(),
+            coverage=list(mechanics),capability_dependencies=list(required))
         self.assertTrue(public_query_amount_program_is_closed(program,required_dependencies=required))
         program.capability_dependencies.remove('quantity_expression.public_query_effect_amount')
         self.assertFalse(public_query_amount_program_is_closed(program,required_dependencies=required))
@@ -109,8 +110,10 @@ class OrderedQuantityRuntimeTests(unittest.TestCase):
         from test_scheduled_player_triggers import ScheduledPlayerTriggerRuntimeTests
         ScheduledPlayerTriggerRuntimeTests.enter_upkeep_from_untap(self,session,'A')
         before=len(session.state.players['A'].zones['hand'])
-        def early(host,value,item):
-            return 2 if value.get('counter_name')=='lore' else resolve_scalar_effect_amount(host,value,item)
+        def early(host, value, item, *, use_phased_source_lki=False):
+            if value.get('counter_name') == 'lore':
+                return 2
+            return resolve_scalar_effect_amount(host, value, item, use_phased_source_lki=use_phased_source_lki)
         with patch('quorune.semantic_runtime.values.resolve_scalar_effect_amount',side_effect=early):
             self.resolve(session)
             with self.assertRaises(AssertionError):self.assertEqual(before+3,len(session.state.players['A'].zones['hand']))

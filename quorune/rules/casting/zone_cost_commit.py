@@ -131,13 +131,20 @@ def _resolve_fixed_zone_change_additional_cost(
         for ref in raw_refs
     )
     raw_journal = response.get("_mana_replacement_selections") or {}
-    if not isinstance(raw_journal, Mapping) or len(raw_journal) > count:
+    from ...semantic_runtime.zone_life_followup import zone_life_cost_selections, zone_life_event_ref
+
+    if not isinstance(raw_journal, Mapping) or sum(zone_life_event_ref(key) is None for key in raw_journal) > count:
         raise CastProposalError(
             "The casting replacement journal is malformed",
             reason="replacement_journal_malformed",
         )
     journals: dict[str, tuple[str | None | Mapping[str, Any], ...]] = {}
     for event_id, selections in raw_journal.items():
+        if (life_ref := zone_life_event_ref(event_id)) is not None:
+            if life_ref not in raw_refs:
+                raise CastProposalError("The life journal names an unselected payment object",
+                                        reason="replacement_journal_malformed")
+            continue
         matched = next(
             (
                 card
@@ -157,6 +164,9 @@ def _resolve_fixed_zone_change_additional_cost(
                 reason="replacement_journal_malformed",
             )
         journals[matched.ref] = tuple(selections)
+    for card in paid:
+        if life := zone_life_cost_selections(raw_journal, card.ref):
+            journals[card.ref] = (*journals.get(card.ref, ()), *life)
     return paid, cost, journals
 
 

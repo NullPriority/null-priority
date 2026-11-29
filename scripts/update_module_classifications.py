@@ -228,7 +228,8 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         return 'domain'
     if relative=='quorune/state_based_legend_choices.py':return 'rules'
     if relative=='quorune/created_token_cleanup_model.py':return 'domain'
-    if relative in {'quorune/turn_skip_model.py', 'quorune/mandatory_loop_model.py'}:return 'domain'
+    if relative in {'quorune/additional_end_step_model.py', 'quorune/turn_skip_model.py', 'quorune/mandatory_loop_model.py'}:
+        return 'domain'
     if relative in {'quorune/earthbend_model.py', 'quorune/suspect_model.py'}:return 'domain'
     if relative in {'quorune/dungeon_catalog.py', 'quorune/dungeon_progress.py', 'quorune/next_turn_effect.py'}:return 'domain'
     if relative == "quorune/initiative_model.py":return "domain"
@@ -240,7 +241,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative=='quorune/battle_cry_resolution.py':return 'rules'
     if relative=='quorune/entry_x_amount_model.py':return 'domain'
     if relative == "quorune/targeted_graveyard_cast_model.py":
-        return "domain"
+        return "rules"
     if relative in {"quorune/bounded_hand_cast_model.py", "quorune/resolving_cast_budget_model.py"}:
         return "rules"
     if relative=='quorune/ravenous_model.py':return 'domain'
@@ -260,6 +261,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative in {
         'quorune/library_selection_knowledge_model.py',
         'quorune/characteristic_query_boundary_model.py',
+        'quorune/resolution_characteristic_wire.py',
         'quorune/stack_resolution_authority_model.py',
     }:
         return 'domain'
@@ -269,7 +271,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative == "quorune/public_library_piles_model.py":
         return "rules"
     if relative=='quorune/reveal_until_library_selection_model.py':return 'rules'
-    if relative=='quorune/transform_order_model.py':return 'domain'
+    if relative=='quorune/transform_order_model.py':return 'rules'
     if relative=='quorune/decision_completion.py':return 'adapter'
     if relative=='quorune/transform_timestamp_model.py':return 'domain'
     if relative=='quorune/face_status_timestamp_model.py':return 'domain'
@@ -304,6 +306,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/attachment_duration.py",
         "quorune/spell_mana_counts.py",
         "quorune/spell_mana_conditions.py",
+        "quorune/loyalty_usage.py",
         "quorune/ability_fragment_primitives.py",
         "quorune/ability_fragments.py",
         "quorune/object_query_union.py",
@@ -648,6 +651,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/counter_placement.py",
         "quorune/counter_permission_events.py",
         "quorune/counter_placement_events.py",
+        "quorune/counter_transition_model.py",
         "quorune/counter_doubling.py",
         "quorune/counter_removal_events.py",
         "quorune/counter_placement_sets.py",
@@ -825,7 +829,10 @@ def _owner(relative: str, layer: str) -> str:
         return "trigger_processing"
     if relative == "quorune/declaration_condition_precedence.py":
         return "combat_declaration"
-    if relative in {"quorune/harmonize.py", "quorune/escalate_mana_model.py", "quorune/paid_discard_model.py"}:
+    if relative in {
+        "quorune/harmonize.py", "quorune/escalate_mana_model.py",
+        "quorune/paid_discard_model.py", "quorune/loyalty_usage.py",
+    }:
         return "casting_activation_and_costs"
     if relative == "quorune/recipient_counter_occurrences.py":
         return "counter_placement"
@@ -931,7 +938,8 @@ def _owner(relative: str, layer: str) -> str:
     if relative in {'quorune/delayed_object_model.py','quorune/delayed_object_actions.py',
             'quorune/compiler/delayed_object_templates.py'}:return 'trigger_processing'
     if relative=='quorune/library_selection_knowledge_model.py':return 'search_target_and_choice'
-    if relative=='quorune/characteristic_query_boundary_model.py':return 'continuous_effects'
+    if relative in {'quorune/characteristic_query_boundary_model.py', 'quorune/resolution_characteristic_wire.py'}:
+        return 'continuous_effects'
     if relative in {'quorune/rules/casting/mutate_costs.py','quorune/rules/mutate_resolution.py',
             'quorune/semantic_runtime/mutate_intent.py'}:return 'casting_activation_and_costs'
     if relative=='quorune/semantic_choices/mutate.py':return 'search_target_and_choice'
@@ -1367,6 +1375,7 @@ def _owner(relative: str, layer: str) -> str:
         "quorune/counter_placement.py",
         "quorune/counter_placement_events.py",
         "quorune/counter_placement_event_model.py",
+        "quorune/counter_transition_model.py",
         "quorune/counter_doubling.py",
         "quorune/counter_placement_sets.py",
         "quorune/keyword_counters.py",
@@ -1470,6 +1479,7 @@ def _owner(relative: str, layer: str) -> str:
         "quorune/turn_priority_model.py",
         "quorune/turn_priority_owner.py",
         "quorune/turn_step_owner.py",
+        "quorune/additional_end_step_model.py",
         "quorune/turn_skip_model.py",
         "quorune/extra_combat_model.py",
         "quorune/mandatory_loop_model.py",
@@ -1613,6 +1623,7 @@ def build_classifications() -> dict[str, Any]:
                             "self_cast_reductions.py",
                             "cast_cost_modifiers.py",
                             "next_spell_cost_model.py",
+                            "loyalty_usage.py",
                             "next_spell_costs.py",
                             "graveyard_target_unions.py",
                             "cast_lifecycles.py",
@@ -1739,7 +1750,9 @@ def build_classifications() -> dict[str, Any]:
                         "quorune/record.py",
                         "quorune/record_checkpoint.py",
                         "quorune/record_trust.py",
+                        "quorune/rules/multikicker_target_shapes.py",
                         "quorune/rules/token_creation_reflexive.py",
+                        "quorune/rules/sacrifice_battlefield_return.py",
                         "quorune/unattachment_triggers.py",
                     }
                     else "none"

@@ -10,6 +10,7 @@ from ..attachment_references import (
     AttachmentReferenceSpec,
 )
 from ..rules.source_references import source_self_permanent_type
+from ..declaration_rule_effects import tap_and_lock_activations_effect
 from ..next_player_untap_model import (
     NEXT_PLAYER_UNTAP_INSTRUCTION_VERSION, NEXT_PLAYER_UNTAP_OPERATION,
     NextPlayerUntapScope, next_player_untap_target_schema,
@@ -134,8 +135,13 @@ class TargetedTapStateEffectTemplate:
 
     action: TapStateAction
     target_spec: DirectPermanentTargetSpec
+    activation_lock: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.activation_lock) is not bool or self.activation_lock and (
+            self.action is not TapStateAction.TAP or self.target_spec != DirectPermanentTargetSpec()
+        ):
+            raise ValueError("Activation lock requires the unqualified permanent tap")
         if not isinstance(self.action, TapStateAction):
             raise ValueError("Tap-state action is unsupported")
         if not isinstance(self.target_spec, DirectPermanentTargetSpec):
@@ -143,10 +149,14 @@ class TargetedTapStateEffectTemplate:
 
     @property
     def template_id(self) -> str:
+        if self.activation_lock:
+            return "tap-target-and-lock-activations-v1"
         return f"{self.action.value}-target-{self.target_spec.slug}-v3"
 
     @property
     def effects(self) -> tuple[Mapping[str, Any], ...]:
+        if self.activation_lock:
+            return (tap_and_lock_activations_effect(),)
         return direct_target_effect(
             self.action.value,
             reference_field="card",
@@ -401,6 +411,10 @@ def targeted_tap_state_effect_template(
     """Recognize one closed single-object tap-state instruction."""
 
     normalized = " ".join(text.strip().split())
+    if normalized.casefold().replace("’", "'") == (
+        "tap target permanent. its activated abilities can't be activated this turn."
+    ):
+        return TargetedTapStateEffectTemplate(TapStateAction.TAP, DirectPermanentTargetSpec(), activation_lock=True)
     delayed = re.fullmatch(
         r"Tap (?P<subject>(?:another )?target [^.]+)\. (?P<reference>It|That (?:creature|permanent|land)) doesn['’]t untap during its controller['’]s next untap step\.?",
         normalized, re.IGNORECASE)

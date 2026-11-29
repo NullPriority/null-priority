@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from ..rules.linked_graveyard_play import EXILE_LINK_FIELD, PRIOR_CONTROL_FIELD, checked_exile_marker
+from ..rules.linked_graveyard_play import EXILE_LINK_FIELD, PRIOR_CONTROL_FIELD, ZONE_LIFE_FIELD, checked_exile_marker
 
 from typing import Any, Iterable, Mapping, Sequence
 
@@ -79,7 +79,7 @@ _LIFE_LOSS_DIRECTION = "loss"
 
 _SET_FIELDS = {
     "damage": {"amount", "prevented", "prevented_by", "target"},
-    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,"zone_replacement_token_trigger",ENTRY_RAD_CHOICE_FIELD},
+    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger",ENTRY_RAD_CHOICE_FIELD},
     "token.create": {"quantity", "created_types", "created_subtypes"},
     "counter.place": {"amount"},
     "counter.add": {"amount", "quantity"},
@@ -99,6 +99,7 @@ _NUMERIC_FIELDS = {
     "counter.add": {"amount", "quantity"},
     "life.change": {"amount"},
     "draw.instruction": {"count"},
+    "mill.amount": {"count"},
     "zone.change": {"entry_life_payment"},
 }
 _SEQUENCE_FIELDS = {
@@ -793,11 +794,21 @@ def _apply_draw_operation(event, payload, children, operation, *, effect_id) -> 
 def _validate_set_field(event, payload, operation, effect_id):
     _require_field(event, operation.field, _SET_FIELDS, operation="set")
     if operation.field == EXILE_LINK_FIELD:
+        from ..rules.linked_death_exile_life import death_exile_life_event_scope
+
         if (event.payload.get("destination") != "graveyard" or payload.get("destination") != "exile"
-                or PRIOR_CONTROL_FIELD not in event.payload or EXILE_LINK_FIELD in payload):
+                or (PRIOR_CONTROL_FIELD not in event.payload and not death_exile_life_event_scope(event, effect_id))
+                or EXILE_LINK_FIELD in payload):
             raise ReplacementEffectError("An exile link requires its original graveyard-to-exile replacement")
         try:
             checked_exile_marker(operation.value, effect_id)
+        except ValueError as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+    if operation.field == ZONE_LIFE_FIELD:
+        from ..rules.linked_death_exile_life import validate_death_exile_life_application
+
+        try:
+            validate_death_exile_life_application(event, payload, operation.value, effect_id)
         except ValueError as exc:
             raise ReplacementEffectError(str(exc)) from exc
     if operation.field == "zone_replacement_token_trigger":

@@ -43,6 +43,7 @@ class PublicLibraryPileFixture(InheritedNativeFixture):
                 FIXTURES / "bound-effect-program-cards.json",
                 FIXTURES / "public-library-piles-cards.json",
                 FIXTURES / "library-search-rules-cards.json",
+                FIXTURES / "entry-x-result-cards.json",
                 FIXTURES / "opening-hand-battlefield-cards.json",
                 FIXTURES / "targeted-spell-control-cards.json",
             ],
@@ -459,6 +460,34 @@ class PublicLibraryPilesNativeTests(PublicLibraryPileFixture, unittest.TestCase)
                 self.assertFalse(game.state.players["A"].zones["library"])
                 self.replay(game, load=True)
 
+    def test_search_allocation_publishes_accepted_empty_only_for_current_records(self):
+        for legacy, count in ((False, 0), (True, 0), (False, 1)):
+            with self.subTest(legacy=legacy, count=count):
+                game, spell, cards, _, _ = self.scene(7012378, count=count, spell_name="Intuition")
+                if legacy:
+                    game.state.committed_library_search_version = None
+                watcher = self.add(game.engine, "Wan Shi Tong, Librarian", seat="D")
+                self.assert_closed(game, watcher)
+                self.start_intuition(game, spell)
+                self.intuition_search(game, "A", count)
+                self.assertFalse(game.state.pending_trigger_batches)
+                if cards:
+                    self.assertNotIn(cards[0].ref, json.dumps(game.packet("pilot:D", full=True)))
+                self.submit(game, "A", search_cards=[card.ref for card in cards])
+                if cards:
+                    self.stage(game, "C", "choose_card", "cards")
+                    pending, = [item for batch in game.state.pending_trigger_batches
+                                for group in batch.groups for item in group.items]
+                    self.assertEqual("A", pending.event_facts["player"])
+                    game = self.replay(game, load=True)
+                    self.submit(game, "C", cards=[cards[0].ref])
+                triggers = [item for item in game.state.stack if item.context.get("event") == "library.searched"]
+                self.assertEqual([] if legacy else ["A"], [item.context["player"] for item in triggers])
+                if triggers:
+                    self.resolve_top(game)
+                self.assertEqual(0 if legacy else 1, game.state.cards[watcher.object_id].counters.get("+1/+1", 0))
+                self.replay(game, load=True)
+
     def test_actual_intuition_respects_search_prohibition_and_top_four_replacement(self):
         for prohibited in (False, True):
             with self.subTest(prohibited=prohibited):
@@ -619,6 +648,29 @@ class PublicLibraryPilesNativeTests(PublicLibraryPileFixture, unittest.TestCase)
         returned = game.state.cards[marked.object_id]
         self.assertEqual("hand", returned.zone)
         self.assertEqual(0, returned.counters.get("silver", 0))
+        self.replay(game, load=True)
+
+    def test_existing_silver_loyalty_return_preserves_owner_and_original_hand_move(self):
+        game, karn, _, _, _ = self.scene(20721931, count=0, neighbor=True,
+                                         spell_name="Karn, Scion of Urza")
+        marked = self.add(game.engine, "Generic Bound Body", zone="exile", ref="incumbent-silver-owned")
+        other = self.add(game.engine, "Generic Bound Body", seat="B", zone="exile", ref="incumbent-silver-other")
+        for card in (marked, other):
+            card.counters["silver"] = 1
+        self.assert_closed(game, karn)
+        self.prepare(game, mana={"C": 4})
+        self.checkpoint(game)
+        self.cast(game, "A", karn)
+        self.assertIsNone(self.resolve(game))
+        self._karn_activate(game, karn, "ab2")
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual([marked.ref], [row["id"] for row in ctx["objects"]])
+        self.reject(game, "A", {"action_id": "choose", "objects": [other.ref]})
+        self.submit(game, "A", objects=[marked.ref])
+        returned = game.state.cards[marked.object_id]
+        self.assertEqual(("hand", "A", {}), (returned.zone, returned.owner, returned.counters))
         self.replay(game, load=True)
 
     def test_karn_scion_of_urza_short_libraries_use_no_fabricated_opponent_or_exile_choice(self):
@@ -826,3 +878,204 @@ class PublicLibraryPilesNativeTests(PublicLibraryPileFixture, unittest.TestCase)
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KarnArtifactLoyaltyTests(InheritedNativeFixture, unittest.TestCase):
+    from test_next_personal_turn_protection import NextPersonalTurnProtectionTests as _turns
+
+    until_following_turn = _turns.until_following_turn
+    reject = _turns.reject
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "karn-artifact-loyalty.sqlite3"
+        build_fixture_database([FIXTURES / "bound-effect-program-cards.json",
+                                FIXTURES / "karn-artifact-loyalty-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Karn artifact loyalty", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def play(self, seed):
+        game = self.session(seed)
+        for player in game.state.players.values():
+            for object_id in tuple(player.zones["hand"][3:]):
+                game.engine.move_card(object_id, "library", log=False)
+        return game
+
+    def current(self, game, card):
+        return game.state.cards[card.object_id]
+
+    def act(self, game, seat, action_id, **fields):
+        outcome = game.act("pilot:" + seat, {"action_id": action_id, **fields})
+        self.assertTrue(outcome.ok, outcome.summary)
+
+    def offer(self, game, player, card, ability):
+        if type(ability) is int:
+            program, = (entry for entry in game.engine.semantics.programs_for_oracle(card.oracle_id)
+                        if entry.event == "activate" and entry.cost_schema["loyalty_delta"] == ability)
+            ability = program.ability_id.removeprefix("ability:")
+        action_id = f"activate:{card.ref}:{ability}"
+        actions = game.packet("pilot:" + player, full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next(action for action in actions if action["id"] == action_id)
+
+    def stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
+
+    def test_actual_next_turn_animation_reads_mana_value_at_resolution_and_keeps_it(self):
+        game = self.play(1732001)
+        karn = self.add(game.engine, "Karn, the Great Creator", zone="hand")
+        mirror = self.add(game.engine, "Mirage Mirror")
+        dynamo = self.add(game.engine, "Thran Dynamo", seat="B")
+        ring = self.add(game.engine, "Sol Ring", seat="B")
+        wing = self.add(game.engine, "Ornithopter")
+        beast = self.add(game.engine, "Grizzly Bears")
+        earlier = self.add(game.engine, "Time Warp", zone="hand", ref="karn-extra-active")
+        later = self.add(game.engine, "Time Warp", zone="hand", ref="karn-extra-opponent")
+        for card in (karn, mirror, earlier):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 12, "U": 4})
+        self.checkpoint(game)
+        self.cast_for(game, "A", karn, reserve={"C": 8, "U": 4})
+        self.resolve_top(game)
+        self.assertEqual(5, self.current(game, karn).counters["loyalty"])
+        self.cast_for(game, "A", earlier, ["A"], reserve={"C": 5, "U": 2})
+        self.resolve_top(game)
+        self.cast_for(game, "A", later, ["B"], reserve={"C": 2})
+        self.resolve_top(game)
+        action = self.offer(game, "A", karn, 1)
+        self.assertEqual({mirror.ref, dynamo.ref, ring.ref}, set(action["target_schema"]["legal_refs"]))
+        for targets in ([wing.ref], [beast.ref], [mirror.ref, ring.ref]):
+            self.reject(game, "A", {"action_id": action["id"], "targets": targets, "pay": "auto"})
+        self.act(game, "A", action["id"], targets=[mirror.ref], pay="auto")
+        self.assertEqual(6, self.current(game, karn).counters["loyalty"])
+        reply = self.offer(game, "A", mirror, "ab1")
+        self.act(game, "A", reply["id"], targets=[dynamo.ref], pay="auto")
+        self.priority(game, "B")
+        opposing = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertFalse(any(entry["id"].startswith(f"activate:{ref}:") for entry in opposing
+                             for ref in (ring.ref, dynamo.ref)))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(4, game.engine._effective_card_data(self.current(game, mirror))["mana_value"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((4, 4), self.stats(game, mirror))
+        self.assertTrue(any(getattr(effect, "expires_on_next_turn_of", None) == "A"
+                            for effect in game.state.continuous_effects))
+        turn = game.state.turn_sequence
+        self.until_following_turn(game, turn, "B")
+        self.assertEqual("Mirage Mirror", game.engine._effective_card_data(self.current(game, mirror))["name"])
+        self.assertEqual((4, 4), self.stats(game, mirror))
+        self.until_following_turn(game, turn, "A")
+        self.assertNotIn("creature", game.engine._effective_type_parts(self.current(game, mirror))[0])
+        self.assertFalse(any(getattr(effect, "expires_on_next_turn_of", None) == "A"
+                             for effect in game.state.continuous_effects))
+        self.replay(game, load=True)
+
+    def test_actual_optional_zero_target_and_illegal_creature_conversion_replay(self):
+        for index, scenario in enumerate(("zero", "invalid", "x_mana")):
+            with self.subTest(scenario=scenario):
+                game = self.play(1732010 + index)
+                karn = self.add(game.engine, "Karn, the Great Creator", zone="hand")
+                mirror = self.add(game.engine, "Mirage Mirror")
+                wing = self.add(game.engine, "Ornithopter")
+                chalice = self.add(game.engine, "Chalice of the Void")
+                chalice.counters["+1/+1"] = 1
+                self.prepare(game, mana={"C": 6})
+                self.checkpoint(game)
+                self.cast_for(game, "A", karn, reserve={"C": 2})
+                self.resolve_top(game)
+                action = self.offer(game, "A", karn, 1)
+                selected = {"zero": [], "invalid": [mirror.ref], "x_mana": [chalice.ref]}
+                self.act(game, "A", action["id"], targets=selected[scenario], pay="auto")
+                self.assertEqual(6, self.current(game, karn).counters["loyalty"])
+                if scenario == "invalid":
+                    reply = self.offer(game, "A", mirror, "ab1")
+                    self.act(game, "A", reply["id"], targets=[wing.ref], pay="auto")
+                    self.resolve_top(game)
+                    self.assertIn("creature", game.engine._effective_type_parts(self.current(game, mirror))[0])
+                self.assertIsNone(self.resolve(game))
+                if scenario == "x_mana":
+                    self.assertEqual((1, 1), self.stats(game, chalice))
+                else:
+                    self.assertFalse(any(getattr(effect, "expires_on_next_turn_of", None) == "A"
+                                         for effect in game.state.continuous_effects))
+                self.replay(game, load=True)
+
+    def test_actual_minus_two_public_exile_filters_face_and_owner_and_can_decline(self):
+        from quorune.zone_object_state import mark_library_card_exiled_face_down
+
+        game = self.play(1732002)
+        karn = self.add(game.engine, "Karn, the Great Creator", zone="hand")
+        eligible = self.add(game.engine, "Sol Ring", zone="exile", ref="karn-own-public-artifact")
+        hidden = self.add(game.engine, "Welding Jar", zone="exile", ref="karn-own-known-facedown")
+        foreign = self.add(game.engine, "Sol Ring", seat="B", zone="exile", ref="karn-foreign-artifact")
+        nonartifact = self.add(game.engine, "Grizzly Bears", zone="exile", ref="karn-exile-creature")
+        mark_library_card_exiled_face_down(hidden, viewer="A")
+        self.assert_closed(game, karn)
+        self.prepare(game, mana={"C": 4})
+        self.checkpoint(game)
+        self.cast_for(game, "A", karn)
+        self.resolve_top(game)
+        action = self.offer(game, "A", karn, -2)
+        self.assertFalse(action.get("target_schema"))
+        self.reject(game, "A", {"action_id": action["id"], "targets": [eligible.ref], "pay": "auto"})
+        self.act(game, "A", action["id"], pay="auto")
+        self.assertEqual((3, []), (self.current(game, karn).counters["loyalty"], game.state.stack[-1].targets))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        decision = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual([eligible.ref], [row["id"] for row in decision["objects"]])
+        self.assertNotIn("Welding Jar", json.dumps(game.packet("pilot:B", full=True)))
+        self.reject(game, "B", {"action_id": "choose", "objects": [eligible.ref]})
+        for candidate in (hidden, foreign, nonartifact):
+            self.reject(game, "A", {"action_id": "choose", "objects": [candidate.ref]})
+        self.reject(game, "A", {"action_id": "choose", "objects": [eligible.ref, eligible.ref]})
+        original = self.current(game, eligible).logical_object_id
+        declined = self.replay(game, load=True)
+        self.act(declined, "A", "choose", objects=[])
+        self.assertEqual("exile", self.current(declined, eligible).zone)
+        self.replay(declined)
+
+        game = self.replay(game, load=True)
+        self.act(game, "A", "choose", objects=[eligible.ref])
+        now = self.current(game, eligible)
+        self.assertEqual(("hand", "A"), (now.zone, now.owner))
+        self.assertNotEqual(original, now.logical_object_id)
+        self.assertEqual("exile", self.current(game, hidden).zone)
+        self.replay(game, load=True)
+
+    def test_karn_artifact_loyalty_is_closed_on_paid_shape_and_commander_scope(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.resolution_characteristic_shapes import NEXT_TURN_ARTIFACT_ANIMATION_CAPABILITY
+        from quorune.rules.silver_exile_loyalty import ARTIFACT_EXILE_RETURN_CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup("Karn, the Great Creator", fuzzy=False)
+        report, semantics = register_card(self.db, self.registry, card.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        loyalties = {p.cost_schema["loyalty_delta"]: p for p in semantics.programs_for_oracle(card.oracle_id)
+                     if p.event == "activate"}
+        self.assertEqual({1, -2}, set(loyalties))
+        for delta, capability in ((1, NEXT_TURN_ARTIFACT_ANIMATION_CAPABILITY), (-2, ARTIFACT_EXILE_RETURN_CAPABILITY)):
+            program = loyalties[delta]
+            remaining = tuple(dep for dep in program.capability_dependencies if dep != capability)
+            closure = self.registry.closure(remaining, profile="commander_review").to_dict() if remaining else None
+            invalid = replace(program, capability_dependencies=remaining, capability_closure=closure)
+            result = bind_semantic_program_runtime(invalid, capability_registry=self.registry, profile="commander_review")
+            self.assertIn("capability:undeclared_runtime_dependency:" + capability, result["blockers"])
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        self.assertEqual("exact", compile_oracle_card(card, **options).status)
+        ordinary = compile_oracle_card(card, capability_registry=self.registry, capability_profile="traditional")
+        self.assertNotEqual("exact", ordinary.status)
+        self.assertTrue(any("outside the game" in row.text for row in ordinary.material_residuals))
+        for cost, changed in (("+1:", "+2:"), ("−2:", "−3:")):
+            invalid_price = replace(card, oracle_text=card.oracle_text.replace(cost, changed))
+            self.assertNotEqual("exact", compile_oracle_card(invalid_price, **options).status)
+        for module, name in (("fixed_resolution_characteristics", "_optional_artifact_animation_template"),
+                             ("activation_paid_sacrifice_results", "silver_loyalty_activation_result")):
+            with self.subTest(owner=name):
+                with patch(f"quorune.compiler.{module}.{name}", return_value=None):
+                    self.assertNotEqual("exact", compile_oracle_card(card, **options).status)

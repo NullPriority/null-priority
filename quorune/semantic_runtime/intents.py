@@ -5,6 +5,8 @@ from ..rules.departing_x_reflexive import PaidDepartureDamageIntent
 from ..rules.name_stickers import NameStickerPlacementIntent
 from ..bounded_hand_cast_model import ResolveBoundedHandCastIntent
 from ..continuous_effect_model import ContinuousObjectIdentity
+from ..chosen_counter_removal_model import RemoveCounterBatchIntent
+from ..counter_removal import LoyaltyRemovalForImpulseIntent, RemoveAllCountersIntent
 from ..resolving_cast_budget_model import ResolveBudgetedCastIntent
 from ..stack_spell_copy_model import PermanentSpellCopySpec
 
@@ -14,6 +16,7 @@ from ..announced_counter_allocation import validate_bound_counter_shares
 from ..cipher_model import EncodeCipherIntent
 from .soulbond_intent import PairSoulbondIntent
 from .earthbend_intents import EarthbendIntent, FinishEarthbendIntent, ReturnEarthbentObjectsIntent
+from ..permanent_designations import HarnessIntent
 from ..suspect_model import SuspectIntent
 from ..preparation_model import PrepareSourceIntent
 from ..combat_removal import CombatRemovalIntent
@@ -39,6 +42,7 @@ from ..next_turn_attack_restriction_model import NextTurnAttackRestrictionIntent
 from ..counter_bound_attack_model import CounterBoundAttackRestrictionIntent
 from ..extra_combat_model import ScheduleExtraCombatIntent
 from ..additional_beginning_model import ScheduleAdditionalBeginningIntent
+from ..additional_end_step_model import ScheduleAdditionalEndStepIntent
 from ..rules.main_phase_combat_model import UntapTurnAttackersIntent
 from ..rules.token_mill_repeat import TokenMillRepeatIntent
 from ..turn_skip_model import ScheduleTurnSkipIntent
@@ -69,6 +73,7 @@ from ..ordered_incarnation_exclusion import OrderedIncarnationExclusion
 from ..affected_permanents import AffectedPermanentSetSpec
 from ..rules.destruction_result_model import DestructionFollowup
 from ..rules.artifact_destruction_treasure import ArtifactDestructionTreasure
+from ..rules.destroyed_creature_toughness_life import DestroyedCreatureToughnessLife
 from ..rules.destroyed_creature_copy import DestroyedCreatureCopy
 from ..rules.nonbasic_land_source_untap import NonbasicLandSourceUntap
 from ..rules.target_controller_library_reveal import TargetControllerLibraryReveal
@@ -105,8 +110,10 @@ from ..discover_model import DiscoverCastIntent,DiscoverCleanupIntent
 from ..fixed_top_exile import ResolvingExileLandPlayIntent
 from ..rules.shared_type_library_play_model import ResolvingSharedTypeLibraryPlayIntent
 from ..rules.qualified_library_cast import ResolveQualifiedLibraryCastIntent
+from ..rules.named_card_copy import CreateNamedCardCopyIntent, SettleNamedCardCopyIntent
 from ..targeted_graveyard_cast_model import GraveyardCastIntent
 from ..rules.graveyard_copy_cast_model import ExileGraveyardCopiesIntent
+from ..rules.linked_exile_copy_cast import CommitLinkedCopySet
 
 
 _EXPLORE_LABEL = "Explore"
@@ -121,6 +128,7 @@ class ImpulseAccessIntent:
     duration: ImpulseAccessDuration | None
     reason: str
     schema_version: int = 1
+    replacement_selections: tuple[str | FrozenMap, ...] = ()
 
     def __post_init__(self) -> None:
         if any(
@@ -134,6 +142,12 @@ class ImpulseAccessIntent:
             raise ValueError("Impulse-access intent count is invalid for its version")
         if not impulse_access_play_policy_is_legal(self.actor, self.player, self.duration, self.schema_version):
             raise ValueError("Impulse-access intents require their typed supplier and play policy")
+        from ..impulse_access_model import REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS
+
+        if self.replacement_selections and self.schema_version not in REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS:
+            raise ValueError("Impulse replacements require their supported continuation")
+        object.__setattr__(self, "replacement_selections",
+                           _freeze_replacement_selections(self.replacement_selections, family="Impulse access"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +164,7 @@ class SetPermanentTappedIntent:
     reason: str
     logical_object_id: str | None = None
     untap_restraint: PendingSourceUntapRestraint | None = None
+    activation_lock_source_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -204,7 +219,10 @@ class DestroyPermanentIntent:
     reason: str
     regeneration_prohibited: bool = False
     replacement_selections: tuple[str | FrozenMap, ...] = ()
-    followup: ArtifactDestructionTreasure | NonbasicLandSourceUntap | DestroyedCreatureCopy | TargetControllerLibraryReveal | None = None
+    followup: (
+        ArtifactDestructionTreasure | NonbasicLandSourceUntap | DestroyedCreatureCopy
+        | DestroyedCreatureToughnessLife | TargetControllerLibraryReveal | None
+    ) = None
 
     def __post_init__(self) -> None:
         if not all((self.actor, self.object_ref, self.reason)):
@@ -216,7 +234,10 @@ class DestroyPermanentIntent:
                 "Destruction regeneration prohibition must be boolean"
             )
         if self.followup is not None and (
-            not isinstance(self.followup, (ArtifactDestructionTreasure, NonbasicLandSourceUntap, DestroyedCreatureCopy, TargetControllerLibraryReveal))
+            not isinstance(self.followup, (
+                ArtifactDestructionTreasure, NonbasicLandSourceUntap, DestroyedCreatureCopy,
+                DestroyedCreatureToughnessLife, TargetControllerLibraryReveal,
+            ))
             or self.regeneration_prohibited
         ):
             raise ValueError("Destruction results require their typed ordinary destruction follow-up")
@@ -936,34 +957,6 @@ class RemoveCountersIntent:
 
 
 @dataclass(frozen=True, slots=True)
-class RemoveAllCountersIntent:
-    actor: str
-    object_ref: str
-    reason: str
-    source_ref: str | None = None
-    counter_name: str | None = None
-
-    def __post_init__(self) -> None:
-        if any(
-            type(value) is not str or not value
-            for value in (self.actor, self.object_ref, self.reason)
-        ):
-            raise ValueError(
-                "All-counter removal intents require actor, object, and reason"
-            )
-        if self.source_ref is not None and (
-            type(self.source_ref) is not str or not self.source_ref
-        ):
-            raise ValueError(
-                "All-counter removal intent source must be a nonempty reference"
-            )
-        if self.counter_name is not None:
-            from ..counter_names import normalized_counter_name
-            if type(self.counter_name) is not str or normalized_counter_name(self.counter_name) != self.counter_name:
-                raise ValueError('Named-kind removal intent requires a canonical counter name')
-
-
-@dataclass(frozen=True, slots=True)
 class CounterPlacementAmount:
     counter_name: str
     amount: int
@@ -1172,26 +1165,32 @@ class PlaceCountersOnTargetsIntent:
 class PlacePlayerCountersIntent:
     actor: str
     player_ids: tuple[str, ...]
-    counter_name: str
-    amount: int
+    counter_name: str | None
+    amount: int | str
     reason: str
     source_ref: str | None = None
     replacement_selections: tuple[str | FrozenMap, ...] = ()
 
     def __post_init__(self) -> None:
+        from ..counter_names import ALL_COUNTER_AMOUNTS
+
         if not isinstance(self.player_ids, (list, tuple)):
             raise ValueError(
                 "Player counter intent subjects must be an ordered sequence"
             )
         players = tuple(self.player_ids)
-        if type(self.counter_name) is not str:
-            raise ValueError(
-                "Player counter intents require actor, counter, and reason"
-            )
-        normalized = " ".join(self.counter_name.casefold().split())
+        all_kinds = self.amount == ALL_COUNTER_AMOUNTS
+        if all_kinds:
+            if self.counter_name is not None or players != (self.actor,):
+                raise ValueError("All-kind player counter doubling requires the controller alone")
+            normalized = None
+        else:
+            if type(self.counter_name) is not str or not self.counter_name.strip():
+                raise ValueError("Player counter intents require a named counter")
+            normalized = " ".join(self.counter_name.casefold().split())
         if any(
             type(value) is not str or not value
-            for value in (self.actor, normalized, self.reason)
+            for value in (self.actor, self.reason)
         ):
             raise ValueError(
                 "Player counter intents require actor, counter, and reason"
@@ -1204,7 +1203,7 @@ class PlacePlayerCountersIntent:
             raise ValueError(
                 "Player counter intent subjects must be unique nonempty seats"
             )
-        if type(self.amount) is not int or self.amount <= 0:
+        if not all_kinds and (type(self.amount) is not int or self.amount <= 0):
             raise ValueError(
                 "Player counter intent amount must be a positive integer"
             )
@@ -1570,6 +1569,8 @@ SemanticIntent: TypeAlias = (
     | ResolvingExileLandPlayIntent
     | ResolvingSharedTypeLibraryPlayIntent
     | ResolveQualifiedLibraryCastIntent
+    | CreateNamedCardCopyIntent
+    | SettleNamedCardCopyIntent
     | RevealCapturedDrawsIntent
     | ResolveCapturedDrawCastIntent
     | ResolveBoundedHandCastIntent
@@ -1578,6 +1579,7 @@ SemanticIntent: TypeAlias = (
     | RippleBottomIntent
     | GraveyardCastIntent
     | ExileGraveyardCopiesIntent
+    | CommitLinkedCopySet
     | DiscoverCleanupIntent
     | ChooseOneRestBottomRandomIntent
     | ShuffleLibraryIntent
@@ -1598,6 +1600,8 @@ SemanticIntent: TypeAlias = (
     | PayManaCostIntent
     | PlaceCountersIntent
     | RemoveCountersIntent
+    | RemoveCounterBatchIntent
+    | LoyaltyRemovalForImpulseIntent
     | CounterMovementIntent
     | RemoveAllCountersIntent
     | PlaceCounterBatchIntent
@@ -1630,12 +1634,14 @@ SemanticIntent: TypeAlias = (
     | ScheduleTurnSkipIntent
     | ScheduleExtraCombatIntent
     | ScheduleAdditionalBeginningIntent
+    | ScheduleAdditionalEndStepIntent
     | UntapTurnAttackersIntent
     | TokenMillRepeatIntent
     | EarthbendIntent
     | FinishEarthbendIntent
     | ReturnEarthbentObjectsIntent
     | SuspectIntent
+    | HarnessIntent
     | CombatRemovalIntent
     | ProhibitLibrarySearchIntent
     | AscendIntent

@@ -168,9 +168,25 @@ def _death_controller_opponents_result(binding, body):
     ), False
 
 
+def optional_opponent_creature_entry_loss_result(binding, body):
+    from ..rules.event_player_result_shapes import (
+        OPPONENT_CREATURE_ENTRY_CONDITION, OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE, opponent_creature_entry_loss_effect,
+    )
+    from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC
+
+    if ((binding.event.value, binding.active_zone) == ("creature.enter", "battlefield")
+            and binding.event_condition == OPPONENT_CREATURE_ENTRY_CONDITION and body == binding.body
+            and re.fullmatch(r"you may have that player lose 1 life\.", body, re.I)):
+        return ((OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE, (opponent_creature_entry_loss_effect(),), None,
+                 (FIXED_OPTIONAL_EFFECT_MECHANIC, EVENT_PLAYER_RESULT_MECHANIC, "cr-119-life")), True)
+    return None
+
+
 def fixed_event_player_result(binding,body,*,effect_template,card_name):
     from .artifact_mana_tap_control import artifact_mana_tap_control_result
 
+    if entry_loss := optional_opponent_creature_entry_loss_result(binding, body):
+        return entry_loss
     if control := artifact_mana_tap_control_result(binding, body):
         return control
     from .unblocked_attacker_bindings import unblocked_source_control_result
@@ -213,6 +229,13 @@ def fixed_event_player_result(binding,body,*,effect_template,card_name):
 
     if subtype := subtype_damage_result(binding, body):
         return subtype
+    from ..event_player_result_values import DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, damaged_player_artifact_treasure_effect
+
+    if ((binding.event.value, binding.variant) == ("damage.dealt.self", "source_combat_damage_player")
+            and _event_player(binding, "that player") == "$context.target"
+            and re.fullmatch(r"You create a Treasure token for each artifact that player controls[.]?", body.strip(), re.I)):
+        return (DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE, (damaged_player_artifact_treasure_effect(),), None,
+                (EVENT_PLAYER_RESULT_MECHANIC,)), True
     from .event_optional_draw_results import fixed_event_optional_draw_result
     optional = fixed_event_optional_draw_result(binding, body, effect_template=effect_template, card_name=card_name)
     if optional is not None:return optional

@@ -121,6 +121,13 @@ and resumes from the exact remaining count without growing the Python call stack
 continues an APNAP batch, draw-step entry, or the exact next spell instruction.
 `drawing/continuation.py` owns that strict immutable Game Record v3 value.
 
+A fixed loyalty ability can draw seven cards and then check its controller's
+actual library. The draw coordinator applies replacements and prohibitions
+before the next instruction checks the current library count. The stack item's
+controller still gets the result if the planeswalker leaves the battlefield.
+A successful win ends the game during resolution, before state-based actions
+process an attempted draw from an empty library.
+
 An untargeted spell can draw for each opponent in APNAP order and then draw
 for its controller based on the distinct opponents who drew. An observer follows
 replacement-created draws and records only the actual opposing seats that

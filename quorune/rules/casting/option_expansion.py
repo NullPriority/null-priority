@@ -12,7 +12,7 @@ def has_positive_generic_kicker_cost(schema):
     return any(raw.get(POSITIVE_GENERIC_KICKER_X) is True for raw in schema.get("optional_costs", ()))
 
 
-def expand_optional_mana_costs(host, card, base, schema, *, response=None, hint=False):
+def expand_optional_mana_costs(host, card, base, schema, *, seat=None, program=None, response=None, hint=False):
     submission = response or {}
     announced_x = submission.get("x")
     if has_positive_generic_kicker_cost(schema):
@@ -68,9 +68,9 @@ def expand_optional_mana_costs(host, card, base, schema, *, response=None, hint=
                 }
             )
     from .paid_entry_copy_costs import expand_paid_entry_copy_costs
-    from .multikicker_costs import expand_multikicker_costs
+    from .multikicker_costs import expand_multikicker_options
     expanded = expand_paid_entry_copy_costs(expanded, schema, response=response, hint=hint)
-    expanded = expand_multikicker_costs(expanded, schema, response=response, hint=hint)
+    expanded = expand_multikicker_options(host, seat, card, program, expanded, schema, response=response, hint=hint)
     from .replicate_costs import expand_replicate_costs
     return expand_replicate_costs(expanded, schema, response=response, hint=hint)
 

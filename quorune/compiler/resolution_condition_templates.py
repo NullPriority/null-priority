@@ -359,6 +359,11 @@ def resolution_condition_template(
             continue
         if standalone_suffix and _COMPOUND_SUFFIX_RESULT.search(body):
             continue
+        if standalone_suffix and body.casefold() in {"draw a card.", "you draw a card."}:
+            condition_text = re.sub(
+                r"^you(?:['’]ve| have)(?= gained .+ or more life this turn$)",
+                "you", condition_text, flags=re.IGNORECASE,
+            )
         greatest_power = greatest_creature_power_control_condition(condition_text)
         greatest_power_discard = False
         if greatest_power is not None:

@@ -4,11 +4,11 @@ from dataclasses import replace
 
 from ..activated_ability_descriptor import (
     SOURCE_COUNTER_PLACEMENT_CAPABILITY, SOURCE_COUNTER_PLACEMENT_FIELD,
-    SOURCE_LIBRARY_BOTTOM_CAPABILITY, SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_LIBRARY_BOTTOM_TEXT,
+    SOURCE_LIBRARY_BOTTOM_CAPABILITY, SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_LIBRARY_BOTTOM_TEXT, TOP_LIBRARY_EXILE_FIELD,
     normalize_source_library_bottom_cost, source_library_bottom_mana_price,
 )
 from . import regex_working_set as re
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from ..abilities import ActivatedAbility, ActivationLimit, parse_activated_abilities
 from ..activated_ability_descriptor import ABILITY_LOCAL_MANA_REDUCTION_FIELD
@@ -79,9 +79,9 @@ def _parse_compiled_activation_material(material, *, card_name, keywords):
     from .announced_reinforce_nodes import parse_reinforce_activation_material
     abilities = parse_reinforce_activation_material(material, card_name=card_name, keywords=keywords)
     return tuple(
-        fixed_source_library_bottom_cost(_compile_source_equipment_unattach_cost(
+        fixed_library_top_exile_cost(fixed_source_library_bottom_cost(_compile_source_equipment_unattach_cost(
             compile_ability_local_mana_reduction(_compile_commander_identity_life_cost(ability), source_name=card_name)
-        ))
+        )))
         for ability in abilities
     )
 
@@ -107,6 +107,19 @@ def _compile_commander_identity_life_cost(ability: ActivatedAbility) -> Activate
     remaining = tuple(" ".join(clause.casefold().replace("’", "'").split())
                       for clause in ability.uncompiled_costs)
     return replace(ability, uncompiled_costs=()) if remaining == (PRICE_CLAUSE,) else ability
+
+
+def fixed_library_top_exile_cost(ability: ActivatedAbility) -> ActivatedAbility:
+    def normalize(value):
+        return " ".join(value.casefold().split())
+
+    cost = "exile the top card of your library"
+    if normalize(ability.cost_text) != cost or tuple(map(normalize, ability.uncompiled_costs)) != (cost,):
+        return ability
+    try:
+        return replace(ability, exile_library_top=True, uncompiled_costs=())
+    except ValueError:
+        return ability
 
 
 def fixed_source_library_bottom_cost(ability: ActivatedAbility) -> ActivatedAbility:
@@ -169,9 +182,9 @@ def activated_ability_cost_capabilities(
         for choice in ability.choices
         if choice.kind in SELECTED_COUNTER_COST_CAPABILITIES
     )
-    from ..rules.announced_subtype_sacrifice import ANNOUNCED_SUBTYPE_SACRIFICE_CAPABILITY, announced_subtype_sacrifice_choice
-    if announced_subtype_sacrifice_choice(ability) is not None:
-        additional.append(ANNOUNCED_SUBTYPE_SACRIFICE_CAPABILITY)
+    from ..rules.announced_subtype_sacrifice import announced_subtype_sacrifice_capabilities
+
+    additional.extend(announced_subtype_sacrifice_capabilities(ability))
     from ..rules.announced_artifact_sacrifice_return import ARTIFACT_SACRIFICE_X_CAPABILITY, has_announced_artifact_sacrifice
 
     if has_announced_artifact_sacrifice(ability):
@@ -183,7 +196,8 @@ def activated_ability_cost_capabilities(
         from ..activation_x import activation_x_capabilities, has_controlled_land_return_x_price
         additional.extend(activation_x_capabilities(symbols=ability.announced_x_symbols,
             sacrifice_source=ability.sacrifice_source,
-            discard_cards=bool(ability.choices) and not has_controlled_land_return_x_price(ability),
+            discard_cards=bool(ability.choices) and not ability.mana_cost_options
+            and not has_controlled_land_return_x_price(ability),
             discard_source=ability.discard_source))
     if ability.waterbend is not None:
         from ..waterbend import WATERBEND_CAPABILITY
@@ -255,10 +269,16 @@ def activated_ability_cost_capabilities(
         additional.append(KEYWORD_SACRIFICE_CAPABILITY)
     if any(choice.sacrifice_schema_version == NAMED_SACRIFICE_COST_VERSION for choice in ability.choices):
         additional.append(NAMED_SACRIFICE_CAPABILITY)
+    from ..rules.land_subtype_sacrifice import LAND_SUBTYPE_PAIR_CAPABILITY, LAND_SUBTYPE_PAIR_VERSION
+    if any(choice.sacrifice_schema_version == LAND_SUBTYPE_PAIR_VERSION for choice in ability.choices):
+        additional.append(LAND_SUBTYPE_PAIR_CAPABILITY)
     if ability.source_counter_placement_cost is not None:
         additional.append(SOURCE_COUNTER_PLACEMENT_CAPABILITY)
     if ability.source_library_bottom:
         additional.append(SOURCE_LIBRARY_BOTTOM_CAPABILITY)
+    if ability.exile_library_top:
+        from ..rules.controller_top_exile_activation import PAID_TOP_EXILE_COUNTER_CAPABILITY
+        additional.append(PAID_TOP_EXILE_COUNTER_CAPABILITY)
     if ability.mill_library_cost:
         from ..rules.activation.mill_library_cost import MILL_LIBRARY_ACTIVATION_COST_CAPABILITY
         additional.append(MILL_LIBRARY_ACTIVATION_COST_CAPABILITY)
@@ -322,6 +342,8 @@ def activated_ability_cost(
     if ability.random_discard_payment:result['random_discard_payment']=ability.random_discard_payment
     if ability.source_library_bottom:
         result[SOURCE_LIBRARY_BOTTOM_FIELD] = True
+    if ability.exile_library_top:
+        result[TOP_LIBRARY_EXILE_FIELD] = True
     if ability.mill_library_cost:
         result['mill_library_cost'] = ability.mill_library_cost
     if ability.source_counter_placement_cost is not None:
@@ -339,7 +361,37 @@ def activated_ability_cost(
     return result
 
 
+_TAP_ONLY_COST = {
+    "text": "{T}",
+    "mana": {key: 0 for key in ("B", "C", "G", "GENERIC", "R", "U", "W")},
+    "complex_symbols": [],
+    "tap_source": True,
+    "untap_source": False,
+    "discard_source": False,
+    "sacrifice_source": False,
+    "exile_source": False,
+    "life_payment": 0,
+    "energy_payment": 0,
+    "loyalty_delta": None,
+    "source_counter_removal_cost": None,
+    "choices": [],
+    "uncompiled_costs": [],
+}
+
+
+def plain_tap_activation_price_is_closed(cost: Mapping | None) -> bool:
+    from ..replacement.immutable import thaw_value
+    from ..util import stable_json
+
+    return (
+        isinstance(cost, Mapping)
+        and cost.get("tap_source") is True
+        and stable_json(thaw_value(cost)) == stable_json(_TAP_ONLY_COST)
+    )
+
+
 __all__ = [
     "activated_ability_cost",
     "activated_ability_cost_capabilities",
+    "plain_tap_activation_price_is_closed",
 ]

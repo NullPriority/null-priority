@@ -38,8 +38,16 @@ if TYPE_CHECKING:
 def _trigger_attachment_payload(program: SemanticProgram):
     from .attached_greatest_power_condition import attached_greatest_power_event_condition
 
+    from ..attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
+    from ..bounded_hand_cast_model import is_equipped_damage_hand_cast_effect
+
     condition = attached_greatest_power_event_condition(program.event_condition)
-    return (*program.effects, condition.to_dict()) if condition is not None else program.effects
+    if condition is not None:
+        return (*program.effects, condition.to_dict())
+    if any(is_equipped_damage_hand_cast_effect(effect) for effect in program.effects):
+        attachment = AttachmentReferenceSpec(AttachmentReferenceKind.EQUIPPED, "creature")
+        return (*program.effects, attachment.to_dict())
+    return program.effects
 
 
 def _trigger_attachment_snapshot(
@@ -126,6 +134,21 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     result.update(enchanted_departure_observer_context(source, program, event, occurrence_context))
     result.update(opposing_death_observer_context(source, program))
     result.update(linked_death_token_leave_context(source, program, event, occurrence_context))
+    from .event_subscriptions import (
+        OLDER_SOURCE_END_STEP_RETURN_CAPABILITY, ORIGINAL_SOURCE_ENTRY_TURN, older_source_end_step_return_dependencies,
+    )
+
+    if OLDER_SOURCE_END_STEP_RETURN_CAPABILITY in program.capability_dependencies:
+        older_source_end_step_return_dependencies(program)
+        entry_turn = source.entered_battlefield_turn_sequence
+        if (event != "step.begin" or source.zone != "battlefield"
+                or type(entry_turn) is not int or not 0 <= entry_turn < host.state.turn_sequence):
+            raise ValueError("The older source return requires its original committed entry turn")
+        result["source_logical_object_id"] = source.logical_object_id
+        result[ORIGINAL_SOURCE_ENTRY_TURN] = entry_turn
+    from .upkeep_game_win import source_counter_upkeep_win_context
+
+    result.update(source_counter_upkeep_win_context(source, program))
     from ..phasing_model import phase_out_effect
     from ..extra_combat_model import uses_other_creature_extra_combat
     from .source_counter_distribution import uses_source_counter_distribution
@@ -156,9 +179,11 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
             characteristics=source_characteristics).to_dict()
     from .revealed_library_cast import (
         MANA_VALUE_CAST_CONTEXT, MANA_VALUE_CAST_FIELD, capture_hand_cast_reveal_snapshot,
+        uses_attacking_power_library_look,
         mana_value_cast_program_dependencies,
     )
-    if any(MANA_VALUE_CAST_FIELD in effect for effect in program.effects):
+    if any(MANA_VALUE_CAST_FIELD in effect and not uses_attacking_power_library_look(effect)
+           for effect in program.effects):
         mana_value_cast_program_dependencies(program)
         result[MANA_VALUE_CAST_CONTEXT] = capture_hand_cast_reveal_snapshot(occurrence_context, source.controller).to_dict()
     source_lki = capture_creature_power_damage_source_lki(
@@ -171,6 +196,9 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
         result[CREATURE_POWER_DAMAGE_LKI_CONTEXT] = source_lki
     from ..scalar_effect_amounts import scalar_source_context
     result.update(scalar_source_context(host, source, program.effects, characteristics=source_characteristics))
+    from .increment_condition import paid_cast_power_trigger_context
+
+    result.update(paid_cast_power_trigger_context(host, source, program, event, occurrence_context))
     from ..target_source import capture_targeting_source, TARGETING_SOURCE_CONTEXT
     from ..ability_source_information import complete_ability_source_information
     from ..fixed_token_production import uses_source_bound_populate
@@ -188,12 +216,19 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     from .combat_damage_entry_history import combat_damage_entry_trigger_context
     from .event_damage_sources import event_damage_source_context
     result.update(combat_damage_entry_trigger_context(program, event, occurrence_context))
-    result.update(event_damage_source_context(host, program, event, {**stack_context, **result}))
+    # A dealt occurrence's source is the dealer. Stack source identity names the observing permanent.
+    dealer_context = occurrence_context if event == "damage.dealt" else {**stack_context, **result}
+    result.update(event_damage_source_context(host, program, event, dealer_context))
     from ..token_copy_references import copy_source_context
     result.update(copy_source_context(host, source, program.effects))
     from .source_charge_life_totals import source_charge_life_trigger_context
+    from .opposing_owner_entry_life import graveyard_quest_source_context
 
     result.update(source_charge_life_trigger_context(source, program))
+    result.update(graveyard_quest_source_context(source, program))
+    from .public_quantity_mana_shapes import source_counter_mana_trigger_context
+
+    result.update(source_counter_mana_trigger_context(source, program))
     from .discarded_card_cast import discarded_card_cast_source_context
 
     result.update(discarded_card_cast_source_context(host, source, program))

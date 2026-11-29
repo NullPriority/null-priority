@@ -37,12 +37,27 @@ class BatchedSupportMeasurementTests(unittest.TestCase):
             self.assertEqual([],declaration['capability_ids'])
             self.assertIsNone(declaration['expected_complete_card_gain'])
             self.assertGreaterEqual(len(declaration['non_harvest_reason'].strip()),20)
+        elif declaration["bundle_id"] in by_id:
+            if "measurement_id" in declaration:
+                self.assertEqual(
+                    "measurement:" + declaration["bundle_id"].split(":", 1)[1], declaration["measurement_id"],
+                )
+            if declaration["bundle_id"].startswith("bundle:batched-card-support-v"):
+                self.assertEqual(PROBE_ID, by_id[declaration["bundle_id"]]["measurement_probe_id"])
         else:
-            self.assertIn(declaration['bundle_id'],by_id)
-            if 'measurement_id' in declaration:
-                self.assertEqual('measurement:'+declaration['bundle_id'].split(':',1)[1],declaration['measurement_id'])
-            if declaration['bundle_id'].startswith('bundle:batched-card-support-v'):
-                self.assertEqual(PROBE_ID,by_id[declaration['bundle_id']]['measurement_probe_id'])
+            # A completed legacy delivery can be identified by its sealed outcome.
+            # Pending and scheduled deliveries still need a registered candidate.
+            self.assertNotIn("measurement_id", declaration)
+            history = json.loads((ROOT / "coverage/harvest-outcome-history.json").read_bytes())
+            outcome, = (
+                row for row in history["entries"]
+                if (row.get("transition_id"), row["bundle_id"]) == (declaration["transition_id"], declaration["bundle_id"])
+            )
+            for key in ("candidate_ids", "family_ids", "capability_ids"):
+                self.assertEqual(declaration[key], outcome[key])
+            self.assertGreaterEqual(
+                outcome["actual_complete_card_gain"], policy["coverage_family"]["minimum_pr_complete_card_gain"],
+            )
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()

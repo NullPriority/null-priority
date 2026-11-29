@@ -1,0 +1,21 @@
+.table-settings-owner {
+  display: grid;
+  gap: .22rem;
+  margin-top: .45rem;
+  padding: .55rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: .8rem;
+  overflow-wrap: anywhere;
+}
+
+.table-settings-owner p {
+  margin: 0;
+  line-height: 1.4;
+}
+
+.table-settings-owner strong {
+  color: var(--ink);
+}

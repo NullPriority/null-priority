@@ -284,11 +284,16 @@ def _apply_damage_each_opponent(
         raise GameRuleError("Damage cannot be negative")
     if amount == 0:
         return 0
-    opponents = [
-        seat
-        for seat in host.active_seats
-        if seat != actor
-    ]
+    from ..rules.event_damage_sources import BOUND_COMMANDER_DAMAGE_EXCLUSION, COMMANDER_DAMAGE_EXCLUSION
+
+    excluded_player = effect.get(BOUND_COMMANDER_DAMAGE_EXCLUSION)
+    if COMMANDER_DAMAGE_EXCLUSION in effect or BOUND_COMMANDER_DAMAGE_EXCLUSION in effect:
+        if (effect.get(COMMANDER_DAMAGE_EXCLUSION) is not True
+                or type(excluded_player) is not str or excluded_player not in host.state.players):
+            raise GameRuleError("Damage requires its original damaged player")
+    opponents = [seat for seat in host.active_seats if seat not in (actor, excluded_player)]
+    if excluded_player is not None and not opponents:
+        return 0
     try:
         pinned_source = _source_snapshot_override(host, effect)
         replacement_event_ids = list(
@@ -340,7 +345,8 @@ def _apply_damage_each_opponent(
     host._log(
         actor,
         "effect.damage",
-        f"Each opponent of {actor} was dealt damage.",
+        (f"{actor}'s other opponents were dealt damage." if excluded_player is not None
+         else f"Each opponent of {actor} was dealt damage."),
         {
             "opponents": opponents,
             "assigned_amount": amount,

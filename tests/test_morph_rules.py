@@ -157,7 +157,10 @@ class FixedManaMorphModelTests(unittest.TestCase):
         from types import SimpleNamespace
         from quorune.rules.morph_actions import build_turn_face_up_offer
         host = SimpleNamespace(state=SimpleNamespace(revision=8), _cost_is_affordable=lambda *_args, **_kwargs: True)
-        card = SimpleNamespace(ref='FACE-DOWN', printed_name='Generic printed creature')
+        card = SimpleNamespace(
+            ref='FACE-DOWN', printed_name='Generic printed creature',
+            zone='battlefield', face_down=True, annotations={},
+        )
         for method in ('morph', 'megamorph', 'disguise'):
             spec = SimpleNamespace(cost_text='{2}{G}', requirements_dict={'GENERIC': 2, 'G': 1}, method=method)
             with mock.patch('quorune.rules.morph_actions._eligible_spec', return_value=spec), mock.patch(
@@ -275,7 +278,10 @@ class FixedManaMorphModelTests(unittest.TestCase):
         reads=[]
         host=SimpleNamespace(state=SimpleNamespace(revision=4),
             _cost_is_affordable=lambda seat,requirements,**kw:(reads.append(kw) or True))
-        card=SimpleNamespace(ref='HYBRID',printed_name='Generic hybrid diagnostic')
+        card = SimpleNamespace(
+            ref='HYBRID', printed_name='Generic hybrid diagnostic',
+            zone='battlefield', face_down=True, annotations={},
+        )
         with mock.patch('quorune.rules.morph_actions._eligible_spec',return_value=spec),mock.patch('quorune.manifest.is_manifested',return_value=False):
             offers=build_turn_face_up_offers(host,'A',card)
         self.assertEqual(3,len(offers))

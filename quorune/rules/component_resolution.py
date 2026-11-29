@@ -7,7 +7,8 @@ from functools import lru_cache
 from pathlib import Path
 
 
-@lru_cache(maxsize=1024)
+# Keep a full registry validation's source exports resident for the next pass.
+@lru_cache(maxsize=2048)
 def _module_exports(source: str) -> frozenset[str] | None:
     """Cache immutable exports by exact decoded source, never file metadata."""
 

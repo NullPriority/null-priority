@@ -11796,7 +11796,8 @@
         "test_combat_phase_rules",
         "test_game_record_v3",
         "test_fixed_public_zone_moves",
-        "test_semantic_handlers"
+        "test_semantic_handlers",
+        "test_combat_then_main_phases"
       ]
     },
     {
@@ -12253,16 +12254,21 @@
       "patterns": [
         "quorune/compiler/multikicker_results.py",
         "quorune/multikicker_result_amounts.py",
+        "quorune/rules/casting/multikicker_costs.py",
+        "quorune/rules/multikicker_target_shapes.py",
         "quorune/scalar_effect_amount_model.py",
         "quorune/scalar_effect_amounts.py",
         "quorune/zone_object_state.py",
         "quorune/zone_trigger_events.py",
         "quorune/zone_transition_model.py",
         "quorune/zone_transitions.py",
+        "tests/fixtures/multikicker-distinct-target-cards.json",
         "tests/fixtures/multikicker-result-cards.json",
+        "tests/test_multikicker_distinct_targets.py",
         "tests/test_multikicker_result_amounts.py"
       ],
       "test_modules": [
+        "test_multikicker_distinct_targets",
         "test_multikicker_result_amounts",
         "test_multikicker_entry_counters",
         "test_scalar_effect_amounts",
@@ -19877,7 +19883,8 @@
         "quorune/compiler/delayed_draw_templates.py",
         "quorune/trigger_processing.py",
         "quorune/turn_step_owner.py",
-        "tests/fixtures/dealt-damage-recipient-cards.json"
+        "tests/fixtures/dealt-damage-recipient-cards.json",
+        "tests/fixtures/kaldra-compleat-cards.json"
       ],
       "test_modules": [
         "test_dealt_damage_recipients",
@@ -31425,10 +31432,13 @@
         "quorune/scalar_effect_amounts.py",
         "quorune/semantic_runtime/executor.py",
         "tests/fixtures/blitzball-stadium-witness-cards.json",
-        "tests/test_blitzball_stadium.py"
+        "tests/fixtures/power-bounded-combat-grant-cards.json",
+        "tests/test_blitzball_stadium.py",
+        "tests/test_power_bounded_combat_grant.py"
       ],
       "test_modules": [
         "test_blitzball_stadium",
+        "test_power_bounded_combat_grant",
         "test_support_counter_placement",
         "test_entry_x_graveyard_targets",
         "test_typed_grant_carriers",
@@ -32378,7 +32388,6 @@
       ]
     },
     {
-      "id": "draw-step-drawn-card-settlement",
       "checks": [
         "compile",
         "capability-evidence",
@@ -32386,6 +32395,7 @@
         "architecture",
         "generated-finalization"
       ],
+      "id": "draw-step-drawn-card-settlement",
       "patterns": [
         "quorune/card_programs/runtime_requirements.py",
         "quorune/card_programs/trigger_result_equivalence.py",
@@ -36963,7 +36973,8 @@
         "test_additional_combat_and_main",
         "test_damage_triggered_extra_combat",
         "test_fixed_counter_event_triggers",
-        "test_card_program_trust"
+        "test_card_program_trust",
+        "test_combat_then_main_phases"
       ]
     },
     {
@@ -38120,6 +38131,49 @@
         "test_ascend_city_blessing",
         "test_fixed_extra_turns",
         "test_card_program_trust"
+      ]
+    },
+    {
+      "id": "controller-upkeep-treasure-outcome-threshold",
+      "patterns": [
+        "docs/architecture/rules-kernel.md",
+        "quorune/compiler/upkeep_game_win_nodes.py",
+        "quorune/rules/upkeep_game_win.py",
+        "tests/fixtures/revel-treasure-upkeep-cards.json",
+        "tests/test_revel_treasure_upkeep.py"
+      ],
+      "test_modules": [
+        "test_revel_treasure_upkeep",
+        "test_match_outcome_rules",
+        "test_turn_match_outcome_protection"
+      ]
+    },
+    {
+      "id": "controller-received-counter-plus-one",
+      "patterns": [
+        "docs/architecture/counter-placement.md",
+        "quorune/compiler/counter_replacement_templates.py",
+        "tests/test_received_counter_replacement.py"
+      ],
+      "test_modules": [
+        "test_received_counter_replacement",
+        "test_counter_placement_replacements"
+      ]
+    },
+    {
+      "id": "linked-hand-instant-copy-cast",
+      "patterns": [
+        "quorune/compiler/linked_hand_copy_cast.py",
+        "quorune/rules/linked_hand_copy_cast.py",
+        "quorune/rules/linked_exile_copy_cast.py",
+        "quorune/semantic_choices/linked_exile_copy.py",
+        "tests/test_isochron_scepter.py",
+        "tests/fixtures/linked-instant-copy-cards.json"
+      ],
+      "test_modules": [
+        "test_chrome_mox",
+        "test_graveyard_copy_cast",
+        "test_isochron_scepter"
       ]
     }
   ],

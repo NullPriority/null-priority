@@ -170,10 +170,19 @@ def phase_out_node_capabilities(effects, target_schema, *, cost_schema=None):
         from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
         return (*required, SOURCE_CONTROL_PHASE_OUT_CAPABILITY, "target.revalidate_resolution",
                 *direct_target_predicate_capabilities(target_schema))
-    from ..phasing_model import CONTROLLED_LAND_PHASE_OUT_SUBJECT, TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT
+    from ..phasing_model import (
+        CONTROLLED_LAND_PHASE_OUT_SUBJECT, TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT,
+        TARGET_PLAYER_CREATURE_PHASE_OUT_CAPABILITY, TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT,
+        target_player_creature_phase_out_schema,
+    )
 
     if subject == TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT:
         return ()
+    if subject == TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT:
+        if (not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+                or FrozenMap(target_schema) != FrozenMap(target_player_creature_phase_out_schema())):
+            return ()
+        return (*required, TARGET_PLAYER_CREATURE_PHASE_OUT_CAPABILITY, "target.revalidate_resolution")
     if subject == CONTROLLED_LAND_PHASE_OUT_SUBJECT:
         return (*required, "trigger.effect.fixed_event", "trigger.placement.apnap") if target_schema is None else ()
     if subject == "source":
@@ -188,6 +197,34 @@ def phase_out_node_capabilities(effects, target_schema, *, cost_schema=None):
         return ()
     from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
     return (*required, "target.revalidate_resolution", *direct_target_predicate_capabilities(target_schema))
+
+
+def _kicked_player_creature_phasing_dependencies(program):
+    from ..phasing_model import phase_out_effect, target_player_creature_phase_out_effect
+    from ..replacement.immutable import thaw_value
+    from .kicked_target_replacement_shapes import kicked_target_replacement_capabilities
+
+    if len(program.effects) != 1:
+        return ()
+    wrapper = program.effects[0]
+    if (not isinstance(wrapper, Mapping) or wrapper.get("op") != "apply_if_public_condition"
+            or wrapper.get("schema_version") != 11):
+        return ()
+    target_binding = wrapper.get("target_binding")
+    if (
+        (program.event, program.active_zone) != ("resolve", "stack")
+        or not program.ability_id.startswith("spell:") or program.handlers
+        or program.event_condition is not None or program.trigger_limit is not None
+        or not isinstance(target_binding, Mapping)
+        or thaw_value(wrapper.get("effects")) != [target_player_creature_phase_out_effect()]
+        or thaw_value(wrapper.get("otherwise_effects")) != [phase_out_effect(targeted=True)]
+        or thaw_value(target_binding.get("normal")) != _PHASE_OUT_CREATURE
+    ):
+        raise ValueError("Kicked creature phasing requires both original target contracts")
+    return kicked_target_replacement_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+        cost_schema=program.cost_schema,
+    )
 
 
 def phase_out_runtime_dependencies(program):
@@ -209,6 +246,8 @@ def phase_out_runtime_dependencies(program):
         return required
     if PHASE_OUT_OPERATION not in nested_effect_operations(program.effects):
         return ()
+    if required := _kicked_player_creature_phasing_dependencies(program):
+        return required
     required = phase_out_node_capabilities(program.effects, program.target_schema)
     if (not required or program.active_zone not in ("battlefield", "stack")
             or (program.effects[0]["subject"] == "source" and program.active_zone != "battlefield")):
@@ -346,9 +385,10 @@ def collect_occurrence_runtime_requirements(program, required: set[str], blocker
 
 def _bound_occurrence_result_dependencies(program):
     from .attack_event_results import attached_block_growth_runtime_dependencies
-    from .qualified_entry_effects import flying_entry_haste_runtime_dependencies
+    from .qualified_entry_effects import entry_counter_haste_runtime_dependencies, flying_entry_haste_runtime_dependencies
 
-    return (flying_entry_haste_runtime_dependencies(program)
+    return (entry_counter_haste_runtime_dependencies(program)
+            or flying_entry_haste_runtime_dependencies(program)
             or _controlled_combat_dealer_blink_dependencies(program)
             or attached_block_growth_runtime_dependencies(program))
 

@@ -1167,6 +1167,201 @@ class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCa
         self.replay(session, load=True)
 
 
+class ControlledAuraOrEquipmentTests(InheritedNativeFixture, unittest.TestCase):
+    attach = PrintedSourceAttachmentNativeTests.attach
+    assert_attached = PrintedSourceAttachmentNativeTests.assert_attached
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "controlled-aura-equipment.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/controlled-aura-equipment-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Controlled attachment", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def source(self, game):
+        card = self.add(game.engine, "Codsworth, Handy Helper", ref="codsworth")
+        card.acquired_control_turn_count = -1
+        self.assert_closed(game, card)
+        return card
+
+    def start(self, game, *, mana=None):
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana=mana)
+        self.checkpoint(game)
+
+    def actions(self, game):
+        return game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+
+    def ability(self, game, source, *, mana=False):
+        chosen, = (row for row in self.actions(game) if row["id"].startswith("activate:" + source.ref + ":")
+                   and bool(row.get("mana_ability")) is mana)
+        return chosen
+
+    def submit(self, game, seat, command, *, accepted=True):
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:" + seat, command)
+        self.assertEqual(accepted, result.ok, result.summary)
+        if not accepted:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def announce(self, game, source, attachment, recipient):
+        ability = self.ability(game, source)
+        self.submit(game, "A", {"action_id": ability["id"], "pay": "auto",
+                               "targets": {"target_0": [attachment.ref], "target_1": [recipient.ref]}})
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        return game.state.stack[-1]
+
+    def test_codsworth_moves_each_kind_of_controlled_attachment_from_an_opponents_creature(self):
+        for index, name in enumerate(("Bonesplitter", "Pacifism")):
+            with self.subTest(name=name):
+                game = self.session(116509201 + index)
+                codsworth = self.source(game)
+                attachment = self.add(game.engine, name, ref="our-attachment")
+                other = self.add(game.engine, "Bonesplitter", seat="B", ref="opposing-equipment")
+                old = self.add(game.engine, "Grizzly Bears", seat="B", ref="opponents-old-creature")
+                recipient = self.add(game.engine, "Grizzly Bears", ref="our-new-creature")
+                self.attach(game, attachment, old)
+                self.start(game)
+                ability = self.ability(game, codsworth)
+                first, second = ability["target_schema"]["groups"]
+                self.assertEqual((1, 1, 1, 1), (first["min"], first["max"], second["min"], second["max"]))
+                self.assertIn(attachment.ref, first["legal_refs"])
+                self.assertNotIn(other.ref, first["legal_refs"])
+                self.assertIn(recipient.ref, second["legal_refs"])
+                self.assertNotIn(old.ref, second["legal_refs"])
+                for refs in ((other.ref, recipient.ref), (attachment.ref, old.ref), (attachment.ref, None)):
+                    self.submit(game, "A", {"action_id": ability["id"], "pay": "auto",
+                                           "targets": [ref for ref in refs if ref is not None]}, accepted=False)
+                pending = self.announce(game, codsworth, attachment, recipient)
+                self.assertEqual([attachment.ref, recipient.ref], pending.targets)
+                self.assert_attached(game, attachment, old)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assert_attached(game, attachment, recipient)
+                self.replay(game, load=True)
+
+    def test_codsworth_legal_target_pair_preserves_previous_aura_when_attachment_itself_is_illegal(self):
+        for index, (name, old_name) in enumerate((("Dead Weight", "Shivan Dragon"), ("Spreading Seas", "Island"))):
+            with self.subTest(name=name):
+                game = self.session(116509203 + index)
+                codsworth = self.source(game)
+                attachment = self.add(game.engine, name)
+                old = self.add(game.engine, old_name, seat="B")
+                recipient = self.add(game.engine, "White Knight")
+                self.assert_closed(game, attachment)
+                self.assert_closed(game, recipient)
+                self.attach(game, attachment, old)
+                self.start(game)
+                self.announce(game, codsworth, attachment, recipient)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assert_attached(game, attachment, old)
+                self.assertTrue(any(event.code == "attachment.no_effect" for event in game.state.events))
+                self.replay(game, load=True)
+
+    def test_codsworth_preserves_previous_attachment_after_either_original_target_becomes_illegal(self):
+        for index, mode in enumerate(("blink_creature", "steal_creature", "steal_equipment")):
+            with self.subTest(mode=mode):
+                game = self.session(116509205 + index)
+                codsworth = self.source(game)
+                attachment = self.add(game.engine, "Bonesplitter")
+                old = self.add(game.engine, "Grizzly Bears", seat="C", ref="old-creature")
+                recipient_name = "Ornithopter" if mode == "steal_creature" else "Grizzly Bears"
+                recipient = self.add(game.engine, recipient_name, ref="original-recipient")
+                original = recipient.logical_object_id
+                self.attach(game, attachment, old)
+                if mode == "blink_creature":
+                    actor = "A"
+                    response = self.add(game.engine, "Cloudshift", zone="hand")
+                    target = recipient
+                else:
+                    actor = "B"
+                    response = self.add(game.engine, "Steal Artifact", seat="B", zone="hand")
+                    target = recipient if mode == "steal_creature" else attachment
+                    for i in range(4):
+                        self.add(game.engine, "Island", seat="B", ref=f"blue-response-{i}")
+                    self.assert_closed(game, self.add(game.engine, "Vedalken Orrery", seat="B"))
+                self.assert_closed(game, response)
+                self.start(game, mana={"W": 1} if actor == "A" else None)
+                self.announce(game, codsworth, attachment, recipient)
+                self.cast(game, actor, response, [target.ref])
+                self.resolve_top(game)
+                live = game.state.cards[target.object_id]
+                if mode == "blink_creature":
+                    self.assertNotEqual(original, live.logical_object_id)
+                else:
+                    self.assertEqual("B", live.controller)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assert_attached(game, attachment, old)
+                self.assertTrue(any(event.code == "target.illegal" for event in game.state.events))
+                self.replay(game, load=True)
+
+    def test_codsworth_keeps_commander_ward_and_spends_its_mana_only_on_aura_and_equipment_spells(self):
+        game = self.session(116509208)
+        codsworth = self.source(game)
+        commander_id, = game.state.players["A"].zones["command"]
+        commander = game.state.cards[commander_id]
+        aura = self.add(game.engine, "Pacifism", zone="hand")
+        equipment = self.add(game.engine, "Bonesplitter", zone="hand", ref="equipment-spell")
+        equip_source = self.add(game.engine, "Bonesplitter", ref="equipment-permanent")
+        unrelated = self.add(game.engine, "White Knight", zone="hand")
+        foe = self.add(game.engine, "Grizzly Bears", seat="B")
+        shock = self.add(game.engine, "Shock", seat="B", zone="hand")
+        self.add(game.engine, "Mountain", seat="B")
+        self.start(game, mana={"W": 1})
+        self.cast(game, "A", commander)
+        self.resolve_top(game)
+        self.submit(game, "A", {"action_id": self.ability(game, codsworth, mana=True)["id"], "mana_output": {"W": 2}})
+        self.assertFalse(game.state.stack)
+        self.assertEqual(2, game.state.players["A"].mana_pool["W"])
+        self.submit(game, "A", {"action_id": "cast:" + unrelated.ref, "pay": "auto"}, accepted=False)
+        self.assertFalse(any(row["id"].startswith("activate:" + equip_source.ref + ":") for row in self.actions(game)))
+        other = self.replay(game, load=True)
+        self.cast(game, "A", aura, [foe.ref])
+        self.resolve_top(game)
+        self.assert_attached(game, aura, foe)
+        self.cast(other, "A", equipment)
+        self.resolve_top(other)
+        self.assertEqual("battlefield", other.state.cards[equipment.object_id].zone)
+        self.replay(other, load=True)
+        self.cast(game, "B", shock, [commander.ref])
+        spell, ward = game.state.stack
+        self.assertEqual((shock.object_id, "A", commander_id), (spell.card_object_id, ward.controller, ward.source_object_id))
+        self.assertIn("ward", ward.label.casefold())
+        self.replay(game, load=True)
+
+    def test_codsworth_attachment_shape_requires_two_controlled_roles_and_sorcery_timing(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.attachment_actions import CONTROLLED_ATTACHMENT_PAIR_CAPABILITY as capability
+
+        game = self.session(116509209)
+        codsworth = self.source(game)
+        program, = (row for row in game.engine.semantics.programs_for_oracle(codsworth.oracle_id)
+                    if capability in row.capability_dependencies)
+        deps = [cap for cap in program.capability_dependencies if cap != capability]
+        groups = program.target_schema["groups"]
+        for changed in (
+            replace(program, target_schema={"groups": [groups[1], groups[0]]}),
+            replace(program, cost_schema={**program.cost_schema, "tap_source": False}),
+            replace(program, capability_dependencies=deps,
+                    capability_closure=self.registry.closure(deps, profile="commander_review").to_dict()),
+        ):
+            self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                         profile="commander_review")["strict"])
+        card = self.db.lookup(codsworth.printed_name)
+        for old, new in (("target creature you control", "target creature an opponent controls"),
+                         ("Activate only as a sorcery.", "")):
+            ir = compile_oracle_card(replace(card, oracle_text=card.oracle_text.replace(old, new)),
+                                     capability_registry=self.registry, capability_profile="commander_review")
+            self.assertTrue(ir.material_residuals)
+
+
 class AttachedTokenChoiceNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -2694,3 +2889,190 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class EnteringEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase):
+    hammer = "Hammer of Nazahn"
+    aid = "Sigarda's Aid"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "entering-equipment-attachment.sqlite3"
+        fixtures = ROOT / "tests" / "fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "entering-equipment-attachment-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Entering Equipment attachment", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def choose_attachment(self, game, choice):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        command = {"action_id": "choose", "choice": choice}
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def choose_creature(self, game, creature, *, illegal=None):
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        command = {"action_id": "choose", "targets": [creature.ref]}
+        if illegal is not None:
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:B", command).ok)
+            self.assertFalse(game.act(
+                "pilot:A", {**command, "targets": [illegal.ref]},
+            ).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_hammer_targets_each_simultaneous_controlled_equipment_including_itself(self):
+        game = self.session(301_501)
+        spell = self.add(game.engine, "Open the Vaults", zone="hand")
+        hammer = self.add(game.engine, self.hammer, zone="graveyard")
+        sword = self.add(game.engine, "Short Sword", zone="graveyard")
+        ring = self.add(game.engine, "Sol Ring", zone="graveyard")
+        foreign = self.add(game.engine, "Bonesplitter", seat="B", zone="graveyard")
+        own = self.add(game.engine, "Grizzly Bears", ref="hammer-creature")
+        theirs = self.add(game.engine, "Grizzly Bears", seat="B", ref="hammer-opponent")
+        for card in (spell, hammer, sword, ring, foreign):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 4, "W": 2})
+        self.checkpoint(game)
+
+        self.cast(game, "A", spell)
+        self.assertEqual("trigger.order", self.resolve(game).kind)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        batch, = game.state.pending_trigger_batches
+        group, = batch.groups
+        self.assertEqual("A", group.controller)
+        self.assertEqual({hammer.ref, sword.ref}, {item.event_facts["card"] for item in group.items})
+        self.assertEqual({hammer.object_id}, {item.source_object_id for item in group.items})
+        for item in group.items:
+            entrant = next(card for card in (hammer, sword) if card.ref == item.event_facts["card"])
+            self.assertEqual(game.state.cards[entrant.object_id].logical_object_id, item.event_facts["card_object_identity"])
+        game = self.replay(game, load=True)
+        order = [item.ref for item in reversed(group.items)]
+        ordered = game.act("pilot:A", {"action_id": "order", "triggers": order})
+        self.assertTrue(ordered.ok, ordered.summary)
+        self.choose_creature(game, own, illegal=theirs)
+        self.choose_creature(game, own)
+        self.choose_attachment(game, "apply")
+        self.choose_attachment(game, "apply")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({hammer.object_id, sword.object_id}, set(game.state.cards[own.object_id].attachments))
+        self.assertTrue(all(game.state.cards[card.object_id].attached_to is None for card in (ring, foreign)))
+        self.assertEqual(5, game.engine._numeric_stat(own.object_id, "power"))
+        self.assertIn("indestructible", {keyword.casefold() for keyword in
+                                        game.engine._effective_card_data(game.state.cards[own.object_id])["keywords"]})
+        equip, = (ability for ability in game.engine._activated_abilities(game.state.cards[hammer.object_id])
+                  if ability.builtin_semantic_key == "builtin:equip")
+        self.assertEqual(("{4}", True), (equip.cost_text, equip.sorcery_speed))
+        self.replay(game, load=True)
+
+    def test_aid_allows_off_turn_equipment_and_only_observes_its_controllers_entries(self):
+        game = self.session(301_502)
+        aid = self.add(game.engine, self.aid)
+        sword = self.add(game.engine, "Short Sword", zone="hand")
+        foreign = self.add(game.engine, "Bonesplitter", seat="B", zone="hand")
+        own = self.add(game.engine, "Grizzly Bears", ref="aid-creature")
+        theirs = self.add(game.engine, "Grizzly Bears", seat="B", ref="aid-opponent")
+        private = self.add(game.engine, "Island", seat="D", zone="hand", ref="aid-private")
+        self.assert_closed(game, aid)
+        self.prepare(game, active="B", mana={"C": 1})
+        game.state.players["B"].mana_pool["C"] = 1
+        self.checkpoint(game)
+        self.cast(game, "B", foreign)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[foreign.object_id].zone)
+        self.assertIsNone(game.state.cards[foreign.object_id].attached_to)
+
+        self.cast(game, "A", sword)
+        self.assertEqual("B", game.state.active_player)
+        self.choose_creature(game, own, illegal=theirs)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        self.assertIsNone(game.state.cards[sword.object_id].attached_to)
+        for seat in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        game = self.replay(game, load=True)
+        self.choose_attachment(game, "decline")
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNone(game.state.cards[sword.object_id].attached_to)
+        self.replay(game, load=True)
+
+    def test_old_attachment_stays_inert_after_the_equipment_or_target_returns(self):
+        for replace_equipment in (False, True):
+            with self.subTest(replace_equipment=replace_equipment):
+                game = self.session(301_503 + replace_equipment)
+                aid = self.add(game.engine, self.aid)
+                sword = self.add(game.engine, "Short Sword", zone="hand")
+                creature = self.add(game.engine, "Grizzly Bears")
+                land = self.add(game.engine, "Island")
+                flicker = self.add(game.engine, "Ghostly Flicker", zone="hand")
+                self.assert_closed(game, aid)
+                self.assert_closed(game, flicker)
+                self.prepare(game, mana={"C": 3, "U": 1})
+                self.checkpoint(game)
+                self.cast(game, "A", sword)
+                self.choose_creature(game, creature)
+                original, = game.state.stack
+                blinked = sword if replace_equipment else creature
+                identity = game.state.cards[blinked.object_id].logical_object_id
+                self.cast(game, "A", flicker, [blinked.ref, land.ref])
+                self.resolve_top(game)
+                self.assertNotEqual(identity, game.state.cards[blinked.object_id].logical_object_id)
+                if replace_equipment:
+                    self.choose_creature(game, creature)
+                    self.assertNotEqual(original.ref, game.state.stack[-1].ref)
+                    self.choose_attachment(game, "decline")
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertIsNone(game.state.cards[sword.object_id].attached_to)
+                self.assertFalse(game.state.cards[creature.object_id].attachments)
+                self.replay(game, load=True)
+
+    def test_entering_equipment_program_rejects_wrong_binding_and_target(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.attachment_actions import ENTERING_EQUIPMENT_TARGET_CAPABILITY, ENTRY_ATTACHMENT_VERSION
+
+        game = self.session(301_505)
+        observer = self.add(game.engine, self.aid)
+        self.assert_closed(game, observer)
+        record = self.db.by_oracle_id(observer.oracle_id)
+        program, = (program for program in game.engine.semantics.programs_for_oracle(observer.oracle_id)
+                    if ENTERING_EQUIPMENT_TARGET_CAPABILITY in program.capability_dependencies)
+        profile = "commander_review"
+
+        def binding(candidate):
+            return bind_semantic_program_runtime(candidate, capability_registry=self.registry, profile=profile)
+
+        self.assertTrue(binding(program)["strict"])
+        required = tuple(cap for cap in program.capability_dependencies if cap != ENTERING_EQUIPMENT_TARGET_CAPABILITY)
+        withdrawn = replace(program, capability_dependencies=required,
+                            capability_closure=self.registry.closure(required, profile=profile).to_dict())
+        self.assertIn("capability:undeclared_runtime_dependency:" + ENTERING_EQUIPMENT_TARGET_CAPABILITY,
+                      binding(withdrawn)["blockers"])
+        parent, = program.effects
+        leaf, = parent["effects"]
+        altered = ({**parent, "effects": [{**leaf, ENTRY_ATTACHMENT_VERSION: True}]},)
+        unversioned = ({**parent, "effects": [{key: value for key, value in leaf.items()
+                                               if key != ENTRY_ATTACHMENT_VERSION}]},)
+        for candidate in (
+            replace(program, event_condition=None),
+            replace(program, target_schema={**program.target_schema, "controller": "opponent"}),
+            replace(program, effects=altered),
+            replace(program, effects=unversioned),
+            replace(program, effects=(leaf,)),
+        ):
+            self.assertFalse(binding(candidate)["strict"])
+        arguments = dict(capability_registry=self.registry, capability_profile=profile)
+        self.assertEqual("exact", compile_oracle_card(record, **arguments).status)
+        with mock.patch("quorune.compiler.occurrence_object_results.entry_equipment_attachment_result", return_value=None):
+            self.assertTrue(compile_oracle_card(record, **arguments).material_residuals)

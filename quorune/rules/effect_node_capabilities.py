@@ -102,6 +102,7 @@ from .linked_exile_copy import linked_exile_copy_node_capabilities
 from .announced_artifact_copy import announced_artifact_copy_node_capabilities
 from .announced_graveyard_copy import announced_graveyard_copy_node_capabilities
 from .graveyard_exile_copy import graveyard_exile_copy_node_capabilities
+from .land_self_copy import land_self_copy_node_capabilities
 from .persistent_public_copy import controlled_artifact_copy_node_capabilities, persistent_public_copy_node_capabilities
 from .temporary_occurrence_copy import temporary_occurrence_copy_node_capabilities
 
@@ -155,6 +156,7 @@ _TEMPORARY_CHARACTERISTIC_RESOLVERS = (
     announced_artifact_copy_node_capabilities,
     announced_graveyard_copy_node_capabilities,
     graveyard_exile_copy_node_capabilities,
+    land_self_copy_node_capabilities,
     persistent_public_copy_node_capabilities,
     controlled_artifact_copy_node_capabilities,
     temporary_creature_copy_set_node_capabilities,
@@ -323,6 +325,11 @@ def effect_node_capabilities(
                 mechanic_ids=mechanics,
             )
         )
+    from .cast_hand_refill import DEPENDENCIES as REFILL_DEPENDENCIES, EFFECT as REFILL_EFFECT, FIELD as REFILL_FIELD
+
+    if (target_schema is None and len(effects) == 1 and type(effects[0].get(REFILL_FIELD)) is int
+            and effects[0] == REFILL_EFFECT):
+        dependencies.update(REFILL_DEPENDENCIES)
     from .departing_x_reflexive import node_capabilities as departure_x_node_capabilities
     dependencies.update(departure_x_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     from .name_stickers import node_capabilities as name_sticker_node_capabilities

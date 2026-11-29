@@ -1,10 +1,34 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from ..replacement.immutable import immutable_fingerprint
 from ..target_cardinality import validate_selected_target_count
 
 ALL_KIND_COUNTER_CAPABILITY='counter.producer.all_kind_doubling'
 ALL_KIND_COUNTER_MECHANIC='all-kind-counter-doubling'
+PLAYER_ALL_KIND_COUNTER_CAPABILITY = "counter.producer.player_all_kind_doubling"
+PLAYER_ALL_KIND_COUNTER_MECHANIC = "player-all-kind-counter-doubling"
+PLAYER_ALL_KIND_COUNTER_OPERATION = "double_counters_on_controller"
+
+
+def player_all_kind_counter_effect():
+    return {"op": PLAYER_ALL_KIND_COUNTER_OPERATION, "schema_version": 1, "source": "$source"}
+
+
+def validate_player_all_kind_counter_effect(effect, *, resolved=False):
+    if not isinstance(effect, Mapping):
+        raise ValueError("All-kind player counter effect is malformed")
+    expected = player_all_kind_counter_effect()
+    retained = dict(effect)
+    if resolved:
+        source = retained.get("source")
+        if type(source) is not str or not source:
+            raise ValueError("All-kind player counter doubling needs its original source")
+        expected["source"] = source
+        retained.pop("_replacement_selections", None)
+        retained.pop("reason", None)
+    if immutable_fingerprint(retained) != immutable_fingerprint(expected):
+        raise ValueError("All-kind player counters require one exact controller effect")
 
 
 def validate_all_kind_counter_effect(effect,*,resolved=False):
@@ -44,6 +68,9 @@ def all_kind_counter_node_capabilities(*,effects,target_schema,mechanic_ids):
 
 
 def all_kind_counter_payload_dependencies(value):
+    if value.get("op") == PLAYER_ALL_KIND_COUNTER_OPERATION:
+        validate_player_all_kind_counter_effect(value)
+        return (PLAYER_ALL_KIND_COUNTER_CAPABILITY,)
     if value.get('op')!='double_counters_on_targets':return ()
     validate_all_kind_counter_effect(value)
     return (ALL_KIND_COUNTER_CAPABILITY,)
@@ -58,6 +85,14 @@ def is_closed_all_kind_counter_program(program):
 
 
 def all_kind_counter_component_capabilities(*,effects,target_schema,mechanic_ids):
+    if PLAYER_ALL_KIND_COUNTER_MECHANIC in mechanic_ids:
+        if len(effects) != 1 or target_schema is not None:
+            return ()
+        try:
+            validate_player_all_kind_counter_effect(effects[0])
+        except (TypeError, ValueError):
+            return ()
+        return (PLAYER_ALL_KIND_COUNTER_CAPABILITY,)
     if ALL_KIND_COUNTER_MECHANIC not in mechanic_ids:return ()
     from .any_number_target_shapes import any_number_target_node_capabilities
     owner=any_number_target_node_capabilities if 'any-number-target-set' in mechanic_ids else all_kind_counter_node_capabilities

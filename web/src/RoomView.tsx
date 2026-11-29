@@ -1,11 +1,15 @@
-import { type FormEvent, useEffect, useState } from "react";
-import { api, ApiError, type EditableDeckEntry, type Guest, type LegalityConfirmationRequired, type Room, type SavedDeck, type StartingPlayer } from "./api";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { inviteLink } from "./lobbyRoutes";
+import { api, ApiError, type EditableDeckEntry, type DeckCardSummary, type Guest, type LegalityConfirmationRequired, type Room, type SavedDeck, type StartingPlayer } from "./api";
 import { DeckEditor, deckEditorText } from "./DeckEditor";
 import { DeckReadiness } from "./DeckReadiness";
 import { deckSubmissionNotice } from "./deckSubmissionNotice";
 import type { JsonValue } from "./generated/protocol";
 import type { SavedDeckSelection } from "./PlayLibrary";
 import { tableSeat } from "./SeatLabel";
+import { CodexSeatForm } from "./CodexSeatForm";
+import { CodexSpeedControls } from "./CodexSpeedControls";
+import { RoomPlayerInvites } from "./RoomSocialViews";
 
 function readable(value: JsonValue | undefined, fallback = "Unknown"): string {
   const text = String(value ?? "").replaceAll("_", " ").trim();
@@ -35,24 +39,31 @@ export function RoomView({
 }) {
   const [room, setRoom] = useState(initial);
   const [currentInvite, setCurrentInvite] = useState(invite);
-  const [name, setName] = useState("My Commander deck");
+  const [name, setName] = useState(initialSavedDeck?.name ?? "My Commander deck");
   const [commander, setCommander] = useState("");
   const [decklist, setDecklist] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
-  const [editor, setEditor] = useState<{ id?: string; entries: EditableDeckEntry[]; refs: Record<string, string> }>();
+  const [editor, setEditor] = useState<{ id?: string; entries: EditableDeckEntry[]; refs: Record<string, string>; details?: Record<string, DeckCardSummary> }>();
   const [visualEditor, setVisualEditor] = useState(false);
   const [savedDecks, setSavedDecks] = useState<SavedDeck[]>([]);
   const [savedDeckId, setSavedDeckId] = useState(initialSavedDeck?.id ?? "");
+  const automaticSubmission = useRef<Promise<void> | null>(null);
   const [message, setMessage] = useState("");
+  const [savedDeckProblem, setSavedDeckProblem] = useState("");
   const [messageKind, setMessageKind] = useState<"success" | "warning" | "error">("success");
   const [busy, setBusy] = useState(false);
   const [legalityReview, setLegalityReview] = useState<LegalityConfirmationRequired | null>(null);
   const [nextPlayerCount, setNextPlayerCount] = useState<2 | 4>(initial.seat_count);
   const [firstPlayer, setFirstPlayer] = useState<StartingPlayer>("random");
   const [startingLifeInput, setStartingLifeInput] = useState("");
+  const [codexConnectionRefresh, setCodexConnectionRefresh] = useState(0);
   const mine = room.seats.find((seat) => seat.mine);
   const owner = room.owner_guest_id === guest.guest_id;
-  const occupiedSeats = room.seats.filter((seat) => seat.guest_id !== null);
+  const occupiedSeats = room.seats.filter((seat) => seat.codex || seat.guest_id !== null);
+  const hasCodex = occupiedSeats.some((seat) => seat.codex);
+  const codexSpeeds = owner ? occupiedSeats.flatMap(({ seat, codex_speed }) => codex_speed ? [{ seat, ...codex_speed }] : []) : [];
+  const openCodexSeats = room.seats.filter((seat) => !seat.mine && !seat.codex && seat.guest_id === null)
+    .map((seat) => seat.seat);
   const minimumPlayers = room.seat_count === 2 ? 2 : 3;
   const enoughPlayers = occupiedSeats.length >= minimumPlayers;
   const requiredDeckCount = Math.max(minimumPlayers, occupiedSeats.length);
@@ -67,18 +78,27 @@ export function RoomView({
   useEffect(() => {
     if (room.spectator) return;
     let stopped = false;
-    void api.savedDecks().then(({ decks }) => {
+    if (initialSavedDeck?.submit && !automaticSubmission.current) {
+      automaticSubmission.current = submitDeck(undefined, initialSavedDeck);
+    }
+
+    async function loadSavedDecks() {
+      await automaticSubmission.current;
       if (stopped) return;
-      setSavedDecks(decks);
-      const preferred = decks.find((deck) => deck.id === initialSavedDeck?.id);
-      if (!preferred) return;
-      if (initialSavedDeck?.edit) void editSavedDeck(preferred.id);
-      else setName(preferred.name);
-    }).catch(() => {
-      if (stopped) return;
-      setMessageKind("warning");
-      setMessage("Saved decks could not be loaded. Paste a list or import a public deck link.");
-    });
+      try {
+        const { decks } = await api.savedDecks();
+        if (stopped) return;
+        setSavedDecks(decks);
+        setSavedDeckProblem("");
+        const preferred = decks.find((deck) => deck.id === initialSavedDeck?.id);
+        if (!preferred || initialSavedDeck?.submit) return;
+        if (initialSavedDeck?.edit) void editSavedDeck(preferred.id);
+        else setName(preferred.name);
+      } catch {
+        if (!stopped) setSavedDeckProblem("Saved decks could not be loaded. Paste a list or import a public deck link.");
+      }
+    }
+    void loadSavedDecks();
     return () => { stopped = true; };
   }, [initialSavedDeck, room.spectator]);
 
@@ -93,8 +113,8 @@ export function RoomView({
   async function editSavedDeck(id: string) {
     setBusy(true);
     try {
-      const { deck, card_refs } = await api.savedDeck(id);
-      setEditor({ id, entries: deck.entries, refs: card_refs });
+      const { deck, card_refs, card_details } = await api.savedDeck(id);
+      setEditor({ id, entries: deck.entries, refs: card_refs, details: card_details });
       setVisualEditor(false);
       setName(deck.name);
       setCommander(deck.commanders[0] ?? "");
@@ -109,13 +129,12 @@ export function RoomView({
     }
   }
 
-  async function copyInvite() {
+  async function copyInvite(asLink = false) {
+    if (!currentInvite) return;
     try {
-      await navigator.clipboard.writeText(currentInvite);
-      setMessageKind("success");
-      setMessage("Invite code copied to clipboard.");
+      await navigator.clipboard.writeText(asLink ? inviteLink(currentInvite, window.location.href) : currentInvite);
+      setMessage(asLink ? "Invite link copied." : "Invite code copied.");
     } catch {
-      setMessageKind("error");
       setMessage("Could not copy automatically. Select the invite code and copy it manually.");
     }
   }
@@ -225,21 +244,38 @@ export function RoomView({
     }
   }
 
-  async function submitDeck(legalityConfirmation?: string) {
+  async function changeCodexSpeed(seat: string, ultrafast: boolean) {
+    try {
+      const changed = await api.changeCodexSeatSpeed("rooms", room.room_id, seat, ultrafast);
+      setRoom((current) => ({
+        ...current,
+        seats: current.seats.map((row) => row.seat === changed.seat && row.codex_speed
+          ? { ...row, codex_speed: { ...row.codex_speed, ultrafast: changed.ultrafast } } : row),
+      }));
+    } catch (caught) {
+      if (caught instanceof ApiError && (caught.status === 403 || caught.status === 503)) {
+        setCodexConnectionRefresh((refresh) => refresh + 1);
+      }
+      throw caught;
+    }
+  }
+
+  async function submitDeck(legalityConfirmation?: string, selectedRevision?: Pick<SavedDeck, "id" | "name">) {
     setBusy(true);
     if (!legalityConfirmation) setLegalityReview(null);
     try {
       const result = await api.deck(
         room.room_id,
-        name,
+        selectedRevision?.name ?? name,
         commander,
         visualEditor || savedDeckId || sourceUrl.trim() ? "" : decklist,
         visualEditor || savedDeckId ? undefined : sourceUrl.trim() || undefined,
         legalityConfirmation,
-        savedDeckId || undefined,
+        selectedRevision?.id ?? (savedDeckId || undefined),
         visualEditor && editor ? { entries: editor.entries, edited_deck_id: editor.id } : undefined,
       );
       setLegalityReview(null);
+      if (selectedRevision) setSavedDeckId(result.deck.deck_id);
       if (result.preflight.data_integrity_issue) {
         const { deck_id: id, name, commanders } = result.deck;
         setSavedDecks((decks) => [{ id, name, commanders }, ...decks.filter((deck) => deck.id !== id)]);
@@ -308,6 +344,9 @@ export function RoomView({
       });
       onGame(result.game_id);
     } catch (caught) {
+      if (hasCodex && caught instanceof ApiError && caught.status === 403) {
+        setCodexConnectionRefresh((refresh) => refresh + 1);
+      }
       setMessageKind("error");
       setMessage(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -321,6 +360,7 @@ export function RoomView({
         <div>
           <div className="eyebrow">{room.seat_count === 2 ? "COMMANDER DUEL" : "COMMANDER MULTIPLAYER"}</div>
           <h1>{room.seat_count === 2 ? "Commander duel" : "Commander table"}</h1>
+          <p className="room-visibility">{room.visibility === "public" ? "Public spectators after the game starts" : "Invite only"}</p>
         </div>
         <div className="room-header-actions">
           {owner && <button type="button" className="quiet-button" data-testid="room-library" disabled={busy}
@@ -329,7 +369,8 @@ export function RoomView({
             <div className="invite-chip">
               <div><span>Invite code</span><strong data-testid="room-invite">{currentInvite}</strong></div>
               <div className="invite-actions">
-                <button type="button" className="icon-button" aria-label="Copy invite code" onClick={copyInvite}>Copy</button>
+                <button type="button" className="icon-button" aria-label="Copy invite code" onClick={() => void copyInvite()}>Copy</button>
+                <button type="button" className="quiet-button" onClick={() => void copyInvite(true)}>Copy invite link</button>
                 <button type="button" className="quiet-button" data-testid="replace-invite" disabled={busy} onClick={replaceInvite}>Replace</button>
               </div>
             </div>
@@ -360,18 +401,34 @@ export function RoomView({
           <article key={seat.seat} className={`seat-card ${seat.mine ? "mine" : ""}`} data-testid={`seat-${seat.seat}`}>
             <div className="seat-letter">{seat.seat}</div>
             <div>
-              <strong>{seat.display_name ?? "Open seat"}</strong>
+              <strong>{seat.display_name ?? (seat.codex ? "Codex" : "Open seat")}</strong>
+              {seat.codex && <span className="codex-seat-badge">Codex player</span>}
               <small>{seat.deck?.name ?? "No deck submitted"}</small>
             </div>
             <span className={`seat-state ${seat.ready ? "ready" : "waiting"}`}><i aria-hidden="true" />
-              {seat.ready ? "Deck submitted" : seat.deck ? "Deck needs review" : seat.guest_id ? "Choosing a deck" : "Open"}
+              {seat.ready ? "Deck submitted" : seat.deck ? "Deck needs review" : seat.guest_id || seat.codex ? "Choosing a deck" : "Open"}
             </span>
-            {owner && seat.guest_id && !seat.mine && (
+            {owner && (seat.guest_id || seat.codex) && !seat.mine && (
               <button type="button" className="seat-remove" data-testid={`remove-seat-${seat.seat}`} disabled={busy} onClick={() => void removeSeat(seat.seat)}>Remove</button>
             )}
           </article>
         ))}
       </section>
+      {owner && !room.spectator && room.status === "open" && !room.game_id && (openCodexSeats.length > 0 || hasCodex) && (
+        <CodexSeatForm roomId={room.room_id} openSeats={openCodexSeats} disabled={busy}
+          refreshConnection={codexConnectionRefresh}
+          onAdded={(updated, seat) => {
+            setRoom(updated);
+            setMessageKind("success");
+            setMessage(`Codex was added to seat ${seat}.`);
+          }} />
+      )}
+      {room.status === "open" && !room.game_id && codexSpeeds.length > 0 && <details className="codex-room-speed">
+        <summary>Codex seat speeds</summary>
+        <CodexSpeedControls seats={codexSpeeds} disabled={busy} onChange={changeCodexSpeed} />
+      </details>}
+      {!room.spectator && mine && room.status === "open" && !room.game_id &&
+        <RoomPlayerInvites roomId={room.room_id} watchOnly={occupiedSeats.length >= room.seat_count} />}
       {room.spectator && (
         <section className="watch-room-card" data-testid="watch-mode">
           <div>
@@ -411,7 +468,7 @@ export function RoomView({
             <label>Deck name<input data-testid="deck-name" value={name} onChange={(event) => setName(event.target.value)} required /></label>
             {savedDeckId ? <button type="button" className="secondary-button" disabled={busy}
               onClick={() => void editSavedDeck(savedDeckId)}>Edit saved list</button> : visualEditor && editor ? <>
-              <DeckEditor key={editor.id ?? "new"} entries={editor.entries} cardRefs={editor.refs}
+              <DeckEditor key={editor.id ?? "new"} entries={editor.entries} cardRefs={editor.refs} cardDetails={editor.details}
                 onChange={(entries) => setEditor({ ...editor, entries })} />
               <button type="button" className="secondary-button" onClick={() => {
                 setDecklist(deckEditorText(editor.entries));
@@ -509,6 +566,7 @@ export function RoomView({
         </div>
       )}
       {message && <div className={`${messageKind}-banner`} role={messageKind === "error" ? "alert" : "status"}>{message}</div>}
+      {savedDeckProblem && <div className="warning-banner" role="status">{savedDeckProblem}</div>}
     </main>
   );
 }

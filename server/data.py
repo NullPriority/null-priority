@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime, timedelta, timezone
+import logging
 import mimetypes
 from pathlib import Path
 import json
@@ -11,7 +12,6 @@ import re
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
 from typing import Any
 
 from quorune.bulk import (
@@ -23,12 +23,23 @@ from quorune.bulk import (
 )
 from quorune.carddb import CardDatabase
 from quorune.card_printing import CardPrinting
+from quorune.https_fetch import open_public_https_get
 from quorune.record import database_fingerprint
 
 
 SCRYFALL_IMAGE_HOSTS = frozenset({"cards.scryfall.io"})
+_SCRYFALL_API_HOSTS = frozenset({"api.scryfall.com"})
 IMAGE_SIZES = frozenset({"small", "normal", "large", "png", "art_crop"})
 SHARED_ART_LAYOUTS = frozenset({"adventure", "flip", "prepare", "split"})
+_ARTWORK_LOG = logging.getLogger(__name__)
+
+
+def _transient_artwork_error(error: OSError) -> bool:
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in {408, 500, 502, 503, 504}
+    if isinstance(error, urllib.error.URLError):
+        error = error.reason
+    return isinstance(error, (ConnectionError, TimeoutError))
 
 
 def _utc_now() -> datetime:
@@ -139,7 +150,7 @@ class ManagedScryfallData:
                 self._activation_warning = (
                     "A newer card database is ready, but the active database is locked by "
                     "another process. The existing card database remains available; close "
-                    "other Quorune servers and restart to activate the update."
+                    "other Null Priority servers and restart to activate the update."
                 )
                 self.restart_required = True
         if self.database.exists():
@@ -324,10 +335,14 @@ class CardImageCache:
     def __init__(self, root: Path, databases: Callable[[], Iterable[CardDatabase]]) -> None:
         self.root = root
         self._databases = databases
-        self._locks: dict[str, asyncio.Lock] = {}
+        self._downloads: dict[str, asyncio.Task[tuple[Path, str]]] = {}
         self._printing_lock = asyncio.Lock()
+        self._printing_options_lock = asyncio.Lock()
+        self._printing_slots = asyncio.Semaphore(4)
         self._next_printing_lookup = 0.0
-        self._printing_options: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
+        self._printing_options: dict[tuple[str, int, bool], tuple[float, dict[str, Any]]] = {}
+        self._printing_metadata: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._metadata_requests: dict[str, asyncio.Task[dict[str, Any]]] = {}
         self._downloaded = sum(1 for path in root.rglob("*") if path.is_file()) if root.exists() else 0
 
     @property
@@ -350,16 +365,19 @@ class CardImageCache:
         raise KeyError("The imported printing has no Scryfall identity")
 
     @staticmethod
-    def _printing_image(path: str, oracle_prefix: str, face: int, size: str) -> str:
-        request = urllib.request.Request(
+    def _read_printing(path: str) -> dict[str, Any]:
+        with open_public_https_get(
             f"https://api.scryfall.com/cards/{path}",
             headers={"Accept": "application/json", "User-Agent": SCRYFALL_USER_AGENT},
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=10) as response:
-                card = json.loads(response.read(1024 * 1024))
-        except (urllib.error.URLError, json.JSONDecodeError) as exc:
-            raise KeyError("The imported printing image is unavailable") from exc
+            allowed_hosts=_SCRYFALL_API_HOSTS, timeout=10, provider="The Scryfall API",
+        ) as response:
+            card = json.loads(response.read(1024 * 1024))
+        if not isinstance(card, dict):
+            raise KeyError("The imported printing image is unavailable")
+        return {key: card.get(key) for key in ("oracle_id", "image_uris", "card_faces")}
+
+    @staticmethod
+    def _printing_image(card: dict[str, Any], oracle_prefix: str, face: int, size: str) -> str:
         oracle_id = card.get("oracle_id")
         if not isinstance(oracle_id, str) or not oracle_id.casefold().startswith(oracle_prefix.casefold()):
             raise KeyError("The imported printing does not match this Oracle card")
@@ -375,7 +393,50 @@ class CardImageCache:
             raise ValueError("Image URL is not on the approved Scryfall CDN")
         return source
 
-    def _source(self, oracle_prefix: str, face: int, size: str) -> tuple[str, int, str]:
+    async def _query_printing(self, lookup, *args) -> dict[str, Any]:
+        async with self._printing_slots:
+            async with self._printing_lock:
+                await asyncio.sleep(max(0, self._next_printing_lookup - time.monotonic()))
+                self._next_printing_lookup = time.monotonic() + 0.12
+            return await asyncio.to_thread(lookup, *args)
+
+    async def _lookup_printing_metadata(self, path: str) -> dict[str, Any]:
+        try:
+            try:
+                card = await self._query_printing(self._read_printing, path)
+            except OSError as exc:
+                if not _transient_artwork_error(exc):
+                    raise
+                _ARTWORK_LOG.info("Retrying printing metadata for %s after %s", path, type(exc).__name__)
+                await asyncio.sleep(0.2)
+                card = await self._query_printing(self._read_printing, path)
+        except (urllib.error.URLError, json.JSONDecodeError) as exc:
+            raise KeyError("The imported printing image is unavailable") from exc
+        if len(self._printing_metadata) >= 128:
+            self._printing_metadata.pop(next(iter(self._printing_metadata)))
+        self._printing_metadata[path] = (time.monotonic() + 3600, card)
+        return card
+
+    async def _metadata_for_printing(self, path: str) -> dict[str, Any]:
+        cached = self._printing_metadata.get(path)
+        if cached is not None and cached[0] > time.monotonic():
+            return cached[1]
+        pending = self._metadata_requests.get(path)
+        if pending is None:
+            def forget(task: asyncio.Task[dict[str, Any]]) -> None:
+                if self._metadata_requests.get(path) is task:
+                    del self._metadata_requests[path]
+                if not task.cancelled():
+                    task.exception()
+
+            pending = asyncio.create_task(self._lookup_printing_metadata(path))
+            self._metadata_requests[path] = pending
+            pending.add_done_callback(forget)
+        return await asyncio.shield(pending)
+
+    def _source(
+        self, oracle_prefix: str, face: int, size: str, *, token_name: str | None = None,
+    ) -> tuple[str, int, str]:
         if size not in IMAGE_SIZES:
             raise ValueError("Unsupported image size")
         databases = tuple(self._databases())
@@ -383,7 +444,7 @@ class CardImageCache:
             raise KeyError("Card database is not ready")
         row = None
         for database in databases:
-            rows = database.image_uris(oracle_prefix)
+            rows = () if oracle_prefix == "token" else database.image_uris(oracle_prefix)
             row = next((candidate for candidate in rows if candidate["face_index"] == face and candidate.get(size)), None)
             if row is None and face > 0 and len(rows) == 1 and rows[0]["face_index"] == 0 and rows[0].get(size):
                 card = database.by_oracle_id(rows[0]["oracle_id"])
@@ -391,6 +452,11 @@ class CardImageCache:
                     row = rows[0]
             if row is not None:
                 break
+        if row is None and token_name:
+            for database in databases:
+                row = database.default_token_image(token_name, size)
+                if row is not None:
+                    break
         if row is None:
             raise KeyError("No image is available for this card face")
         source = str(row[size])
@@ -400,22 +466,23 @@ class CardImageCache:
         return str(row["oracle_id"]), int(row["face_index"]), source
 
     @staticmethod
-    def _printing_page(oracle_id: str, page: int) -> dict[str, Any]:
+    def _printing_page(oracle_id: str, page: int, include_other_languages: bool = False) -> dict[str, Any]:
         if not re.fullmatch(r"[0-9a-f-]{36}", oracle_id):
             raise ValueError("Invalid Oracle identity")
+        language_filter = "" if include_other_languages else " lang:en"
         query = urllib.parse.urlencode({
-            "q": f"oracleid:{oracle_id}", "unique": "prints", "order": "released",
-            "include_multilingual": "true", "page": page,
+            "q": f"oracleid:{oracle_id}{language_filter}", "unique": "prints", "order": "released",
+            "include_multilingual": str(include_other_languages).lower(), "page": page,
         })
-        request = urllib.request.Request(
+        with open_public_https_get(
             f"https://api.scryfall.com/cards/search?{query}",
             headers={"Accept": "application/json", "User-Agent": SCRYFALL_USER_AGENT},
-        )
-        with urllib.request.urlopen(request, timeout=12) as response:
+            allowed_hosts=_SCRYFALL_API_HOSTS, timeout=12, provider="The Scryfall API",
+        ) as response:
             payload = json.loads(response.read(8 * 1024 * 1024))
         rows = []
         for raw in payload.get("data", ()):
-            if raw.get("oracle_id") != oracle_id:
+            if raw.get("oracle_id") != oracle_id or (not include_other_languages and raw.get("lang") != "en"):
                 continue
             printing = CardPrinting.from_dict({
                 "scryfall_id": raw.get("id"), "set_code": raw.get("set"),
@@ -430,16 +497,16 @@ class CardImageCache:
             })
         return {"printings": rows, "has_more": payload.get("has_more") is True}
 
-    async def printing_options(self, oracle_id: str, page: int) -> dict[str, Any]:
-        key = oracle_id, page
-        async with self._printing_lock:
+    async def printing_options(
+        self, oracle_id: str, page: int, *, include_other_languages: bool = False,
+    ) -> dict[str, Any]:
+        key = oracle_id, page, include_other_languages
+        async with self._printing_options_lock:
             now = time.monotonic()
             cached = self._printing_options.get(key)
             if cached is not None and cached[0] > now:
                 return cached[1]
-            await asyncio.sleep(max(0, self._next_printing_lookup - now))
-            self._next_printing_lookup = time.monotonic() + 0.12
-            result = await asyncio.to_thread(self._printing_page, oracle_id, page)
+            result = await self._query_printing(self._printing_page, oracle_id, page, include_other_languages)
             if len(self._printing_options) >= 32:
                 self._printing_options.pop(next(iter(self._printing_options)))
             self._printing_options[key] = (time.monotonic() + 3600, result)
@@ -451,12 +518,14 @@ class CardImageCache:
         temporary = destination.with_name(destination.name + ".part")
         if temporary.exists():
             temporary.unlink()
-        request = urllib.request.Request(
-            source,
-            headers={"Accept": "image/*", "User-Agent": SCRYFALL_USER_AGENT},
-        )
         try:
-            with urllib.request.urlopen(request, timeout=45) as response, temporary.open("wb") as output:
+            with (
+                open_public_https_get(
+                    source, headers={"Accept": "image/*", "User-Agent": SCRYFALL_USER_AGENT},
+                    allowed_hosts=SCRYFALL_IMAGE_HOSTS, timeout=45, provider="The Scryfall image service",
+                ) as response,
+                temporary.open("wb") as output,
+            ):
                 content_type = str(response.headers.get("Content-Type") or "").split(";", 1)[0]
                 if not content_type.startswith("image/"):
                     raise ValueError("Scryfall image response was not an image")
@@ -475,10 +544,10 @@ class CardImageCache:
 
     async def get(
         self, oracle_prefix: str, *, face: int = 0, size: str = "normal",
-        printing: CardPrinting | None = None,
+        printing: CardPrinting | None = None, token_name: str | None = None,
     ) -> tuple[Path, str]:
         if printing is None:
-            oracle_id, face, source = self._source(oracle_prefix, face, size)
+            oracle_id, face, source = self._source(oracle_prefix, face, size, token_name=token_name)
             printing_path = None
             suffix = Path(urllib.parse.urlparse(source).path).suffix.casefold()
         else:
@@ -491,18 +560,37 @@ class CardImageCache:
         if destination.is_file() and destination.stat().st_size > 0:
             return destination, mimetypes.guess_type(destination.name)[0] or "image/jpeg"
         key = str(destination)
-        lock = self._locks.setdefault(key, asyncio.Lock())
-        async with lock:
-            if destination.is_file() and destination.stat().st_size > 0:
-                return destination, mimetypes.guess_type(destination.name)[0] or "image/jpeg"
-            if printing_path:
-                async with self._printing_lock:
-                    await asyncio.sleep(max(0, self._next_printing_lookup - time.monotonic()))
-                    self._next_printing_lookup = time.monotonic() + 0.12
-                    source = await asyncio.to_thread(self._printing_image, printing_path, oracle_prefix, face, size)
-            content_type = await asyncio.to_thread(self._download, source, destination)
-            self._downloaded += 1
-            return destination, content_type
+        download = self._downloads.get(key)
+        if download is None:
+            async def fetch() -> tuple[Path, str]:
+                if destination.is_file() and destination.stat().st_size > 0:
+                    return destination, mimetypes.guess_type(destination.name)[0] or "image/jpeg"
+                image_url = source
+                if printing_path:
+                    metadata = await self._metadata_for_printing(printing_path)
+                    image_url = self._printing_image(metadata, oracle_prefix, face, size)
+                try:
+                    content_type = await asyncio.to_thread(self._download, image_url, destination)
+                except OSError as exc:
+                    if not _transient_artwork_error(exc):
+                        raise
+                    _ARTWORK_LOG.info("Retrying card image %s size=%s after %s", oracle_prefix, size, type(exc).__name__)
+                    await asyncio.sleep(0.2)
+                    content_type = await asyncio.to_thread(self._download, image_url, destination)
+                self._downloaded += 1
+                return destination, content_type
+
+            def forget(completed: asyncio.Task[tuple[Path, str]]) -> None:
+                if self._downloads.get(key) is completed:
+                    del self._downloads[key]
+                if not completed.cancelled():
+                    # The last requesting client may have disconnected.
+                    completed.exception()
+
+            download = asyncio.create_task(fetch())
+            self._downloads[key] = download
+            download.add_done_callback(forget)
+        return await asyncio.shield(download)
 
     async def prefetch(self, oracle_ids: Iterable[str], *, concurrency: int = 4) -> None:
         semaphore = asyncio.Semaphore(max(1, min(concurrency, 8)))

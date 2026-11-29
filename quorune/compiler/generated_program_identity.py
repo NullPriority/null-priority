@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Mapping
 
 from ..object_predicate import ObjectQuerySpec
@@ -28,6 +29,33 @@ _EVOLVE_MECHANIC = "evolve"
 _CASCADE_MECHANIC = "cascade"
 _PROWESS_MECHANIC = "prowess"
 _TOXIC_MECHANIC = "toxic"
+
+
+def preserve_face_transform_programs(programs: list[SemanticProgram]) -> list[SemanticProgram]:
+    """Give a colliding face-local transform its own generated identity."""
+    from .source_transform_program_closure import is_closed_source_transform_program
+
+    legacy_by_key = {program.key: program for program in programs}
+    result = []
+    for program in programs:
+        legacy = legacy_by_key[program.key]
+        face = program.provenance.get("face_id")
+        legacy_face = legacy.provenance.get("face_id")
+        if (
+            program.event == legacy.event == "activate"
+            and program.ability_id == legacy.ability_id
+            and program.ability_id.startswith("ability:")
+            and type(face) is str
+            and type(legacy_face) is str
+            and face != legacy_face
+            and is_closed_source_transform_program(program)
+        ):
+            key = f"{program.key}:face:{face}"
+            if key in legacy_by_key:
+                raise ValueError(f"Generated face-local activation key is already in use: {key}")
+            program = replace(program, key=key, ability_id=f"{program.ability_id}:face:{face}")
+        result.append(program)
+    return result
 
 
 def generated_ability_id(

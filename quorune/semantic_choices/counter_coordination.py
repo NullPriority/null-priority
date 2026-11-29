@@ -1,4 +1,6 @@
 from __future__ import annotations
+
+from dataclasses import replace
 from ..semantic_runtime.life_gain_cost_intent import LifeGainCostBatchIntent
 from ..bounded_hand_cast_model import ResolveBoundedHandCastIntent
 from ..resolving_cast_budget_model import ResolveBudgetedCastIntent
@@ -7,6 +9,7 @@ from ..discover_model import DiscoverCastIntent
 from ..fixed_top_exile import ResolvingExileLandPlayIntent
 from ..rules.shared_type_library_play_model import ResolvingSharedTypeLibraryPlayIntent
 from ..rules.qualified_library_cast import ResolveQualifiedLibraryCastIntent
+from ..rules.named_card_copy import SettleNamedCardCopyIntent
 from ..drawing.captured_hand import ResolveCapturedDrawCastIntent
 from ..targeted_graveyard_cast_model import GraveyardCastIntent
 from ..rules.discarded_card_cast import DiscardedCardCastIntent
@@ -195,11 +198,14 @@ def _source_ref(host: SemanticCounterCoordinationHost, item: Any) -> str | None:
     return source.ref if source is not None else None
 
 
-def _with_committed_quantity_followup(completion, intent, index, result, *, effect):
+def _with_committed_quantity_followup(host, completion, intent, index, result, *, effect):
     from dataclasses import replace
     from ..fixed_counter_movement_model import SOURCE_GIVES_COUNTERS_THEN_DRAW
     from ..rules.committed_quantity_followups import CommittedQuantityFollowup
     from ..rules.counter_movement import COUNTER_MOVEMENT_DRAW
+    from ..counter_removal import LoyaltyRemovalForImpulseIntent
+    from ..impulse_access_model import validate_loyalty_removal_impulse
+    from ..rules.loyalty_spell_results import is_loyalty_impulse_choice
     from ..semantic_runtime.composition_intent import ResumeCompositionOrderIntent
     from ..semantic_runtime.graveyard_exile_result_intent import GraveyardExileLifeResultIntent
     from ..semantic_runtime.counter_movement_intent import MoveCounterSetIntent
@@ -209,6 +215,18 @@ def _with_committed_quantity_followup(completion, intent, index, result, *, effe
         is_ordered_opponents_discard,
     )
 
+    from ..rules.surveil_nonland_return import FIELD as RECOVERY_FIELD, graveyard_recovery_effects, is_recovery_surveil, validate_recovery_surveil
+
+    if is_recovery_surveil(effect):
+        if not isinstance(intent, SurveilLibraryIntent) or index != len(completion.intents) - 1:
+            raise SemanticChoiceError("Surveil recovery requires its final committed arrangement")
+        scope = {key: effect[key] for key in ("op", "player", "count", RECOVERY_FIELD)}
+        try:
+            validate_recovery_surveil(scope, intent.actor)
+            effects = graveyard_recovery_effects(host, intent, result)
+        except (TypeError, ValueError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        return replace(completion, prepend_effects=(*effects, *completion.prepend_effects))
     if (isinstance(intent, DiscardWholeHandsResultIntent) and intent.graveyard_orders is not None
             and intent.require_graveyard_order):
         if not isinstance(result, PlayerDiscardCounts) or index != len(completion.intents) - 1:
@@ -235,6 +253,13 @@ def _with_committed_quantity_followup(completion, intent, index, result, *, effe
     allowed_parent = isinstance(intent, (ResumeCompositionOrderIntent, GraveyardExileLifeResultIntent))
     if isinstance(intent, MoveCounterSetIntent) and intent.mode == SOURCE_GIVES_COUNTERS_THEN_DRAW:
         allowed_parent = result.effects == (COUNTER_MOVEMENT_DRAW,)
+    if isinstance(intent, LoyaltyRemovalForImpulseIntent):
+        allowed_parent = is_loyalty_impulse_choice(effect) and len(result.effects) <= 1
+        for followup in result.effects:
+            try:
+                validate_loyalty_removal_impulse(followup)
+            except (TypeError, ValueError, KeyError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
     if not allowed_parent or index != len(completion.intents) - 1:
         raise SemanticChoiceError("A committed result follow-up needs its exact final typed parent")
     return replace(completion, prepend_effects=(*result.effects, *completion.prepend_effects))
@@ -288,6 +313,10 @@ def continue_semantic_completion(
     else:
         expected_kind = None
         expected = None
+    from ..rules.casting.assist_payment import AssistCastStart, issue_assist_choice
+    from ..rules.casting.assist_costs import ASSIST_HELPER_FIELD
+    from ..targeted_graveyard_cast_model import any_type_paid_graveyard_cast
+
     for index in range(start_index, len(intents)):
         intent = intents[index]
         selections = replacement_selections if index == start_index else ()
@@ -303,17 +332,29 @@ def continue_semantic_completion(
         try:
             from ..conditional_exile_return import defer_conditional_cost_returns
             with defer_conditional_cost_returns() as waiting:
-                result = execute_intent_plan(host,IntentPlan(operation=str(continuation.effect.get('op') or ''),
-                    handler_id=continuation.handler_id,intents=(intent,)))
+                if (isinstance(intent, GraveyardCastIntent) and any_type_paid_graveyard_cast(intent.effect)
+                        and ASSIST_HELPER_FIELD in intent.response and intent.assist_payment is None):
+                    from .completed_choice import encode_remaining_completion
+                    from .targeted_graveyard_cast import execute_targeted_graveyard_cast
+
+                    start = replace(completion, intents=(*intents[:index], intent, *intents[index+1:]))
+                    saved = encode_remaining_completion(continuation, actor, response, start, index)
+                    result = execute_targeted_graveyard_cast(host, intent, assist_choice=FrozenMap(saved))
+                else:
+                    result = execute_intent_plan(host,IntentPlan(operation=str(continuation.effect.get('op') or ''),
+                        handler_id=continuation.handler_id,intents=(intent,)))
             if continuation.effect.get("op") == "choose_mana":
                 from .resolution_mana import record_optional_target_mana_committed
 
                 record_optional_target_mana_committed(host, item, actor, continuation.effect, intent, result)
-            completion = _with_committed_quantity_followup(completion, intent, index, result, effect=continuation.effect)
+            completion = _with_committed_quantity_followup(host, completion, intent, index, result, effect=continuation.effect)
             if waiting:
                 from .completed_choice import encode_remaining_completion,finish_choice_intent_returns
                 saved=encode_remaining_completion(continuation,actor,response,completion,index+1)
                 if finish_choice_intent_returns(host,waiting,saved):return False
+        except AssistCastStart as required:
+            issue_assist_choice(host, required.frame)
+            return False
         except CompositionOrderChoiceRequired as required:
             from ..composition_ordering import suspend_composition_completion
             return suspend_composition_completion(host,item,continuation,completion,index,intent,required)
@@ -338,6 +379,7 @@ def continue_semantic_completion(
                     ResolvingExileLandPlayIntent,
                     ResolvingSharedTypeLibraryPlayIntent,
                     ResolveQualifiedLibraryCastIntent,
+                    SettleNamedCardCopyIntent,
                     ResolveCapturedDrawCastIntent,
                     ResolveBoundedHandCastIntent,
                     ResolveBudgetedCastIntent,
@@ -375,6 +417,10 @@ def continue_semantic_completion(
             return False
         expected = None
         replacement_selections = ()
+    return _continue_completed_choice_resolution(host, continuation, completion)
+
+
+def _continue_completed_choice_resolution(host, continuation, completion):
     if not any(candidate.ref == continuation.stack_ref for candidate in host.state.stack):
         return True
     remaining = [

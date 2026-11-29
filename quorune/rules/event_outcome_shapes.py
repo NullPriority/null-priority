@@ -11,6 +11,9 @@ from ..source_sacrifice_model import (
 
 CAST_EVENT_COUNTER_CAPABILITY = 'stack.counter.cast_event_spell'
 PLAYER_LOSS_CAPABILITY = 'game.loss.effect'
+SOURCE_DEPARTURE_LOSS_CAPABILITY = "resolution.effect.departing_source_controller_game_loss"
+_SOURCE_DEPARTURE_LOSS = {"op": "lose_game", "player": "$controller"}
+_SOURCE_DEPARTURE_LOSS_DEPENDENCIES = (PLAYER_LOSS_CAPABILITY, SOURCE_DEPARTURE_LOSS_CAPABILITY)
 CAST_TRIGGER_SACRIFICE_COUNTER_CAPABILITY = "resolution.effect.cast_trigger_source_sacrifice_counter"
 CAST_EVENT_COUNTER_BIRDS_CAPABILITY = "resolution.effect.cast_event_counter_mana_value_birds"
 OPPONENT_LIFE_LOSS_MECHANIC = "opponent-life-loss-result"
@@ -18,6 +21,9 @@ CONTROLLER_LIFE_LOSS_DRAW_MECHANIC = "controller-life-loss-draw"
 CONTROLLER_LIFE_LOSS_DRAW_VARIANT = "controller_life_loss_draw"
 _COUNTER = {'op':'counter_stack_target','stack':'$context.stack'}
 _LOSS = {'op':'lose_game','player':'$context.target'}
+_TARGET_PLAYER_LOSS = {"op": "lose_game", "player": "$target.0"}
+_TARGET_PLAYER_LOSS_DEPENDENCIES = (PLAYER_LOSS_CAPABILITY, "target.revalidate_resolution")
+
 
 _ZERO_MANA_FIELD = "mana_spent_total"
 _ZERO_MANA_DAMAGE = {"op": "damage", "source": "$source", "target": "$context.player", "amount": 5}
@@ -27,6 +33,23 @@ CAST_REVEAL_COUNTER_CAPABILITIES = (
     CAST_EVENT_COUNTER_CAPABILITY, "stack.counter.effect", "trigger.event.normalized_spell_cast",
     "trigger.placement.apnap", "effect.choice.optional_fixed", "library.select.fixed_controller",
 )
+
+
+def target_player_loss_effect():
+    return dict(_TARGET_PLAYER_LOSS)
+
+
+def target_player_loss_schema():
+    return {"zones": ["player"], "categories": ["player"], "player_relation": "any", "count": 1}
+
+
+def _is_target_player_loss(effects, target_schema):
+    return (
+        tuple(effects) == (_TARGET_PLAYER_LOSS,)
+        and isinstance(target_schema, Mapping)
+        and type(target_schema.get("count")) is int
+        and FrozenMap(target_schema) == FrozenMap(target_player_loss_schema())
+    )
 
 
 def cast_reveal_counter_effect(*, player="$controller", stack="$context.stack", mana_value="$context.mana_value"):
@@ -346,6 +369,8 @@ def event_outcome_node_capabilities(*, effects, target_schema, mechanic_ids):
         return required
     del mechanic_ids
 
+    if _is_target_player_loss(effects, target_schema):
+        return _TARGET_PLAYER_LOSS_DEPENDENCIES
     if target_schema is not None: return ()
     from .source_subtype_progression import uses_ring_damage_outcome, ring_damage_outcome_dependencies
     if len(effects) == 1 and uses_ring_damage_outcome(effects[0]):
@@ -376,10 +401,15 @@ def event_outcome_node_capabilities(*, effects, target_schema, mechanic_ids):
         return required
     if tuple(effects) == (_COUNTER,): return (CAST_EVENT_COUNTER_CAPABILITY, 'stack.counter.effect')
     if tuple(effects) == (_LOSS,): return (PLAYER_LOSS_CAPABILITY,)
+    if tuple(effects) == (_SOURCE_DEPARTURE_LOSS,): return _SOURCE_DEPARTURE_LOSS_DEPENDENCIES
     return ()
 
 
 def event_outcome_runtime_dependencies(program):
+    from .combat_point_counters import attack_win_runtime_dependencies
+
+    if required := attack_win_runtime_dependencies(program):
+        return required
     from .controlled_creature_main_combat import controlled_main_combat_runtime_dependencies
     from .paid_attacking_extra_combat import paid_attacking_extra_combat_runtime_dependencies
 
@@ -530,6 +560,10 @@ def event_outcome_runtime_dependencies(program):
 
     if required := paid_cast_transform_runtime_dependencies(program):
         return required
+    return _conditional_event_outcome_dependencies(program)
+
+
+def _conditional_event_outcome_dependencies(program):
     if uses_zero_mana_cast_condition(program.event_condition):
         _validate_zero_mana_cast_result(program)
     required = set()
@@ -544,6 +578,20 @@ def event_outcome_runtime_dependencies(program):
                 raise ValueError('Cast-event counter requires the sealed cast spell and nontargeted trigger')
             required.update((CAST_EVENT_COUNTER_CAPABILITY, 'stack.counter.effect', 'trigger.event.normalized_spell_cast'))
         if effect.get('op') == 'lose_game':
+            if effect.get("player") == "$target.0":
+                if (not _is_target_player_loss(program.effects, program.target_schema)
+                        or (program.event, program.active_zone) not in {("activate", "battlefield"), ("resolve", "stack")}
+                        or program.event_condition is not None):
+                    raise ValueError("Targeted game loss requires one announced active player and one exact effect")
+                required.update(_TARGET_PLAYER_LOSS_DEPENDENCIES)
+                continue
+            if effect.get("player") == "$controller":
+                if (tuple(program.effects) != (_SOURCE_DEPARTURE_LOSS,)
+                        or (program.event, program.active_zone) != ("permanent.leave.self", "battlefield")
+                        or program.target_schema is not None or program.event_condition is not None):
+                    raise ValueError("Controller game loss requires the original battlefield departure trigger")
+                required.update(_SOURCE_DEPARTURE_LOSS_DEPENDENCIES)
+                continue
             from .event_player_result_shapes import _event_player_reference_is_closed
             if (dict(effect) != _LOSS or program.target_schema is not None
                     or program.active_zone not in {'battlefield','command'}

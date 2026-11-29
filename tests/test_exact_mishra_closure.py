@@ -637,17 +637,21 @@ class ExactMishraClosureTests(unittest.TestCase):
                 controller="A",
             )
         self.prepare_main(engine)
-        target = self.stack_item(
-            engine,
-            ref="S-scientist-target",
-            kind="triggered_ability",
-            controller="A",
-            label="Artifact-source trigger",
-            semantic_key=self.artifact_entry_program(engine, synthesizer).key,
-            source_object_id=synthesizer.object_id,
+        entrant = self.card(engine, "A", "The Stasis Coffin")
+        engine.move_card(
+            entrant.object_id, "battlefield", controller="A", semantic_events=True,
+        )
+        self.assertFalse(engine._stabilize())
+        target, = engine.state.stack
+        self.assertEqual(
+            ("triggered_ability", synthesizer.object_id, self.artifact_entry_program(engine, synthesizer).key),
+            (target.kind, target.source_object_id, target.semantic_key),
         )
         before_life = engine.state.players["A"].life
         engine.state.priority_player = "A"
+        offered = next(row for row in engine._priority_action_hints("A")["actions"]
+                       if row["id"] == f"activate:{scientist.ref}:ab1")
+        self.assertEqual([target.ref], offered["target_schema"]["legal_refs"])
         engine._activate(
             "A",
             {
@@ -2475,6 +2479,8 @@ class ExactMishraClosureTests(unittest.TestCase):
         engine = session.engine
         saga = self.card(engine, "A", "Urza's Saga")
         found = self.card(engine, "A", "Sol Ring")
+        mana_ability = "ability:granted:front:n2"
+        construct_ability = "ability:granted:front:n3"
         engine.move_card(found.object_id, "library")
         engine.move_card(
             saga.object_id,
@@ -2485,7 +2491,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         self.assertFalse(engine._stabilize())
         self.resolve_top(engine)
         self.assertEqual(
-            ["saga_mana"],
+            [mana_ability],
             [
                 fragment["value"]["ability_id"]
                 for fragment in saga.annotations[
@@ -2494,7 +2500,7 @@ class ExactMishraClosureTests(unittest.TestCase):
             ],
         )
         self.assertIn(
-            "saga_mana",
+            mana_ability,
             {
                 ability.ability_id
                 for ability in engine._activated_abilities(saga)
@@ -2505,7 +2511,7 @@ class ExactMishraClosureTests(unittest.TestCase):
         self.assertFalse(engine._stabilize())
         self.resolve_top(engine)
         self.assertEqual(
-            ["saga_mana", "saga_construct"],
+            [mana_ability, construct_ability],
             [
                 fragment["value"]["ability_id"]
                 for fragment in saga.annotations[
@@ -2516,35 +2522,46 @@ class ExactMishraClosureTests(unittest.TestCase):
         saga.tapped = False
         self.prepare_main(engine)
         engine.state.players["A"].mana_pool["C"] = 2
+        self.assertIn(
+            f"activate:{saga.ref}:{construct_ability}",
+            {offer["id"] for offer in engine._priority_action_hints("A")["actions"]},
+        )
         engine._activate(
             "A",
             {
                 "source": saga.ref,
-                "ability": "saga_construct",
+                "ability": construct_ability,
                 "pay": "manual",
                 "payment": {"C": 2},
             },
         )
+        self.assertTrue(saga.tapped)
+        self.assertEqual(0, engine.state.players["A"].mana_pool.get("C", 0))
         self.resolve_top(engine)
+        token_types = [
+            engine._type_parts(engine._effective_card_data(card)["type_line"])
+            for card in engine.state.cards.values()
+            if card.is_token and card.controller == "A" and card.zone == "battlefield"
+        ]
         self.assertTrue(
             any(
-                card.is_token
-                and card.printed_name == "Construct"
-                and card.zone == "battlefield"
-                for card in engine.state.cards.values()
-            )
+                {"artifact", "creature"}.issubset(types) and "construct" in subtypes
+                for types, subtypes, *_ in token_types
+            ),
+            token_types,
         )
 
         advance_active_player_sagas(engine, "A")
         self.assertFalse(engine._stabilize())
         self.resolve_top(engine)
         self.assertEqual("semantic.search", engine.state.pending_decision.kind)
+        decision = session.packet("pilot:A", full=True)["decision"]
+        self.assertIn(found.ref, decision["legal_actions"][0]["choice_schema"]["legal_refs"])
         result = session.act(
             "pilot:A",
             {
                 "action_id": "choose",
                 "search_cards": [found.ref],
-                "plan": "TUTOR_ARTIFACT",
                 "reason": "Put Sol Ring onto the battlefield.",
             },
         )

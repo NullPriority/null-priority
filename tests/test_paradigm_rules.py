@@ -303,7 +303,9 @@ class TargetPlayerCopyRecipientTests(unittest.TestCase):
         from types import SimpleNamespace
         from unittest.mock import patch
         from quorune.token_copy_runtime import apply_copy_recipe
-        item = SimpleNamespace(ref='S1', controller='A', targets=['B', 'CreatureA'], context={})
+        item = SimpleNamespace(
+            ref='S1', controller='A', targets=['B', 'CreatureA'], context={}, semantic_key=None,
+        )
         host = SimpleNamespace(state=SimpleNamespace(stack=[item]))
         effect = {**self.template().effect, 'controller': 'B', '_runtime_source': {'stack_ref': 'S1'}}
         reference = {'ref': 'CreatureA', 'zone': 'battlefield', 'snapshot': {'characteristics': {

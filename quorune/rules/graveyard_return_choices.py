@@ -22,6 +22,8 @@ MECHANIC = 'own-graveyard-return-choice'
 CAPABILITY = 'zone.return.own_graveyard_choice'
 BOUNDED_BATTLEFIELD_RETURN_CAPABILITY = 'zone.return.own_graveyard_bounded_battlefield_choice'
 BOUNDED_BATTLEFIELD_RETURN_VERSION = 4
+COMBINED_MANA_VALUE_RETURN_VERSION = 8
+COMBINED_MANA_VALUE_RETURN_CAPABILITY = 'zone.return.own_graveyard_combined_mana_value_choice'
 COMMITTED_GRAVEYARD_RETURN_VERSION = 7
 COMMITTED_GRAVEYARD_RETURN_CAPABILITY = 'resolution.effect.committed_sacrifice_graveyard_return'
 COMMITTED_GRAVEYARD_RETURN_RECIPE = FrozenMap({
@@ -63,8 +65,12 @@ def each_graveyard_return_move(cards, *, stack_ref):
 
 
 def uses_each_graveyard_return_stage(effect):
+    from ..zone_object_subtype_grants import LOCKED_CREATURE_SUBTYPE_VERSION
+
     return is_each_graveyard_return(effect) or (
-        isinstance(effect, Mapping) and effect.get("op") == "add_subtype" and "schema_version" in effect
+        isinstance(effect, Mapping) and effect.get("op") == "add_subtype"
+        and "schema_version" in effect
+        and (effect["schema_version"] == LOCKED_CREATURE_SUBTYPE_VERSION or "controller" in effect)
     )
 
 
@@ -151,6 +157,7 @@ _DISJOINT_RETURN_VERSIONS = frozenset({
     TAPPED_LAND_RETURN_VERSION,
     DIFFERENT_NAME_SELECTION_VERSION,
     COMMITTED_GRAVEYARD_RETURN_VERSION,
+    COMBINED_MANA_VALUE_RETURN_VERSION,
 })
 _PUBLIC_FIELDS = frozenset({'op', 'player', 'selection'})
 _CHOICE_FIELDS = frozenset({'_choice_actor', '_legal_refs', '_legal_logical_ids', '_stack_label'})
@@ -166,6 +173,7 @@ class GraveyardReturnSelection:
     excluded_creature_subtype: str | None = None
     mana_value_max: int | None = None
     committed_count: int | None = None
+    total_mana_value_max: int | None = None
 
     def __post_init__(self):
         supported_versions = {1, 2, 3, DEFENDING_NONLAND_RETURN_VERSION} | _DISJOINT_RETURN_VERSIONS
@@ -175,6 +183,8 @@ class GraveyardReturnSelection:
             raise ValueError('Graveyard return needs one closed card-type predicate')
         if self.committed_count is not None and not self.committed_creature_return:
             raise ValueError('A committed graveyard return requires a positive sacrifice count')
+        if self.total_mana_value_max is not None and not self.combined_mana_value_return:
+            raise ValueError('Combined return requires an exact nonnegative total mana-value maximum')
         if self.defending_nonland:
             if self.excluded_creature_subtype is not None or self.mana_value_max is not None:
                 raise ValueError("Defending return requires its exact nonland card domain")
@@ -205,7 +215,19 @@ class GraveyardReturnSelection:
 
     @property
     def returns_to_battlefield(self) -> bool:
-        return self.bounded_battlefield_return or self.returns_tapped_land or self.different_name_permanents or self.committed_creature_return
+        return (
+            self.bounded_battlefield_return or self.returns_tapped_land or self.different_name_permanents
+            or self.committed_creature_return or self.combined_mana_value_return
+        )
+
+    @property
+    def combined_mana_value_return(self) -> bool:
+        return (
+            self.schema_version == COMBINED_MANA_VALUE_RETURN_VERSION
+            and self.types_any == ('creature',)
+            and self.excluded_creature_subtype is None and self.mana_value_max is None
+            and type(self.total_mana_value_max) is int and 0 <= self.total_mana_value_max <= 20
+        )
 
     @property
     def different_name_permanents(self) -> bool:
@@ -265,6 +287,8 @@ class GraveyardReturnSelection:
             value['mana_value_max'] = self.mana_value_max
         if self.committed_creature_return:
             value['committed_count'] = self.committed_count
+        if self.combined_mana_value_return:
+            value['total_mana_value_max'] = self.total_mana_value_max
         return value
 
     @classmethod
@@ -282,11 +306,14 @@ class GraveyardReturnSelection:
             if type(value['committed_count']) is not int:
                 raise ValueError('A committed graveyard return requires an exact integer sacrifice count')
             fields.add('committed_count')
+        if value.get('schema_version') == COMBINED_MANA_VALUE_RETURN_VERSION:
+            fields.add('total_mana_value_max')
         if set(value) != fields or not isinstance(value['types_any'], (list, tuple)):
             raise ValueError('Graveyard return selection fields are closed')
         return cls(tuple(value['types_any']), schema_version=value['schema_version'],
                    excluded_creature_subtype=value.get('excluded_creature_subtype'),
-                   mana_value_max=value.get('mana_value_max'), committed_count=value.get('committed_count'))
+                   mana_value_max=value.get('mana_value_max'), committed_count=value.get('committed_count'),
+                   total_mana_value_max=value.get('total_mana_value_max'))
 
     @property
     def query(self):
@@ -294,7 +321,8 @@ class GraveyardReturnSelection:
             return ObjectQuerySpec(zones=("graveyard",), excluded_types=("land",), token=False)
         if self.returns_to_battlefield:
             return ObjectQuerySpec(zones=('graveyard',), types_any=self.types_any,
-                                   token=False, mana_value_max=self.mana_value_max)
+                                   token=False, mana_value_max=(self.total_mana_value_max
+                                       if self.combined_mana_value_return else self.mana_value_max))
         return ObjectQuerySpec(zones=('graveyard',), types_any=self.types_any)
 
     def matches(self, row) -> bool:
@@ -442,6 +470,8 @@ def graveyard_return_choice_node_capabilities(*, effects, target_schema, mechani
         return DIFFERENT_NAME_RETURN_CAPABILITIES
     if selection.returns_tapped_land:
         return (CAPABILITY, TAPPED_LAND_RETURN_CAPABILITY, 'zone.move.fixed_public_set')
+    if selection.combined_mana_value_return:
+        return (CAPABILITY, COMBINED_MANA_VALUE_RETURN_CAPABILITY)
     if selection.bounded_battlefield_return:
         return (CAPABILITY, BOUNDED_BATTLEFIELD_RETURN_CAPABILITY)
     if selection.greatest_power:
@@ -500,7 +530,8 @@ def graveyard_return_choice_runtime_dependencies(program):
                 ):
                     raise ValueError("Defending return requires its original source attack")
                 if not required or (
-                    BOUNDED_BATTLEFIELD_RETURN_CAPABILITY in required and program.target_schema is not None
+                    (BOUNDED_BATTLEFIELD_RETURN_CAPABILITY in required
+                     or COMBINED_MANA_VALUE_RETURN_CAPABILITY in required) and program.target_schema is not None
                 ):
                     raise ValueError('Graveyard choice lacks a closed owned instruction')
                 if TAPPED_LAND_RETURN_CAPABILITY in required:

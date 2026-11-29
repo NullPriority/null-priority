@@ -10,7 +10,7 @@ concern: "architecture-portal"
 
 # Architecture portal
 
-This page routes contributors to Quorune's current architecture owners. Code,
+This page routes contributors to Null Priority's current architecture owners. Code,
 schemas, machine-readable policy, and executable tests define behavior;
 [ADRs](docs/adr/index.md) preserve accepted decisions and alternatives;
 generated [architecture status](docs/ARCHITECTURE_DEBT_STATUS.md) owns changing

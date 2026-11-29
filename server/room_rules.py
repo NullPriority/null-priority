@@ -2,13 +2,21 @@ from __future__ import annotations
 
 import asyncio
 from collections import OrderedDict
+from copy import deepcopy
+from dataclasses import dataclass
+from hashlib import sha256
 import logging
+from threading import Lock
 from typing import Any, Callable, Iterable, Mapping
 
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition
+from quorune.record import database_fingerprint
+from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.evidence import _capability_validation_snapshot
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession, PreparedDeckRules, PreparedSessionRules
+from quorune.util import stable_json
 
 from .deck_readiness import assess_deck, has_integrity_blocker
 from .store import RoomStartSpec, ServerStore, StoreConflict, StoreForbidden, StoreNotFound
@@ -18,6 +26,36 @@ BROWSER_REVIEW_PROFILE = "commander_review"
 MAX_PREPARED_DECKS = 16
 LOG = logging.getLogger(__name__)
 Roster = tuple[tuple[str, str, str, int], ...]
+SavedRevision = tuple[str, str]
+CatalogFilePin = tuple[int, int, int, int, int]
+
+
+@dataclass(frozen=True, slots=True)
+class _CheckedSavedDeck:
+    deck_hash: str
+    catalog_pin: CatalogFilePin
+    report: dict[str, Any]
+    prepared: PreparedDeckRules
+
+
+def _deck_review_hash(deck: DeckDefinition) -> str:
+    return sha256(stable_json(deck.to_dict()).encode("utf-8")).hexdigest()
+
+
+def _catalog_file_pin(card_db: CardDatabase) -> CatalogFilePin | None:
+    """Reuse reviews only while the active SQLite snapshot has no pending writes."""
+    path = card_db.path
+    try:
+        stat = path.stat()
+        for suffix in ("-wal", "-journal"):
+            try:
+                if path.with_name(path.name + suffix).stat().st_size:
+                    return None
+            except FileNotFoundError:
+                continue
+    except OSError:
+        return None
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
 class RoomRulesWarmup:
@@ -26,13 +64,57 @@ class RoomRulesWarmup:
     def __init__(self, store: ServerStore, card_db: CardDatabase) -> None:
         self._store = store
         self._card_db = card_db
+        self._active_catalog_pin = _catalog_file_pin(card_db)
         self._key: tuple[str, Roster] | None = None
         self._task: asyncio.Task[PreparedSessionRules | None] | None = None
         self._submitted_decks: OrderedDict[str, PreparedDeckRules] = OrderedDict()
+        self._checked_revisions: OrderedDict[SavedRevision, _CheckedSavedDeck] = OrderedDict()
+        self._checked_lock = Lock()
 
+    def check_saved_deck(
+        self, revision: SavedRevision, deck: DeckDefinition, *, retained_snapshots: Callable[[], Iterable[CardDatabase]],
+    ) -> dict[str, Any]:
+        """Retain a Check only after its caller has matched the owned saved revision."""
+        catalog_pin = _catalog_file_pin(self._card_db)
+        report, prepared = self.review_deck(
+            deck, retained_snapshots=retained_snapshots, checked_revision=revision,
+        )
+        if prepared is not None and prepared.capability_fingerprints[1] is not None and (
+            catalog_pin is not None and catalog_pin == self._active_catalog_pin == _catalog_file_pin(self._card_db)
+        ):
+            checked = _CheckedSavedDeck(_deck_review_hash(deck), catalog_pin, deepcopy(report), prepared)
+            with self._checked_lock:
+                self._checked_revisions[revision] = checked
+                self._checked_revisions.move_to_end(revision)
+                if len(self._checked_revisions) > MAX_PREPARED_DECKS:
+                    self._checked_revisions.popitem(last=False)
+        return report
+
+    def _reuse_checked_revision(
+        self, revision: SavedRevision, deck: DeckDefinition,
+    ) -> tuple[dict[str, Any], PreparedDeckRules] | None:
+        with self._checked_lock:
+            checked = self._checked_revisions.get(revision)
+        if (checked is None or checked.deck_hash != _deck_review_hash(deck)
+                or checked.catalog_pin != _catalog_file_pin(self._card_db)):
+            return None
+        capabilities = load_default_capability_registry()
+        if not checked.prepared.matches_runtime_inputs(
+            self._card_db, database_fingerprint(self._card_db)["metadata_hash"], BROWSER_REVIEW_PROFILE,
+            (capabilities.fingerprint, capabilities.evidence_fingerprint), SemanticRegistry.builtin_pack_fingerprints(),
+        ) or checked.catalog_pin != _catalog_file_pin(self._card_db):
+            return None
+        return deepcopy(checked.report), checked.prepared
+
+    @_capability_validation_snapshot()
     def review_deck(
         self, deck: DeckDefinition, *, retained_snapshots: Callable[[], Iterable[CardDatabase]],
+        checked_revision: SavedRevision | None = None,
     ) -> tuple[dict[str, Any], PreparedDeckRules | None]:
+        if checked_revision is not None:
+            cached = self._reuse_checked_revision(checked_revision, deck)
+            if cached is not None:
+                return cached
         registry = SemanticRegistry()
         checked: dict[str, Any] = {}
         report = assess_deck(

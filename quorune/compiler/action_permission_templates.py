@@ -13,6 +13,7 @@ from ..semantic_runtime.action_permissions import (
     ARTIFACT_OR_COLORLESS_LIBRARY_SPELL_QUERIES,
     SOURCE_LOYALTY_INSTANT_CAPABILITY,
     SOURCE_LOYALTY_INSTANT_HANDLERS,
+    CONTROLLED_LOYALTY_TWICE_CAPABILITY, CONTROLLED_LOYALTY_TWICE_HANDLER_ID,
     EQUIP_ACTION_PERMISSION_HANDLERS,
     ACTIVATE_CONTROLLED_CREATURE_AS_HASTE_HANDLER_ID,
     ADDITIONAL_LAND_PLAY_HANDLER_ID,
@@ -402,6 +403,15 @@ def static_action_permission_handler(
         return equip.value.replace("_", "-") + "-v1", _descriptor(handler_id=handler, permission=equip), capability
     if loyalty := _self_loyalty_instant_handler(normalized, source_name=source_name):
         return loyalty
+    if " ".join(normalized.casefold().split()).removesuffix(".") == (
+        "you may activate the loyalty abilities of planeswalkers you control twice each turn rather than only once"
+    ):
+        return (
+            "controlled-planeswalker-loyalty-twice-v1",
+            _descriptor(handler_id=CONTROLLED_LOYALTY_TWICE_HANDLER_ID,
+                        permission=ActionPermissionKind.ACTIVATE_CONTROLLED_LOYALTY_TWICE),
+            CONTROLLED_LOYALTY_TWICE_CAPABILITY,
+        )
     if mana_rule := (_tap_mana_production_handler(normalized) or _static_mana_spending_handler(normalized)):
         return mana_rule
     if (hand := _static_hand_visibility_handler(normalized)) is not None:

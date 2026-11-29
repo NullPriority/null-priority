@@ -140,7 +140,7 @@ def _spell_only_result(text: str, compile_atomic: EffectCompiler, compile_paymen
 
 def _whole_contextual_effect_template(text, *, card_name, cast_x_available):
     from ..temporary_graveyard_escape import targeted_escape_template
-    from .targeted_graveyard_cast_templates import targeted_graveyard_flashback_template
+    from .targeted_graveyard_cast_templates import graveyard_flashback_set_template, targeted_graveyard_flashback_template
     from .opponents_graveyards_exile_cast import opponents_graveyards_exile_cast_template
     from .owned_graveyard_turn_play import owned_graveyard_turn_play_template
     from .damage_templates import excess_damage_tapped_treasure_template
@@ -151,6 +151,7 @@ def _whole_contextual_effect_template(text, *, card_name, cast_x_available):
     result = (fixed_end_turn_effect_template(text) or targeted_escape_template(text)
             or chosen_name_reveal_template(text) or target_player_untap_skip_tap_template(text)
             or targeted_graveyard_flashback_template(text)
+            or graveyard_flashback_set_template(text)
             or opponents_graveyards_exile_cast_template(text)
             or owned_graveyard_turn_play_template(text))
     if result is None and cast_x_available:

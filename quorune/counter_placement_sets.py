@@ -297,6 +297,13 @@ def source_power_combat_counter_program_dependencies(program):
             "counter.producer.fixed_event_trigger", "trigger.placement.apnap")
 
 
+def scalar_counter_set_program_dependencies(program):
+    from .rules.source_death_legendary_counters import source_death_legendary_counter_program_dependencies
+
+    return (source_death_legendary_counter_program_dependencies(program)
+            or source_power_combat_counter_program_dependencies(program))
+
+
 def source_and_controlled_subtype_dependencies(effect, *, source_ref="$source"):
     if (not isinstance(effect, Mapping) or set(effect) != {
             "op", "source", "set", "counter", "amount", SOURCE_AND_CONTROLLED_SUBTYPE_FIELD,

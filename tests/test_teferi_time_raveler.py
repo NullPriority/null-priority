@@ -42,7 +42,7 @@ class TeferiTimingContractTests(unittest.TestCase):
         _, descriptor, _ = static_cast_rule_handler(RESTRICTION, source_name=TEFERI)
         self.assertEqual(
             static_cast_rules.OPPONENT_SORCERY_TIMING_DEPENDENCIES,
-            static_cast_rules.opponent_sorcery_timing_descriptor_dependencies(descriptor),
+            static_cast_rules.static_cast_descriptor_variant_dependencies(descriptor),
         )
         for change in (
             {"player_scope": "all_players"},
@@ -50,7 +50,7 @@ class TeferiTimingContractTests(unittest.TestCase):
             {"spell_queries": [{**descriptor["spell_queries"][0], "types_all": ["instant"]}]},
         ):
             with self.subTest(change=change), self.assertRaises(ValueError):
-                static_cast_rules.opponent_sorcery_timing_descriptor_dependencies({**descriptor, **change})
+                static_cast_rules.static_cast_descriptor_variant_dependencies({**descriptor, **change})
         rule = SimpleNamespace(condition=static_cast_rules.StaticCastCondition.OUTSIDE_SORCERY_TIMING)
         main = {"active_player": "B", "priority_player": "B", "phase": "precombat_main", "step": "main", "stack": []}
         host = SimpleNamespace()

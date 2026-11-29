@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 from ..suspect_model import SUSPECT_OPERATION
+from ..permanent_designations import HARNESS_OPERATION
 from ..fixed_top_exile import CHOSEN_IMPULSE_GRANT_FIELD
 from ..resolution_characteristic_model import (
     CHARACTERISTIC_OPERATION, DERIVED_CHARACTERISTIC_CAPABILITY, DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION,
     INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS, TARGET_CARD_TYPE_ADDITION_VERSION, fixed_resolution_characteristic_instruction,
-    INDEFINITE_TARGET_LAND_ANIMATION_VERSION,
+    GRANTED_LAND_ANIMATION_VERSION, INDEFINITE_TARGET_LAND_ANIMATION_VERSION,
 )
 
 def _movement_result_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
@@ -70,7 +71,12 @@ def _destruction_regeneration_payload_dependencies(value: Mapping[str, Any]) -> 
 
 def _turn_phase_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     """Validate instructions that schedule or skip ordinary turn boundaries."""
+    from ..rules.delayed_land_untap import CAPABILITY, FIELD, validate_next_end_step_land_untap
     from ..rules.main_phase_combats import main_phase_combat_payload_dependencies
+
+    if FIELD in value:
+        validate_next_end_step_land_untap(value)
+        return (CAPABILITY,)
     if combats := main_phase_combat_payload_dependencies(value):
         return combats
     from ..extra_combat_model import EXTRA_COMBAT_FOLLOWUP_FIELD, extra_combat_effect_capabilities
@@ -138,6 +144,22 @@ def _delayed_cast_payload_dependencies(value):
     if SAME_TURN_CAST_KEYWORD_FIELD in value:
         validate_same_turn_cast_keyword_effect(value)
         return SAME_TURN_CAST_KEYWORD_REQUIRED
+    return ()
+
+
+def _permanent_restriction_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
+    from ..declaration_rule_effects import TARGET_TAP_ACTIVATION_LOCK_FIELD, target_tap_activation_lock_dependencies
+
+    if TARGET_TAP_ACTIVATION_LOCK_FIELD in value:
+        return target_tap_activation_lock_dependencies(value)
+    if value.get("op") == "detain_permanents":
+        from ..rules.detain import DETAIN_CAPABILITY, validate_detain_instruction
+        validate_detain_instruction(value)
+        return (DETAIN_CAPABILITY,)
+    if value.get("op") == "restrict_permanent_actions_until_next_turn":
+        from ..rules.detain import DIRECT_PROHIBITION_CAPABILITY, validate_direct_action_prohibition
+        validate_direct_action_prohibition(value)
+        return (DIRECT_PROHIBITION_CAPABILITY,)
     return ()
 
 
@@ -242,20 +264,17 @@ def _owned_operation_payload_dependencies(value: Mapping[str, Any]) -> tuple[str
 
         return public_graveyard_return_payload_dependencies(value)
     if (value.get("op") == CHARACTERISTIC_OPERATION and type(version) is int
-            and version in INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS | {TARGET_CARD_TYPE_ADDITION_VERSION,INDEFINITE_TARGET_LAND_ANIMATION_VERSION}):
+            and version in INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS | {
+                TARGET_CARD_TYPE_ADDITION_VERSION, INDEFINITE_TARGET_LAND_ANIMATION_VERSION,
+                GRANTED_LAND_ANIMATION_VERSION,
+            }):
         spec, _selection = fixed_resolution_characteristic_instruction(value)
         return spec.capability_dependencies
     if value.get("op") == CHARACTERISTIC_OPERATION and value.get("schema_version") == DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION:
         fixed_resolution_characteristic_instruction(value)
         return (DERIVED_CHARACTERISTIC_CAPABILITY,)
-    if value.get("op") == "detain_permanents":
-        from ..rules.detain import DETAIN_CAPABILITY, validate_detain_instruction
-        validate_detain_instruction(value)
-        return (DETAIN_CAPABILITY,)
-    if value.get("op") == "restrict_permanent_actions_until_next_turn":
-        from ..rules.detain import DIRECT_PROHIBITION_CAPABILITY, validate_direct_action_prohibition
-        validate_direct_action_prohibition(value)
-        return (DIRECT_PROHIBITION_CAPABILITY,)
+    if restriction := _permanent_restriction_payload_dependencies(value):
+        return restriction
     from ..self_zone_move_followups import self_entry_followup_payload_dependencies
     from ..source_self_entry_counter_model import source_self_entry_counter_payload_dependencies
     if owned := source_self_entry_counter_payload_dependencies(value):return owned
@@ -265,9 +284,9 @@ def _owned_operation_payload_dependencies(value: Mapping[str, Any]) -> tuple[str
     if value.get("op") in ("earthbend_land", "finish_earthbend_land", "return_earthbent_objects"):
         from ..rules.earthbend_shapes import earthbend_descriptor_dependencies
         return earthbend_descriptor_dependencies(value)
-    if value.get("op") == SUSPECT_OPERATION:
-        from ..rules.suspect_shapes import suspect_descriptor_dependencies
-        return suspect_descriptor_dependencies(value)
+    if value.get("op") in {SUSPECT_OPERATION, HARNESS_OPERATION}:
+        from ..rules.suspect_shapes import designation_descriptor_dependencies
+        return designation_descriptor_dependencies(value)
     destruction = _destruction_payload_dependencies(value)
     if value.get("op") == "destroy_all" and "followup" in value:
         from ..rules.destruction_result_model import DestructionFollowup
@@ -493,6 +512,7 @@ def _fixed_alternative_price_dependencies(value: Mapping[str, Any]) -> tuple[str
         creature_damage_price_payload_dependencies,
         life_and_blue_hand_exile_price_payload_dependencies,
         live_attacking_price_payload_dependencies, opponent_history_price_payload_dependencies,
+        white_and_four_flying_taps_payload_dependencies,
     )
     from ..rules.conditional_free_cast_shapes import conditional_free_cast_capabilities
 
@@ -503,6 +523,7 @@ def _fixed_alternative_price_dependencies(value: Mapping[str, Any]) -> tuple[str
         *battlefield_creature_price_payload_dependencies(value),
         *creature_damage_price_payload_dependencies(value),
         *life_and_blue_hand_exile_price_payload_dependencies(value),
+        *white_and_four_flying_taps_payload_dependencies(value),
     )
 
 
@@ -634,9 +655,11 @@ def typed_result_amount_runtime_dependencies(value: Any, *, mechanics: tuple[str
         from ..untap_step import conditional_untap_scope_dependencies
         own = (*own, *conditional_untap_scope_dependencies(value))
         own = (*own, *_fixed_alternative_price_dependencies(value))
-        from ..semantic_runtime.quantified_anthems import recipient_attack_anthem_dependencies
+        from ..semantic_runtime.quantified_anthems import (
+            dual_zone_subtype_anthem_dependencies, recipient_attack_anthem_dependencies,
+        )
 
-        own = (*own, *recipient_attack_anthem_dependencies(value))
+        own = (*own, *recipient_attack_anthem_dependencies(value), *dual_zone_subtype_anthem_dependencies(value))
         from ..land_entry_condition_model import land_entry_condition_capabilities
         own = (*own, *land_entry_condition_capabilities(value))
         from ..nonmana_kicker import NONMANA_KICKER_HANDLER,FixedNonmanaKickerSpec,nonmana_kicker_dependencies

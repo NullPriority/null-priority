@@ -459,6 +459,15 @@ def triggered_source_exile_runtime_dependencies(program):
         for effect in program.effects
     ):
         return ()
+    from ..state_trigger_model import STATE_TRIGGER_EVENT
+
+    if program.event == STATE_TRIGGER_EVENT:
+        from .state_triggers import state_trigger_runtime_dependencies
+
+        required = state_trigger_runtime_dependencies(program)
+        if "permanent.exile.effect" not in required:
+            raise ValueError("State-triggered exile must use the original source-counter subscription")
+        return ("permanent.exile.effect",)
     zone = program.active_zone
     if (program.event != "creature.dies" or zone not in _SOURCE_EXILE_BY_ZONE
             or program.target_schema is not None or len(program.effects) != 1
@@ -527,6 +536,17 @@ def public_zone_move_set_runtime_dependencies(value: Mapping[str, Any]) -> tuple
             raise ValueError("A graveyard return requires the spell's announced X")
         projected = {**value, "set": {**raw, ANNOUNCED_MANA_VALUE_MAX_FIELD: 2}}
         return (*public_zone_move_set_payload_dependencies(projected), DECLARED_AMOUNT_CAPABILITY)
+    from ..public_zone_moves import PUBLIC_LOYALTY_COLORED_EXILE_VERSION
+
+    if isinstance(raw, Mapping) and raw.get("schema_version") == PUBLIC_LOYALTY_COLORED_EXILE_VERSION:
+        from .loyalty_spell_results import LOYALTY_COLORED_EXILE_CAPABILITY, loyalty_colored_exile_effect
+        from ..query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
+
+        if thaw_value(value) != loyalty_colored_exile_effect():
+            raise ValueError("A colored exile set requires the exact loyalty X payload")
+        projected = {**value, "set": {**raw, ANNOUNCED_MANA_VALUE_MAX_FIELD: 0}}
+        return (*public_zone_move_set_payload_dependencies(projected), DECLARED_AMOUNT_CAPABILITY,
+                LOYALTY_COLORED_EXILE_CAPABILITY, "zone.change.destination_replacement")
     spec = PublicZoneMoveSetSpec.from_dict(raw)
     if spec.schema_version in PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS:
         raise ValueError("Chosen graveyard return is generated only by its original public choice")
@@ -823,8 +843,8 @@ def fixed_private_hand_entry_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     from .hand_entry_followup import (
-        HAND_ENTRY_FOLLOWUP_CAPABILITY, HAND_ENTRY_SUBTYPE_LIFE_CAPABILITIES, VERSIONED_HAND_ENTRY_FIELDS,
-        HandEntrySubtypeLife, decode_hand_entry_followup,
+        HAND_ENTRY_DRAW_REPEAT_DEPENDENCIES, HAND_ENTRY_FOLLOWUP_CAPABILITY, HAND_ENTRY_SUBTYPE_LIFE_CAPABILITIES,
+        VERSIONED_HAND_ENTRY_FIELDS, HandEntryDrawRepeat, HandEntrySubtypeLife, decode_hand_entry_followup,
     )
     from .attacking_card_entry import ATTACKING_CARD_ENTRY_CAPABILITY, decode_hand_attacking_entry
     from .reanimation_followup import battlefield_entry_followup_capabilities
@@ -860,6 +880,8 @@ def fixed_private_hand_entry_node_capabilities(
         return base
     if isinstance(followup, HandEntrySubtypeLife):
         return (*base, *HAND_ENTRY_SUBTYPE_LIFE_CAPABILITIES)
+    if isinstance(followup, HandEntryDrawRepeat):
+        return (*base, *HAND_ENTRY_DRAW_REPEAT_DEPENDENCIES)
     return tuple(dict.fromkeys((*base, HAND_ENTRY_FOLLOWUP_CAPABILITY, *battlefield_entry_followup_capabilities(followup))))
 
 

@@ -7,6 +7,28 @@ from ..rules.die_roll_draw import (
 )
 from . import regex_working_set as re
 
+
+def combat_die_token_count_result(binding, body):
+    from ..replacement.immutable import FrozenMap
+    from ..rules.die_roll_token_count import MECHANIC, SOURCE_COMBAT_PLAYER_CONDITION, TEMPLATE, die_token_count_effect
+    from .token_templates import fixed_token_creation_effect_template
+
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+            or body != binding.body or FrozenMap(binding.event_condition or {}) != SOURCE_COMBAT_PLAYER_CONDITION):
+        return None
+    match = re.fullmatch(
+        r"Roll a d20\. (?:You )?create a number of (?P<before>[^.]+) tokens(?P<after> with [^.]+)? equal to the result\.",
+        " ".join(body.split()), re.I,
+    )
+    if match is None:
+        return None
+    token = fixed_token_creation_effect_template(f"Create one {match['before']} token{match['after'] or ''}.")
+    if (token is None or token.target_schema is not None or type(token.effect.get("quantity")) is not int
+            or token.effect["quantity"] != 1):
+        return None
+    return TEMPLATE, (die_token_count_effect(token.effect),), None, (MECHANIC, *token.mechanics)
+
 _BODY = re.compile(
     r"Roll a d20\. Draw (?:a number of )?cards equal to the result\. "
     r"You have no maximum hand size for the rest of the game\.", re.IGNORECASE,

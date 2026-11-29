@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Mapping
+from random import Random
+from typing import Any, Mapping, Sequence
 
 from ..errors import GameRuleError
 from ..event_card_return import (
@@ -76,6 +77,25 @@ def apply_shuffle_into_library(
     return moved.ref if moved is not None else None
 
 
+def graveyard_bottom_orders(host, raw_players):
+    """Yield each historical bottom order against the current per-seat state."""
+    if isinstance(raw_players, Sequence) and not isinstance(raw_players, (str, bytes)):
+        players = [str(value) for value in raw_players]
+    else:
+        players = [str(raw_players)] if raw_players else []
+    for seat in players:
+        if seat not in host.active_seats:
+            continue
+        graveyard_ids = list(host.state.players[seat].zones["graveyard"])
+        if graveyard_ids:
+            randomizer = Random(
+                f"{host.state.config.seed}|{host.state.turn_sequence}|"
+                f"{seat}|graveyard-bottom|{host.state.event_sequence}"
+            )
+            randomizer.shuffle(graveyard_ids)
+        yield seat, graveyard_ids
+
+
 def _apply_discarded_card_play(host, effect, *, actor, operation, reason):
     from ..fixed_top_exile import CHOSEN_IMPULSE_GRANT_FIELD
     from ..impulse_access import apply_chosen_impulse_access
@@ -109,7 +129,10 @@ def _apply_discarded_card_play(host, effect, *, actor, operation, reason):
 def apply_move_if_in_zone(
     host: Any, effect: Mapping[str, Any], *, actor: str, operation: str, reason: str,
 ) -> Any:
-    from ..rules.committed_mill_cards import MILL_MOVE_FIELD, move_committed_mill_cards_to_hand
+    from ..rules.committed_mill_cards import (
+        MILL_MOVE_FIELD, committed_town_mill_hand_life, move_committed_mill_cards_to_hand,
+        prepare_town_mill_hand_move, uses_town_mill_hand_move,
+    )
     from ..rules.milled_creature_land_to_hand import MILL_HAND_MOVE, move_committed_mill_subset_to_hand
     from ..rules.discarded_card_exile import (
         discarded_card_exile_movement,
@@ -119,6 +142,10 @@ def apply_move_if_in_zone(
 
     if MILL_MOVE_FIELD in effect:
         return move_committed_mill_cards_to_hand(host, effect, actor=actor, reason=reason)
+    if uses_town_mill_hand_move(effect):
+        prepare_town_mill_hand_move(host, effect, actor=actor)
+        moved = _apply_move_if_in_zone(host, effect, actor=actor, operation=operation, reason=reason, required_owner=actor)
+        return committed_town_mill_hand_life(host, effect, moved, actor=actor)
     if MILL_HAND_MOVE in effect:
         return move_committed_mill_subset_to_hand(host, effect, actor=actor, reason=reason)
     if DISCARD_PLAY_VERSION in effect:

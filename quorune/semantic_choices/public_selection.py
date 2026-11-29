@@ -10,6 +10,7 @@ from ..counter_placement_targets import (
     controlled_creature_counter_choice_dependencies,
 )
 from ..linked_exile_return_model import is_selected_conditional_exile
+from ..rules.chosen_creature_departure import CHOSEN_CREATURE_CANDIDATES, LINKED_CREATURE_FIELD
 from ..rules.linked_loyalty_exile_model import LINKED_LOYALTY_EXILE_FIELD
 from .linked_loyalty_exile import (
     LINKED_LOYALTY_CHOICE_OFFERED, complete_linked_loyalty_exile, prepare_linked_loyalty_exile,
@@ -22,6 +23,10 @@ from ..rules.controller_damage_redirection import (
     DESTINATION_TYPES as DAMAGE_REDIRECTION_TYPES, redirection_instruction, redirection_payload_dependencies,
 )
 from ..rules.commander_return_choice import COMMANDER_RETURN_FIELD
+from ..rules.token_creation_reflexive import EMPOWER_JACE_FIELD, EMPOWER_JACE_CANDIDATES_FIELD
+from .token_creation_intents import complete_empower_jace, prepare_empower_jace
+from ..rules.loyalty_spell_results import LOYALTY_IMPULSE_CHOICE_FIELD, LOYALTY_IMPULSE_CANDIDATES_FIELD
+from .chosen_counter_removal import complete_loyalty_impulse_choice, prepare_loyalty_impulse_choice
 from ..rules.owned_commander_amount import OWNED_COMMANDER_AMOUNT_FIELD
 from .owned_commander_amount import (
     CANDIDATES_FIELD as COMMANDER_AMOUNT_CANDIDATES, complete_owned_commander_amount, prepare_owned_commander_amount,
@@ -29,7 +34,10 @@ from .owned_commander_amount import (
 from ..rules.void_counter_play import CHOICE_FIELD
 from ..rules.milled_permanent_recovery import CHOICE_FIELD as MILLED_PERMANENT_CHOICE_FIELD
 from .void_counter_play import CANDIDATES_FIELD, complete_void_counter_play, prepare_void_counter_play
-from ..rules.silver_exile_loyalty import SILVER_EXILE_RETURN_CANDIDATES, SILVER_EXILE_RETURN_FIELD
+from ..rules.silver_exile_loyalty import (
+    ARTIFACT_EXILE_RETURN_CANDIDATES, ARTIFACT_EXILE_RETURN_FIELD,
+    SILVER_EXILE_RETURN_CANDIDATES, SILVER_EXILE_RETURN_FIELD,
+)
 from .silver_exile_return import complete_silver_exile_return, prepare_silver_exile_return
 from ..rules.distinct_sacrifices import DISTINCT_SACRIFICE_FIELD
 from ..rules.opponent_greatest_power_destruction import GREATEST_POWER_DESTRUCTION_FIELD
@@ -139,6 +147,7 @@ class PublicObjectChoiceHandler:
     rule_references: tuple[str, ...] = ("CR 608.2d",)
     capability_dependencies: tuple[str, ...] = ()
     continuation_fields: tuple[str, ...] = (
+        LINKED_CREATURE_FIELD, CHOSEN_CREATURE_CANDIDATES,
         "selector",
         "minimum",
         "maximum",
@@ -149,11 +158,13 @@ class PublicObjectChoiceHandler:
         "_minimum",
         "_maximum",
         "_stack_label",
-        CONTROLLED_RETURN_FIELD,
+        CONTROLLED_RETURN_FIELD, LOYALTY_IMPULSE_CHOICE_FIELD, LOYALTY_IMPULSE_CANDIDATES_FIELD,
+        EMPOWER_JACE_FIELD, EMPOWER_JACE_CANDIDATES_FIELD,
         DAMAGE_REDIRECTION_CHOICE,
         "_damage_redirection_incarnations",
         COMMANDER_RETURN_FIELD, CHOICE_FIELD, CANDIDATES_FIELD, "source",
         SILVER_EXILE_RETURN_FIELD, SILVER_EXILE_RETURN_CANDIDATES,
+        ARTIFACT_EXILE_RETURN_FIELD, ARTIFACT_EXILE_RETURN_CANDIDATES,
         OWNED_COMMANDER_AMOUNT_FIELD, COMMANDER_AMOUNT_CANDIDATES,
         MILLED_PERMANENT_CHOICE_FIELD,
         CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD,
@@ -209,6 +220,10 @@ class PublicObjectChoiceHandler:
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
         from ..meld_model import uses_meld_pair
+        if LINKED_CREATURE_FIELD in effect:
+            from .chosen_creature_departure import prepare_chosen_creature_departure
+
+            return prepare_chosen_creature_departure(effect, context)
 
         if uses_meld_pair(effect):
             from .meld_partner import prepare_meld_partner
@@ -256,7 +271,11 @@ class PublicObjectChoiceHandler:
         if DISTINCT_SACRIFICE_FIELD in effect:
             from .distinct_sacrifices import prepare_distinct_sacrifices
             return prepare_distinct_sacrifices(effect, context)
-        if SILVER_EXILE_RETURN_FIELD in effect:
+        if LOYALTY_IMPULSE_CHOICE_FIELD in effect:
+            return prepare_loyalty_impulse_choice(effect, context)
+        if EMPOWER_JACE_FIELD in effect:
+            return prepare_empower_jace(effect, context)
+        if SILVER_EXILE_RETURN_FIELD in effect or ARTIFACT_EXILE_RETURN_FIELD in effect:
             return prepare_silver_exile_return(effect, context)
         if CHOICE_FIELD in effect:
             return prepare_void_counter_play(effect, context)
@@ -356,6 +375,10 @@ class PublicObjectChoiceHandler:
         response: Mapping[str, Any], query: SemanticChoiceQuery,
     ) -> SemanticChoiceCompletion:
         effect = continuation.effect
+        if LINKED_CREATURE_FIELD in effect:
+            from .chosen_creature_departure import complete_chosen_creature_departure
+
+            return complete_chosen_creature_departure(continuation, response, query)
         from ..meld_model import uses_meld_pair
 
         if uses_meld_pair(effect):
@@ -401,7 +424,11 @@ class PublicObjectChoiceHandler:
         if DISTINCT_SACRIFICE_FIELD in effect:
             from .distinct_sacrifices import complete_distinct_sacrifices
             return complete_distinct_sacrifices(continuation, response, query)
-        if SILVER_EXILE_RETURN_FIELD in effect:
+        if LOYALTY_IMPULSE_CHOICE_FIELD in effect:
+            return complete_loyalty_impulse_choice(continuation, response, query)
+        if EMPOWER_JACE_FIELD in effect:
+            return complete_empower_jace(continuation, response, query)
+        if SILVER_EXILE_RETURN_FIELD in effect or ARTIFACT_EXILE_RETURN_FIELD in effect:
             return complete_silver_exile_return(continuation, response, query)
         if CHOICE_FIELD in effect:
             return complete_void_counter_play(continuation, response, query)
@@ -414,99 +441,103 @@ class PublicObjectChoiceHandler:
         if CONTROLLED_RETURN_FIELD in effect:
             from .controlled_return import complete_controlled_return
             return complete_controlled_return(continuation, response, query)
-        selected = tuple(str(value) for value in response.get("objects", response.get("cards", ())))
-        legal = {str(value) for value in effect.get("_legal_refs", ())}
-        if MILLED_PERMANENT_CHOICE_FIELD in effect and not set(selected) <= set(query.choice_candidate_refs()):
-            raise SemanticChoiceError("The selected permanent is no longer a committed arrival from this Mill")
-        minimum = int(effect.get("_minimum", 0))
-        maximum = int(effect.get("_maximum", len(legal)))
-        if (
-            len(selected) != len(set(selected))
-            or not minimum <= len(selected) <= maximum
-            or any(ref not in legal for ref in selected)
-        ):
-            raise SemanticChoiceError("Object choices do not satisfy the authoritative constraints")
-        if MILLED_PERMANENT_CHOICE_FIELD in effect and not selected:
-            return SemanticChoiceCompletion()
-        rows = tuple(query.object(ref) for ref in selected)
-        if any(row is None for row in rows):
-            raise SemanticChoiceError("A selected public object is unavailable")
-        actor = str(effect["_choice_actor"])
-        _check_controlled_counter_choice(effect, rows, actor)
-        _check_opponent_counter_completion(effect, continuation, query, actor, selected)
-        label = str(effect["_stack_label"])
-        from ..rules.die_damage_table import die_damage_spare_followup
+        return _complete_selected_public_objects(query, continuation, response, effect)
 
-        followup = (_owned_public_object_followup(continuation, query, actor, selected, rows)
-                    or die_damage_spare_followup(continuation, query, actor, selected, rows))
-        intents: list[Any] = []
-        for raw in (() if followup else effect.get("then", ())):
-            if not isinstance(raw, Mapping):
-                raise SemanticChoiceError("Object-choice continuation is malformed")
-            next_effect = dict(raw)
-            next_op = str(next_effect.get("op") or "")
-            reason = str(next_effect.get("reason") or label)
-            if next_op in {"move_selected", "sacrifice_selected"}:
-                intents.append(
-                    MoveObjectsSimultaneouslyIntent(
-                        actor=actor,
-                        object_refs=selected,
-                        expected_zones=tuple(
-                            dict.fromkeys(row.zone for row in rows if row is not None)
-                        ),
-                        destination=(
-                            "graveyard"
-                            if next_op == "sacrifice_selected"
-                            else str(next_effect.get("destination") or "graveyard")
-                        ),
-                        reason=reason,
-                        transition_kind=(
-                            ZoneTransitionKind.SACRIFICE
-                            if next_op == "sacrifice_selected"
-                            else ZoneTransitionKind.ORDINARY
-                        ),
-                    )
+
+def _complete_selected_public_objects(query, continuation, response, effect) -> SemanticChoiceCompletion:
+    selected = tuple(str(value) for value in response.get("objects", response.get("cards", ())))
+    legal = {str(value) for value in effect.get("_legal_refs", ())}
+    if MILLED_PERMANENT_CHOICE_FIELD in effect and not set(selected) <= set(query.choice_candidate_refs()):
+        raise SemanticChoiceError("The selected permanent is no longer a committed arrival from this Mill")
+    minimum = int(effect.get("_minimum", 0))
+    maximum = int(effect.get("_maximum", len(legal)))
+    if (
+        len(selected) != len(set(selected))
+        or not minimum <= len(selected) <= maximum
+        or any(ref not in legal for ref in selected)
+    ):
+        raise SemanticChoiceError("Object choices do not satisfy the authoritative constraints")
+    if MILLED_PERMANENT_CHOICE_FIELD in effect and not selected:
+        return SemanticChoiceCompletion()
+    rows = tuple(query.object(ref) for ref in selected)
+    if any(row is None for row in rows):
+        raise SemanticChoiceError("A selected public object is unavailable")
+    actor = str(effect["_choice_actor"])
+    _check_controlled_counter_choice(effect, rows, actor)
+    _check_opponent_counter_completion(effect, continuation, query, actor, selected)
+    label = str(effect["_stack_label"])
+    from ..rules.die_damage_table import die_damage_spare_followup
+
+    followup = (_owned_public_object_followup(continuation, query, actor, selected, rows)
+                or die_damage_spare_followup(continuation, query, actor, selected, rows))
+    intents: list[Any] = []
+    for raw in (() if followup else effect.get("then", ())):
+        if not isinstance(raw, Mapping):
+            raise SemanticChoiceError("Object-choice continuation is malformed")
+        next_effect = dict(raw)
+        next_op = str(next_effect.get("op") or "")
+        reason = str(next_effect.get("reason") or label)
+        if next_op in {"move_selected", "sacrifice_selected"}:
+            intents.append(
+                MoveObjectsSimultaneouslyIntent(
+                    actor=actor,
+                    object_refs=selected,
+                    expected_zones=tuple(
+                        dict.fromkeys(row.zone for row in rows if row is not None)
+                    ),
+                    destination=(
+                        "graveyard"
+                        if next_op == "sacrifice_selected"
+                        else str(next_effect.get("destination") or "graveyard")
+                    ),
+                    reason=reason,
+                    transition_kind=(
+                        ZoneTransitionKind.SACRIFICE
+                        if next_op == "sacrifice_selected"
+                        else ZoneTransitionKind.ORDINARY
+                    ),
                 )
-            elif next_op == "add_counter_selected":
-                intents.append(
-                    PlaceCountersIntent(
-                        actor=actor,
-                        object_refs=selected,
-                        counter_name=str(next_effect.get("counter") or "+1/+1"),
-                        amount=int(next_effect.get("amount", 1)),
-                        reason=reason,
-                        source_ref=None,
-                    )
-                )
-            elif next_op == "life_if_selected_subtype":
-                subtype = str(next_effect.get("subtype") or "").casefold()
-                amount = int(next_effect.get("amount", 0))
-                if amount and any(
-                    row is not None and subtype in row.subtypes for row in rows
-                ):
-                    intents.append(
-                        LifeChangeIntent(
-                            actor=actor,
-                            player=actor,
-                            amount=amount,
-                            reason=reason,
-                        )
-                    )
-            else:
-                raise SemanticChoiceError(
-                    f"Unsupported object-choice continuation {next_op!r}"
-                )
-        intents.append(
-            RecordChoiceIntent(
-                actor=actor,
-                event_code="semantic.objects.chosen",
-                message=f"{actor} chose {len(selected)} object(s) for {label}.",
-                details=FrozenMap(
-                    {"stack": continuation.stack_ref, "objects": selected}
-                ),
             )
+        elif next_op == "add_counter_selected":
+            intents.append(
+                PlaceCountersIntent(
+                    actor=actor,
+                    object_refs=selected,
+                    counter_name=str(next_effect.get("counter") or "+1/+1"),
+                    amount=int(next_effect.get("amount", 1)),
+                    reason=reason,
+                    source_ref=None,
+                )
+            )
+        elif next_op == "life_if_selected_subtype":
+            subtype = str(next_effect.get("subtype") or "").casefold()
+            amount = int(next_effect.get("amount", 0))
+            if amount and any(
+                row is not None and subtype in row.subtypes for row in rows
+            ):
+                intents.append(
+                    LifeChangeIntent(
+                        actor=actor,
+                        player=actor,
+                        amount=amount,
+                        reason=reason,
+                    )
+                )
+        else:
+            raise SemanticChoiceError(
+                f"Unsupported object-choice continuation {next_op!r}"
+            )
+    intents.append(
+        RecordChoiceIntent(
+            actor=actor,
+            event_code="semantic.objects.chosen",
+            message=f"{actor} chose {len(selected)} object(s) for {label}.",
+            details=FrozenMap(
+                {"stack": continuation.stack_ref, "objects": selected}
+            ),
         )
-        return SemanticChoiceCompletion(intents=tuple(intents), prepend_effects=followup)
+    )
+    return SemanticChoiceCompletion(intents=tuple(intents), prepend_effects=followup)
 
 
 def _validated_public_selection(effect, response, query):

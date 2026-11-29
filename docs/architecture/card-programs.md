@@ -56,6 +56,11 @@ preflight binds the resulting program to capability, handler, and component
 fingerprints. Runtime code executes only registered typed operations. It never
 parses Oracle prose during a state transition.
 
+During one deck preflight, readiness rows reuse the Oracle IR from registration
+when the current card record still matches. Source and rulings hashes,
+diagnostics, runtime binding, and per-entry reporting are evaluated for that
+preflight. The captured IR belongs to that request and is discarded afterward.
+
 Deck registration retains complete rules-derived abilities through the normal
 semantic registry. An intrinsic basic-land mana program therefore participates
 in the same preflight binding and saved registry as compiled Oracle abilities,
@@ -69,6 +74,11 @@ semantic key. Ambiguous ability identity, conflicting nonempty hashes, stale
 source data, unknown dependencies, material residuals, or fingerprint drift
 fail closed. Historical semantic-pack records remain compatibility inputs, not
 a second current runtime authority.
+
+A generated source-transform activation with a colliding face-local key
+receives a face-qualified program identity. The activation catalog matches
+the typed printed slot on its face. The existing key remains bound to the
+program recorded under that key by earlier sessions.
 
 Current fixed additional-token programs can supersede a source-identical
 reviewed view through `additional_token_equivalence.py`. The generated program
@@ -619,3 +629,8 @@ An any-player attack declaration can coalesce its per-creature occurrences
 into one trigger. A separately declared target still uses current combat
 legality at placement and resolution. An optional result belongs to the
 trigger controller and keeps the announced attacker as its target.
+
+A source combat-damage trigger can bind a single d20 result to an ordinary
+token definition. The resolving controller uses the retained, adjusted result
+as the token quantity. The saved result belongs to its original stack
+instruction, and the ordinary token creation owner applies replacements.

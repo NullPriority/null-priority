@@ -140,6 +140,7 @@ _DAMAGE_QUANTITY_REPLACEMENT = re.compile(
     re.IGNORECASE,
 )
 CONTROLLED_SOURCE_TRIPLE_TEMPLATE = "damage-quantity-controlled-source-triple-static-v1"
+CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE = "class-controlled-source-noncombat-opponent-damage-static-v1"
 _DAMAGE_ADDITIVE_REPLACEMENT = re.compile(
     r"^If (?P<source>.+?) would deal "
     r"(?:(?P<damage_kind>combat|noncombat) )?damage to (?P<target>.+?), "
@@ -642,6 +643,11 @@ def _fixed_mass_damage_spec(
     normalized = " ".join(recipient_text.casefold().split())
     exact: dict[str, tuple[object, ...]] = {
         "each creature": (_permanent_group(types_all=("creature",)),),
+        "each creature except for tokens you control": (
+            _permanent_group(types_all=("creature",), token=False),
+            _permanent_group(types_all=("creature",), token=True,
+                             controller_relation=PermanentControllerRelation.OPPONENTS),
+        ),
         "each player": (PlayerDamageGroup(PlayerDamageRelation.ALL),),
         "each creature and each player": (
             _permanent_group(types_all=("creature",)),
@@ -1046,6 +1052,25 @@ def _additive_damage_handler(
     )
 
 
+def is_class_noncombat_opponent_damage(compiled) -> bool:
+    template, descriptor, _ = compiled
+    return (
+        template == "damage-quantity-additive-static-v2"
+        and descriptor["condition"] == {
+            "source_controller_relation": "source_controller",
+            "target_controller_relation": "opponent",
+            "target_kinds": [],
+            "source_types_all": [],
+            "source_types_any": [],
+            "source_colors_all": [],
+            "target_types_all": [],
+            "combat": False,
+            "exclude_source_ref": False,
+        }
+        and descriptor["modification"] == {"multiplier": 1, "additional": 2}
+    )
+
+
 def _colored_fixed_prevention_handler(text):
     match=_FIXED_DAMAGE_PREVENTION.fullmatch(text)
     if match is None:return None
@@ -1131,6 +1156,15 @@ def _static_redirect_to_source_handler(normalized):
 def _special_static_prevention_handler(normalized):
     """Lower static prevention with an independent remainder or result."""
     if re.fullmatch(
+        r"If a source would deal damage to you or a permanent you control, prevent half that damage, rounded up\.",
+        normalized, re.I,
+    ):
+        from ..rules.damage_capability_shapes import (
+            HALF_DAMAGE_PREVENTION_CAPABILITY, HALF_DAMAGE_PREVENTION_TEMPLATE, half_damage_prevention_descriptor,
+        )
+
+        return HALF_DAMAGE_PREVENTION_TEMPLATE, half_damage_prevention_descriptor(), HALF_DAMAGE_PREVENTION_CAPABILITY
+    if re.fullmatch(
         r"If damage would be dealt to this creature, prevent that damage\. "
         r"When damage is prevented this way, this creature deals that much damage to any other target\.",
         normalized, re.I,
@@ -1139,6 +1173,18 @@ def _special_static_prevention_handler(normalized):
 
         return ("damage-prevention-static-reflexive-other-target-v1",
                 static_prevention_trigger_descriptor(), DEPENDENCIES)
+    if re.fullmatch(
+        r"If damage would be dealt to another creature you control, prevent that damage\. "
+        r"Put a \+1/\+1 counter on that creature for each 1 damage prevented this way\.",
+        normalized, re.I,
+    ):
+        from ..rules.prevention_component_shapes import (
+            OTHER_CREATURE_COUNTER_PREVENTION_DEPENDENCIES, OTHER_CREATURE_COUNTER_PREVENTION_TEMPLATE,
+            other_creature_counter_prevention_descriptor,
+        )
+
+        return (OTHER_CREATURE_COUNTER_PREVENTION_TEMPLATE, other_creature_counter_prevention_descriptor(),
+                OTHER_CREATURE_COUNTER_PREVENTION_DEPENDENCIES)
     from .fixed_remainder_prevention import fixed_remainder_prevention_template
     return (
         _noncombat_prevention_life_gain_template(normalized)

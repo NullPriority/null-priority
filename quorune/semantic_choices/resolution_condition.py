@@ -78,11 +78,25 @@ class PublicResolutionConditionHandler:
     test_modules: tuple[str, ...] = ("tests.test_resolution_public_conditions",)
 
     def requires_object_rows(self, effect: Mapping[str, Any]) -> bool:
+        from ..rules.combat_point_counters import uses_attack_counter_hand_win
         from ..rules.named_cast_win import uses_named_cast_win
 
-        return not uses_named_cast_win(effect)
+        return not (uses_named_cast_win(effect) or uses_attack_counter_hand_win(effect))
 
     def prepare(self, effect: Mapping[str, Any], context: SemanticChoiceContext) -> SemanticChoicePreparation:
+        from ..rules.conditional_artifact_results import resolve_artifact_target_branch, uses_artifact_target_branch
+
+        if uses_artifact_target_branch(effect):
+            try:
+                children = resolve_artifact_target_branch(
+                    effect, actor=context.actor, stack_controller=context.stack_controller, query=context.query,
+                )
+            except (TypeError, ValueError, KeyError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+            return SemanticChoicePreparation(
+                request=None, continuation_effect=FrozenMap(effect),
+                auto_continue=AutoContinue("Use the target's current card types.", prepend_effects=children),
+            )
         if uses_announced_x_draw_replacement(effect):
             try:
                 children = bound_announced_x_draw_replacement_branch(effect, context.actor, context.stack_controller)
@@ -112,7 +126,9 @@ class PublicResolutionConditionHandler:
                 request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue("Compare the original entrant's power.", prepend_effects=result),
             )
-        from ..rules.combat_point_counters import uses_point_game_loss
+        from ..rules.combat_point_counters import uses_attack_counter_hand_win, uses_point_game_loss
+        if uses_attack_counter_hand_win(effect):
+            return _prepare_attack_counter_hand_win(effect, context)
         if uses_point_game_loss(effect):
             return _prepare_point_game_loss(effect, context)
         from ..rules.attack_trigger_copy import uses_quest_copy
@@ -175,6 +191,11 @@ class PublicResolutionConditionHandler:
         )
 
     def complete(self, continuation: SemanticChoiceContinuation, response: Mapping[str, Any], query: SemanticChoiceQuery) -> SemanticChoiceCompletion:
+        from ..rules.paid_alternative_cast_facts import is_paid_opponent_draw_instruction
+        from .paid_alternative_cast import complete_paid_opponent_draw
+
+        if is_paid_opponent_draw_instruction(continuation.effect):
+            return complete_paid_opponent_draw(continuation, response, query)
         raise SemanticChoiceError("Public resolution conditions issue no player choice")
 
 
@@ -242,6 +263,20 @@ def _prepare_point_game_loss(effect, context):
     return SemanticChoicePreparation(
         request=None, continuation_effect=FrozenMap(effect),
         auto_continue=AutoContinue("Check the original permanent's point counters.", prepend_effects=results),
+    )
+
+
+def _prepare_attack_counter_hand_win(effect, context):
+    from ..rules.combat_point_counters import attack_win_bound_results
+
+    try:
+        results = attack_win_bound_results(effect, actor=context.actor, stack_controller=context.stack_controller)
+    except (TypeError, ValueError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    return SemanticChoicePreparation(
+        request=None, continuation_effect=FrozenMap(effect),
+        auto_continue=AutoContinue("Check the original attacker's counters and resolving controller's hand.",
+                                   prepend_effects=results),
     )
 
 

@@ -44,7 +44,6 @@ def validate_destruction_intent_identity(kind: str, value: Mapping[str, Any]) ->
     followup = "followup" in value
     ordered = kind == "destroy_permanent_set" and "ordered_exclusion" in value
     expected = fields[kind] | ({"followup"} if followup else set()) | ({"ordered_exclusion"} if ordered else set())
-    expected = fields[kind] | ({"followup"} if followup else set())
     if kind == 'destroy_permanent_set' and 'excluded_created_tokens' in value:
         expected |= {'excluded_created_tokens'}
     if set(value) != expected:

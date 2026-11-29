@@ -16,6 +16,7 @@ from .effect_shape_walkers import nested_effects
 from .library_partition import OrderedLibraryPartition
 from .library_search_rules import library_search_object_ids
 from .library_selection import LibrarySelectionObjectIdentity
+from .opponent_library_search import dispatch_committed_own_library_search
 
 
 SEARCHED_PAIR_VERSION = 77
@@ -177,6 +178,7 @@ def start_searched_pair_piles(host, item, cards):
 def complete_searched_pair_search(host, context, choice_id, refs):
     excluded = validate_searched_pair_search(context.effect)
     cards = _selected_pair(host, context.seat, refs, excluded)
+    dispatch_committed_own_library_search(host, searcher=context.seat, owner=context.seat)
     followup = start_searched_pair_piles(host, context.item, cards) if cards else []
     remaining = [*followup, fixed_shuffle_effect(context.seat), *context.continuation.get("remaining", ())]
     publication = replace(context, effect={**context.effect, "reveal": bool(cards)},

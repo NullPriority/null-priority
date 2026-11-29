@@ -338,6 +338,10 @@ def _chosen_type_temporary_modifier_runtime_dependencies(program):
 
 def fixed_resolution_characteristics_runtime_dependencies(program):
     """Bind canonical public-set and attachment descriptors independently of declared owners."""
+    from .loyalty_land_animation import loyalty_land_animation_runtime_dependencies
+
+    if required := loyalty_land_animation_runtime_dependencies(program):
+        return required
     if share := combat_keyword_share_program_dependencies(program):
         return share
     from .source_subtype_progression import progression_program_dependencies

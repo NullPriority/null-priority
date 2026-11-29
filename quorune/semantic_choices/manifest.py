@@ -12,9 +12,25 @@ from ..replacement.immutable import FrozenMap
 from ..rules.manifest_shapes import validate_manifest_instruction
 from ..semantic_runtime.domain_intent import DomainEffectIntent
 from ..semantic_runtime.intents import PlaceCountersIntent, RevealLibraryCardsIntent
-from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
+from ..semantic_runtime.zone_move_intent import MoveObjectsSimultaneouslyIntent, ZoneMoveIntent
 from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
     SemanticChoicePreparation, SemanticChoiceRequest)
+
+
+def manifest_dread_entry_is_prohibited(host, actor, effect):
+    if effect.get("op") != "manifest_card" or effect.get("mode") != "dread":
+        return False
+    from ..semantic_runtime.entry_admission import creature_card_entry_is_prohibited
+
+    library = host.state.players[actor].zones["library"]
+    return bool(library and creature_card_entry_is_prohibited(host, host.state.cards[library[-1]], face_down=True))
+
+
+def _unmanifested_cards(actor, refs, reason):
+    return MoveObjectsSimultaneouslyIntent(
+        actor=actor, object_refs=refs, expected_zones=("library",), destination="graveyard",
+        reason=reason or "Manifest dread", owned_only=True,
+    )
 
 
 def _manifest_intent(ref, incarnation, actor, reason, *, cloaked=False):
@@ -102,6 +118,14 @@ class ManifestChoiceHandler:
             return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
                 preparation_intents=(move,), auto_continue=AutoContinue(reason='manifest the original top library card',
                     prepend_effects=_manifest_counter_effects(effect, row, move)))
+        look = RevealLibraryCardsIntent(actor=context.actor, player=context.actor,
+            viewer=context.actor, refs_top_first=refs, reason=context.stack_label)
+        if getattr(context.query, "manifest_dread_entry_prohibited", False):
+            return SemanticChoicePreparation(
+                request=None, continuation_effect=FrozenMap(effect),
+                preparation_intents=(look, _unmanifested_cards(context.actor, refs, context.stack_label)),
+                auto_continue=AutoContinue(reason="Put the original unmanifested cards into the graveyard."),
+            )
         choice = ObjectChoice(field_name='card', legal_refs=refs, zones=('library',), minimum=1, maximum=1,
             visibility='actor_private')
         return SemanticChoicePreparation(request=SemanticChoiceRequest(prompt='Choose a card to manifest.', choice=choice,
@@ -110,8 +134,7 @@ class ManifestChoiceHandler:
             continuation_effect=FrozenMap({**dict(effect), '_choice_actor': context.actor,
                 '_looked_refs': refs, '_looked_incarnations': [row.logical_object_id for row in rows],
                 **({'_equipment_incarnation': context.source_logical_object_id} if attaches else {})}),
-            preparation_intents=(RevealLibraryCardsIntent(actor=context.actor, player=context.actor,
-                viewer=context.actor, refs_top_first=refs, reason=context.stack_label),))
+            preparation_intents=(look,))
 
     def complete(self, continuation, response, query):
         effect = continuation.effect
@@ -131,6 +154,8 @@ class ManifestChoiceHandler:
         attaches = MANIFEST_ATTACHMENT_VERSION in effect
         counters = MANIFEST_COUNTERS_FIELD in effect
         reason = continuation.note or ("Manifest dread" if attaches or counters else "")
+        if getattr(query, "manifest_dread_entry_prohibited", False):
+            return SemanticChoiceCompletion(intents=(_unmanifested_cards(actor, refs, reason),))
         entered = _manifest_intent(chosen.ref, chosen.logical_object_id, actor, reason)
         moves = (entered,
             *(ZoneMoveIntent(actor=actor, object_ref=row.ref, expected_zones=('library',), destination='graveyard',

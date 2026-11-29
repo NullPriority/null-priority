@@ -20,18 +20,22 @@ function manaCostLayout(cost: Locator) {
 test("@browser-lifecycle table layout, companion windows and explicit first-main yield", async ({ browser }, info) => {
   test.setTimeout(150_000);
   const context = await browser.newContext({ viewport: { width: 1720, height: 820 } });
-  await context.addInitScript(() => {
-    if (location.protocol !== "http:" && location.protocol !== "https:") return;
-    const key = "commander-table-preferences:v2";
-    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ autoPass: false }));
-  });
   const decks = [
     { commander: "Yargle and Multani", cards: "99 Swamp" },
     { commander: "Zimone and Dina", cards: "99 Island" },
     { commander: "Adeline, Resplendent Cathar", cards: "99 Plains" },
     { commander: "Krenko, Tin Street Kingpin", cards: "99 Mountain" },
   ];
-  const { contexts, pages: [host] } = await startPlaytestPod(browser, decks, 9183, { width: 1720, height: 820 }, context);
+  const { contexts, pages: [host] } = await startPlaytestPod(browser, decks, 9183, { width: 1720, height: 820 },
+    context, undefined, async (owner) => {
+      const saved = await owner.evaluate(async () => {
+        const module = "/src/api.ts";
+        const { api } = await import(module);
+        const { guest_id: guestId } = await api.tableSettings();
+        return api.updateTableSettings(guestId, { preferences: { autoPass: false } });
+      });
+      expect(saved.preferences.autoPass).toBe(false);
+    });
   try {
     const hand = host.getByTestId("hand-panel");
     const battlefield = host.getByRole("region", { name: "Commander battlefield" });
@@ -59,9 +63,10 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
       await info.attach(name, { body: JSON.stringify(result), contentType: "application/json" });
       return result;
     }
+    await expect(host.getByRole("button", { name: /Full control/ })).toBeVisible();
     const cards = hand.locator(".card-tile");
     await expect(cards).toHaveCount(7);
-    await expect(cards.first().locator(".card-copy strong")).toBeVisible();
+    await expect(cards.first()).toHaveAccessibleName(/Swamp/);
     if (await cards.first().locator("img").count()) {
       await expect(cards.first().locator("img")).toHaveCSS("object-fit", "contain");
     }
@@ -104,9 +109,12 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     const initialRailWidth = (await sidebar.boundingBox())!.width;
     await openGameMenu(host);
     await settings.locator("summary").first().click();
-    await settings.getByLabel("Art-focused hand").check();
+    await settings.getByLabel("Use art crops at medium hand height").check();
     await settings.getByRole("slider", { name: "Hand width" }).fill("55");
-    await settings.getByRole("slider", { name: "Hand panel height" }).fill("220");
+    const handHeight = settings.getByRole("slider", { name: "Hand panel height" });
+    await handHeight.fill("140");
+    await expect(hand.locator(".hand-scroll")).toHaveClass(/art-focused/);
+    await handHeight.fill("220");
     await settings.getByRole("slider", { name: "Right rail width" }).fill("340");
     await settings.getByText("Opponent board widths", { exact: true }).click();
     await settings.getByRole("slider", { name: "Seat C board width" }).fill("175");
@@ -117,7 +125,7 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeGreaterThan(initialRailWidth + 50);
     await expect.poll(async () => (await hand.boundingBox())!.width).toBeLessThan(handBox.width);
     await expect.poll(async () => (await hand.boundingBox())!.height).toBeGreaterThan(handBox.height);
-    await expect(hand.locator(".hand-scroll")).toHaveClass(/art-focused/);
+    await expect(hand.locator(".hand-scroll")).not.toHaveClass(/art-focused/);
 
     const activity = host.getByTestId("activity-panel");
     await expect(activity.getByRole("list", { name: "Recent activity" })).toHaveCSS("overflow-y", "auto");
@@ -168,7 +176,11 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     await endStep.click();
     await expect(endStep).toHaveAttribute("aria-pressed", "true");
     await host.reload();
-    await expect(hand.locator(".hand-scroll")).toHaveClass(/art-focused/);
+    await expect(hand.locator(".hand-scroll")).not.toHaveClass(/art-focused/);
+    await openGameMenu(host);
+    await settings.locator("summary").first().click();
+    await expect(settings.getByLabel("Use art crops at medium hand height")).toBeChecked();
+    await host.getByTestId("open-game-menu").click();
     await expect(host.locator(".game-shell")).toHaveCSS("--accent", "#a9c6ff");
     await stops.click();
     await host.getByLabel("Priority stop turn").selectOption("D");
@@ -312,9 +324,9 @@ test("@browser-rules pending cascade, controller targets, commander return and p
     (await import(path)).mountPlaytestSurface("board");
   });
   const lands = page.getByRole("group", { name: "Lands", exact: true });
-  const staggered = lands.locator(".same-land-mana");
-  await expect(staggered).toContainText("Snow-Covered Forest");
-  expect(await staggered.evaluate((node) => parseFloat(getComputedStyle(node).marginInlineStart))).toBeLessThan(0);
+  await expect(lands.getByRole("button", { name: "Inspect Snow-Covered Forest", exact: true })).toBeVisible();
+  await expect(lands.locator(".battlefield-land-grid")).toHaveCSS("flex-wrap", "wrap");
+  await expect(lands.getByRole("button", { name: "Next Lands page" })).toHaveCount(0);
   await lands.getByRole("button", { name: "Show all 2 Forest cards" }).click();
   const forests = lands.getByRole("button", { name: "Inspect Forest", exact: true });
   await expect(forests).toHaveCount(2);
@@ -325,8 +337,18 @@ test("@browser-rules pending cascade, controller targets, commander return and p
   await forests.last().focus();
   await expect(preview).toHaveCount(1);
   await expect(preview).toContainText("Forest");
-  await expect(page.getByTestId("plus-counters")).toHaveText("3 × +1/+1");
-  await expect(page.getByTestId("card-current-stats")).toHaveText("5/6");
+  const creature = page.getByRole("button", { name: "Inspect Creature with counters", exact: true });
+  const stats = creature.getByTestId("card-current-stats");
+  await expect(stats).toHaveText("5/6");
+  await expect(stats).toHaveAttribute("title", "Current power and toughness 5/6");
+  await expect(stats.locator("[data-direction]")).toHaveCount(0);
+  await expect(creature.locator(".battlefield-card-footer")).toHaveText("5/6");
+  await expect(creature).toHaveAccessibleDescription(
+    /3 \+1\/\+1 counters.*1 shield counter.*Current power and toughness 5\/6.*2 damage marked/,
+  );
+  const face = (await creature.locator(".battlefield-card-art").boundingBox())!;
+  const strip = (await creature.locator(".battlefield-card-footer").boundingBox())!;
+  expect(strip.y).toBeGreaterThanOrEqual(face.y + face.height - 1);
   await page.screenshot({ path: info.outputPath("battlefield-groups.png") });
 });
 

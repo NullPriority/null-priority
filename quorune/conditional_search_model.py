@@ -11,6 +11,15 @@ CONDITIONAL_SEARCH_MECHANIC='conditional-library-search-placement'
 OPTIONAL_CONDITIONAL_SEARCH_VERSION = 61
 OPTIONAL_CONDITIONAL_SEARCH_CAPABILITY = "library.search.optional_public_placement"
 OPTIONAL_CONDITIONAL_PLACEMENT_FIELD = "optional_conditional_placement"
+REVEALED_DESTINATION_SEARCH_VERSION = 79
+REVEALED_DESTINATION_SEARCH_CAPABILITY = "library.search.revealed_hand_or_graveyard"
+CHOSEN_SEARCH_PLACEMENT_VERSIONS = (OPTIONAL_CONDITIONAL_SEARCH_VERSION, REVEALED_DESTINATION_SEARCH_VERSION)
+CONDITIONAL_SEARCH_VERSIONS = (4, *CHOSEN_SEARCH_PLACEMENT_VERSIONS)
+
+_CHOSEN_PLACEMENTS = {
+    "optional_public_state": (OPTIONAL_CONDITIONAL_SEARCH_VERSION, ("battlefield", "hand")),
+    "hand_or_graveyard": (REVEALED_DESTINATION_SEARCH_VERSION, ("hand", "graveyard")),
+}
 
 
 @dataclass(frozen=True,slots=True)
@@ -46,17 +55,24 @@ class ConditionalSearchSpec:
         elif kind=='card_type':
             if set(p)!={'kind','card_type','enters_tapped'} or p['card_type'] not in {'land','creature','artifact','enchantment','battle','planeswalker'}:
                 raise ValueError('Conditional search card type is unsupported')
+        elif kind == "hand_or_graveyard":
+            if (set(p) != {"kind", "enters_tapped"} or p["enters_tapped"]
+                    or s.selector != FrozenMap({"types": ["creature"]})):
+                raise ValueError("Revealed destination choice requires exactly one creature search")
         else:raise ValueError('Conditional search placement predicate is unsupported')
         object.__setattr__(self,'placement',FrozenMap(p))
 
+    def chosen_destinations(self):
+        return _CHOSEN_PLACEMENTS.get(self.placement["kind"], (4, ()))[1]
+
     def effect(self):
-        version = OPTIONAL_CONDITIONAL_SEARCH_VERSION if self.placement["kind"] == "optional_public_state" else 4
+        version, _ = _CHOSEN_PLACEMENTS.get(self.placement["kind"], (4, ()))
         return {**self.search.effect(),'schema_version':version,'conditional_placement':thaw_value(self.placement)}
 
     @classmethod
     def from_effect(cls,effect):
         if (not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int
-                or effect["schema_version"] not in (4, OPTIONAL_CONDITIONAL_SEARCH_VERSION)):
+                or effect["schema_version"] not in CONDITIONAL_SEARCH_VERSIONS):
             raise ValueError('Conditional search requires its explicit version')
         base=dict(thaw_value(effect));placement=base.pop('conditional_placement',None);base['schema_version']=2
         spec = cls(FixedCountedLibrarySearchTemplate.from_effect(base), placement)
@@ -66,6 +82,8 @@ class ConditionalSearchSpec:
 
     def capabilities(self):
         required={CONDITIONAL_SEARCH_CAPABILITY,'library.search.fixed_counted'}
+        if self.placement["kind"] == "hand_or_graveyard":
+            required.add(REVEALED_DESTINATION_SEARCH_CAPABILITY)
         if self.placement["kind"] == "optional_public_state":
             required.add(OPTIONAL_CONDITIONAL_SEARCH_CAPABILITY)
         if self.placement["kind"] in {"public_state", "optional_public_state"}:

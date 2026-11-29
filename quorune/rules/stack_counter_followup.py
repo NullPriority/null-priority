@@ -39,6 +39,7 @@ _SPELL_TARGET = {"zones": ["stack"], "categories": ["spell"], "source_exclusion"
 
 class StackManaValueResult(str, Enum):
     TREASURE = "treasure"
+    THOPTER = "thopter"
     DRAW = "draw"
     HAND_CAST = "hand_cast"
     NEXT_MAIN_COLORLESS = "next_main_colorless"
@@ -96,7 +97,7 @@ def _stack_mana_value_node_capabilities(effects, target_schema, mechanic_ids):
         from ..bounded_hand_cast_model import BOUNDED_HAND_CAST_CAPABILITY
 
         output = ("stack.counter.mana_value_hand_cast", BOUNDED_HAND_CAST_CAPABILITY)
-    elif result is StackManaValueResult.TREASURE:
+    elif result in {StackManaValueResult.TREASURE, StackManaValueResult.THOPTER}:
         output = ("token.creation.fixed_definition",)
     elif result is StackManaValueResult.NEXT_MAIN_COLORLESS:
         output = ("mana.production.fixed_resolution", "trigger.placement.apnap")
@@ -638,6 +639,20 @@ def _stack_mana_value_result(effect):
         })
         return counter, {"op": "create_token", "controller": "$controller", "name": name,
                          "quantity": amount, "characteristics": characteristics}
+    if result is StackManaValueResult.THOPTER:
+        if amount == 0:
+            return (counter,)
+        from ..fixed_token_production import TOKEN_LITERAL_NAME_VERSION_FIELD, fixed_ordinary_token_name
+
+        return counter, {
+            "op": "create_token", "controller": "$controller",
+            "name": fixed_ordinary_token_name("Thopter"), "quantity": amount,
+            "characteristics": {
+                "type_line": "Token Artifact Creature — Thopter", "colors": [],
+                "power": "1", "toughness": "1", "keywords": ["Flying"],
+                TOKEN_LITERAL_NAME_VERSION_FIELD: 1,
+            },
+        }
     return counter, {"op": STACK_COUNTER_FOLLOWUP_OPERATION, "schema_version": STACK_BOUND_MANA_DELAY_VERSION,
                      "result": result.value, "mana_value": amount}
 

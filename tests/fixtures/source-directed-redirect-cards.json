@@ -65,6 +65,48 @@
       },
       "layout": "normal",
       "released_at": "2026-01-01"
+    },
+    {
+      "oracle_id": "573151f0-00d4-4a8a-8a09-745c5f376532",
+      "name": "Hydroelectric Specimen // Hydroelectric Laboratory",
+      "mana_cost": "{2}{U} // ",
+      "type_line": "Creature — Weird // Land",
+      "layout": "modal_dfc",
+      "released_at": "2024-06-14",
+      "cmc": 3.0,
+      "colors": [],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Flash"
+      ],
+      "produced_mana": [
+        "U"
+      ],
+      "legalities": {
+        "commander": "legal"
+      },
+      "card_faces": [
+        {
+          "colors": [
+            "U"
+          ],
+          "mana_cost": "{2}{U}",
+          "name": "Hydroelectric Specimen",
+          "oracle_text": "Flash\nWhen this creature enters, you may change the target of target instant or sorcery spell with a single target to this creature.",
+          "power": "1",
+          "toughness": "4",
+          "type_line": "Creature — Weird"
+        },
+        {
+          "colors": [],
+          "mana_cost": "",
+          "name": "Hydroelectric Laboratory",
+          "oracle_text": "As this land enters, you may pay 3 life. If you don't, it enters tapped.\n{T}: Add {U}.",
+          "type_line": "Land"
+        }
+      ]
     }
   ],
   "rulings": [],

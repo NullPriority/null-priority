@@ -14,6 +14,8 @@ from ..impulse_access_model import (
     TOP_FREE_INSTANT_SORCERY_VERSION, impulse_access_count_is_legal,
     SPAWN_SETTLEMENT_IMPULSE_VERSION, validate_spawn_settlement_impulse, POWER_COUNTED_IMPULSE_VERSION,
     validate_shuffled_top_free_play, validate_top_free_instant_sorcery,
+    UPKEEP_EXILE_TYPE_TOKENS_VERSION, validate_upkeep_exile_type_tokens,
+    LOYALTY_REMOVAL_IMPULSE_VERSION, REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS, validate_loyalty_removal_impulse,
 )
 from ..opponent_library_top_model import (
     OPPONENT_HALF_TOP_EXILE_VERSION, OPPONENT_TOP_EXILE_VERSION, OpponentLibraryTopSpec,
@@ -45,7 +47,10 @@ class FixedImpulseAccessHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
+        version = effect.get("schema_version", 1)
         allowed = {"op", "player", "count", "duration", "reason", "schema_version"}
+        if version in REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS:
+            allowed.add("_replacement_selections")
         if set(effect) - allowed or not {
             "op",
             "player",
@@ -60,14 +65,17 @@ class FixedImpulseAccessHandler:
                 "Fixed impulse-access operation is unsupported"
             )
         count = effect.get("count")
-        version = effect.get("schema_version", 1)
-        if version in {SHUFFLED_TOP_FREE_PLAY_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION, SPAWN_SETTLEMENT_IMPULSE_VERSION}:
+        if version in {SHUFFLED_TOP_FREE_PLAY_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION,
+                       SPAWN_SETTLEMENT_IMPULSE_VERSION, UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION}:
             validate = {TOP_FREE_INSTANT_SORCERY_VERSION: validate_top_free_instant_sorcery,
                         SHUFFLED_TOP_FREE_PLAY_VERSION: validate_shuffled_top_free_play,
-                        SPAWN_SETTLEMENT_IMPULSE_VERSION: validate_spawn_settlement_impulse}[version]
+                        SPAWN_SETTLEMENT_IMPULSE_VERSION: validate_spawn_settlement_impulse,
+                        UPKEEP_EXILE_TYPE_TOKENS_VERSION: validate_upkeep_exile_type_tokens,
+                        LOYALTY_REMOVAL_IMPULSE_VERSION: validate_loyalty_removal_impulse}[version]
             try:
                 validate(
-                    {key: value for key, value in effect.items() if key != "reason"}, actor=context.actor,
+                    {key: value for key, value in effect.items() if key not in {"reason", "_replacement_selections"}},
+                    actor=context.actor,
                 )
             except ValueError as exc:
                 raise SemanticNodeError(str(exc)) from exc
@@ -146,6 +154,9 @@ class FixedImpulseAccessHandler:
             raise SemanticNodeError(
                 "Fixed impulse access requires a nonempty reason"
             )
+        selections = effect.get("_replacement_selections", ())
+        if not isinstance(selections, (list, tuple)):
+            raise SemanticNodeError("Impulse replacement selections must be a sequence")
         return IntentPlan(
             operation=self.operation,
             handler_id=self.handler_id,
@@ -157,6 +168,7 @@ class FixedImpulseAccessHandler:
                     duration=duration,
                     reason=reason,
                     schema_version=version,
+                    replacement_selections=tuple(selections),
                 ),
             ),
         )

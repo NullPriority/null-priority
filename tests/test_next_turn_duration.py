@@ -27,6 +27,7 @@ from quorune.next_turn_effect import (
 from quorune.oracle_ir import _reviewed_effect_template
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.semantics import SemanticRegistry
 from quorune.rules.node_capability_shapes import temporary_declaration_restriction_node_capabilities
 from quorune.rules.target_characteristic_sets import target_characteristic_set_capabilities
 from quorune.rules.temporary_declaration_restrictions import temporary_declaration_restriction
@@ -45,6 +46,7 @@ class TurnBoundaryHost:
             current_turn=TurnEntry("N1", "A", False, created_sequence=0),
             last_normal_turn_player="A", active_player="A", turn_sequence=1,
         )
+        self.semantics = SemanticRegistry()
         self._log = Mock()
         self._expire_goad_designations = Mock()
         self.next_reference = 1

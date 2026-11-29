@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from ..library_battlefield_model import (
-    LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, PRIVATE_TOP_LAND_OPTIONAL_BOTTOM_VERSION,
+    LAND_COUNT_CREATURE_ENTRY_VERSION, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, PRIVATE_TOP_LAND_OPTIONAL_BOTTOM_VERSION,
     PRIVATE_TOP_LAND_OR_GOBLIN_VERSION, PRIVATE_TOP_LAND_OR_HAND_VERSION, PRIVATE_TOP_LAND_VERSIONS,
     RANDOM_REVEALED_CREATURE_ENTRY_VERSION, RevealedCreatureEntryFollowup, validate_random_revealed_creature_entry,
     validate_private_top_land_entry,
@@ -18,14 +18,16 @@ from ..private_opponent_library_cast_model import (
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..object_query import object_matches_query
 from ..rules.library_selection_capability_shapes import (
-    CHOSEN_TYPE_LIBRARY_SELECTION_VERSION, CHOSEN_TYPE_TOP_SELECTION_VERSION,
+    CHOSEN_TYPE_LIBRARY_SELECTION_VERSION, CHOSEN_TYPE_TOP_SELECTION_VERSION, DOUBLE_FACED_LIBRARY_CARD,
+    is_private_land_or_double_faced_selection, uses_double_faced_library_predicate,
     RESOLVED_TOP_RANDOM_BOTTOM_VERSION, TOP_RANDOM_BOTTOM_VERSIONS, FIXED_UP_TO_TWO_HAND_SELECTION_VERSION,
     PRIVATE_FIXED_TOP_TAKE_OR_GRAVEYARD_VERSION, REVEALED_TOP_HAND_LIFE_VERSION,
+    REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION,
     PRIVATE_ONE_HAND_ORDERED_BOTTOM_VERSION, private_one_hand_ordered_bottom_shape,
     validate_chosen_type_library_selection, validate_chosen_type_top_selection,
     validate_private_fixed_top_take_or_graveyard,
     validate_fixed_top_random_bottom_selection, validate_fixed_up_to_two_hand_selection,
-    validate_revealed_top_hand_life,
+    validate_revealed_top_hand_life, validate_revealed_top_hand_opponent_life,
 )
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.library_play_partition import uses_private_hand_bottom_exile, validate_private_hand_bottom_exile
@@ -44,7 +46,7 @@ from ..semantic_runtime.intents import (
     LibrarySelectionIntent,
     RevealLibraryCardsIntent,
 )
-from .context import SemanticChoiceContext, SemanticChoiceQuery
+from .context import ChoiceObjectView, SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
     AutoContinue,
     LibraryPartitionChoice,
@@ -95,15 +97,21 @@ def _specs(value: Any) -> tuple[tuple[ObjectQuerySpec, ...], ...]:
     return tuple(groups)
 
 
+LibrarySelectionPredicate = ObjectQuerySpec | Literal["double_faced_card"]
+
+
 def _eligible_groups(
     rows: Sequence[Any],
-    groups: tuple[tuple[ObjectQuerySpec, ...], ...],
+    groups: tuple[tuple[LibrarySelectionPredicate, ...], ...],
 ) -> tuple[tuple[str, ...], ...]:
     return tuple(
         tuple(
             row.ref
             for row in rows
-            if any(object_matches_query(row, spec) for spec in group)
+            if any(
+                row.double_faced_card if spec == DOUBLE_FACED_LIBRARY_CARD else object_matches_query(row, spec)
+                for spec in group
+            )
         )
         for group in groups
     )
@@ -127,6 +135,22 @@ def _slot_assignment_exists(
         )
 
     return assign(0, tuple(range(len(eligible_groups))))
+
+
+def _looked_library_rows(
+    query: SemanticChoiceQuery,
+    player: str,
+    count: int,
+    *,
+    require_owner: bool,
+) -> tuple[ChoiceObjectView, ...]:
+    rows = []
+    for ref in query.library_refs(player, top_first=True)[:count]:
+        row = query.object(ref, zones=("library",))
+        if row is None or (require_owner and row.owner != player):
+            raise SemanticChoiceError("A looked-at library card is absent from the actor query")
+        rows.append(row)
+    return tuple(rows)
 
 
 def _identity(row: Any) -> LibrarySelectionObjectIdentity:
@@ -201,8 +225,12 @@ def _prepare_revealed_top_hand_life(effect, context, *, repeat_offer=None):
     if actor != context.stack_controller:
         raise SemanticChoiceError("The public top procedure belongs to the resolving controller")
     try:
-        if repeat_offer is None:
-            validate_revealed_top_hand_life(effect, player=actor)
+        if effect.get("schema_version") == REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION:
+            life_result = {"op": validate_revealed_top_hand_opponent_life(effect, player=actor)}
+        else:
+            if repeat_offer is None:
+                validate_revealed_top_hand_life(effect, player=actor)
+            life_result = {"op": "lose_life", "player": actor}
         top = _current_library_top(context.query, actor)
         if top is None:
             return SemanticChoicePreparation(None, FrozenMap(effect),
@@ -214,8 +242,8 @@ def _prepare_revealed_top_hand_life(effect, context, *, repeat_offer=None):
         looked=(_identity(top),), selected_refs=(top.ref,), remainder_refs=(),
         remainder_destination="graveyard", remainder_order="chosen",
     )
-    life_loss = (FrozenMap({"op": "lose_life", "player": actor, "amount": amount}),) if amount else ()
-    following = (*life_loss, FrozenMap(repeat_offer)) if repeat_offer is not None else life_loss
+    effects = (FrozenMap({**life_result, "amount": amount}),) if amount else ()
+    following = (*effects, FrozenMap(repeat_offer)) if repeat_offer is not None else effects
     return SemanticChoicePreparation(
         request=None, continuation_effect=FrozenMap(effect),
         preparation_intents=(
@@ -354,6 +382,39 @@ def _complete_private_library_top(continuation, response, query):
     return SemanticChoiceCompletion(intents=intents)
 
 
+def _selection_limits(
+    effect: Mapping[str, Any],
+    policy: str,
+    refs: tuple[str, ...],
+    eligible: Sequence[Sequence[str]],
+) -> tuple[tuple[str, ...], int, int]:
+    if policy == "up_to_any":
+        effective_maximum = min(int(effect["maximum"]), len(refs))
+        effective_minimum = min(int(effect["minimum"]), effective_maximum)
+        legal_refs = refs
+    elif policy == "fixed_any":
+        effective_maximum = min(int(effect["maximum"]), len(refs))
+        effective_minimum = effective_maximum
+        legal_refs = refs
+    else:
+        legal_refs = tuple(
+            dict.fromkeys(ref for group in eligible for ref in group)
+        )
+        effective_maximum = min(
+            int(effect["maximum"]),
+            len(legal_refs),
+        )
+        effective_minimum = (
+            1
+            if int(effect["minimum"]) > 0 and effective_maximum > 0
+            else 0
+        )
+    if policy == "all_matching":
+        effective_minimum = len(legal_refs)
+        effective_maximum = len(legal_refs)
+    return legal_refs, effective_minimum, effective_maximum
+
+
 @dataclass(frozen=True, slots=True)
 class FixedLibrarySelectionChoiceHandler:
     operation: str = "fixed_library_selection"
@@ -416,7 +477,13 @@ class FixedLibrarySelectionChoiceHandler:
         self,
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
-    ) -> tuple[tuple[ObjectQuerySpec, ...], ...]:
+    ) -> tuple[tuple[LibrarySelectionPredicate, ...], ...]:
+        if uses_double_faced_library_predicate(effect):
+            if (context.stack_controller != context.actor
+                    or not is_private_land_or_double_faced_selection(effect, player=context.actor)):
+                raise SemanticChoiceError("The double-faced selection requires the original private library instruction")
+            land = ObjectQuerySpec.from_dict(effect["predicate_groups"][0][0])
+            return ((land, DOUBLE_FACED_LIBRARY_CARD),)
         if uses_private_hand_bottom_exile(effect):
             if context.stack_controller != context.actor:
                 raise SemanticChoiceError("The private partition belongs to its resolving controller")
@@ -496,8 +563,17 @@ class FixedLibrarySelectionChoiceHandler:
             except (TypeError, ValueError) as exc:
                 raise SemanticChoiceError(str(exc)) from exc
             return ((LEGENDARY_QUERY,),)
+        return self._ordinary_selection_predicates(effect, context)
+
+    def _ordinary_selection_predicates(
+        self,
+        effect: Mapping[str, Any],
+        context: SemanticChoiceContext,
+    ) -> tuple[tuple[ObjectQuerySpec, ...], ...]:
         version_two=type(effect.get('schema_version')) is int and effect.get('schema_version')==2
-        if type(effect.get('schema_version')) is int and effect.get('schema_version') in (3, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION):
+        if type(effect.get('schema_version')) is int and effect.get('schema_version') in (
+            3, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, LAND_COUNT_CREATURE_ENTRY_VERSION,
+        ):
             from ..library_battlefield_model import validate_library_battlefield_effect,fixed_selection_without_entry_fields
             try:validate_library_battlefield_effect(effect)
             except (TypeError,ValueError,KeyError) as exc:raise SemanticChoiceError(str(exc)) from exc
@@ -581,6 +657,8 @@ class FixedLibrarySelectionChoiceHandler:
             from .revealed_legendary_graveyard_treasure import prepare_legendary_treasure_commit
 
             return prepare_legendary_treasure_commit(effect, context)
+        if effect.get("schema_version") == REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION:
+            return _prepare_revealed_top_hand_life(effect, context)
         if effect.get("schema_version") == REVEALED_TOP_HAND_LIFE_VERSION:
             from ..rules.repeat_top_hand_life import REPEAT_TOP_HAND_LIFE_FIELD
             from .repeat_top_hand_life import prepare_repeat_top_hand_life
@@ -595,44 +673,27 @@ class FixedLibrarySelectionChoiceHandler:
         groups = self._validated_effect(effect, context)
         private_cast = uses_private_opponent_library_cast_selection(effect)
         player = effect["player"] if private_cast else context.actor
-        refs = context.query.library_refs(player, top_first=True)[
-            : int(effect["look_count"])
-        ]
-        rows = []
-        for ref in refs:
-            row = context.query.object(ref, zones=("library",))
-            if row is None or private_cast and row.owner != player:
-                raise SemanticChoiceError(
-                    "A looked-at library card is absent from the actor query"
-                )
-            rows.append(row)
+        rows = _looked_library_rows(
+            context.query, player, int(effect["look_count"]), require_owner=private_cast,
+        )
+        refs = tuple(row.ref for row in rows)
         identities = tuple(_identity(row) for row in rows)
         from ..library_battlefield_model import library_mana_value_permits
-        eligible = _eligible_groups(tuple(row for row in rows if library_mana_value_permits(effect,row)), groups)
+        from ..player_maximum_model import LAND_COUNT_METRIC
+
+        land_count = None
+        if effect.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION:
+            lands = LAND_COUNT_METRIC.predicate()
+            land_count = sum(object_matches_query(row, lands) for row in context.query.objects(
+                zones=("battlefield",), controller=context.actor,
+            ))
+        eligible = _eligible_groups(
+            tuple(row for row in rows if library_mana_value_permits(effect, row, land_count=land_count)), groups,
+        )
         policy = str(effect["selection_policy"])
-        if policy=='up_to_any':
-            effective_maximum=min(int(effect['maximum']),len(refs));effective_minimum=min(int(effect['minimum']),effective_maximum)
-            legal_refs=refs
-        elif policy == "fixed_any":
-            effective_maximum = min(int(effect["maximum"]), len(refs))
-            effective_minimum = effective_maximum
-            legal_refs = refs
-        else:
-            legal_refs = tuple(
-                dict.fromkeys(ref for group in eligible for ref in group)
-            )
-            effective_maximum = min(
-                int(effect["maximum"]),
-                len(legal_refs),
-            )
-            effective_minimum = (
-                1
-                if int(effect["minimum"]) > 0 and effective_maximum > 0
-                else 0
-            )
-        if policy == "all_matching":
-            effective_minimum = len(legal_refs)
-            effective_maximum = len(legal_refs)
+        legal_refs, effective_minimum, effective_maximum = _selection_limits(
+            effect, policy, refs, eligible,
+        )
 
         continuation = FrozenMap(
             {
@@ -664,9 +725,18 @@ class FixedLibrarySelectionChoiceHandler:
                 auto_continue=AutoContinue(reason="No library cards can be revealed or moved."),
             )
         sole_partition = uses_private_hand_bottom_exile(effect) and len(refs) == 1
-        deterministic = (policy == "all_matching" or not refs or sole_partition or (represents_window(effect) and not legal_refs)
-                         or effect.get("schema_version") in {LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION,
-                                                             CHOSEN_TYPE_LIBRARY_SELECTION_VERSION} and not legal_refs)
+        deterministic = (
+            policy == "all_matching" or not refs or sole_partition
+            or not legal_refs and (
+                represents_window(effect)
+                or uses_double_faced_library_predicate(effect)
+                or effect.get("schema_version") in {
+                    LAND_COUNT_CREATURE_ENTRY_VERSION,
+                    LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION,
+                    CHOSEN_TYPE_LIBRARY_SELECTION_VERSION,
+                }
+            )
+        )
         needs_remainder_order = (
             effect["remainder_order"] == "chosen"
             and len(refs) - effective_minimum > 1
@@ -825,6 +895,11 @@ class FixedLibrarySelectionChoiceHandler:
                 prompt=f"Choose up to {effective_maximum} looked-at card(s) to put into your hand. {remainder}",
                 choice=choice, public_context=public_context,
             )
+        if effect.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION:
+            return SemanticChoiceRequest(
+                prompt="Reveal up to one eligible creature card and put it onto the battlefield. The rest go to the bottom in a random order.",
+                choice=choice, public_context=public_context,
+            )
         return SemanticChoiceRequest(
             prompt=(
                 "Choose up to one looked-at card to keep on top. The rest go to the bottom in a random order."
@@ -902,6 +977,13 @@ class FixedLibrarySelectionChoiceHandler:
             ) from exc
         looked_refs = tuple(value.ref for value in looked)
         raw_cards = response.get("cards")
+        if effect.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION and not isinstance(raw_cards, (list, tuple)):
+            raise SemanticChoiceError("Submit the optional creature only. The remaining order is random.")
+        if uses_double_faced_library_predicate(effect) and (
+            not isinstance(raw_cards, (tuple, list))
+            or looked_refs != query.library_refs(effect["player"], top_first=True)[:effect["look_count"]]
+        ):
+            raise SemanticChoiceError("Choose zero or one offered card from the unchanged library window")
         if represents_window(effect) and not isinstance(raw_cards, (list, tuple)):
             raise SemanticChoiceError("Choose zero or one nonland from the private damage window")
         if TREASURE_FIELD in effect and not isinstance(raw_cards, (tuple, list)):

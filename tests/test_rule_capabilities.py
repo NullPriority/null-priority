@@ -193,6 +193,19 @@ class CapabilityValidationSnapshotTests(unittest.TestCase):
 
 
 class ComponentResolutionTests(unittest.TestCase):
+    def test_registry_working_set_reuses_exact_source_exports_across_passes(self):
+        from quorune.rules.component_resolution import _module_exports
+
+        # A full registry validation reads more than 1,024 implementation modules.
+        sources = [(f"def export_{index}(): pass\n", f"export_{index}") for index in range(1104)]
+        _module_exports.cache_clear()
+        self.addCleanup(_module_exports.cache_clear)
+        with patch("quorune.rules.component_resolution.ast.parse", wraps=ast.parse) as parse:
+            for _ in range(2):
+                for source, name in sources:
+                    self.assertEqual(frozenset({name}), _module_exports(source))
+            self.assertEqual(len(sources), parse.call_count)
+
     def test_new_snapshot_rereads_root_module_precedence_and_exact_source_bytes(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -230,7 +243,7 @@ class ComponentResolutionTests(unittest.TestCase):
 
     def test_absent_parent_probes_share_only_the_current_validation_snapshot(self):
         with TemporaryDirectory() as directory:
-            package = Path(directory) / "quorune"
+            package = Path(directory).resolve(strict=True) / "quorune"
             rules = package / "rules"
             rules.mkdir(parents=True)
             module = package / "witness.py"

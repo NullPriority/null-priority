@@ -41,7 +41,7 @@ def dispatch_completed_decision(host,decision):
     elif kind=='replacement.order':complete_replacement_order_choice(host,decision,error_type=GameRuleError)
     elif kind=='aura.entry':complete_aura_entry_choice(host,decision,error_type=GameRuleError)
     elif kind=='trigger.order':complete_trigger_order_decision(host,decision)
-    elif kind=='permanent.timestamp_order':
+    elif kind in {'permanent.timestamp_order', 'permanent.transform_opponent'}:
         from .transform_timestamp_order import complete_transform_timestamp_order
         complete_transform_timestamp_order(host,decision)
     elif kind=='permanent.composition_order':

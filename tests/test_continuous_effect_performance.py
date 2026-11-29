@@ -168,19 +168,86 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
         source = state.cards["A-0"]
         host = SimpleNamespace(
             _semantic_event_sources=mock.Mock(return_value=(source,)),
+            semantics=SimpleNamespace(runtime_handler_programs_for_oracle=mock.Mock(return_value=())),
+            card_db=SimpleNamespace(require_oracle_id=mock.Mock()),
             card_record=mock.Mock(return_value=None),
         )
         with characteristic_read_frame(host):
             self.assertEqual((), active_static_cast_rules(host))
             self.assertEqual((), active_static_cast_rules(host))
         host._semantic_event_sources.assert_called_once_with(zones={"battlefield"})
-        host.card_record.assert_called_once_with(source)
+        host.card_db.require_oracle_id.assert_called_once_with(source.oracle_id)
+        host.card_record.assert_not_called()
 
         source.zone = "graveyard"
         with characteristic_read_frame(host):
             self.assertEqual((), active_static_cast_rules(host))
         self.assertEqual(2, host._semantic_event_sources.call_count)
+        host.card_db.require_oracle_id.assert_called_once_with(source.oracle_id)
+
+        source.zone = "battlefield"
+        host.card_db.require_oracle_id.side_effect = KeyError("Unknown oracle_id: " + source.oracle_id)
+        with characteristic_read_frame(host), self.assertRaisesRegex(KeyError, "Unknown oracle_id"):
+            active_static_cast_rules(host)
+        host.card_record.assert_not_called()
+
+    def test_static_cast_rules_keep_current_copied_face_and_required_components(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.compiler.static_cast_rule_templates import static_cast_rule_handler
+        from quorune.copiable_program_source import COPIABLE_ORACLE_FIELD
+        from quorune.entry_copy import COPIABLE_FACE_FIELD
+        from quorune.semantic_runtime.static_cast_rules import (
+            STATIC_CAST_RULE_EVENT, STATIC_CAST_TIMING_HANDLER_ID, StaticCastRuleKind, active_static_cast_rules,
+        )
+        from quorune.semantics import SemanticProgram, SemanticRegistry
+
+        state, _ = _fixture(players=2, permanents_per_player=1)
+        source = state.cards["A-0"]
+        current = SimpleNamespace(oracle_id="copy-identity", faces=({"name": "Front"}, {"name": "Back"}))
+        source.annotations["copy_overrides"] = {
+            COPIABLE_ORACLE_FIELD: current.oracle_id, COPIABLE_FACE_FIELD: "Front",
+        }
+        _, descriptor, _ = static_cast_rule_handler(
+            "Each opponent can cast spells only any time they could cast a sorcery.",
+            source_name="Teferi, Time Raveler",
+        )
+        program = SemanticProgram(
+            key="cast-timing-copy", label="Cast timing copy", oracle_id=current.oracle_id,
+            active_zone="battlefield", ability_id="static:back", event=STATIC_CAST_RULE_EVENT,
+            provenance={"face_id": "back"}, handlers=[descriptor], coverage=[CURRENT_ABILITY_FRAGMENT_COVERAGE],
+        )
+        semantics = SemanticRegistry(include_builtin_packs=False)
+        semantics.put(SemanticProgram(
+            key="printed-source", label="Printed source", oracle_id=source.oracle_id,
+            active_zone="battlefield", ability_id="static:printed", event=STATIC_CAST_RULE_EVENT,
+            handlers=[descriptor],
+        ))
+        host = SimpleNamespace(
+            state=state, semantics=semantics,
+            _semantic_event_sources=lambda **_options: (source,),
+            card_db=SimpleNamespace(require_oracle_id=mock.Mock()),
+            card_record=mock.Mock(return_value=current),
+            semantic_program_is_current_trusted=mock.Mock(return_value=True),
+            _effective_card_data=lambda card: {
+                "ability_fragments": () if card.face_down else (StaticComponentSpec(program.key),),
+            },
+        )
+        self.assertEqual((), active_static_cast_rules(host))
+        host.card_db.require_oracle_id.assert_called_once_with(current.oracle_id)
+        host.card_record.assert_not_called()
+
+        semantics.put(program)
+        self.assertEqual((), active_static_cast_rules(host))
         host.card_record.assert_called_once_with(source)
+        source.annotations["copy_overrides"][COPIABLE_FACE_FIELD] = "Back"
+        result, = active_static_cast_rules(host, handler_id=descriptor["handler_id"])
+        self.assertEqual((StaticCastRuleKind.CAST_PROHIBITION, source.ref), (result.kind, result.source_ref))
+        self.assertEqual((), active_static_cast_rules(host, handler_id=STATIC_CAST_TIMING_HANDLER_ID))
+        source.face_down = True
+        self.assertEqual((), active_static_cast_rules(host))
+        source.face_down = False
+        host.semantic_program_is_current_trusted.return_value = False
+        self.assertEqual((), active_static_cast_rules(host))
 
     def test_characteristic_collection_reuses_only_the_current_read_and_layer(self):
         state, semantics = _fixture(players=2, permanents_per_player=1)
@@ -196,9 +263,13 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
         host.state = state
         host.semantics = semantics
         source = state.cards["A-0"]
+        effect = ContinuousEffect(
+            "type-fixture", source.object_id, Layer.COPY, "1a", 1,
+            (ContinuousOperation("copy_values", {"card_types": ["Creature"]}),),
+        )
 
         def collect(*_args, maximum_layer, **_kwargs):
-            return () if source.phased_out or maximum_layer is not None else ("resolved",)
+            return () if source.phased_out or maximum_layer is not None else (effect,)
 
         def read(layer, enforce):
             return host._battlefield_program_characteristic_effects(
@@ -213,17 +284,34 @@ class ContinuousEffectPerformanceTests(unittest.TestCase):
             host, "_effective_static_component_fragment_map", return_value={},
         ) as fragments:
             with characteristic_read_frame(host):
-                self.assertEqual(("resolved",), read(None, True))
-                self.assertEqual(("resolved",), read(None, True))
+                plan = read(None, True)
+                self.assertEqual((effect,), plan)
+                self.assertIs(plan, read(None, True))
                 self.assertEqual((), read(Layer.TYPE, True))
-                self.assertEqual(("resolved",), read(None, False))
+                alternate = read(None, False)
+                self.assertEqual(plan, alternate)
+                self.assertIsNot(plan, alternate)
                 self.assertEqual(3, collector.call_count)
                 self.assertEqual(2, fragments.call_count)
+
+                with self.assertRaises(TypeError):
+                    plan[0] = effect
+                terms = plan[0].operations[0].value
+                with self.assertRaises(TypeError):
+                    terms["card_types"][0] = "Artifact"
+                descriptor = plan[0].to_dict()
+                descriptor["operations"][0]["value"]["card_types"].append("Artifact")
+                self.assertEqual(("Creature",), read(None, True)[0].operations[0].value["card_types"])
+
+            with characteristic_read_frame(host):
+                next_frame = read(None, True)
+                self.assertEqual(plan, next_frame)
+                self.assertIsNot(plan, next_frame)
             source.phased_out = True
             with characteristic_read_frame(host):
                 self.assertEqual((), read(None, True))
-                self.assertEqual(4, collector.call_count)
-                self.assertEqual(3, fragments.call_count)
+                self.assertEqual(5, collector.call_count)
+                self.assertEqual(4, fragments.call_count)
 
     def test_static_component_keys_are_read_only_and_fresh_in_a_new_frame(self):
         state, _ = _fixture(players=4, permanents_per_player=2)

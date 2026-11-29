@@ -6,6 +6,7 @@ from ..errors import GameRuleError
 from ..rules.library_partition import place_private_library_find_on_top
 from ..rules.library_search_rules import controlled_own_library_search, library_search_constraint
 from ..rules.library_selection import LibrarySelectionObjectIdentity
+from ..rules.opponent_library_search import committed_own_library_search_batch
 from ..rules.targeted_search_round import (
     ROUND_FIELD, PrivateFind, TargetedSearchRound, one_private_library_search, target_pair_search_effect,
 )
@@ -115,10 +116,16 @@ def _current_finds(host, item, results):
 def _commit_round(host, item, round_state):
     results = round_state.findings
     found = _current_finds(host, item, results)
+    searchers = (result.seat for result in results if result.choice_id is not None)
+    with committed_own_library_search_batch(host, searchers=searchers):
+        _commit_finds(host, item, round_state, found)
+
+
+def _commit_finds(host, item, round_state, found):
     ordinary = dict(found)
     owner = ZoneTransitionOwner(host)
     reason = f"{item.label} resolved"
-    for result in results:
+    for result in round_state.findings:
         seat = result.seat
         if result.choice_id is None:
             host._log(seat, "library.search.prohibited", f"{seat} could not search their library.",

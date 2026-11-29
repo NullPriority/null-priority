@@ -15,18 +15,21 @@ from ..resolution_characteristic_model import (
     ChosenCreatureTypeModifier, ChosenCreatureTypeResult,
 )
 from ..rules.destruction_result_model import CREATURE_TYPE_DESTRUCTION_FIELD, ChosenCreatureTypeDestruction
+from ..rules.named_card_copy import MARKER as NAMED_COPY_MARKER
 from ..rules.draw_step_drawing_settlement import (
     DRAW_STEP_SETTLEMENT_VERSION_FIELD, draw_step_settlement_can_draw,
 )
+from ..rules.entry_permanent_results import UNTAPPED_ENTRY_TAP_FIELD, available_untapped_entrant
 from ..rules.graveyard_return_choices import EACH_GRAVEYARD_RETURN_FIELD, is_each_graveyard_return, is_paired_graveyard_return
 from ..rules.milled_permanent_battlefield import MILL_PERMANENT_CHOICE
 from ..rules.mill_paid_hand_return import MILL_HAND_CHOICE_FIELD
-from ..rules.milled_creature_land_to_hand import MILL_HAND_CHOICE
+from ..rules.milled_creature_land_to_hand import is_committed_mill_hand_subset_choice
 from ..rules.paired_token_creators import uses_paired_token_creators
 from ..semantic_runtime.intents import (
     AddManaIntent,
     RecordChoiceIntent,
     SetCardDesignationIntent,
+    SetPermanentTappedIntent,
 )
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from ..rules.permanent_resolution_choices import (
@@ -171,14 +174,23 @@ class ChooseCardNameHandler:
     schema_version: int = 1
     rule_references: tuple[str, ...] = ("CR 201.3", "CR 608.2d")
     capability_dependencies: tuple[str, ...] = ()
-    continuation_fields: tuple[str, ...] = ("_choice_actor", "_source_ref")
-    private_data: tuple[str, ...] = ()
+    continuation_fields: tuple[str, ...] = (
+        "_choice_actor", "_source_ref", "player", NAMED_COPY_MARKER,
+        "stage", "name", "cards", "options_fingerprint",
+    )
+    private_data: tuple[str, ...] = ('actor casting payment options',)
     projected_fields: tuple[str, ...] = (
         "prompt",
         "legal_actions.choice_schema.type",
+        "legal_actions.choice_schema.legal_values",
+        "legal_actions.choice_schema.cast_options",
+        "legal_actions.choice_schema.cast_options_when",
+        "cast_options",
     )
     mutation_path: tuple[str, ...] = (
         "SetCardDesignationIntent",
+        "CreateNamedCardCopyIntent",
+        "SettleNamedCardCopyIntent",
         "CommanderEngine.set_card_designation_intent",
     )
     replay_fixture: str = "semantic-choice-scalar-card-name"
@@ -191,6 +203,10 @@ class ChooseCardNameHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
+        if NAMED_COPY_MARKER in effect:
+            from .named_card_copy import prepare_named_copy
+
+            return prepare_named_copy(effect, context)
         if context.source_ref is None:
             raise SemanticChoiceError(
                 "The naming effect no longer has a source object"
@@ -219,6 +235,10 @@ class ChooseCardNameHandler:
         response: Mapping[str, Any],
         query: SemanticChoiceQuery,
     ) -> SemanticChoiceCompletion:
+        if NAMED_COPY_MARKER in continuation.effect:
+            from .named_card_copy import complete_named_copy
+
+            return complete_named_copy(continuation, response, query)
         raw_name = str(response.get("card_name") or "").strip()
         if not raw_name:
             raise SemanticChoiceError("A card name is required")
@@ -536,6 +556,8 @@ class ChooseOptionHandler:
         "any_paid",
         EACH_GRAVEYARD_RETURN_FIELD,
         "_each_graveyard_rows",
+        UNTAPPED_ENTRY_TAP_FIELD,
+        "entrant",
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = (
@@ -600,14 +622,14 @@ class ChooseOptionHandler:
             from .graveyard_return import prepare_paired_graveyard_return
 
             return prepare_paired_graveyard_return(effect, context)
+        if is_committed_mill_hand_subset_choice(effect):
+            from .milled_creature_land_to_hand import prepare_milled_hand_choice
+
+            return prepare_milled_hand_choice(effect, context)
         if MILL_HAND_CHOICE_FIELD in effect:
             from .mill_paid_hand_return import prepare_mill_hand_choice
 
             return prepare_mill_hand_choice(effect, context)
-        if MILL_HAND_CHOICE in effect:
-            from .milled_creature_land_to_hand import prepare_milled_hand_choice
-
-            return prepare_milled_hand_choice(effect, context)
         if MILL_PERMANENT_CHOICE in effect:
             from .milled_permanent_battlefield import prepare_milled_permanent_battlefield
 
@@ -623,6 +645,16 @@ class ChooseOptionHandler:
             if isinstance(prepared, SemanticChoicePreparation):
                 return prepared
             effect = prepared
+        prompt = str(effect.get("prompt") or "Choose one option.")
+        if UNTAPPED_ENTRY_TAP_FIELD in effect:
+            entrant = available_untapped_entrant(effect, context.query)
+            if entrant is None:
+                return SemanticChoicePreparation(
+                    request=None, continuation_effect=FrozenMap(effect),
+                    auto_continue=AutoContinue("The entered permanent cannot be tapped",
+                                               prepend_effects=effect["then_by_choice"]["decline"]),
+                )
+            prompt = f"Tap the entered permanent ({entrant.ref})?"
         if DRAW_STEP_SETTLEMENT_VERSION_FIELD in effect:
             try:
                 allowed = draw_step_settlement_can_draw(
@@ -639,7 +671,7 @@ class ChooseOptionHandler:
         legal_values = tuple(option["id"] for option in options)
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
-                prompt=str(effect.get("prompt") or "Choose one option."),
+                prompt=prompt,
                 choice=ScalarChoice(
                     field_name="choice",
                     legal_values=legal_values,
@@ -683,14 +715,14 @@ class ChooseOptionHandler:
             from .graveyard_return import complete_paired_graveyard_return
 
             return complete_paired_graveyard_return(continuation, response, query)
+        if is_committed_mill_hand_subset_choice(continuation.effect):
+            from .milled_creature_land_to_hand import complete_milled_hand_choice
+
+            return complete_milled_hand_choice(continuation, response, query)
         if MILL_HAND_CHOICE_FIELD in continuation.effect:
             from .mill_paid_hand_return import complete_mill_hand_choice
 
             return complete_mill_hand_choice(continuation, response, query)
-        if MILL_HAND_CHOICE in continuation.effect:
-            from .milled_creature_land_to_hand import complete_milled_hand_choice
-
-            return complete_milled_hand_choice(continuation, response, query)
         if MILL_PERMANENT_CHOICE in continuation.effect:
             from .milled_permanent_battlefield import complete_milled_permanent_battlefield
 
@@ -719,6 +751,39 @@ class ChooseOptionHandler:
                 "Chosen option effects must be a list of mappings"
             )
         actor = str(continuation.effect["_choice_actor"])
+        tap_intents = ()
+        if UNTAPPED_ENTRY_TAP_FIELD in continuation.effect and choice == "tap":
+            entrant = available_untapped_entrant(continuation.effect, query)
+            if entrant is None:
+                raise SemanticChoiceError("The original entered permanent cannot be tapped")
+            tap_intents = (SetPermanentTappedIntent(
+                object_ref=entrant.ref, actor=actor, tapped=True, reason=continuation.effect["_stack_label"],
+                logical_object_id=entrant.logical_object_id,
+            ),)
+
+        from ..rules.temporary_target_interactions import (
+            CHOSEN_COLOR_TARGET_GRANT_FIELD, chosen_color_target_grant_effect,
+        )
+
+        if CHOSEN_COLOR_TARGET_GRANT_FIELD in continuation.effect:
+            stack = query.stack_object(continuation.stack_ref)
+            if (stack is None or stack.controller != actor or actor != continuation.semantic_frame.controller
+                    or len(stack.targets) != 1 or type(stack.targets[0]) is not str):
+                raise SemanticChoiceError("The color choice lost its original creature target")
+            target, = stack.targets
+            expected = FrozenMap(chosen_color_target_grant_effect(player=actor, card=target))
+            actual = FrozenMap({key: value for key, value in continuation.effect.items()
+                                if key not in {"_choice_actor", "_source_ref", "_legal_values", "_stack_label"}})
+            if actual != expected or legal_values != set(expected["then_by_choice"]):
+                raise SemanticChoiceError("The color choice lost its bound five-color grant")
+            snapshot = stack.target_snapshots.get(target)
+            if (not isinstance(snapshot, Mapping) or type(snapshot.get("object_id")) is not str
+                    or type(snapshot.get("zone_change_counter")) is not int):
+                raise SemanticChoiceError("The color choice requires its announced incarnation snapshot")
+            row = query.object(target, zones=("battlefield",))
+            identity = f"{snapshot['object_id']}@{snapshot['zone_change_counter']}"
+            if row is None or row.phased_out or row.logical_object_id != identity:
+                selected_effects = ()
 
         if TYPE_DESTRUCTION_FIELD in continuation.effect:
             if (actor != continuation.semantic_frame.controller or actor not in query.active_seats
@@ -758,6 +823,7 @@ class ChooseOptionHandler:
                         }
                     ),
                 ),
+                *tap_intents,
             ),
             prepend_effects=tuple(FrozenMap(value) for value in selected_effects),
         )

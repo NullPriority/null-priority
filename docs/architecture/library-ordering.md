@@ -9,7 +9,12 @@ maintenance: "hand-maintained"
 
 # Library inspection and ordering
 
-Quorune represents private library inspection as a typed choice followed by a
+A committed entry Mill can enqueue a separate reflexive land return. The Mill
+itself has no target. The controller selects a land from their graveyard when
+putting the reflexive ability on the stack. Its ordinary target revalidation
+and tapped battlefield entry use the existing movement owner.
+
+Null Priority represents private library inspection as a typed choice followed by a
 separate authoritative mutation. A choice handler may read only the projected
 top of the instructed player's library, reveal those identities only to the
 instructed viewer and the analyst record, and issue a strict schema. The response is
@@ -22,6 +27,15 @@ ordering choice uses the original owner's completed instruction and the
 current composition. The owner chooses the order privately before any
 part moves.
 
+## Land or double-faced card selection
+
+A fixed private look can offer one land or double-faced card from the looked-at
+prefix. The pinned library choice reads the physical card layout from the
+catalog. Under the August 2026 CR 712.1, the layout can be nonmodal, modal, or
+meld. Only the selected card is revealed and put into hand. The partition owner
+randomizes the remaining looked-at cards on the bottom, including when the player
+declines.
+
 ## Revealed Plains placement
 
 After selecting and revealing a Plains, the bounded conditional search
@@ -31,6 +45,15 @@ entry or hand. Otherwise the revealed card goes to hand directly. The
 destination choice retains the revealed card's original library incarnation
 and shuffles only after the selected movement. Failing to find still
 shuffles once.
+
+## Revealed creature placement
+
+A one-creature library search can require a public reveal and leave the
+destination to the searching player. The private search and the subsequent
+hand-or-graveyard choice are separate decisions during one spell resolution.
+The second decision retains only the revealed library incarnation. The chosen
+movement uses ordinary zone replacements, then the library shuffles once.
+Failing to find skips the reveal and destination choice and still shuffles.
 
 ## Saved artifact search choices
 
@@ -167,6 +190,28 @@ player; the returned card identities belong to the instructed library. Existing
 self-search callers keep their original default. The query is read-only and
 does not itself issue a choice, grant visibility, move a card or shuffle.
 
+Current coordinated land searches publish one own-library occurrence for each
+player whose search commits. Accepted empty finds qualify. Declines and
+prohibitions skip publication. The controller's initial and bonus selections
+share one search before the final shuffle. The simultaneous opponent stage
+captures observers before moving the found cards. A suspended replacement
+rolls that capture back with the moves, and trigger placement waits for the
+whole resolution.
+
+The exact opponent search life-and-draw result uses this same committed event.
+The observer's controller gains one life and then draws one card. The draw
+still follows if a life-gain prohibition or replacement changes the first
+instruction. The search notification carries no selected card identities.
+
+For a public search allocation, the private search commits before any public
+reveal or allocation choice. A targeted simultaneous round captures one
+occurrence per accepted private search before it applies the finds and
+shuffles. A search with an accepted empty result still counts.
+
+An optional search for a differently named pair publishes when the private
+selection commits. Exile compensation publishes for each affected player's
+accepted search before the shared land-entry and shuffle instructions.
+
 An any-number creature search offers eligible library cards privately, then
 puts the chosen cards onto the battlefield together under their searcher.
 Destination replacements complete before the shuffle. The unrestricted
@@ -204,6 +249,14 @@ the current search restriction and original amount before movement. A
 qualifying card in the searched graveyard requires one find across the chosen
 zones. A library-only search can finish without a find. The owner shuffles
 only when the searched zones include the library.
+
+An unrestricted tapped land search filters by the printed land subtype
+using the library cards' current characteristics. The searching player can
+choose zero cards, or select qualifying basic and nonbasic lands together.
+Private optional entry payments accumulate over the selected cards before
+the owner commits one tapped entry batch and shuffles. When a loyalty
+ability creates an emblem first, the command-zone object is active by the
+time search choices open.
 
 ## Single land entry during search
 

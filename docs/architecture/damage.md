@@ -32,6 +32,16 @@ players when the trigger is placed. Combat steps and separately committed
 noncombat damage produce separate occurrences. Ordinary per-recipient
 triggers continue to receive each positive damage result.
 
+A controller's commander combat damage trigger retains the original dealer,
+final damaged player, and committed amount. Its resolving controller
+determines the active opponents, with the original damaged player excluded.
+A copied trigger retains the original occurrence while using the copy's
+controller for that opponent set. The existing event dealer binding supplies
+the original battlefield incarnation's current or last-known information.
+The actual zone departure or phase-out keeps the dealer's state immediately
+before that transition. The ordinary simultaneous damage transaction applies
+the noncombat result.
+
 A receiving trigger can have the damaged permanent deal the actual amount it
 received. A single recipient gets one occurrence for simultaneous damage from
 multiple sources, after redirection and prevention. A fully prevented
@@ -44,6 +54,13 @@ current characteristics. A controlled-permanent receiving trigger can also
 assign the outgoing damage to the ability's own source. Each damaged
 permanent retains its own amount, including a planeswalker or battle, and
 the outgoing source retains its normal current or last-known information.
+
+A combat damage trigger can give its controller one Treasure for each
+artifact the damaged player controls. The trigger carries the actual
+damaged player through stack placement and copying. Resolution counts that
+player's current artifacts. If the player has left, the departure hook
+preserves the count immediately before departure on pending and stacked
+triggers. The ordinary token owner creates the resulting batch.
 
 A received-damage result can prohibit life gain for its final player
 recipients after dealing damage. The follow-up takes only positive player
@@ -141,6 +158,12 @@ selected incarnations until the chapter controller’s next turn. Only positive
 committed combat damage to a player creates its private draw trigger. Each
 watch remains independent after its originating Saga leaves the battlefield.
 
+A trusted creature token draw subscriber requests the sealed token flag for
+each combat creature. Each qualifying token controlled by the ability's
+controller creates its own draw trigger after positive committed combat
+damage to a player. The flag distinguishes a known nontoken from a record
+with no captured token status.
+
 A power-qualified combat damage subscriber captures whether a creature's
 effective power is above its base power. The characteristic evaluator reads
 base power after layers 7a and 7b. The ordinary effective-power query includes
@@ -231,6 +254,13 @@ value cannot replace a later departure value, and a returned incarnation cannot
 replace the original source. A represented battlefield noncreature has no
 power and contributes numeric zero under CR 208.3 and 107.2. Fight still requires
 both current creatures; it never substitutes a departed participant's power.
+
+A self-recipient damage trigger can schedule a fight with up to one creature
+the ability controller does not control. Committed damage identifies the
+original recipient incarnation, and the target is chosen as the trigger goes
+on the stack. Each fight uses the same simultaneous damage transaction and
+can create another received-damage trigger. Fully prevented and zero-power
+damage create no received occurrence for that participant.
 
 An entry or creature-death trigger can bind the occurrence object as its damage
 source. Target legality uses the ability source, while damage prevention and
@@ -519,6 +549,14 @@ A receiving trigger can match the original source or its current Soulbond
 partner. Each matched recipient supplies its own committed damage amount.
 The outgoing damage uses the source of the triggered ability, with last
 known information when that source has left the battlefield.
+
+A creature's own combat-damage trigger can exile the creature that actually
+received the damage. This includes the triggered ability granted by attached
+Equipment. The existing damage event seals the recipient's battlefield
+incarnation. Resolution uses ordinary permanent exile if that incarnation is
+still present. A creature that died or left and returned is no longer the
+recipient. The trigger needs no target and survives the departure of its source
+or the equipment that granted it.
 
 ## Replay, privacy, and extension
 

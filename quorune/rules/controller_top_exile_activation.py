@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 
 from ..replacement.immutable import thaw_value
+from ..util import stable_json
 from .effect_shape_walkers import nested_effects
 from .owner_library_position_shapes import has_exact_tap_price
 
@@ -82,3 +83,186 @@ def is_closed_controller_top_exile_program(program):
     except (TypeError, ValueError):
         return False
     return bool(required) and set(required).issubset(program.capability_dependencies)
+
+
+PAID_TOP_EXILE_COUNTER_CAPABILITY = "activation.library_top_exile.source_mana_value_counters"
+PAID_TOP_EXILE_COUNTER_MECHANIC = "activation-paid-library-top-exile-counters"
+PAID_TOP_EXILE_COUNT = "paid_library_top_exile_mana_value"
+PAID_TOP_EXILE_EFFECT_FIELD = "use_paid_library_top_exile_mana_value"
+PAID_TOP_EXILE_COST_REF = "_paid_library_top_exile_ref"
+
+
+def has_only_library_top_exile_price(ability):
+    return (
+        ability.exile_library_top is True and ability.zones == ("battlefield",)
+        and ability.target_schema is None and ability.loyalty_delta is None
+        and not any(ability.mana.values())
+        and not any((
+            ability.mana_ability, ability.sorcery_speed, ability.activation_conditions, ability.activation_limit,
+            ability.tap_source, ability.untap_source, ability.discard_source, ability.sacrifice_source,
+            ability.exile_source, ability.uncompiled_costs, ability.choices, ability.complex_symbols,
+            ability.life_payment, ability.energy_payment, ability.random_discard_payment,
+            ability.mana_cost_options, ability.waterbend, ability.source_counter_removal_cost,
+            ability.source_counter_placement_cost, ability.source_library_bottom, ability.mill_library_cost,
+            ability.announced_x_symbols, ability.announced_energy_reanimation, ability.ability_local_mana_reduction,
+            ability.variable_colored_reveal_price, ability.granting_attachment_payment, ability.forecast,
+            ability.boast, ability.power_up, ability.crew_threshold is not None, ability.saddle_threshold is not None,
+            ability.reconfigure, ability.library_search_types, ability.fixed_mana_result, ability.fixed_mana_outputs,
+            ability.color_set_mana_output, ability.generic_reduction_per_legendary_creature,
+        ))
+    )
+
+
+def paid_top_exile_counter_effect():
+    return {
+        "op": "place_counters", "source": "$source", "card": "$source.zone_object",
+        "amount": "$context." + PAID_TOP_EXILE_COUNT, "counter": "+1/+1",
+        PAID_TOP_EXILE_EFFECT_FIELD: True,
+    }
+
+
+def paid_top_exile_counter_dependencies(effects, target_schema, active_zone, cost_schema):
+    from ..activated_ability_descriptor import TOP_LIBRARY_EXILE_FIELD
+
+    expected = {
+        "mana": dict.fromkeys((*"WUBRGC", "GENERIC"), 0),
+        "tap_source": False, "untap_source": False, "discard_source": False,
+        "sacrifice_source": False, "exile_source": False, "life_payment": 0, "energy_payment": 0,
+        "loyalty_delta": None, "source_counter_removal_cost": None,
+        "complex_symbols": [], "choices": [], "uncompiled_costs": [],
+        TOP_LIBRARY_EXILE_FIELD: True,
+    }
+    if not isinstance(cost_schema, Mapping):
+        return ()
+    price = {key: thaw_value(value) for key, value in cost_schema.items() if key != "text"}
+    if (
+        active_zone != "battlefield" or target_schema is not None
+        or stable_json(price) != stable_json(expected)
+        or stable_json(thaw_value(effects)) != stable_json([paid_top_exile_counter_effect()])
+    ):
+        return ()
+    return (PAID_TOP_EXILE_COUNTER_CAPABILITY, "counter.producer.fixed_effect")
+
+
+def paid_top_exile_runtime_dependencies(program):
+    from ..activated_ability_descriptor import TOP_LIBRARY_EXILE_FIELD
+
+    marked = (
+        TOP_LIBRARY_EXILE_FIELD in (program.cost_schema or {})
+        or any(TOP_LIBRARY_EXILE_FIELD in handler.get("ability", {}) for handler in program.handlers
+               if isinstance(handler.get("ability"), Mapping))
+        or any(PAID_TOP_EXILE_EFFECT_FIELD in effect for effect in nested_effects((program.effects, program.handlers)))
+        or PAID_TOP_EXILE_COUNTER_CAPABILITY in program.capability_dependencies
+    )
+    if not marked:
+        return ()
+    required = paid_top_exile_counter_dependencies(
+        program.effects, program.target_schema, program.active_zone, program.cost_schema,
+    )
+    if (
+        not required or program.event != "activate" or program.event_condition is not None
+        or program.trigger_limit is not None or program.provenance.get("granted_only")
+        or len(program.handlers) != 1
+    ):
+        raise ValueError("Paid library-top counters require the complete ordinary activation")
+
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    abilities = activated_abilities_from_descriptors(program.handlers)
+    if len(abilities) != 1:
+        raise ValueError("Paid library-top counters require one typed activated ability")
+    ability, = abilities
+    if (
+        ability.builtin_semantic_key != program.key or not has_only_library_top_exile_price(ability)
+        or stable_json(activated_ability_cost(ability)) != stable_json(thaw_value(program.cost_schema))
+    ):
+        raise ValueError("Paid library-top counters lost their exact catalog price or scope")
+    return required
+
+
+def is_closed_paid_top_exile_counter_program(program):
+    try:
+        required = paid_top_exile_runtime_dependencies(program)
+    except (TypeError, ValueError):
+        return False
+    return bool(required) and set(required).issubset(program.capability_dependencies)
+
+
+def lower_paid_top_exile_counters(handler, effect, context):
+    from ..semantic_runtime.context import SemanticNodeError
+    from ..semantic_runtime.intents import IntentPlan
+
+    amount = effect.get("amount")
+    subject = effect.get("card")
+    if (
+        type(amount) is not int or amount < 0 or effect.get(PAID_TOP_EXILE_EFFECT_FIELD) is not True
+        or effect.get("counter") != "+1/+1" or context.source is None
+    ):
+        raise SemanticNodeError("Library-top counters require an exact captured mana value")
+    if not amount or subject is None:
+        return IntentPlan(operation=handler.operation, handler_id=handler.handler_id, intents=(), result_shape="by_player")
+    if subject != context.source.card_ref or effect.get("source") != subject:
+        raise SemanticNodeError("Library-top counters belong to the original resolving source")
+    return handler.lower({key: value for key, value in effect.items() if key != PAID_TOP_EXILE_EFFECT_FIELD}, context)
+
+
+def current_library_top_exile_cost_object(host, seat):
+    player = host.state.players[seat]
+    library = player.zones["library"]
+    return host.state.cards[library[-1]] if library else None
+
+
+def pay_library_top_exile_activation_cost(host, seat, response):
+    from ..errors import GameRuleError
+    from ..public_quantity_reductions import public_mana_value
+    from .activation_zone_change_costs import counted_activation_replacement_selections
+
+    top = current_library_top_exile_cost_object(host, seat)
+    sealed = response.get(PAID_TOP_EXILE_COST_REF)
+    if top is None or (sealed is not None and sealed != top.ref):
+        raise GameRuleError("The activation requires its current top library card")
+    if response.get("cost_cards") or response.get("cost_objects"):
+        raise GameRuleError("The library-top exile cost does not select an object")
+    try:
+        amount = public_mana_value(host._effective_card_data(top))
+    except ValueError as exc:
+        raise GameRuleError("The library-top card has no supported mana value") from exc
+    selections = counted_activation_replacement_selections(response, (top.ref,))
+    host.move_card(
+        top.object_id, "exile", reason="activated ability cost", semantic_events=True,
+        replacement_selections=selections,
+    )
+    return PAID_TOP_EXILE_COUNT, amount
+
+
+def freeze_library_top_exile_cost(host, seat, response, required):
+    from ..errors import GameRuleError
+    from ..activated_ability_descriptor import TOP_LIBRARY_EXILE_FIELD
+
+    summary = response.get("cost_summary")
+    if not isinstance(summary, Mapping) or summary.get(TOP_LIBRARY_EXILE_FIELD) is not True:
+        return response
+    top = current_library_top_exile_cost_object(host, seat)
+    events = required.batch.events
+    if top is None or len(events) != 1 or events[0].kind != "zone.change":
+        raise GameRuleError("The library-top exile continuation lost its original zone event")
+    candidate = {**response, PAID_TOP_EXILE_COST_REF: top.ref}
+    event = events[0]
+    if not library_top_exile_cost_reference(
+        candidate, origin=event.payload.get("origin"), destination=event.payload.get("destination"),
+        object_ref=event.payload.get("object_ref"),
+    ):
+        raise GameRuleError("The library-top exile continuation lost its original cost object")
+    return candidate
+
+
+def library_top_exile_cost_reference(response, *, origin, destination, object_ref):
+    from ..activated_ability_descriptor import TOP_LIBRARY_EXILE_FIELD
+
+    summary = response.get("cost_summary")
+    return object_ref if (
+        isinstance(summary, Mapping) and summary.get(TOP_LIBRARY_EXILE_FIELD) is True
+        and response.get("from") == "battlefield" and (origin, destination) == ("library", "exile")
+        and type(object_ref) is str and object_ref and response.get(PAID_TOP_EXILE_COST_REF) == object_ref
+    ) else None

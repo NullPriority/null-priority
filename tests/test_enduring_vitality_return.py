@@ -11,9 +11,12 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.event_card_return import EVENT_ENCHANTMENT_RETURN_CAPABILITY, EVENT_ENCHANTMENT_RETURN_VERSION
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.entry_and_death_characteristics import (
+    DEATH_ENCHANTMENT_RETURN_CAPABILITY,
+    DEATH_ENCHANTMENT_RETURN_FIELD,
+)
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
@@ -48,12 +51,13 @@ class EnduringVitalityReturnTests(InheritedNativeFixture, unittest.TestCase):
         report, semantics = register_card(self.db, self.registry, NAME)
         self.assertTrue(report["strict_capability_ready"], report["blockers"])
         program, = (row for row in semantics.programs_for_oracle(card.oracle_id)
-                    if EVENT_ENCHANTMENT_RETURN_CAPABILITY in row.capability_dependencies)
+                    if DEATH_ENCHANTMENT_RETURN_CAPABILITY in row.capability_dependencies)
         self.assertEqual("creature.dies.self", program.event)
         instruction, = program.effects
-        self.assertEqual(EVENT_ENCHANTMENT_RETURN_VERSION, instruction["schema_version"])
+        self.assertEqual(2, instruction["schema_version"])
+        self.assertEqual(1, instruction[DEATH_ENCHANTMENT_RETURN_FIELD])
         for name, substitution in (("controller", "$controller"), ("entry_form", "artifact"),
-                                   ("expected_zone_change_counter", 0)):
+                                   (DEATH_ENCHANTMENT_RETURN_FIELD, 0), ("expected_zone_change_counter", 0)):
             with self.subTest(name=name):
                 altered = replace(program, effects=[{**instruction, name:substitution}])
                 self.assertFalse(bind_semantic_program_runtime(
@@ -105,6 +109,8 @@ class EnduringVitalityReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_native_entry_witness_detects_a_return_without_the_enchantment_form(self):
-        with patch("quorune.rules.entry_subtype_grants.commit_entry_enchantment_form", return_value=None):
+        with patch("quorune.rules.entry_enchantment_setting.commit_resolution_entry_enchantment",
+                   return_value=None) as commit_form:
             with self.assertRaisesRegex(AssertionError, "creature"):
                 self.test_actual_death_returns_as_enchantment_before_observations_and_replays()
+            commit_form.assert_called()

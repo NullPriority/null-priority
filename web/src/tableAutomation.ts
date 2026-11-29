@@ -37,7 +37,9 @@ export function skipsOptionalActivation(action: AutoPassAction, window: AutoPass
 }
 
 function isRoutineManaOffer(action: AutoPassAction): boolean {
-  return action.action === "activate" && action.mana_ability === true && !action.form
+  const form = action.form as { v?: unknown; fields?: unknown } | undefined;
+  const needsChoice = form != null && (form.v !== 1 || !Array.isArray(form.fields) || form.fields.length > 0);
+  return action.action === "activate" && action.mana_ability === true && !needsChoice
     && (!action.cost_summary || Object.keys(action.cost_summary).every((key) => key === "tap"));
 }
 
@@ -70,6 +72,15 @@ export function remainsOfCapturedStack(captured: readonly string[], current: rea
   return offset >= 0 && current.every((item, index) => captured[offset + index] === item);
 }
 
+export function stackItemSignature(item: Readonly<Record<string, unknown>>): string {
+  const { source_priority_yield: _, ...stackItem } = item;
+  return JSON.stringify(stackItem);
+}
+
+export function priorityResponseSignatures(actions: readonly AutoPassAction[]): ReadonlySet<string> {
+  return new Set(actions.filter((action) => hasPriorityResponse([action])).map(activationStopSignature));
+}
+
 export function ownSpellResponseHold(top: { kind?: unknown; ctl?: unknown } | undefined,
     seat: string | undefined, offers: readonly AutoPassAction[]): boolean {
   return Boolean(seat && top?.kind === "spell" && top.ctl === seat && hasPriorityResponse(offers));
@@ -96,9 +107,17 @@ export function sourcePriorityYieldStatus(scope: string | undefined, offer: Sour
   return actions.some((action) => action.action === "pass") ? "ready" : "inactive";
 }
 
-export function priorityHoldForScope(passTurn: boolean, externalHold: boolean, ordinaryHold?: string): string | undefined {
+export type TurnYieldScope = { gameId: string; seat: string; startedTurn: number; releasedPoint: string | null };
+
+export function turnYieldProgress(scope: TurnYieldScope | null, gameId: string, turn: number, activeSeat: string) {
+  if (!scope || scope.gameId !== gameId || turn < scope.startedTurn) return "inactive";
+  return turn > scope.startedTurn && activeSeat === scope.seat ? "returned" : "passing";
+}
+
+export function priorityHoldForScope(passTurn: boolean, externalHold: boolean, ordinaryHold?: string,
+    configuredHold?: string): string | undefined {
   if (externalHold) return "Loop shortcut";
-  return passTurn ? undefined : ordinaryHold;
+  return configuredHold ?? (passTurn ? undefined : ordinaryHold);
 }
 
 export type PriorityActivity = {

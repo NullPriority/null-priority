@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
@@ -246,3 +247,201 @@ class ManaValueRevealedLibraryCastTests(InheritedNativeFixture, unittest.TestCas
                 self.assertEqual(original, tuple(game.state.players["A"].zones["library"]))
                 self.assertFalse(any(event.code in {"library.look", "library.reveal"} for event in game.state.events))
                 self.replay(game, load=True)
+
+
+class AttackingPowerLibraryLookTests(InheritedNativeFixture, unittest.TestCase):
+    cast_choice = ManaValueRevealedLibraryCastTests.cast_choice
+    reject = ManaValueRevealedLibraryCastTests.reject
+    accept = ManaValueRevealedLibraryCastTests.accept
+    spell_on_stack = ManaValueRevealedLibraryCastTests.spell_on_stack
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "attacking-power-look.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/attack-power-private-library-cast-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Private attack look", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def scene(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Cosmic Cube")
+        self.assert_closed(game, source)
+        return game, source
+
+    def library(self, game, seat, names):
+        return [
+            self.add(game.engine, name, seat=seat, zone="library", ref=f"private-library-{seat}-{index}")
+            for index, name in enumerate(names)
+        ]
+
+    def open_look(self, game, actor, shown, beyond=()):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", [actor]), (pending.kind, pending.actors))
+        event = [row for row in game.state.events if row.code == "library.look"][-1]
+        self.assertEqual({actor, "analyst"}, set(event.visibility))
+        self.assertEqual(len(shown), event.details["count"])
+        self.assertEqual({card.object_id for card in shown}, set(event.changed_objects))
+        context = game.packet(f"pilot:{actor}", full=True)["decision"]["ctx"]
+        private_context = context.get("context", context)
+        self.assertEqual([card.ref for card in shown], [row["id"] for row in private_context["objects"]])
+        for seat in set("ABCD") - {actor}:
+            packet = game.packet(f"pilot:{seat}", full=True)
+            self.assertIsNone(packet["decision"])
+            self.assertTrue(all(card.ref not in json.dumps(packet) for card in shown))
+        for card in beyond:
+            self.assertNotIn(card.ref, json.dumps(context))
+        return private_context["cast_options"]
+
+    def commence(self, game, source, attackers):
+        for card, _ in attackers:
+            card.acquired_control_turn_count = -1
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, attackers)
+        self.assertEqual(1, self.trigger_count(game, source))
+
+    def test_printed_scope_and_withdrawn_capability(self):
+        from quorune.rules.revealed_library_cast import (
+            ATTACK_POWER_LOOK_CAPABILITY, ATTACK_POWER_LOOK_CONDITION, attacking_power_look_instruction,
+        )
+        card = self.db.lookup("Cosmic Cube")
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertIn("Ward {2}", card.oracle_text)
+        node, = (node for node in ir.faces[0].nodes if node.event == "creature.attacks")
+        self.assertEqual(ATTACK_POWER_LOOK_CONDITION, FrozenMap(node.event_condition))
+        self.assertEqual((attacking_power_look_instruction(),), node.effects)
+        with patch("quorune.compiler.trigger_result_templates._attacking_power_library_look_result", return_value=None):
+            without_owner = compile_oracle_card(card, **options)
+        self.assertEqual(1, len(without_owner.material_residuals))
+        for old, new in (("you attack,", "you attack a player,"), ("attacking creatures", "creatures"),
+                         ("top six", "top seven"), ("random order", "any order")):
+            with self.subTest(new=new):
+                altered = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(altered, **options).status)
+        game, source = self.scene(508301341)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if p.event == "creature.attacks")
+        deps = tuple(dep for dep in program.capability_dependencies if dep != ATTACK_POWER_LOOK_CAPABILITY)
+        changed = replace(program, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        report = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+        self.assertIn("capability:undeclared_runtime_dependency:" + ATTACK_POWER_LOOK_CAPABILITY, report["blockers"])
+
+    def test_actual_live_attacking_power_private_split_face_and_random_remainder(self):
+        game, source = self.scene(508301342)
+        bear = self.add(game.engine, "Grizzly Bears")
+        elf = self.add(game.engine, "Llanowar Elves")
+        self.add(game.engine, "Ancient Brontodon")
+        self.add(game.engine, "Ancient Brontodon", seat="C", ref="foreign-brontodon")
+        shrink = self.add(game.engine, "Shrink", seat="B", zone="hand")
+        self.add(game.engine, "Forest", seat="B")
+        enchantment = self.add(game.engine, "Blind Obedience", seat="C")
+        beyond, land, expensive, heat, rites, split, top = self.library(game, "A", (
+            "Ornithopter", "Plains", "Ancient Brontodon", "Heat Ray", "Village Rites", "Wear // Tear", "Divination",
+        ))
+        self.commence(game, source, [(bear, "B"), (elf, "C")])
+        self.cast(game, "B", shrink, [bear.ref])
+        self.resolve_top(game)
+        original = tuple(game.state.players["A"].zones["library"])
+        self.assertEqual(-3, game.engine._numeric_stat(bear.object_id, "power"))
+        shown = (top, split, rites, heat, expensive, land)
+        options = self.open_look(game, "A", shown, (beyond,))
+        self.assertEqual({(split.ref, "Tear"), (rites.ref, None), (heat.ref, None)},
+                         {(row["card"], row["face"]) for row in options})
+        tear, = (row for row in options if row["card"] == split.ref)
+        ray, = (row for row in options if row["card"] == heat.ref)
+        command = self.cast_choice(tear, split, face="Tear", targets=[enchantment.ref])
+        self.reject(game, command, "B")
+        self.reject(game, self.cast_choice(tear, beyond, targets=[enchantment.ref]))
+        self.reject(game, self.cast_choice(tear, split, face="Wear", targets=[enchantment.ref]))
+        self.reject(game, self.cast_choice(ray, heat, x=1, targets=[elf.ref]))
+        game = self.replay(game, load=True)
+        self.accept(game, command)
+        spell = self.spell_on_stack(game, split)
+        self.assertEqual(("Tear", "library"), (spell.chosen_face, spell.context["cast_origin"]))
+        self.assertEqual(spell.ref, game.state.stack[-1].ref)
+        self.assertEqual(0, self.trigger_count(game, source))
+        remainder = tuple(game.state.players["A"].zones["library"])
+        self.assertEqual({card.object_id for card in shown if card != split}, set(remainder[:5]))
+        self.assertNotEqual(tuple(card.object_id for card in shown if card != split), remainder[:5])
+        self.assertEqual(original[:-6], remainder[5:])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[enchantment.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_actual_additional_cost_is_paid_before_bottoming(self):
+        game, source = self.scene(508301343)
+        bear = self.add(game.engine, "Grizzly Bears")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign-bear")
+        land, rites = self.library(game, "A", ("Plains", "Village Rites"))
+        self.commence(game, source, [(bear, "B")])
+        extra = tuple(game.state.cards[oid] for oid in reversed(game.state.players["A"].zones["library"][-6:-2]))
+        option, = self.open_look(game, "A", (rites, land, *extra))
+        self.assertEqual(rites.ref, option["card"])
+        self.reject(game, self.cast_choice(option, rites, sacrifice_cards=[foreign.ref]))
+        self.accept(game, self.cast_choice(option, rites, sacrifice_cards=[bear.ref]))
+        self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+        self.assertEqual("library", self.spell_on_stack(game, rites).context["cast_origin"])
+        self.assertEqual(game.state.stack[-1].card_object_id, rites.object_id)
+        self.resolve_top(game)
+        self.replay(game, load=True)
+
+    def test_actual_removed_attackers_and_departed_source_still_offer_zero(self):
+        game, source = self.scene(508301344)
+        bear = self.add(game.engine, "Grizzly Bears")
+        disenchant = self.add(game.engine, "Disenchant", zone="hand")
+        self.add(game.engine, "Plains")
+        self.add(game.engine, "Wastes")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        land, costly, zero, fourth, fifth, sixth = self.library(game, "A", (
+            "Plains", "Divination", "Ornithopter", "Plains", "Plains", "Plains",
+        ))
+        self.commence(game, source, [(bear, "C")])
+        self.cast(game, "A", disenchant, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.cast(game, "B", bounce, [bear.ref])
+        self.resolve_top(game)
+        self.assertFalse(game.state.combat.attackers)
+        options = self.open_look(game, "A", (sixth, fifth, fourth, zero, costly, land))
+        option, = options
+        self.assertEqual(zero.ref, option["card"])
+        self.accept(game, self.cast_choice(option, zero))
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[zero.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_actual_foreign_copy_has_its_own_zero_bound_and_private_decline(self):
+        game, source = self.scene(508301345)
+        bear = self.add(game.engine, "Grizzly Bears")
+        favor = self.add(game.engine, "Return the Favor", seat="B", zone="hand")
+        self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign-bear")
+        for index in range(3):
+            self.add(game.engine, "Mountain", seat="B", ref=f"copy-mountain-{index}")
+        own = self.library(game, "A", ("Plains", "Plains", "Plains", "Plains", "Plains", "Ornithopter"))
+        foreign = self.library(game, "B", ("Plains", "Plains", "Plains", "Plains", "Plains", "Village Rites"))
+        self.commence(game, source, [(bear, "C")])
+        original = game.state.stack[-1]
+        self.priority(game, "B")
+        result = game.act("pilot:B", {"action_id": "cast:" + favor.ref,
+            "modes": ["mode_1"], "targets": [original.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        self.assertEqual("B", game.state.stack[-1].controller)
+        self.assertEqual([], self.open_look(game, "B", tuple(reversed(foreign)), tuple(own)))
+        result = game.act("pilot:B", {"action_id": "choose", "choice": "decline"})
+        self.assertTrue(result.ok, result.summary)
+        bottom = game.state.players["B"].zones["library"][:6]
+        self.assertEqual({card.object_id for card in foreign}, set(bottom))
+        options = self.open_look(game, "A", tuple(reversed(own)), tuple(foreign))
+        self.assertEqual({own[-1].ref}, {row["card"] for row in options})
+        self.accept(game, {"action_id": "choose", "choice": "decline"})
+        self.replay(game, load=True)

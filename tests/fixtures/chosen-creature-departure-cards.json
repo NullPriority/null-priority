@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "compact_card_catalog_rows",
+  "source": "Synthetic linked creature choice and departure witness",
+  "cards": [
+    {
+      "oracle_id": "a803bc05-a433-44f2-ac74-e605722ddb38",
+      "name": "Ascent Tracker // Ascent Dragon",
+      "mana_cost": "",
+      "cmc": 1.0,
+      "type_line": "Creature — Human // Creature — Dragon",
+      "oracle_text": "",
+      "layout": "transform",
+      "colors": ["R"],
+      "color_identity": ["R"],
+      "keywords": ["Flying", "Transform"],
+      "legalities": {"commander": "legal"},
+      "card_faces": [
+        {
+          "name": "Ascent Tracker",
+          "mana_cost": "{R}",
+          "type_line": "Creature — Human",
+          "oracle_text": "When Ascent Tracker enters, choose a creature an opponent controls. Until end of turn, creatures other than Ascent Tracker and the chosen creature get -2/-2.\nWhen the chosen creature leaves the battlefield, transform Ascent Tracker.",
+          "power": "4",
+          "toughness": "4",
+          "colors": ["R"]
+        },
+        {
+          "name": "Ascent Dragon",
+          "mana_cost": "",
+          "type_line": "Creature — Dragon",
+          "oracle_text": "Flying",
+          "power": "8",
+          "toughness": "8",
+          "colors": ["R"]
+        }
+      ]
+    }
+  ],
+  "rulings": []
+}

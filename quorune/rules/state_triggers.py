@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from ..state_trigger_model import (PublicStateTriggerSpec,STATE_TRIGGER_EVENT,STATE_TRIGGER_FIELD,
-    STATE_TRIGGER_CAPABILITY,STATE_TRIGGER_IDENTITY)
+    STATE_TRIGGER_CAPABILITY,STATE_TRIGGER_IDENTITY,SOURCE_COUNTER_EXILE_CAPABILITY,SOURCE_COUNTER_EXILE_VERSION)
 from ..source_maintenance import SourceMaintenanceSpec
 
 
+def source_counter_state_exile_effect():
+    return {"op": "exile_permanent", "card": "$source.zone_object"}
+
+
 def state_trigger_capabilities(spec):
-    return tuple(sorted({*spec.capabilities,*SourceMaintenanceSpec().capabilities}))
+    result = ({SOURCE_COUNTER_EXILE_CAPABILITY, "permanent.exile.effect"}
+              if spec.schema_version == SOURCE_COUNTER_EXILE_VERSION else set(SourceMaintenanceSpec().capabilities))
+    return tuple(sorted({*spec.capabilities, *result}))
 
 
 def state_trigger_runtime_dependencies(program):
@@ -18,8 +24,10 @@ def state_trigger_runtime_dependencies(program):
         if marked:raise ValueError('State subscription requires its state event')
         return ()
     spec=PublicStateTriggerSpec.from_condition(program.event_condition)
-    if program.active_zone!='battlefield' or program.target_schema is not None or tuple(program.effects)!=(SourceMaintenanceSpec().effect(),):
-        raise ValueError('State trigger requires its closed battlefield source-sacrifice result')
+    expected = (source_counter_state_exile_effect() if spec.schema_version == SOURCE_COUNTER_EXILE_VERSION
+                else SourceMaintenanceSpec().effect())
+    if program.active_zone != 'battlefield' or program.target_schema is not None or tuple(program.effects) != (expected,):
+        raise ValueError('State trigger requires its exact original battlefield result')
     return state_trigger_capabilities(spec)
 
 

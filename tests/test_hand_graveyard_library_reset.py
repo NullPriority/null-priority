@@ -151,7 +151,7 @@ class HandGraveyardResetRuntimeTests(unittest.TestCase):
         for name in CANDIDATES:
             card=self.add(s.engine,name,zone='hand');b=self.binding(s,card)
             self.assertTrue(b['strict_capability_ready'],(name,b['blockers']));self.assertEqual('capability_closed',b['trust_basis'])
-        for name in ('Midnight Clock','Time Spiral',"Lich's Mirror"):
+        for name in ('Time Spiral',"Lich's Mirror"):
             card=self.add(s.engine,name,zone='hand');self.assertFalse(self.binding(s,card)['strict_capability_ready'],name)
     def setup_reset(self,name,seed):
         s=self.start(seed);source=self.add(s.engine,name,zone='hand')
@@ -357,3 +357,219 @@ class HandGraveyardResetRuntimeTests(unittest.TestCase):
         self.assertEqual(list('ABCD'),calls);self.assertNotIn('B',s.engine.active_seats)
         for seat in 'ACD':self.assertEqual(7,len(s.state.players[seat].zones['hand']))
         self.assertEqual('exile',s.state.cards[source.object_id].zone);self.private_replay(s,private)
+
+
+class CommittedCounterTransitionTests(unittest.TestCase):
+    def test_grouped_counter_crossing_keeps_the_first_and_last_counts_and_the_incarnation(self):
+        from quorune.counter_transition_model import CommittedCounterTransition, group_counter_transitions
+
+        def result(before, after, event, incarnation="clock@4", kind="hour"):
+            return SimpleNamespace(committed_transition=CommittedCounterTransition(
+                "clock-object", "CLOCK", incarnation, "A", "A", kind, event, before, after,
+            ))
+
+        first = result(10, 11, "from-player-a")
+        second = result(11, 13, "from-player-b")
+        next_object = result(0, 12, "different-incarnation", "clock@6")
+        other_counter = result(1, 7, "other-kind", kind="charge")
+        crossing, unrelated, reentered = group_counter_transitions((
+            first, other_counter, second, SimpleNamespace(committed_transition=None), next_object,
+        ))
+        self.assertEqual(("clock@4", "hour", 10, 13, 3, ("from-player-a", "from-player-b")),
+                         tuple(crossing.context[key] for key in (
+                             "card_object_identity", "counter", "before", "after", "amount", "counter_event_ids",
+                         )))
+        self.assertEqual(("charge", "clock@6"), (unrelated.context["counter"], reentered.context["card_object_identity"]))
+        with self.assertRaisesRegex(ValueError, "contiguous"):
+            group_counter_transitions((first, result(9, 13, "unrelated-instruction")))
+        with self.assertRaisesRegex(ValueError, "positive"):
+            result(12, 12, "prevented")
+
+
+class MidnightClockNativeTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    start = controls.PublicConditionSelfReplacementTests.start
+    session = controls.PublicConditionSelfReplacementTests.session
+    add = controls.PublicConditionSelfReplacementTests.add
+    ready = controls.PublicConditionSelfReplacementTests.ready
+    prepare = controls.PublicConditionSelfReplacementTests.prepare
+    checkpoint = controls.PublicConditionSelfReplacementTests.checkpoint
+    resolve = controls.PublicConditionSelfReplacementTests.resolve
+    cast = controls.PublicConditionSelfReplacementTests.cast
+    priority = controls.PublicConditionSelfReplacementTests.priority
+    reject = controls.PublicConditionSelfReplacementTests.reject
+    binding = controls.PublicConditionSelfReplacementTests.binding
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        path = Path(cls.temp.name) / "midnight-clock.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE,
+            ROOT / "tests/fixtures/counter-replacement-cards.json", ROOT / "tests/fixtures/counter-prohibition-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Midnight Clock", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temp.cleanup()
+
+    def replay_clock(self, game, label):
+        import os
+        from quorune.record import replay_record
+        from quorune.session import CommanderSession
+
+        path = Path(os.environ.get("QUORUNE_CLOCK_RECORDS", self.temp.name)) / label
+        expected = authoritative_state_hash(game.state)
+        game.save(path)
+        loaded = CommanderSession.load(self.db, path)
+        self.assertEqual(expected, authoritative_state_hash(loaded.state))
+        replay = replay_record(path, self.db, verify=True)
+        self.assertTrue(replay["ok"], {key: value for key, value in replay.items() if key != "events"})
+        self.assertEqual(expected, replay["final_state_hash"])
+        print(f"Midnight Clock replay {label}: {len(game.commands)} commands, {expected}")
+        return loaded
+
+    def activate_hour(self, game, clock):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = (row for row in actions if row["id"].startswith("activate:" + clock.ref + ":")
+                   and "hour counter" in row["label"].casefold())
+        command = {"action_id": action["id"], "pay": "auto"}
+        self.reject(game, command, "B")
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def settle_activation(self, game, clock):
+        from quorune.counter_transition_model import COUNTER_TRANSITION_EVENT
+
+        for _ in range(16):
+            if not game.state.stack or game.state.stack[-1].context.get("event") == COUNTER_TRANSITION_EVENT:
+                break
+            decision = game.state.pending_decision
+            self.assertEqual("priority", decision.kind)
+            result = game.act("pilot:" + decision.actors[0], {"action_id": "pass"})
+            self.assertTrue(result.ok, result.summary)
+        return [item for item in game.state.stack if item.context.get("event") == COUNTER_TRANSITION_EVENT
+                and item.source_object_id == clock.object_id]
+
+    def test_midnight_clock_doubled_crossing_refreshes_only_its_controller_then_exiles(self):
+        game = self.start(441_012)
+        clock = self.add(game.engine, "Midnight Clock", ref="ORIGINAL-CLOCK")
+        clock.counters.update({"hour": 11, "charge": 8})
+        self.add(game.engine, "Doubling Season", ref="PLACEMENT-DOUBLER")
+        self.add(game.engine, "Forest", zone="graveyard", ref="GY-RESET")
+        self.assertTrue(self.binding(game, clock)["strict_capability_ready"])
+        self.ready(game)
+        untouched = tuple(game.state.players["B"].zones["hand"])
+        before_shuffle = game.state.players["A"].stats.get("shuffle_count", 0)
+        self.activate_hour(game, clock)
+        trigger, = self.settle_activation(game, clock)
+        self.assertEqual((11, 13, "hour", clock.logical_object_id),
+                         tuple(trigger.context[key] for key in ("before", "after", "counter", "card_object_identity")))
+        game = self.replay_clock(game, "crossing-pending")
+        start = len(game.state.events)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(7, len(game.state.players["A"].zones["hand"]))
+        self.assertFalse(game.state.players["A"].zones["graveyard"])
+        self.assertEqual(untouched, tuple(game.state.players["B"].zones["hand"]))
+        self.assertEqual(before_shuffle + 1, game.state.players["A"].stats.get("shuffle_count", 0))
+        self.assertEqual("exile", game.state.cards[clock.object_id].zone)
+        codes = [event.code for event in game.state.events[start:]]
+        self.assertEqual(codes.count("card.draw.private"), 7)
+        self.assertLess(codes.index("library.shuffle"), codes.index("card.draw.private"))
+        self.replay_clock(game, "crossing-finished")
+
+    def test_midnight_clock_above_prevented_and_legacy_placements_do_not_trigger(self):
+        for index, mode in enumerate(("above", "prohibited", "legacy")):
+            with self.subTest(mode=mode):
+                game = self.start(441_100 + index)
+                clock = self.add(game.engine, "Midnight Clock", ref="CLOCK-" + mode)
+                clock.counters["hour"] = 12 if mode == "above" else 11
+                if mode == "prohibited":
+                    self.add(game.engine, "Solemnity", seat="B", ref="NO-PLACEMENT")
+                if mode == "legacy":
+                    game.state.counter_quantity_provenance_version = None
+                self.ready(game)
+                self.activate_hour(game, clock)
+                self.assertFalse(self.settle_activation(game, clock))
+                self.assertEqual({"above": 13, "prohibited": 11, "legacy": 12}[mode],
+                                 game.state.cards[clock.object_id].counters["hour"])
+                self.assertEqual("battlefield", game.state.cards[clock.object_id].zone)
+                self.replay_clock(game, mode + "-finished")
+
+    def test_midnight_clock_source_cannot_be_exiled_after_departure_but_results_continue(self):
+        game = self.start(441_017)
+        clock = self.add(game.engine, "Midnight Clock", ref="DEPARTING-CLOCK")
+        clock.counters["hour"] = 11
+        bounce = self.add(game.engine, "Boomerang", zone="hand", ref="RESPONSE")
+        self.ready(game)
+        self.activate_hour(game, clock)
+        trigger, = self.settle_activation(game, clock)
+        original = trigger.context["card_object_identity"]
+        game = self.replay_clock(game, "departing-trigger-pending")
+        self.priority(game, "A")
+        self.cast(game, bounce, [clock.ref], seat="A")
+        self.assertIsNone(self.resolve(game))
+        card = game.state.cards[clock.object_id]
+        self.assertNotEqual(original, card.logical_object_id)
+        self.assertIn(card.zone, {"library", "hand"})
+        self.assertEqual(7, len(game.state.players["A"].zones["hand"]))
+        self.replay_clock(game, "departed-finished")
+
+    def test_midnight_clock_entry_counter_crossing_retains_the_new_entry_incarnation(self):
+        from quorune.counter_transition_model import COUNTER_TRANSITION_EVENT
+        from quorune.entry_counter_model import EffectEntryCounter
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.start(441_018)
+        clock = self.add(game.engine, "Midnight Clock", zone="hand", ref="ENTRY-CLOCK")
+        old_identity = clock.logical_object_id
+        move = ZoneTransitionOwner(game.engine)
+        move.move_cards_simultaneously(
+            ((clock.object_id, "battlefield"),), reason="entry counter crossing witness",
+            effect_entry_counters={clock.object_id: (EffectEntryCounter("hour", 12, "A", clock.ref, "122.6a"),)},
+        )
+        matches = [item for batch in game.state.pending_trigger_batches for group in batch.groups for item in group.items
+                   if item.normalized_event_id == COUNTER_TRANSITION_EVENT]
+        (record,) = matches
+        self.assertEqual((0, 12, game.state.cards[clock.object_id].logical_object_id),
+                         tuple(record.event_facts[key] for key in ("before", "after", "card_object_identity")))
+        self.assertNotEqual(old_identity, record.event_facts["card_object_identity"])
+
+    def test_midnight_clock_binding_rejects_changed_sequence_and_withdrawn_transition(self):
+        from quorune.counter_transition_model import COUNTER_TRANSITION_CAPABILITY
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.counter_threshold_reset import CAPABILITY, counter_threshold_runtime_dependencies
+        from quorune.semantics import SemanticRegistry
+
+        card = self.db.lookup("Midnight Clock", fuzzy=False)
+        profile = "commander_review"
+        compiled = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        registry = SemanticRegistry()
+        register_generated_programs(self.db, registry, (card,), capability_registry=self.registry,
+                                    capability_profile=profile, promote_exact_runtime_handlers=True,
+                                    promote_exact_trigger_programs=True, promote_exact_effect_programs=True,
+                                    promote_exact_capability_declarations=True)
+        trigger, = (program for program in registry.programs_for_oracle(card.oracle_id)
+                    if CAPABILITY in program.capability_dependencies)
+        self.assertIn(COUNTER_TRANSITION_CAPABILITY, counter_threshold_runtime_dependencies(trigger, None))
+        corrupt = replace(trigger, effects=tuple(reversed(trigger.effects)))
+        with self.assertRaisesRegex(ValueError, "complete ordered results"):
+            counter_threshold_runtime_dependencies(corrupt, None)
+
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        next(row for row in raw["capabilities"] if row["id"] == COUNTER_TRANSITION_CAPABILITY).update(
+            status="blocked", blockers=["Committed placement transition withdrawal"],
+        )
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        self.assertTrue(compile_oracle_card(card, capability_registry=withdrawn, capability_profile=profile).material_residuals)
+        with patch("quorune.compiler.counter_threshold_reset.counter_threshold_reset_node", return_value=None):
+            self.assertTrue(compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile).material_residuals)

@@ -118,6 +118,13 @@ class ManaMode:
     def consumes_source(self) -> bool:
         return self.exiles_hand_source or self.sacrifices_source
 
+    def projected_controller_life_cost(self) -> int:
+        """Compare announced life payment and self-damage before replacements."""
+        return sum(
+            effect["amount"] for effect in self.side_effects
+            if effect.get("op") in {"damage_self", "pay_life"}
+        )
+
     def production_output(self, departed: frozenset[str] = frozenset()) -> dict[str, int]:
         from math import prod
 
@@ -558,6 +565,7 @@ def _select_payment_sources(
     reserve: Mapping[str, int],
     snow_required: int,
     spending_policy: Any | None = None,
+    prefer_lower_life_cost: bool = False,
 ) -> list[tuple[ManaSource, ManaMode]] | None:
     target_total = (
         sum(fixed_need.values())
@@ -571,6 +579,7 @@ def _select_payment_sources(
             sum(mode.funding_output()[0].values()) for mode in grouped[index][1]
         )
     best: list[tuple[ManaSource, ManaMode]] | None = None
+    best_score: tuple[int, int] | None = None
 
     def dfs(
         index: int,
@@ -578,9 +587,11 @@ def _select_payment_sources(
         snow_pool: dict[str, int],
         chosen: list[tuple[ManaSource, ManaMode]],
         departed: frozenset[str],
+        life_cost: int,
     ) -> None:
-        nonlocal best
-        if best is not None and len(chosen) >= len(best):
+        nonlocal best, best_score
+        score = (len(chosen), life_cost)
+        if best_score is not None and score >= best_score:
             return
         if _snow_payment_option(
             pool,
@@ -592,6 +603,7 @@ def _select_payment_sources(
             spending_policy=spending_policy,
         ) is not None:
             best = list(chosen)
+            best_score = score
             return
         if index >= len(grouped):
             return
@@ -614,12 +626,14 @@ def _select_payment_sources(
             next_snow_pool = dict(snow_pool)
             _add_planned_output(next_pool, next_snow_pool, produced, snow)
             chosen.append((source, mode))
+            mode_cost = mode.projected_controller_life_cost() if prefer_lower_life_cost else 0
             dfs(index + 1, next_pool, next_snow_pool, chosen,
-                departed | {source.object_id} if mode.consumes_source else departed)
+                departed | {source.object_id} if mode.consumes_source else departed,
+                life_cost + mode_cost)
             chosen.pop()
-        dfs(index + 1, pool, snow_pool, chosen, departed)
+        dfs(index + 1, pool, snow_pool, chosen, departed, life_cost)
 
-    dfs(0, dict(starting_pool), dict(starting_snow_pool), [], frozenset())
+    dfs(0, dict(starting_pool), dict(starting_snow_pool), [], frozenset(), 0)
     return best
 
 
@@ -651,6 +665,7 @@ def auto_plan_payment(
     starting_snow_pool: dict[str, int] | None = None,
     spending_policy: Any | None = None,
     funding: ManaPlanFunding | None = None,
+    prefer_lower_life_cost: bool = False,
 ) -> ManaPlan:
     """Find a deterministic one-activation-per-source payment plan.
 
@@ -702,6 +717,7 @@ def auto_plan_payment(
         reserve=reserve,
         snow_required=snow_required,
         spending_policy=spending_policy,
+        prefer_lower_life_cost=prefer_lower_life_cost,
     )
     if best is None:
         if funding is None:

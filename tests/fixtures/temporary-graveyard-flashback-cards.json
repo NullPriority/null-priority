@@ -3,6 +3,29 @@
   "source": "Pinned Scryfall Oracle and rulings subset for offline tests",
   "cards": [
     {
+      "oracle_id": "37a18736-5fe2-4897-809b-013497bdd890",
+      "name": "Past in Flames",
+      "mana_cost": "{3}{R}",
+      "type_line": "Sorcery",
+      "oracle_text": "Each instant and sorcery card in your graveyard gains flashback until end of turn. The flashback cost is equal to its mana cost.\nFlashback {4}{R} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "produced_mana": [],
+      "keywords": [
+        "Flashback"
+      ],
+      "layout": "normal",
+      "released_at": "2017-03-17",
+      "cmc": 4.0,
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
       "name": "Flashback",
       "oracle_id": "02070488-9203-4304-9392-a111d20218c5",
       "mana_cost": "{R}",
@@ -51,6 +74,78 @@
     }
   ],
   "rulings": [
+    {
+      "oracle_id": "37a18736-5fe2-4897-809b-013497bdd890",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "To determine the total cost of a spell, start with the mana cost or alternative cost (such as a flashback cost) you're paying, add any cost increases, then apply any cost reductions. The mana value of the spell is determined only by its mana cost, no matter what the total cost to cast the spell was."
+    },
+    {
+      "oracle_id": "37a18736-5fe2-4897-809b-013497bdd890",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "If a card with no mana cost gains flashback, it has no flashback cost. It can't be cast this way."
+    },
+    {
+      "oracle_id": "37a18736-5fe2-4897-809b-013497bdd890",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "If you cast a spell with flashback, you can't pay any alternative costs such as overload costs. You can pay additional costs such as kicker costs. If the spell has any mandatory additional costs, you must pay those to cast the spell with flashback."
+    },
+    {
+      "oracle_id": "37a18736-5fe2-4897-809b-013497bdd890",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "Past in Flames affects only cards in your graveyard at the time it resolves. Instant and sorcery cards put into your graveyard later in the turn won't gain flashback."
+    },
+    {
+      "oracle_id": "37a18736-5fe2-4897-809b-013497bdd890",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "\"Flashback [cost]\" means \"You may cast this card from your graveyard by paying [cost] rather than paying its mana cost\" and \"If the flashback cost was paid, exile this card instead of putting it anywhere else any time it would leave the stack.\""
+    },
+    {
+      "oracle_id": "37a18736-5fe2-4897-809b-013497bdd890",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "If a card with flashback is put into your graveyard during your turn, you can cast it if it's legal to do so before any other player can take any actions."
+    },
+    {
+      "oracle_id": "37a18736-5fe2-4897-809b-013497bdd890",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "If a card has multiple instances of flashback, you may choose any of its flashback costs to pay."
+    },
+    {
+      "oracle_id": "37a18736-5fe2-4897-809b-013497bdd890",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "You can cast a spell using flashback even if it was somehow put into your graveyard without having been cast."
+    },
+    {
+      "oracle_id": "37a18736-5fe2-4897-809b-013497bdd890",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "If you cast an instant or sorcery with {X} in its mana cost this way, you still choose the value of X as part of casting the spell and pay that cost."
+    },
+    {
+      "oracle_id": "37a18736-5fe2-4897-809b-013497bdd890",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "A spell cast using flashback will always be exiled afterward, whether it resolves, is countered, or leaves the stack in some other way."
+    },
+    {
+      "oracle_id": "37a18736-5fe2-4897-809b-013497bdd890",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "You must still follow any timing restrictions and permissions, including those based on the card's type. For instance, you can cast a sorcery using flashback only when you could normally cast a sorcery."
+    },
+    {
+      "oracle_id": "37a18736-5fe2-4897-809b-013497bdd890",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "If a split card gains flashback, you pay only the cost of the half you're casting."
+    },
     {
       "oracle_id": "02070488-9203-4304-9392-a111d20218c5",
       "published_at": "2026-03-20",

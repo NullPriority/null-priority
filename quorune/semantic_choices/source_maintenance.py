@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any, Mapping
 
+from ..fixed_effect_payment import ENTRY_PERMANENT_TAP_PAYMENT_VERSION
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent, SetPermanentsTappedIntent
 from ..source_maintenance import SourceMaintenanceSpec
@@ -119,6 +120,16 @@ def prepare_source_maintenance(
             auto_continue=AutoContinue(reason='Resolve the mandatory source sacrifice.'),
         )
     prepared = prepare_fixed_payment_cost(spec.payment, stored, context)
+    if spec.payment.mandatory and prepared.request is None:
+        completion = _declined_source_sacrifice(stored, context.query)
+        return replace(prepared, preparation_intents=completion.intents)
+    if (spec.payment.schema_version == ENTRY_PERMANENT_TAP_PAYMENT_VERSION
+            and not prepared.request.public_context["payable"]):
+        completion = _declined_source_sacrifice(stored, context.query)
+        return SemanticChoicePreparation(
+            request=None, continuation_effect=FrozenMap(stored), preparation_intents=completion.intents,
+            auto_continue=AutoContinue(reason="No untapped permanent can pay the entry cost."),
+        )
     if spec.decline != "tap":
         return prepared
     request = replace(prepared.request, prompt=f"Pay {spec.payment.amount} life or decline.",
@@ -136,4 +147,6 @@ def complete_source_maintenance(
     if actor != continuation.semantic_frame.controller or spec.payment is None:
         raise SemanticChoiceError('Source maintenance has no authorized payment choice')
     completion = complete_fixed_payment_cost(spec.payment, effect, response, query)
-    return completion if completion.intents else _declined_source_result(spec, effect, query)
+    if spec.payment.mandatory or completion.intents:
+        return completion
+    return _declined_source_result(spec, effect, query)

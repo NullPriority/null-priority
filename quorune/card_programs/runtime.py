@@ -892,6 +892,15 @@ def _descriptor_characteristic_quantity(source,descriptor,*,quantity_resolver,ma
     """Project supported continuous quantities once through the layer-safe owner."""
     from ..semantic_runtime.quantified_anthems import QUANTIFIED_ANTHEM_HANDLER
     from ..semantic_runtime.qualified_attached_settings import HANDLER as QUALIFIED_ATTACHMENT_HANDLER
+    from ..rules.granted_land_animation import HANDLER as LAND_COUNT_HANDLER, GrantedLandCountBaseHandler
+
+    if descriptor.get("handler_id") == LAND_COUNT_HANDLER:
+        if maximum_layer is not None and maximum_layer < Layer.POWER_TOUGHNESS:
+            return None
+        if quantity_resolver is None:
+            raise SemanticNodeError("A live land count requires the type-layer quantity owner")
+        quantity = GrantedLandCountBaseHandler().validate(descriptor)
+        return quantity_resolver(source, quantity, _maximum_layer=Layer.TYPE)
     modifier=descriptor.get('modifier')
     raw=modifier.get('quantity') if isinstance(modifier,Mapping) else None
     if (descriptor.get('handler_id') in {ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID,QUANTIFIED_ANTHEM_HANDLER,QUALIFIED_ATTACHMENT_HANDLER}
@@ -1078,6 +1087,11 @@ def _continuous_component_source_context(
     protection_cutoff = None
     if descriptor.get("handler_id") == CONTROLLED_ATTACHMENT_PROTECTION_HANDLER and attached_object is not None:
         protection_cutoff = simultaneous_attached_protection_cutoff(source, attached_object.logical_object_id)
+    modifier = descriptor.get("modifier")
+    uses_signed_base_quantity = (
+        descriptor.get("handler_id") == ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID
+        and isinstance(modifier, Mapping) and modifier.get("base_stats_from_quantity") is True
+    )
     return ContinuousEffectSourceContext(
         cipher_encoded_object=_cipher_encoded_object(state, source, descriptor),
         enchanted_player=current_attached_player_seat(source,state.players),
@@ -1100,7 +1114,8 @@ def _continuous_component_source_context(
             if key in {"chosen_color", "chosen_creature_type", "chosen_basic_land_type"}
         }),
         public_state=public_state,
-        resolved_quantity=resolved_quantity,
+        resolved_quantity=None if uses_signed_base_quantity else resolved_quantity,
+        resolved_base_stat_quantity=resolved_quantity if uses_signed_base_quantity else None,
         recipient_attack_counts=recipient_attack_history_facts(state, descriptor),
         paired_object=paired_object,
         linked_player=linked_player,

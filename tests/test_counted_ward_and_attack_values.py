@@ -305,7 +305,7 @@ class CountedWardAndAttackValuesTests(InheritedNativeFixture, unittest.TestCase)
             (self.entry_source, "cards in exile", "cards in a hand",
              "quorune.compiler.runtime_templates.dynamic_self_entry_counter_handler"),
             (self.attack_source, "+1/+1", "charge",
-             "quorune.oracle_ir.counter_scaled_annihilator_mechanics"),
+             "quorune.oracle_ir.source_scaled_keyword_event_mechanics"),
         ]
         for name, supported, unsupported, owner in cases:
             with self.subTest(name=name):

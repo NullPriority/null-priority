@@ -21,6 +21,7 @@ from test_controller_creature_keyword_absence import register_card
 
 ORIGINALS = ("Dread", "Worldspine Wurm")
 ARRIVAL = "object.enter_graveyard"
+WHOLE_GRAVEYARD_ORIGINALS = ("Kozilek, Butcher of Truth", "Ulamog, the Infinite Gyre")
 
 
 class SelfGraveyardArrivalOwnerShuffleTests(InheritedNativeFixture, unittest.TestCase):
@@ -257,4 +258,202 @@ class SelfGraveyardArrivalOwnerShuffleTests(InheritedNativeFixture, unittest.Tes
         self.assertEqual("library", game.state.cards[dread.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[heron.object_id].zone)
         self.assertEqual({**before, "A": before["A"] + 1}, self.shuffles(game))
+        self.replay(game, load=True)
+
+    def test_whole_graveyard_originals_and_arrival_owner_shape_are_exact(self):
+        from copy import deepcopy
+        import json
+        from unittest.mock import patch
+
+        from quorune.graveyard_recycling_model import (
+            ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY, arrival_owner_graveyard_recycling_effect,
+        )
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import build_index, discover_tests
+
+        owner = ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY
+        profile = "commander_review"
+        expected = arrival_owner_graveyard_recycling_effect()
+        for name in WHOLE_GRAVEYARD_ORIGINALS:
+            with self.subTest(name=name):
+                card, program = self.program(name)
+                self.assertEqual(expected, program.effects[0])
+                self.assertIn(owner, program.capability_dependencies)
+                self.assertIsNone(program.target_schema)
+                self.assertEqual("graveyard", program.active_zone)
+                ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                self.assertEqual(set(card.oracle_text.splitlines()), {node.text for node in ir.faces[0].nodes})
+                for variant in (
+                    replace(program, effects=({**expected, "player": "$controller"},)),
+                    replace(program, active_zone="battlefield"),
+                    replace(program, event_condition=None),
+                ):
+                    strict = bind_semantic_program_runtime(variant, capability_registry=self.registry, profile=profile)
+                    self.assertFalse(strict["strict"], strict)
+                for changed in (
+                    card.oracle_text.replace("from anywhere", "from the battlefield"),
+                    card.oracle_text.replace("its owner shuffles their", "its controller shuffles their"),
+                    card.oracle_text.replace("their library.", "their hand."),
+                ):
+                    result = compile_oracle_card(replace(card, oracle_text=changed),
+                                                 capability_registry=self.registry, capability_profile=profile)
+                    self.assertFalse(any(node.exact and node.event == ARRIVAL for node in result.faces[0].nodes))
+        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        authority = next(row for row in raw["capabilities"] if row["id"] == owner)
+        authority.update(status="blocked", blockers=["Withdraw the source-owner whole-graveyard authority"])
+        registry = CapabilityRegistry(raw)
+        evidence = build_index(
+            registry_value=raw,
+            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
+            discovered_test_ids=set(discover_tests(ROOT).values()),
+        )
+        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        card = self.db.lookup(WHOLE_GRAVEYARD_ORIGINALS[0], fuzzy=False)
+        self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=registry, capability_profile=profile).status)
+        with patch("quorune.compiler.event_card_return_templates._ARRIVAL_LIBRARY_TRIGGER") as arrival:
+            arrival.fullmatch.return_value = None
+            result = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+            self.assertNotEqual("exact", result.status)
+            self.assertEqual(1, len(result.material_residuals))
+
+    def assert_whole_owner_shuffle(self, game, *, shuffles, owner="A", retained=()):
+        self.assertFalse(game.state.players[owner].zones["graveyard"])
+        library = set(game.state.players[owner].zones["library"])
+        self.assertTrue({card.object_id for card in retained} <= library)
+        self.assertEqual({**shuffles, owner: shuffles[owner] + 1}, self.shuffles(game))
+
+    def test_whole_graveyard_real_discard_and_mill_shuffle_the_entire_actual_owner_set(self):
+        for name, origin in zip(WHOLE_GRAVEYARD_ORIGINALS, ("hand", "library"), strict=True):
+            with self.subTest(name=name, origin=origin):
+                game = self.session(786100 + len(origin))
+                source = self.add(game.engine, name, zone=origin)
+                other = self.add(game.engine, "Plains", zone="hand", ref="eldrazi-discard-companion")
+                other_grave = self.add(game.engine, "Plains", zone="graveyard", ref="eldrazi-existing-grave")
+                rival_grave = self.add(game.engine, "Plains", seat="B", zone="graveyard", ref="eldrazi-rival-grave")
+                spell = self.add(game.engine, "Mind Rot" if origin == "hand" else "Thought Scour",
+                                 seat="B", zone="hand")
+                if origin == "library":
+                    library = game.state.players["A"].zones["library"]
+                    library.remove(source.object_id)
+                    library.append(source.object_id)
+                for card in (source, spell):
+                    self.assert_closed(game, card)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, actor="B", active="B", mana={"B": 1, "C": 2, "U": 1})
+                self.checkpoint(game)
+                before = self.shuffles(game)
+                self.assertNotIn(source.ref, str(game.packet("pilot:B", full=True)))
+                self.cast_for(game, "B", spell, ["A"])
+                if origin == "hand":
+                    pending = self.resolve(game)
+                    self.assertEqual(["A"], pending.actors)
+                    result = game.act("pilot:A", {"action_id": "choose", "cards": [source.ref, other.ref]})
+                    self.assertTrue(result.ok, result.summary)
+                else:
+                    self.resolve_top(game)
+                trigger = self.assert_arrival_trigger(game, source)
+                self.assertEqual("A", trigger.context["owner"])
+                self.assertEqual(before, self.shuffles(game))
+                members = set(game.state.players["A"].zones["graveyard"])
+                self.assertTrue({source.object_id, other_grave.object_id} <= members)
+                rival_members = tuple(game.state.players["B"].zones["graveyard"])
+                rival_library = tuple(game.state.players["B"].zones["library"])
+                self.assertIn(rival_grave.object_id, rival_members)
+                self.assertIn(spell.object_id, rival_members)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                moved = [game.state.cards[oid] for oid in members]
+                self.assert_whole_owner_shuffle(game, shuffles=before, retained=moved)
+                self.assertEqual(rival_members, tuple(game.state.players["B"].zones["graveyard"]))
+                self.assertEqual(rival_library, tuple(game.state.players["B"].zones["library"]))
+                self.assertNotIn(source.ref, str(game.packet("pilot:B", full=True)["state"]))
+                self.replay(game, load=True)
+
+    def test_whole_graveyard_checks_actual_destination_and_keeps_owner_after_source_departure(self):
+        for replaced in (False, True):
+            with self.subTest(replaced=replaced):
+                game = self.session(786120 + replaced)
+                source = self.add(game.engine, WHOLE_GRAVEYARD_ORIGINALS[0])
+                home = self.add(game.engine, "Plains", zone="graveyard", ref="eldrazi-owner-graveyard")
+                rival = self.add(game.engine, "Plains", seat="B", zone="graveyard", ref="eldrazi-former-controller-graveyard")
+                game.engine.change_control(source.object_id, "B", reason="Prepare the previous controller")
+                murder = self.add(game.engine, "Murder", seat="C", zone="hand")
+                cremate = self.add(game.engine, "Cremate", seat="D", zone="hand")
+                if replaced:
+                    self.add(game.engine, "Rest in Peace", seat="D")
+                self.assert_closed(game, source)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game)
+                game.state.players["C"].mana_pool.update({"B": 2, "C": 1})
+                game.state.players["D"].mana_pool["B"] = 1
+                self.checkpoint(game)
+                before = self.shuffles(game)
+                self.cast_for(game, "C", murder, [source.ref])
+                self.resolve_top(game)
+                if replaced:
+                    self.assertFalse(any(item.context.get("event") == ARRIVAL for item in game.state.stack))
+                    self.assertEqual([home.object_id], game.state.players["A"].zones["graveyard"])
+                    self.assertEqual(before, self.shuffles(game))
+                else:
+                    self.assert_arrival_trigger(game, source)
+                    self.cast_for(game, "D", cremate, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("exile", game.state.cards[source.object_id].zone)
+                    game = self.replay(game, load=True)
+                    self.resolve_top(game)
+                    self.assert_whole_owner_shuffle(game, shuffles=before, retained=(home,))
+                self.assertEqual("exile", game.state.cards[source.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[rival.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_whole_graveyard_commander_returns_after_arrival_and_does_not_cancel_the_shuffle(self):
+        from unittest.mock import patch
+        from quorune.oracle_ir import register_generated_programs
+
+        name = WHOLE_GRAVEYARD_ORIGINALS[0]
+        deck = DeckDefinition("Eldrazi commander", [DeckEntry(name, 1, "commander"), DeckEntry("Wastes", 30)], [name])
+        with patch.object(self, "deck", deck):
+            game = self.session(786140)
+        identity, = game.state.players["A"].zones["command"]
+        source = game.state.cards[identity]
+        record = self.db.lookup(name, fuzzy=False)
+        register_generated_programs(self.db, game.engine.semantics, (record,), trust_level="provisional",
+            capability_registry=self.registry, capability_profile="commander_review",
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True)
+        murder = self.add(game.engine, "Murder", seat="C", zone="hand")
+        home = self.add(game.engine, "Wastes", zone="graveyard", ref="eldrazi-commander-other-card")
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 10})
+        game.state.players["C"].mana_pool.update({"B": 2, "C": 1})
+        self.checkpoint(game)
+        before = self.shuffles(game)
+        hand_size = len(game.state.players["A"].zones["hand"])
+        self.cast_for(game, "A", source)
+        self.assertEqual("triggered_ability", game.state.stack[-1].kind)
+        self.resolve_top(game)
+        self.assertEqual(hand_size + 4, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual("stack", game.state.cards[identity].zone)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[identity].zone)
+        self.cast_for(game, "C", murder, [game.state.cards[identity].ref])
+        self.resolve_top(game)
+        self.assertEqual("state.commander_zone", game.state.pending_decision.kind)
+        self.assertEqual("graveyard", game.state.cards[identity].zone)
+        arrivals = [item for batch in game.state.pending_trigger_batches for item in batch.items]
+        trigger, = [item for item in arrivals if item.normalized_event_id == ARRIVAL]
+        self.assertEqual((identity, "A"), (trigger.source_object_id, trigger.controller))
+        game = self.replay(game, load=True)
+        chosen = game.act("pilot:A", {"action_id": "command"})
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.assertEqual("command", game.state.cards[identity].zone)
+        self.assertEqual(before, self.shuffles(game))
+        self.assertEqual(trigger.ref, game.state.stack[-1].ref)
+        self.resolve_top(game)
+        self.assert_whole_owner_shuffle(game, shuffles=before, retained=(home,))
+        self.assertEqual("command", game.state.cards[identity].zone)
         self.replay(game, load=True)

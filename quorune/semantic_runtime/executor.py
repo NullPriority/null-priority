@@ -6,14 +6,10 @@ from ..rules.name_stickers import NameStickerPlacementIntent, commit_placement
 from ..rules.opponent_blight import OpponentBlightBatchIntent
 from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 from .counter_removal_handlers import execute_counter_removal
-from ..rules.announced_x_player_rounds import is_zero_announced_x_player_round
-from ..rules.counter_scaled_annihilator import bind_counter_scaled_annihilator
-from ..rules.upkeep_source_counter_sacrifice import bind_upkeep_source_counter_sacrifice
 from ..rules.nonbasic_land_source_untap import NonbasicLandSourceUntap
 from ..rules.target_controller_library_reveal import (
     TargetControllerLibraryReveal, committed_target_controller_library_result, target_controller_library_facts,
 )
-from ..rules.qualified_token_creators import bind_qualified_token_creators
 from ..bounded_hand_cast_model import ResolveBoundedHandCastIntent
 from ..resolving_cast_budget_model import ResolveBudgetedCastIntent
 from ..rules.ripple_resolution_model import ResolveRippleCastIntent,RippleBottomIntent
@@ -30,12 +26,14 @@ from ..discover_model import DiscoverCastIntent,DiscoverCleanupIntent
 from ..fixed_top_exile import ResolvingExileLandPlayIntent
 from ..rules.shared_type_library_play_model import ResolvingSharedTypeLibraryPlayIntent
 from ..rules.qualified_library_cast import ResolveQualifiedLibraryCastIntent
+from ..rules.named_card_copy import CreateNamedCardCopyIntent, SettleNamedCardCopyIntent
 from ..drawing.captured_hand import RevealCapturedDrawsIntent, ResolveCapturedDrawCastIntent
 from ..dungeon_progress import VentureProgressIntent
 from ..initiative_model import TakeInitiativeIntent
 from ..targeted_graveyard_cast_model import GraveyardCastIntent
 from ..rules.discarded_card_cast import DiscardedCardCastIntent
 from ..rules.graveyard_copy_cast_model import ExileGraveyardCopiesIntent
+from ..rules.linked_exile_copy_cast import CommitLinkedCopySet, execute_linked_copy_set
 from .life_batch_intent import LifeLossBatchIntent
 from .life_gain_cost_intent import LifeGainCostBatchIntent
 from .counter_movement_intent import COUNTER_MOVEMENT_INTENT_TYPES
@@ -69,6 +67,7 @@ from ..next_turn_attack_restriction_model import NextTurnAttackRestrictionIntent
 from ..counter_bound_attack_model import CounterBoundAttackRestrictionIntent
 from ..extra_combat_model import ScheduleExtraCombatIntent
 from ..additional_beginning_model import ScheduleAdditionalBeginningIntent
+from ..additional_end_step_model import ScheduleAdditionalEndStepIntent
 from ..rules.main_phase_combat_model import UntapTurnAttackersIntent
 from ..rules.token_mill_repeat import TokenMillRepeatIntent, execute_token_mill_repeat
 from ..rules.library_bottom_results import LibraryBottomResultIntent, commit_library_bottom_creature_result
@@ -76,9 +75,10 @@ from ..turn_skip_model import ScheduleTurnSkipIntent
 from .intents import FlipSourcePermanentIntent
 from ..next_player_untap_model import ProhibitNextPlayerUntapIntent
 from .earthbend_intents import EarthbendIntent, FinishEarthbendIntent, ReturnEarthbentObjectsIntent
+from ..permanent_designations import HarnessIntent
 from ..suspect_model import SuspectIntent
 from ..preparation_model import PrepareSourceIntent
-from ..combat_removal import CombatRemovalIntent, execute_combat_removal, unavailable_optional_combat_removal
+from ..combat_removal import CombatRemovalIntent, execute_combat_removal
 from ..rules.temporary_cast_restrictions import apply_temporary_cast_restriction
 from ..library_search_model import ProhibitLibrarySearchIntent
 from ..rules.library_search_rules import apply_library_search_prohibition
@@ -110,13 +110,18 @@ from ..combat_entry_activations import (
     resolve_ninjutsu_entry,
 )
 from ..self_zone_move import resolve_self_zone_move, SelfZoneMoveIntent
-from ..counter_removal import AllPermanentCountersThenTokenExileIntent
+from ..counter_removal import AllPermanentCountersThenTokenExileIntent, LoyaltyRemovalForImpulseIntent
 from ..public_tap_state_sets import (
     PublicTapStateSetError,
     SetPublicPermanentsTappedIntent,
     resolve_public_tap_state_set,
 )
 from .context import SemanticNodeError
+from .stack_effect_binding import (
+    _bind_event_resolution_results,
+    _finalize_stack_resolution_effect,
+    _optional_result_scope,
+)
 from .stack_instruction_preparation import prepare_source_bound_resolution
 from .intents import (
     AddManaIntent,
@@ -167,6 +172,7 @@ from .intents import (
     PlaceCountersOnTargetsIntent,
     PlacePlayerCountersIntent,
     RemoveAllCountersIntent,
+    RemoveCounterBatchIntent,
     RemoveCountersIntent,
     RecordChoiceIntent,
     RecordZoneMoveIntent,
@@ -348,6 +354,10 @@ class SemanticIntentSink(
         intent: RemoveCountersIntent,
     ) -> Any: ...
 
+    def remove_counter_batch_intent(self, intent: RemoveCounterBatchIntent) -> Any: ...
+
+    def remove_loyalty_for_impulse_intent(self, intent: LoyaltyRemovalForImpulseIntent) -> Any: ...
+
     def remove_all_counters_intent(
         self,
         intent: RemoveAllCountersIntent | AllPermanentCountersThenTokenExileIntent,
@@ -503,7 +513,9 @@ PERMANENT_OBJECT_INTENT_TYPES = (
 
 
 def _destroy_permanent_with_result(sink, intent):
+    from ..object_query import exact_numeric_characteristic
     from ..rules.destroyed_creature_copy import DestroyedCreatureCopy, commit_destroyed_creature_copy
+    from ..rules.destroyed_creature_toughness_life import DestroyedCreatureToughnessLife
 
     if isinstance(intent.followup, DestroyedCreatureCopy):
         return commit_destroyed_creature_copy(sink, intent)
@@ -511,7 +523,10 @@ def _destroy_permanent_with_result(sink, intent):
     original = None
     if isinstance(intent.followup, TargetControllerLibraryReveal):
         original = (target.object_id, target.logical_object_id, target_controller_library_facts(sink, target))
-    types, _, supertypes = sink._type_parts(str(sink._effective_card_data(target).get("type_line") or ""))
+    effective = sink._effective_card_data(target)
+    types, _, supertypes = sink._type_parts(str(effective.get("type_line") or ""))
+    if isinstance(intent.followup, DestroyedCreatureToughnessLife):
+        toughness = exact_numeric_characteristic(target, effective, "toughness") or 0
     result = destruction.destroy_permanent_refs(
         sink, (intent.object_ref,), actor=intent.actor, reason=intent.reason,
         replacement_selections=intent.replacement_selections,
@@ -522,7 +537,10 @@ def _destroy_permanent_with_result(sink, intent):
             target_object_id=object_id, target_identity=identity, caster=intent.actor, before=facts)
     if isinstance(intent.followup, NonbasicLandSourceUntap):
         return intent.followup.committed_result(target_was_basic="basic" in supertypes)
-    return intent.followup.committed_result(artifact="artifact" in types, destroyed=target.object_id in result.destroyed_object_ids)
+    destroyed = target.object_id in result.destroyed_object_ids
+    if isinstance(intent.followup, DestroyedCreatureToughnessLife):
+        return intent.followup.committed_result(destroyed=destroyed, toughness=toughness)
+    return intent.followup.committed_result(artifact="artifact" in types, destroyed=destroyed)
 
 
 def _destroy_target_set_with_followup(sink, intent):
@@ -818,20 +836,20 @@ PlayerIntent = (
     | DiscardWholeHandsResultIntent | HandLibraryRedrawIntent | RandomDiscardIntent | RandomGraveyardReturnIntent
     | GraveyardRecyclingIntent | FixedSourceSacrificeIntent
     | TemporaryCastRestrictionIntent | TemporaryDrawRedirectIntent | TargetCombatDamageMultiplierIntent | ScheduleNextDrawResultIntent | ProhibitLibrarySearchIntent | ScheduleTurnSkipIntent | ScheduleExtraCombatIntent
-    | ScheduleAdditionalBeginningIntent | NoMaximumForGameIntent
+    | ScheduleAdditionalBeginningIntent | ScheduleAdditionalEndStepIntent | NoMaximumForGameIntent
     | TemporaryProtectedAttackPaymentIntent
     | NextTurnAttackRestrictionIntent | CounterBoundAttackRestrictionIntent
-    | EarthbendIntent | FinishEarthbendIntent | ReturnEarthbentObjectsIntent | SuspectIntent | TokenMillRepeatIntent | LibraryBottomResultIntent
+    | EarthbendIntent | FinishEarthbendIntent | ReturnEarthbentObjectsIntent | SuspectIntent | HarnessIntent | TokenMillRepeatIntent | LibraryBottomResultIntent
     | VentureProgressIntent | TakeInitiativeIntent
 )
 PLAYER_INTENT_TYPES = (
     BecomeMonarchIntent, MillCardsIntent, ImpulseAccessIntent, DiscardWholeHandsIntent,
     DiscardWholeHandsResultIntent, HandLibraryRedrawIntent, RandomDiscardIntent, RandomGraveyardReturnIntent,
     GraveyardRecyclingIntent, TargetLandTypeSettingIntent, FixedSourceSacrificeIntent,
-    TemporaryCastRestrictionIntent, TemporaryDrawRedirectIntent, TargetCombatDamageMultiplierIntent, ScheduleNextDrawResultIntent, ProhibitLibrarySearchIntent, ScheduleTurnSkipIntent, ScheduleExtraCombatIntent, ScheduleAdditionalBeginningIntent, NoMaximumForGameIntent,
+    TemporaryCastRestrictionIntent, TemporaryDrawRedirectIntent, TargetCombatDamageMultiplierIntent, ScheduleNextDrawResultIntent, ProhibitLibrarySearchIntent, ScheduleTurnSkipIntent, ScheduleExtraCombatIntent, ScheduleAdditionalBeginningIntent, ScheduleAdditionalEndStepIntent, NoMaximumForGameIntent,
     TemporaryProtectedAttackPaymentIntent,
     NextTurnAttackRestrictionIntent, CounterBoundAttackRestrictionIntent,
-    EarthbendIntent, FinishEarthbendIntent, ReturnEarthbentObjectsIntent, SuspectIntent, TokenMillRepeatIntent, LibraryBottomResultIntent,
+    EarthbendIntent, FinishEarthbendIntent, ReturnEarthbentObjectsIntent, SuspectIntent, HarnessIntent, TokenMillRepeatIntent, LibraryBottomResultIntent,
     VentureProgressIntent, TakeInitiativeIntent,
 )
 TapStateIntent = (
@@ -878,9 +896,10 @@ def _execute_player_intent(
     if isinstance(intent, EarthbendIntent):
         from ..earthbend import animate_earthbend_land
         return intent.actor, animate_earthbend_land(sink, intent)
-    if isinstance(intent, SuspectIntent):
-        from ..permanent_designations import apply_suspect_designation
-        return intent.actor, apply_suspect_designation(sink, intent)
+    if isinstance(intent, (HarnessIntent, SuspectIntent)):
+        from ..permanent_designations import apply_harness_designation, apply_suspect_designation
+        apply_designation = apply_harness_designation if isinstance(intent, HarnessIntent) else apply_suspect_designation
+        return intent.actor, apply_designation(sink, intent)
     if isinstance(intent, FinishEarthbendIntent):
         from ..earthbend import finish_earthbend_land
         return intent.actor, finish_earthbend_land(sink, intent)
@@ -897,6 +916,11 @@ def _execute_player_intent(
         return intent.actor, execute_extra_combat_intent(sink, intent)
     if isinstance(intent, ScheduleAdditionalBeginningIntent):
         sink.turn_steps.schedule_additional_beginning(intent.player, source=intent.source_ref)
+        return intent.actor, None
+    if isinstance(intent, ScheduleAdditionalEndStepIntent):
+        from .additional_end_step import commit_additional_end_step
+
+        commit_additional_end_step(sink, intent)
         return intent.actor, None
     if isinstance(intent, ScheduleTurnSkipIntent):
         return intent.actor, tuple(sink.turn_steps.schedule_skip(seat, intent.spec) for seat in intent.players)
@@ -1000,6 +1024,7 @@ def _execute_tap_state_intent(
             reason=intent.reason,
             logical_object_id=intent.logical_object_id,
             untap_restraint=intent.untap_restraint,
+            activation_lock_source_id=intent.activation_lock_source_id,
         )
         return intent.object_ref, result
     if isinstance(intent, SetPublicPermanentsTappedIntent):
@@ -1048,14 +1073,22 @@ def _execute_tap_state_intent(
 
 RESOLVING_CAST_CHOICE_INTENTS = (
     MadnessChoiceIntent, MiracleCastChoiceIntent, DiscoverCastIntent, DiscoverCleanupIntent,
-    GraveyardCastIntent, DiscardedCardCastIntent, ExileGraveyardCopiesIntent, ResolvingExileLandPlayIntent,
+    GraveyardCastIntent, DiscardedCardCastIntent, ExileGraveyardCopiesIntent, CommitLinkedCopySet, ResolvingExileLandPlayIntent,
     RevealCapturedDrawsIntent, ResolveCapturedDrawCastIntent, ResolveBoundedHandCastIntent,
     ResolveBudgetedCastIntent, ResolveRippleCastIntent, RippleBottomIntent, ResolvingSharedTypeLibraryPlayIntent,
-    ResolveQualifiedLibraryCastIntent,
+    ResolveQualifiedLibraryCastIntent, CreateNamedCardCopyIntent, SettleNamedCardCopyIntent,
 )
 
 
 def _execute_resolving_cast_choice(sink, intent):
+    if isinstance(intent, CreateNamedCardCopyIntent):
+        from ..rules.named_card_copy import create_named_copy
+
+        return intent.actor, create_named_copy(sink, intent)
+    if isinstance(intent, SettleNamedCardCopyIntent):
+        from ..rules.named_card_copy import execute_settlement
+
+        return intent.actor, execute_settlement(sink, intent)
     if isinstance(intent,ResolveRippleCastIntent):
         from ..rules.ripple_casting import execute_ripple_cast
         return intent.actor,execute_ripple_cast(sink,intent)
@@ -1083,6 +1116,8 @@ def _execute_resolving_cast_choice(sink, intent):
     if isinstance(intent, ResolvingExileLandPlayIntent):
         sink._play_land(intent.actor, {}, resolving=intent)
         return intent.actor, None
+    if isinstance(intent, CommitLinkedCopySet):
+        return intent.resolution.actor, execute_linked_copy_set(sink, intent)
     if isinstance(intent, ExileGraveyardCopiesIntent):
         from ..semantic_choices.graveyard_copy_cast import execute_exile_graveyard_copies
         return intent.actor, execute_exile_graveyard_copies(sink, intent)
@@ -1118,267 +1153,8 @@ def _synchronize_instruction_observers(sink):
         reconcile_soulbond_pairs(sink)
 
 
-def _optional_result_scope(host, item, instruction):
-    from ..variable_resolution_mana_model import is_optional_target_mana_choice
-
-    limited_mana = is_optional_target_mana_choice(instruction)
-    if not limited_mana and instruction.get("op") != "offer_optional_effect":
-        return None, True
-    from ..rules.trigger_limits import optional_result_usage_available, optional_result_usage_binding
-
-    try:
-        binding = optional_result_usage_binding(host, item)
-        if limited_mana and binding is None:
-            raise ValueError("Optional opponent mana requires its original triggered ability")
-        return binding, binding is None or optional_result_usage_available(host.state, binding)
-    except (TypeError, ValueError) as exc:
-        raise SemanticNodeError(str(exc)) from exc
-
-
-def _can_choose_limited_optional_result(host, item, effect: Mapping[str, Any]) -> bool:
-    from ..permanent_event_state_model import optional_draw_proliferate_is_closed
-
-    actor = effect['player']
-    children = effect['effects']
-    if optional_draw_proliferate_is_closed(children, player=actor):
-        child = children[0]
-    else:
-        child, = children
-    operation = child['op']
-    if operation == 'draw':
-        from .draw_restrictions import current_draw_permission
-
-        return current_draw_permission(host, actor).allows_complete_draw(child['count'])
-    if operation == 'life' and child['delta'] > 0:
-        from .life_prohibitions import collect_life_gain_permissions
-
-        return collect_life_gain_permissions(host).allows_gain(actor)
-    if operation == 'create_token':
-        from ..rules.trigger_limits import uses_enchantment_entry_copy_limit
-        from ..token_copy_runtime import enchantment_copy_available
-
-        program = host.semantics.get(item.semantic_key)
-        if program is not None and uses_enchantment_entry_copy_limit(program):
-            return enchantment_copy_available(host, item, actor, child)
-    if operation == 'offer_optional_mana_payment':
-        return bool(host.state.players[actor].zones['hand'])
-    return True
-
-
-def _prepare_available_optional_effect(host, item, raw_effect, effect):
-    """Filter impossible choices using each represented result owner."""
-    from ..combat_removal import prepare_optional_blocked_attacker_return
-    from ..event_card_return import unavailable_optional_event_library_move
-    from ..effect_runtime.linked_library_imprint import unavailable_optional_linked_artifact_return
-    from ..permanent_transform import prepare_optional_counter_source_flip, prepare_optional_source_transform
-    from ..rules.attachment_actions import unavailable_optional_equipment_attachment
-    from ..rules.graveyard_aura_entry import prepare_optional_graveyard_aura_entry
-
-    if unavailable_optional_combat_removal(host, raw_effect, effect):
-        return None
-    try:
-        effect = prepare_optional_counter_source_flip(host, item, raw_effect, effect)
-        if effect is not None:
-            effect = prepare_optional_source_transform(host, item, raw_effect, effect)
-        if effect is not None:
-            effect = prepare_optional_blocked_attacker_return(host, item, raw_effect, effect)
-        if effect is None:
-            return None
-        if (unavailable_optional_equipment_attachment(host, raw_effect, effect)
-            or unavailable_optional_event_library_move(host, raw_effect, effect)
-            or unavailable_optional_linked_artifact_return(host, item, effect)):
-            return None
-        return prepare_optional_graveyard_aura_entry(host, item, raw_effect, effect)
-    except (TypeError, ValueError) as exc:
-        raise SemanticNodeError(str(exc)) from exc
-
-
-def _is_zero_declared_result(effect, raw_effect, item):
-    from ..entry_x_amount_model import is_zero_entry_x_token_batch
-    from ..rules.source_counter_attacking_tokens import uses_source_counter_attacking_tokens
-
-    if (uses_source_counter_attacking_tokens(raw_effect)
-            and type(effect.get("quantity")) is int and effect["quantity"] == 0):
-        return True
-    if is_zero_announced_x_player_round(raw_effect, effect) or is_zero_entry_x_token_batch(raw_effect, effect):
-        return True
-    if type(effect.get("amount")) is not int or effect["amount"] != 0:
-        return False
-    if effect.get("op") in {"place_counters", "place_counters_on_set"}:
-        from ..counter_placement_sets import uses_source_power_combat_counter_set
-        from ..query_effect_amount_model import CAST_X_AMOUNT_KIND
-
-        raw_amount = raw_effect.get("amount")
-        return uses_source_power_combat_counter_set(raw_effect) or (
-            effect["op"] == "place_counters_on_set"
-            and isinstance(raw_amount, Mapping) and raw_amount.get("kind") == CAST_X_AMOUNT_KIND
-        )
-    if effect.get("op") != "place_counters_on_targets":
-        return False
-    from ..scalar_effect_amount_model import SCALAR_AMOUNT_KIND, ScalarAmountOrigin
-    from ..source_entry_cast_information import uses_paid_white_entry_amount
-    from ..split_two_counter_target_amount import is_optional_split_two_counter_amount
-
-    raw_amount = raw_effect.get("amount")
-    return (
-        not item.targets and is_optional_split_two_counter_amount(raw_amount)
-        or uses_paid_white_entry_amount(raw_amount)
-        or isinstance(raw_amount, Mapping) and raw_amount.get("kind") == SCALAR_AMOUNT_KIND
-        and raw_amount.get("origin") == ScalarAmountOrigin.CAST_SPELL_MANA_VALUE.value
-    )
-
-
-def _bind_event_resolution_results(host, item, raw_effect):
-    from ..rules.entry_and_death_characteristics import DEATH_ENCHANTMENT_RETURN_FIELD, verify_enchantment_return_origin
-
-    if DEATH_ENCHANTMENT_RETURN_FIELD in raw_effect:
-        verify_enchantment_return_origin(host, item, raw_effect)
-    from ..rules.casting.spell_text import scoped_cast_text_instruction
-    from ..rules.event_player_result_shapes import bind_event_player_count_effect
-    from ..rules.fractional_player_result_shapes import bind_half_library_draw
-    from ..rules.other_spell_history_shapes import bind_other_spell_draw
-    from ..rules.scheduled_player_shapes import bind_upkeep_source_counter_draw
-    from ..rules.owner_library_position_shapes import bind_draw_source_owner_top_move
-    from ..rules.attack_batches import bind_attacking_opponent_token
-    from ..rules.death_controller_opponents import bind_death_opponent_result
-    from ..rules.announced_token_sweep import TOKEN_SWEEP_RESULT_FIELD, validate_token_sweep_result
-
-    from ..rules.source_counter_mill_choice import bind_source_counter_mill
-    from ..rules.repeat_top_hand_life import bind_repeat_top_hand_life
-    from ..rules.recipient_counter_damage import bind_recipient_counter_damage
-    from ..rules.paid_discard_damage import bind_paid_nonland_damage
-    from ..rules.private_look_land_or_hand import bind_private_land_hand
-    from ..rules.apnap_type_return import bind_type_return
-    from ..rules.linked_landfall_play import bind_exploration_settlement
-    from ..rules.prior_qualified_cast_copy import bind_prior_cast_copy
-    from ..rules.impulse_spawn_settlement import RECEIPT_FIELD, bind_spawn_settlement
-    from ..rules.power_counted_impulse import bind_resolution as bind_power_counted_impulse
-    from ..rules.entrant_x_reflexive import bind_paid_entrant_counters
-
-    from ..rules.combat_receiving_life import bind_combat_receiving_life
-    try:
-        if TOKEN_SWEEP_RESULT_FIELD in raw_effect:
-            validate_token_sweep_result(host, item, raw_effect)
-        raw_effect = bind_paid_entrant_counters(host, item, raw_effect)
-        if raw_effect is None:
-            return item, None
-        scoped_item, raw_effect = scoped_cast_text_instruction(item, raw_effect)
-        raw_effect = bind_draw_source_owner_top_move(scoped_item, raw_effect)
-        raw_effect = bind_half_library_draw(host.state, scoped_item, raw_effect)
-        raw_effect = bind_event_player_count_effect(host.state, scoped_item, raw_effect)
-        raw_effect = bind_upkeep_source_counter_draw(host, scoped_item, raw_effect)
-        raw_effect = bind_upkeep_source_counter_sacrifice(host, scoped_item, raw_effect)
-        from ..rules.source_power_firebending import bind_source_power_firebending
-
-        raw_effect = bind_source_power_firebending(host, scoped_item, raw_effect)
-        raw_effect = bind_counter_scaled_annihilator(host, scoped_item, raw_effect)
-        raw_effect = bind_other_spell_draw(host.state, scoped_item, raw_effect)
-        raw_effect = bind_qualified_token_creators(host, raw_effect)
-        raw_effect = bind_power_counted_impulse(host, scoped_item, raw_effect)
-        if raw_effect is not None:
-            raw_effect = bind_death_opponent_result(host, scoped_item, raw_effect)
-            raw_effect = bind_attacking_opponent_token(host, scoped_item, raw_effect)
-            from ..rules.cast_coin_transform import bind_owner_transform_resolution
-
-            raw_effect = bind_owner_transform_resolution(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = bind_source_counter_mill(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = bind_repeat_top_hand_life(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = bind_recipient_counter_damage(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = bind_paid_nonland_damage(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = bind_private_land_hand(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = bind_type_return(host, scoped_item, raw_effect)
-            if raw_effect is not None:
-                raw_effect = (bind_spawn_settlement(host, scoped_item, raw_effect) if RECEIPT_FIELD in raw_effect
-                              else bind_exploration_settlement(host, scoped_item, raw_effect))
-            if raw_effect is not None:
-                raw_effect = bind_prior_cast_copy(host, scoped_item, raw_effect)
-
-            if raw_effect is not None:
-                raw_effect = bind_combat_receiving_life(host, scoped_item, raw_effect)
-    except ValueError as exc:
-        raise SemanticNodeError(str(exc)) from exc
-    return scoped_item, raw_effect
-
-
-def _bound_recipient_has_left(host, item, raw_effect, effect):
-    if effect.get("op") == "place_player_counters":
-        from ..rules.unblocked_attackers import unblocked_poison_recipient_has_left
-        if unblocked_poison_recipient_has_left(host, item, raw_effect, effect):
-            return True
-    if effect.get("op") == "prohibit_casting_until_end_of_turn":
-        from ..rules.temporary_cast_restrictions import attacked_defender_cast_recipient_has_left
-
-        if attacked_defender_cast_recipient_has_left(host, raw_effect, effect):
-            return True
-    if effect.get("op") == "choose_cards_apnap" and effect.get("then") in {"exile", "return_owner_hand"}:
-        from ..rules.event_player_choice_shapes import event_bound_public_choice_recipient_has_left
-
-        if event_bound_public_choice_recipient_has_left(host, raw_effect, effect):
-            return True
-    if effect.get("op") == "discard_random_cards":
-        from ..random_discard import blocked_defender_discard_recipient_has_left
-
-        if blocked_defender_discard_recipient_has_left(host, raw_effect, effect):
-            return True
-    if effect.get("op") == "mill":
-        from ..milling import event_mill_recipient_has_left
-        if event_mill_recipient_has_left(host, raw_effect, effect):
-            return True
-    return False
-
-
 from ..rules.retained_die_roll import with_retained_die_choice
 from ..rules.night_shift_dice import with_night_shift_die_choice
-
-
-def _finalize_stack_resolution_effect(host, item, scoped_item, raw_effect, effect, optional_usage):
-    """Apply availability checks to a bound instruction and finish its context."""
-    from ..event_card_return import prepare_event_library_order
-    from ..rules.casting.spell_text import cast_text_instruction_has_no_target
-
-    if raw_effect.get('op') == 'offer_optional_effect':
-        if optional_usage is not None and not _can_choose_limited_optional_result(host, item, effect):
-            return None
-        effect = _prepare_available_optional_effect(host, scoped_item, raw_effect, effect)
-        if effect is None:
-            return None
-    if raw_effect.get("players") == "$targets":
-        if effect.get("players") == []:
-            return None
-        amount_field = {"life": "delta", "choose_cards_apnap": "count"}.get(effect.get("op"))
-        amount = raw_effect.get(amount_field)
-        if isinstance(amount, Mapping) and type(effect.get(amount_field)) is int and effect[amount_field] == 0:
-            from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND
-            if amount.get("kind") == PUBLIC_QUERY_AMOUNT_KIND:
-                return None
-    if _is_zero_declared_result(effect, raw_effect, scoped_item):
-        return None
-    if _bound_recipient_has_left(host, item, raw_effect, effect):
-        return None
-    from ..turn_skip_model import TURN_SKIP_OPERATION
-
-    if (any(key in effect and effect.get(key) is None for key in ('target', 'stack', 'card', 'object'))
-        or (scoped_item is not item or raw_effect.get("op") == TURN_SKIP_OPERATION)
-        and cast_text_instruction_has_no_target(raw_effect, effect)):
-        host._log(
-            item.controller, 'effect.target.skipped',
-            f'Skipped a target-dependent part of {item.ref}.',
-            {'stack': item.ref, 'operation': effect.get('op'), 'reason': 'that target is illegal'},
-            importance=1,
-        )
-        return None
-    from ..discard_effect_origin import bind_discard_effect_origin
-    try:
-        effect = bind_discard_effect_origin(host.state, scoped_item, effect)
-    except (TypeError, ValueError) as exc:
-        raise SemanticNodeError(str(exc)) from exc
-    return prepare_event_library_order(host, effect)
 
 
 @with_night_shift_die_choice
@@ -1610,6 +1386,10 @@ def _execute_single_intent(sink: SemanticIntentSink, intent: object) -> tuple[st
     if isinstance(intent, RemoveCountersIntent):
         result = execute_counter_removal(sink, intent)
         return (_COUNTER_RESULT_KEY, result)
+    if isinstance(intent, RemoveCounterBatchIntent):
+        return (_COUNTER_RESULT_KEY, sink.remove_counter_batch_intent(intent))
+    if isinstance(intent, LoyaltyRemovalForImpulseIntent):
+        return (_COUNTER_RESULT_KEY, sink.remove_loyalty_for_impulse_intent(intent))
     if isinstance(intent, COUNTER_MOVEMENT_INTENT_TYPES):
         from ..rules.counter_movement import execute_counter_movement
         return (_COUNTER_RESULT_KEY, execute_counter_movement(sink, intent))

@@ -48,7 +48,6 @@ from .record_trust import (
     command_card_program_fingerprints,
     resolved_semantic_execution_provenance_rows,
     record_semantics_provenance,
-    runtime_trust_provenance,
     submit_with_resolution_capture,
     verified_replay_inputs,
 )
@@ -99,7 +98,7 @@ def _state_projector(
     return StateProjector(
         card_db,
         engine.state,
-        characteristic_resolver=engine._effective_card_data,
+        characteristic_resolver=engine._effective_card_evaluation,
         action_explanation_resolver=lambda seat: (
             projected_action_explanations(engine, seat)
         ),
@@ -169,6 +168,16 @@ class PreparedDeckRules:
     pack_fingerprints: tuple[tuple[str, str], ...]
     oracle_programs: Mapping[str, PreparedOraclePrograms]
 
+    def matches_runtime_inputs(
+        self, card_db: CardDatabase, database_hash: str, review_profile: str,
+        capability_fingerprints: tuple[str, str | None], pack_fingerprints: tuple[tuple[str, str], ...],
+    ) -> bool:
+        return (
+            self.card_db is card_db and self.database_hash == database_hash
+            and self.review_profile == review_profile and self.capability_fingerprints == capability_fingerprints
+            and self.pack_fingerprints == pack_fingerprints
+        )
+
     @classmethod
     def from_preflight(
         cls, card_db: CardDatabase, deck: DeckDefinition, registry: SemanticRegistry,
@@ -180,13 +189,23 @@ class PreparedDeckRules:
         if len(rows) != len(names) or not capability_fingerprint or report.get("card_data_metadata") != card_db.metadata():
             return None
         oracle_ids = dict.fromkeys(row["oracle_id"] for row in rows)
+        from .rules.named_card_copy import NAMES as NAMED_COPY_IDS, is_closed_named_copy_program
+
+        named_programs = {}
+        if any(is_closed_named_copy_program(program) for oid in oracle_ids
+               for program in registry.programs_for_oracle(oid)):
+            named_programs = {oid: registry.card_program_for_oracle(oid) for oid in NAMED_COPY_IDS.values()}
+            if any(program is None for program in named_programs.values()):
+                return None
+            oracle_ids.update(dict.fromkeys(named_programs))
         return cls(
             card_db, database_fingerprint(card_db)["metadata_hash"], names, report["capability_profile"],
             (capability_fingerprint, report.get("capability_evidence_fingerprint")),
             tuple((pack["path"], pack["hash"]) for pack in registry.loaded_packs),
             {
                 oracle_id: PreparedOraclePrograms(
-                    tuple(registry.programs_for_oracle(oracle_id)), checked_card_programs.get(oracle_id),
+                    tuple(registry.programs_for_oracle(oracle_id)),
+                    checked_card_programs.get(oracle_id, named_programs.get(oracle_id)),
                 )
                 for oracle_id in oracle_ids
             },
@@ -207,10 +226,8 @@ def _assemble_submitted_deck_rules(
     packs = tuple((pack["path"], pack["hash"]) for pack in semantics.loaded_packs)
     capability_fingerprints = (capabilities.fingerprint, capabilities.evidence_fingerprint)
     for names, deck in zip(deck_names, submitted_decks, strict=True):
-        if (
-            deck.card_db is not card_db or deck.database_hash != database_hash or deck.deck_names != names
-            or deck.review_profile != review_profile or deck.capability_fingerprints != capability_fingerprints
-            or deck.pack_fingerprints != packs
+        if deck.deck_names != names or not deck.matches_runtime_inputs(
+            card_db, database_hash, review_profile, capability_fingerprints, packs,
         ):
             return None
     if not semantics.install_prepared_oracle_programs(deck.oracle_programs for deck in submitted_decks):
@@ -1428,5 +1445,5 @@ class CommanderSession:
             pause_reason=pause_reason,
         )
         if verify_rules and manifest.get("runtime_trust") is not None:
-            session._verified_runtime_trust = runtime_trust_provenance()
+            session._verified_runtime_trust = copy.deepcopy(manifest["runtime_trust"])
         return session

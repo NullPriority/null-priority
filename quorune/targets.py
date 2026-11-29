@@ -734,6 +734,11 @@ class TargetGroup:
         }
 
 
+def owned_permanent_target_schema() -> dict[str, Any]:
+    """Target one battlefield permanent owned by the acting controller."""
+    return {"zones": ["battlefield"], "categories": ["permanent"], "count": 1, "owner_relation": "you"}
+
+
 @dataclass(frozen=True, slots=True)
 class TargetPlan:
     groups: tuple[TargetGroup, ...]

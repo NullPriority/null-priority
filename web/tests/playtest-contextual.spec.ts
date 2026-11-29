@@ -1,4 +1,5 @@
 import { expect, test, type ElementHandle, type Page } from "@playwright/test";
+import path from "node:path";
 import { driveUntil, viewRevision } from "./support/progress";
 import { boardCard, castOffer, clickMove, driveTo, evidence, startPlaytestPod } from "./support/playtest";
 import { captureRealZoom, zoomContext } from "./support/browserZoom";
@@ -164,13 +165,61 @@ test("@browser-rules @mana-action declining Solemn's search still leaves a disti
   }
 });
 
+type CombatTrace = { color: string; origin: { x: number; y: number } };
+async function observeCombatArrows(page: Page) {
+  const artwork = process.env.QUORUNE_COMBAT_ART_FIXTURES;
+  if (artwork) {
+    await page.route((url) => {
+      const [, api, version, cards, ref, action] = url.pathname.split("/");
+      return api === "api" && version === "v1" && cards === "cards" && action === "image"
+        && ["30997b43", "75336d52", "7663ac7c"].includes(ref);
+    }, async (route) => {
+      const ref = new URL(route.request().url()).pathname.split("/")[4];
+      await route.fulfill({ path: path.join(artwork, ref + ".jpg"), contentType: "image/jpeg" });
+    });
+  }
+  await page.addInitScript(() => {
+    const trace = new WeakMap<CanvasRenderingContext2D, { x: number; y: number }>();
+    const ctx = CanvasRenderingContext2D.prototype;
+    const { moveTo, stroke, clearRect } = ctx;
+    const state = window as Window & { combatTrace?: CombatTrace[] };
+    ctx.moveTo = function (x, y) {
+      trace.set(this, { x, y });
+      return moveTo.call(this, x, y);
+    };
+    ctx.clearRect = function (...args: Parameters<CanvasRenderingContext2D["clearRect"]>) {
+      if (this.canvas.classList.contains("target-arrow-layer")) state.combatTrace = [];
+      return clearRect.apply(this, args);
+    };
+    ctx.stroke = function (...args: Parameters<CanvasRenderingContext2D["stroke"]>) {
+      const origin = trace.get(this);
+      if (origin && typeof this.strokeStyle === "string" && this.canvas.classList.contains("target-arrow-layer")) {
+        state.combatTrace?.push({ color: this.strokeStyle, origin });
+      }
+      return stroke.apply(this, args);
+    };
+  });
+}
+async function arrowStartsNear(page: Page, card: ReturnType<typeof boardCard>, color: string) {
+  await expect.poll(async () => {
+    const rect = await card.boundingBox();
+    if (!rect) return false;
+    return page.evaluate(({ color, rect }) => {
+      const state = window as Window & { combatTrace?: CombatTrace[] };
+      return Boolean(state.combatTrace?.some(({ color: stroke, origin }) =>
+        stroke.toLowerCase() === color && origin.x >= rect.x - 8 && origin.x <= rect.x + rect.width + 8
+        && origin.y >= rect.y - 8 && origin.y <= rect.y + rect.height + 8));
+    }, { color, rect });
+  }).toBe(true);
+}
+
 test("@browser-rules @combat two distinct blockers group under the same attacker", async ({ browser }, info) => {
   test.setTimeout(360_000);
   const { contexts, pages } = await startPlaytestPod(browser, [
     { commander: yargle, cards: "1 Ornithopter\n1 Memnite\n97 Swamp" },
     { commander: mishra, cards: "1 Raging Goblin\n98 Mountain" },
     plainDeck, plainDeck,
-  ], 2064, undefined, await zoomContext(browser, info));
+  ], 2064, undefined, await zoomContext(browser, info), observeCombatArrows);
   const [host, attacker] = pages;
   try {
     await cast(pages, host, "Ornithopter", info);
@@ -207,13 +256,21 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     await playLand(pages, attacker, "Mountain", info);
     await cast(pages, attacker, "Raging Goblin", info);
     const attack = attacker.getByRole("form", { name: "Declare attackers" });
-    const goblin = attack.getByRole("button", { name: "Select Raging Goblin" });
+    const goblin = attacker.getByRole("button", { name: "Stage attacker Raging Goblin", exact: true });
     await driveTo(pages, goblin, info, "Reach the attacking seat's declaration");
     await goblin.click();
-    await attack.getByRole("button", { name: "Assign to Seat A, 40 life" }).click();
-    await expect(attack.locator(".combat-connections")).toContainText("Raging Goblin");
+    await attack.getByTestId("attack-target-A").click();
+    await expect(goblin).toHaveAttribute("data-staged-attack", "true");
+    await expect(goblin).toHaveAttribute("data-tapped", "false");
+    await expect(goblin).toHaveAccessibleDescription(/Staged to attack Seat A/);
+    await expect(attacker.getByTestId("target-arrow-layer")).toHaveAttribute("data-staged-combat-arrow-count", "1");
+    await arrowStartsNear(attacker, boardCard(attacker, "Raging Goblin"), "#ffd489");
+    if (process.env.QUORUNE_COMBAT_ART_FIXTURES) {
+      await expect.poll(() => boardCard(attacker, "Raging Goblin").locator("img").first()
+        .evaluate((image: HTMLImageElement) => image.complete && image.naturalWidth > 0)).toBe(true);
+    }
     await evidence(attacker, info, "attack-staged-to-seat-a");
-    await clickMove(attacker, attack.getByRole("button", { name: "Confirm attackers" }));
+    await clickMove(attacker, attack.getByRole("button", { name: "Declare 1 attacker", exact: true }));
 
     const block = host.getByRole("form", { name: "Select blockers" });
     const ornithopter = block.getByRole("button", { name: "Select Ornithopter" });
@@ -226,10 +283,17 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     await expect(block.locator("[data-blocked=false]")).toContainText("Unblocked");
     await expect(host.getByTestId("target-arrow-layer")).toHaveAttribute("data-attack-arrow-count", "1");
     await expect(attacker.getByTestId("target-arrow-layer")).toHaveAttribute("data-attack-arrow-count", "1");
+    const publicAttacker = host.getByTestId("player-B").locator(".battlefield .card-tile")
+      .filter({ has: host.getByText("Raging Goblin", { exact: true }) });
+    await arrowStartsNear(host, publicAttacker, "#ffae87");
+    await expect(ornithopter.getByText("Flying", { exact: true })).toBeVisible();
     await ornithopter.click();
     await incoming.click();
     await block.getByRole("button", { name: "Expand choice", exact: true }).click();
     await expect(group).toContainText("Ornithopter");
+    await expect(host.getByTestId("target-arrow-layer")).toHaveAttribute("data-block-arrow-count", "1");
+    await expect(attacker.getByTestId("target-arrow-layer")).toHaveAttribute("data-block-arrow-count", "0");
+    await arrowStartsNear(host, boardCard(host, "Ornithopter"), "#8bd9ff");
     const bank = block.getByRole("group", { name: "Eligible blockers", exact: true });
     async function revealBlocker(button: typeof memnite) {
       if (!(await button.isVisible())) {
@@ -258,10 +322,12 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     await expect(group.getByRole("button")).toHaveCount(2);
     await evidence(host, info, "two-blockers-one-attacker");
     await clickMove(host, block.getByRole("button", { name: "Confirm blockers" }));
+    await expect(host.getByTestId("target-arrow-layer")).toHaveAttribute("data-block-arrow-count", "2");
+    await expect(attacker.getByTestId("target-arrow-layer")).toHaveAttribute("data-block-arrow-count", "2");
     const flyer = boardCard(host, "Ornithopter");
-    const marked = flyer.getByTestId("card-marked-damage");
+    const marked = flyer.locator("span[hidden]").filter({ hasText: /\b1 damage marked\b/ });
     let damageReadoutSeen = false;
-    await driveUntil(pages, () => marked.isVisible(), info, {
+    await driveUntil(pages, async () => await marked.count() === 1, info, {
       label: "Resolve the assigned combat damage",
       advance: async () => {
         const choice = attacker.locator('[data-testid="decision-panel"][data-decision-kind="combat.damage"]')
@@ -287,13 +353,14 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
       },
     });
     expect(damageReadoutSeen).toBe(true);
-    await expect(marked).toHaveText("1 dmg");
+    await expect(flyer).toHaveAccessibleDescription(/Current power and toughness 0\/2, 1 damage marked/);
+    await expect(flyer.locator(".battlefield-card-footer")).toHaveText("0/2");
     await expect(flyer.getByTestId("card-current-stats")).toHaveText("0/2");
     await flyer.hover();
     await expect(host.getByTestId("hover-card-preview")).toContainText("Current 0/2");
     await expect(host.getByTestId("hover-card-preview")).toContainText("1 damage marked");
     await evidence(host, info, "marked-damage-with-current-stats");
-    await driveUntil(pages, async () => !(await marked.isVisible()), info, { label: "Reach cleanup" });
+    await driveUntil(pages, async () => await marked.count() === 0, info, { label: "Reach cleanup" });
     await expect(flyer.getByTestId("card-current-stats")).toHaveText("0/2");
   } finally {
     await Promise.all(contexts.map((context) => context.close()));

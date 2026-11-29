@@ -47,10 +47,14 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         support = {
             "ability-label-composition-cards.json": {"Unsummon"},
             "ability-source-counter-cards.json": {"Sol Ring"},
+            "activation-public-state-cards.json": {"Raise the Alarm"},
+            "activated-self-transform-cards.json": {"Swamp"},
             "additional-continuous-carriers-cards.json": {CREATURE},
             "bound-effect-program-cards.json": {"Generic Bound Plains"},
             "counter-prohibition-cards.json": {"Solemnity"},
             "mixed-permanent-target-cards.json": {REX},
+            "other-nontoken-entry-counter-haste-cards.json": {"Surrak and Goreclaw"},
+            "qualified-attack-cards.json": {"Flicker of Fate"},
             "source-attack-alone-cards.json": {"Isamaru, Hound of Konda"},
             "vehicle-self-attack-cards.json": {VEHICLE},
         }
@@ -230,6 +234,123 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         self.assertEqual(set(), self._hand(game) - before)
         self.assertIsNone(self.resolve(game))
         self._assert_private_draw(game, before)
+        self.replay(game, load=True)
+
+    def test_surrak_closed_nontoken_entry_counter_haste(self):
+        from quorune.rules.qualified_entry_effects import ENTRY_COUNTER_HASTE_CAPABILITY
+
+        record = self.db.lookup("Surrak and Goreclaw", fuzzy=False)
+        args = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(record, **args)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual([1, 2, 3], [node.span.line for node in ir.faces[0].nodes])
+        with patch("quorune.compiler.qualified_entry_effects.qualified_entry_result_binding", return_value=None):
+            self.assertTrue(compile_oracle_card(record, **args).material_residuals)
+        binding, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        trigger, = (program for program in semantics.programs_for_oracle(record.oracle_id)
+                    if program.event == "creature.enter")
+        counter, haste = thaw_value(trigger.effects)
+        self.assertIsNone(trigger.target_schema)
+        self.assertEqual(("place_counters", "grant_keyword_until_end_of_turn"), (counter["op"], haste["op"]))
+        self.assertIn(ENTRY_COUNTER_HASTE_CAPABILITY, trigger.capability_dependencies)
+        condition = thaw_value(trigger.event_condition)
+        for mutation in (
+            replace(trigger, event_condition={"all": condition["all"][:2]}),
+            replace(trigger, effects=tuple(reversed(trigger.effects))),
+            replace(trigger, effects=({**counter, "amount": True}, haste)),
+            replace(trigger, effects=(counter, {**haste, "card": "$source"})),
+        ):
+            bound = bind_semantic_program_runtime(mutation, capability_registry=self.registry, profile=PROFILE)
+            self.assertFalse(bound["strict"], bound)
+        remaining = tuple(cap for cap in trigger.capability_dependencies if cap != ENTRY_COUNTER_HASTE_CAPABILITY)
+        omitted = replace(trigger, capability_dependencies=remaining,
+                          capability_closure=self.registry.closure(remaining, profile=PROFILE).to_dict())
+        bound = bind_semantic_program_runtime(omitted, capability_registry=self.registry, profile=PROFILE)
+        self.assertIn("capability:undeclared_runtime_dependency:" + ENTRY_COUNTER_HASTE_CAPABILITY, bound["blockers"])
+
+    def test_actual_surrak_filters_entries_and_grants_haste_through_counter_prevention(self):
+        game = self.session(77159081)
+        source = self.add(game.engine, "Surrak and Goreclaw", zone="hand")
+        token_spell = self.add(game.engine, "Raise the Alarm", zone="hand")
+        entrant = self.add(game.engine, CREATURE, zone="hand", ref="surrak-eligible-entrant")
+        opponent = self.add(game.engine, CREATURE, seat="B", zone="hand", ref="surrak-foreign-entrant")
+        solemnity = self.add(game.engine, "Solemnity", seat="B")
+        self.add(game.engine, "Swamp", seat="B", ref="surrak-opponent-first-swamp")
+        self.add(game.engine, "Swamp", seat="B", ref="surrak-opponent-second-swamp")
+        hidden = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="surrak-private")
+        for card in (source, token_spell, solemnity):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 6, "G": 2, "W": 1, "B": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source, reserve={"C": 2, "W": 1, "B": 1})
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        self.assertIn("trample", self._keywords(game, source))
+
+        self.cast_for(game, "A", token_spell, reserve={"C": 1, "B": 1})
+        self.resolve_top(game)
+        tokens = [card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token]
+        self.assertEqual(2, len(tokens))
+        self.assertFalse(game.state.stack)
+        for token in tokens:
+            self.assertEqual({"trample"}, self._keywords(game, token) & {"haste", "trample"})
+            self.assertFalse(token.counters)
+
+        self.cast_for(game, "A", entrant)
+        self.resolve_top(game)
+        trigger, = game.state.stack
+        self.assertEqual((source.object_id, "A", []), (trigger.source_object_id, trigger.controller, trigger.targets))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(0, game.state.cards[entrant.object_id].counters.get("+1/+1", 0))
+        self.assertLessEqual({"haste", "trample"}, self._keywords(game, entrant))
+        for seat in "ABC":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.finish_turn(game)
+        self.assertEqual({"trample"}, self._keywords(game, entrant) & {"haste", "trample"})
+        self.until(game, lambda current: current.state.active_player == "B" and current.state.phase == "precombat_main")
+        self.cast_for(game, "B", opponent)
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        self.assertFalse(self._keywords(game, opponent) & {"haste", "trample"})
+        self.assertFalse(game.state.cards[opponent.object_id].counters)
+        self.replay(game, load=True)
+
+    def test_actual_surrak_results_do_not_follow_the_departed_entry_incarnation(self):
+        game = self.session(77159082)
+        source = self.add(game.engine, "Surrak and Goreclaw")
+        entrant = self.add(game.engine, CREATURE, zone="hand")
+        flicker = self.add(game.engine, "Flicker of Fate", seat="B", zone="hand")
+        self.assert_closed(game, source)
+        self.assert_closed(game, flicker)
+        self.prepare(game, mana={"C": 1, "B": 1})
+        game.state.players["B"].mana_pool.update({"C": 1, "W": 1})
+        self.checkpoint(game)
+
+        self.cast_for(game, "A", entrant)
+        self.resolve_top(game)
+        original, = game.state.stack
+        original_id = game.state.cards[entrant.object_id].logical_object_id
+        self.assertEqual([], original.targets)
+        self.cast_for(game, "B", flicker, [entrant.ref])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        first, second = game.state.stack
+        current = game.state.cards[entrant.object_id]
+        self.assertEqual(original.ref, first.ref)
+        self.assertNotEqual(original_id, current.logical_object_id)
+        self.assertEqual(original_id, first.context["event_counter_recipient"]["logical_object_id"])
+        self.assertEqual(current.logical_object_id, second.context["event_counter_recipient"]["logical_object_id"])
+        self.resolve_top(game)
+        self.assertEqual([original.ref], [item.ref for item in game.state.stack])
+        self.assertEqual(1, game.state.cards[entrant.object_id].counters["+1/+1"])
+        self.assertIn("haste", self._keywords(game, entrant))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.cards[entrant.object_id].counters["+1/+1"])
+        self.finish_turn(game)
+        self.assertNotIn("haste", self._keywords(game, entrant))
+        self.assertEqual(1, game.state.cards[entrant.object_id].counters["+1/+1"])
         self.replay(game, load=True)
 
     def test_actual_agonasaur_loses_its_only_selected_target_without_losing_the_draw(self):

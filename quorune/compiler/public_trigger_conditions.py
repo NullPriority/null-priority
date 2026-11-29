@@ -356,6 +356,24 @@ def _source_entered_end_step_phase_binding(match, *, card_name, compile_binding,
     return replace(base, public_state_condition=condition)
 
 
+def _older_source_end_step_return_binding(match, *, card_name, compile_binding):
+    text = tuple(" ".join(match[field].casefold().replace("’", "'").split()).rstrip(".")
+                 for field in ("prefix", "condition", "body"))
+    if text != (
+        "at the beginning of your end step",
+        "this creature didn't enter the battlefield this turn",
+        "return it to its owner's hand",
+    ):
+        return None
+    base = compile_binding(f"{match['prefix']}, return this creature to its owner's hand.", card_name=card_name)
+    if (base is None or base.event is not FixedCounterTriggerEvent.STEP_BEGIN or base.active_zone != "battlefield"
+            or not is_controller_end_step_schedule(base.event_condition)):
+        return None
+    return replace(base, public_state_condition=FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.SOURCE_ENTERED_BEFORE_THIS_TURN,
+    ))
+
+
 def opponent_threshold_search_body(body):
     from .library_search_templates import fixed_creature_group_library_search_template
 
@@ -411,6 +429,30 @@ def _opponent_off_turn_draw_binding(match, *, card_name, compile_binding):
                    public_capabilities=(*base.public_capabilities, OFF_TURN_DRAW_CAPABILITY))
 
 
+def _defended_attack_draw_binding(match):
+    fields = tuple(match[key].casefold() for key in ("prefix", "condition", "body"))
+    if fields != (
+        "whenever an opponent attacks with creatures",
+        "two or more of those creatures are attacking you and/or planeswalkers you control",
+        "draw a card.",
+    ):
+        return None
+    from ..rules.defended_attack_draw import (
+        DEFENDED_ATTACK_DRAW_CAPABILITY, DEFENDED_ATTACK_DRAW_VARIANT, defended_attack_draw_condition,
+    )
+    from ..rules.attacking_opponent_library_exile import ATTACKED_PLAYER_OR_WALKER_EVENT
+    from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
+    from .fixed_public_event_trigger_bindings import _spec
+    from .qualified_zone_event_bindings import public_binding_from_spec
+
+    spec = _spec(
+        ATTACKED_PLAYER_OR_WALKER_EVENT, DEFENDED_ATTACK_DRAW_VARIANT, match["body"],
+        "fixed-defended-attack-draw-v1", "trigger-event-normalized-public-action",
+        condition=defended_attack_draw_condition(), capabilities=(DEFENDED_ATTACK_DRAW_CAPABILITY,),
+    )
+    return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
+
+
 def _main_phase_landfall_combat_binding(match, *, card_name, compile_binding):
     from ..extra_combat_model import MAIN_PHASE_EXTRA_COMBAT_CAPABILITY, main_phase_extra_combat_condition
 
@@ -437,13 +479,14 @@ def _main_phase_landfall_combat_binding(match, *, card_name, compile_binding):
     )
 
 
-def _enchantment_death_return_binding(match, *, card_name):
+def _self_death_return_intervening_binding(match, *, card_name):
     from .event_card_return_templates import self_death_return_binding
+    from ..rules.death_battlefield_return import COUNTERLESS_DEATH_RETURN_VARIANT
     from ..rules.entry_and_death_characteristics import DEATH_ENCHANTMENT_RETURN_VARIANT
 
-    if match["condition"].casefold() == "it was a creature":
+    if match["condition"].casefold() in {"it was a creature", "it had no counters on it"}:
         death = self_death_return_binding(match.string, card_name=card_name)
-        if death is not None and death.variant == DEATH_ENCHANTMENT_RETURN_VARIANT:
+        if death is not None and death.variant in {DEATH_ENCHANTMENT_RETURN_VARIANT, COUNTERLESS_DEATH_RETURN_VARIANT}:
             from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding, FixedCounterTriggerEvent
             from .qualified_zone_event_bindings import public_binding_from_spec
 
@@ -451,25 +494,39 @@ def _enchantment_death_return_binding(match, *, card_name):
                                             event_type=FixedCounterTriggerEvent)
 
 
-def bind_public_intervening_trigger(match, *, card_name, compile_binding, compile_source_binding):
-    if match["condition"].casefold() == "you cast it from anywhere other than your hand":
-        from .fixed_counter_trigger_nodes import _public_trigger_binding
+def _first_most_life_attack_binding(match, *, card_name):
+    prefix = re.fullmatch(r"Whenever (?P<source>.+?) attacks for the first time each turn", match["prefix"], re.I)
+    if (prefix is None or match["condition"].casefold().replace("’", "'") != (
+            "it's attacking the player with the most life or tied for most life"
+        ) or " ".join(match["body"].casefold().split()) != (
+            "untap all attacking creatures. after this phase, there is an additional combat phase."
+        )):
+        return None
+    from .fixed_public_event_trigger_bindings import _source_subject, _spec
 
-        return _public_trigger_binding(match.string, card_name=card_name)
-    if off_turn := _opponent_off_turn_draw_binding(match, card_name=card_name, compile_binding=compile_binding):
-        return off_turn
-    if land_combat := _main_phase_landfall_combat_binding(match, card_name=card_name, compile_binding=compile_binding):
-        return land_combat
-    if death := _enchantment_death_return_binding(match, card_name=card_name):
-        return death
-    from .opposing_end_step_advantage_templates import opposing_end_step_advantage_binding
-    if advantage := opposing_end_step_advantage_binding(match):
-        return advantage
-    if match["condition"].casefold().replace("’", "'") == "it's attacking":
-        from .fixed_counter_trigger_nodes import _public_trigger_binding
+    if not _source_subject(prefix["source"], card_name=card_name):
+        return None
+    from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding, FixedCounterTriggerEvent
+    from .qualified_zone_event_bindings import public_binding_from_spec
+    from ..rules.attacked_player_life import (
+        MOST_LIFE_ATTACK_BINDING_TEMPLATE, MOST_LIFE_ATTACK_VARIANT, first_most_life_attack_condition,
+    )
+    from ..rules.qualified_attacks import FIRST_SOURCE_ATTACK_HISTORY_CAPABILITY
 
-        if binding := _public_trigger_binding(match.string, card_name=card_name):
-            return binding
+    spec = _spec(
+        "creature.attacks", MOST_LIFE_ATTACK_VARIANT, match["body"], MOST_LIFE_ATTACK_BINDING_TEMPLATE,
+        "trigger-event-normalized-public-action", condition=first_most_life_attack_condition(),
+        capabilities=(FIRST_SOURCE_ATTACK_HISTORY_CAPABILITY,),
+    )
+    return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
+
+
+def _intervening_attack_binding(match, *, card_name):
+    first_attack = _first_most_life_attack_binding(match, card_name=card_name)
+    return first_attack or _defended_attack_draw_binding(match)
+
+
+def _counter_movement_intervening_binding(match, *, card_name):
     from .counter_movement_templates import departure_counter_transfer_binding
     if departure := departure_counter_transfer_binding(match.string):
         from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
@@ -484,11 +541,39 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
     )
     if counter_binding is not None:
         return counter_binding
+    return None
+
+
+def bind_public_intervening_trigger(match, *, card_name, compile_binding, compile_source_binding):
+    if attack := _intervening_attack_binding(match, card_name=card_name):
+        return attack
+    if match["condition"].casefold() == "you cast it from anywhere other than your hand":
+        from .fixed_counter_trigger_nodes import _public_trigger_binding
+
+        return _public_trigger_binding(match.string, card_name=card_name)
+    if off_turn := _opponent_off_turn_draw_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return off_turn
+    if land_combat := _main_phase_landfall_combat_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return land_combat
+    if death := _self_death_return_intervening_binding(match, card_name=card_name):
+        return death
+    from .opposing_end_step_advantage_templates import opposing_end_step_advantage_binding
+    if advantage := opposing_end_step_advantage_binding(match):
+        return advantage
+    if match["condition"].casefold().replace("’", "'") == "it's attacking":
+        from .fixed_counter_trigger_nodes import _public_trigger_binding
+
+        if binding := _public_trigger_binding(match.string, card_name=card_name):
+            return binding
+    if counter_binding := _counter_movement_intervening_binding(match, card_name=card_name):
+        return counter_binding
     phase = _source_entered_end_step_phase_binding(
         match, card_name=card_name, compile_binding=compile_binding, compile_source_binding=compile_source_binding,
     )
     if phase is not None:
         return phase
+    if older := _older_source_end_step_return_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return older
     if unpaid := _unpaid_creature_entry_binding(match, card_name=card_name):
         return unpaid
     if land := _opponent_other_land_arrival_binding(match):
@@ -507,6 +592,14 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return entrant_names
     if combat_entry := _combat_damage_entry_binding(match, card_name=card_name, compile_binding=compile_binding):
         return combat_entry
+    if (match["prefix"].casefold(), match["condition"].casefold(), match["body"].casefold()) == (
+            "when you cast this spell", "you have fewer than seven cards in hand",
+            "draw cards equal to the difference."):
+        from ..rules.cast_hand_refill import CONDITION
+
+        base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+        if base is not None and base.spell_subject is not None and base.spell_subject.source_spell:
+            return replace(base, public_state_condition=CONDITION)
     if other_spell := _other_spell_self_cast_binding(match, card_name=card_name, compile_binding=compile_binding):
         return other_spell
     attached_maximum = _attached_greatest_power_trigger_condition(match)
@@ -550,7 +643,10 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         and match["prefix"].casefold() in {"at the beginning of the end step", "at the beginning of each end step"}
         and match["body"].casefold().rstrip(".") == "you may flip it"
     )
-    if not is_counter_flip and isinstance(condition, FixedPublicStateConditionSpec) and any(leaf.kind in {
+    from .optional_effect_templates import is_opposing_graveyard_quest_text
+
+    graveyard_quest = is_opposing_graveyard_quest_text(match, condition)
+    if not is_counter_flip and not graveyard_quest and isinstance(condition, FixedPublicStateConditionSpec) and any(leaf.kind in {
         FixedPublicStateConditionKind.SOURCE_ENTERED_THIS_TURN,
         FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST,
         FixedPublicStateConditionKind.ATTACHED_MATCHES_QUERY,
@@ -658,6 +754,10 @@ def public_trigger_condition_capabilities(condition: PublicTriggerCondition | No
         return (FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY,OPPONENT_MORE_METRIC_CAPABILITY)
     if condition.kind is FixedPublicStateConditionKind.CONTROLLER_CREATURE_NUMERIC_EXISTS:
         return (FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY, 'condition.creature.fixed_numeric_exists')
+    if condition.kind is FixedPublicStateConditionKind.SOURCE_ENTERED_BEFORE_THIS_TURN:
+        from ..rules.event_subscriptions import OLDER_SOURCE_END_STEP_RETURN_CAPABILITY
+
+        return FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY, OLDER_SOURCE_END_STEP_RETURN_CAPABILITY
     from ..initiative_model import dungeon_condition_dependencies
     query_capabilities = {
         capability

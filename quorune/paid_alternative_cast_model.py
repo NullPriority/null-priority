@@ -1,6 +1,7 @@
 """Versioned sealed payment facts; Kicker and unmarked casts keep their contracts."""
 from collections.abc import Mapping
 from dataclasses import dataclass
+import re
 from .continuous_effect_model import ContinuousObjectIdentity
 
 PAID_ALTERNATIVE_CAST_FIELD = 'paid_alternative_cast'
@@ -11,30 +12,54 @@ PAID_ALTERNATIVE_ENTRY_FIELD = 'paid_alternative_entry_information'
 PAID_ALTERNATIVE_ENTRY_CONDITION = 'paid_alternative_cast_method'
 
 
-def _method(method):
-    if type(method) is not str or method != 'surge':
-        raise ValueError('Unrepresented paid alternative casting method')
+PAID_PLAIN_MANA_METHOD = "plain_mana"
+PAID_OPPONENT_DRAW_EXILE_CAPABILITY = "casting.result.paid_alternative_opponent_draw_before_exile"
+
+
+def _validate_method(method, version, cost_text, line_index):
+    if type(version) is not int or type(method) is not str:
+        raise ValueError("Paid alternative casting requires its typed method and version")
+    if method == "surge" and version == 1 and cost_text is None and line_index is None:
+        return
+    if (method == PAID_PLAIN_MANA_METHOD and version == 2
+            and type(cost_text) is str and re.fullmatch(r"(?:\{(?:[0-9]+|[WUBRGC])\})+", cost_text)
+            and type(line_index) is int and line_index >= 0):
+        return
+    raise ValueError("Unrepresented paid alternative casting method")
+
+
+def _plain_price_fields(version, cost_text, line_index):
+    return {"cost_text": cost_text, "line_index": line_index} if version == 2 else {}
+
+
+def _paid_method_fields(value, *, kind, fact=False):
+    fields = {"kind", "schema_version", "method"}
+    if fact:
+        fields.add("paid")
+    if isinstance(value, Mapping) and value.get("schema_version") == 2:
+        fields.update({"cost_text", "line_index"})
+    if not isinstance(value, Mapping) or set(value) != fields or value["kind"] != kind:
+        raise ValueError("Paid alternative method fields are closed")
 
 
 @dataclass(frozen=True, slots=True)
 class PaidAlternativeCastRequirement:
     method: str
     schema_version: int = 1
+    cost_text: str | None = None
+    line_index: int | None = None
 
     def __post_init__(self):
-        _method(self.method)
-        if type(self.schema_version) is not int or self.schema_version != 1:
-            raise ValueError('Unsupported paid alternative requirement version')
+        _validate_method(self.method, self.schema_version, self.cost_text, self.line_index)
 
     def to_dict(self):
-        return {'kind':'paid_alternative_cast_requirement','schema_version':1,'method':self.method}
+        return {"kind": "paid_alternative_cast_requirement", "schema_version": self.schema_version,
+                "method": self.method, **_plain_price_fields(self.schema_version, self.cost_text, self.line_index)}
 
     @classmethod
-    def from_dict(cls,value):
-        if (not isinstance(value,Mapping) or set(value)!={'kind','schema_version','method'}
-                or value['kind']!='paid_alternative_cast_requirement'):
-            raise ValueError('Paid alternative requirement fields are closed')
-        return cls(value['method'],value['schema_version'])
+    def from_dict(cls, value):
+        _paid_method_fields(value, kind="paid_alternative_cast_requirement")
+        return cls(value["method"], value["schema_version"], value.get("cost_text"), value.get("line_index"))
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,26 +67,39 @@ class PaidAlternativeCastFact:
     method: str
     paid: bool
     schema_version: int = 1
+    cost_text: str | None = None
+    line_index: int | None = None
 
     def __post_init__(self):
-        _method(self.method)
-        if type(self.paid) is not bool or type(self.schema_version) is not int or self.schema_version != 1:
-            raise ValueError('Paid alternative fact needs its exact version and boolean')
+        _validate_method(self.method, self.schema_version, self.cost_text, self.line_index)
+        if type(self.paid) is not bool:
+            raise ValueError("Paid alternative fact needs its exact paid boolean")
 
     def to_dict(self):
-        return {'kind':'paid_alternative_cast_fact','schema_version':1,'method':self.method,'paid':self.paid}
+        return {"kind": "paid_alternative_cast_fact", "schema_version": self.schema_version,
+                "method": self.method, "paid": self.paid,
+                **_plain_price_fields(self.schema_version, self.cost_text, self.line_index)}
 
     @classmethod
-    def from_dict(cls,value):
-        if (not isinstance(value,Mapping) or set(value)!={'kind','schema_version','method','paid'}
-                or value['kind']!='paid_alternative_cast_fact'):
-            raise ValueError('Paid alternative fact fields are closed')
-        return cls(value['method'],value['paid'],value['schema_version'])
+    def from_dict(cls, value):
+        _paid_method_fields(value, kind="paid_alternative_cast_fact", fact=True)
+        return cls(value["method"], value["paid"], value["schema_version"], value.get("cost_text"), value.get("line_index"))
 
-    def satisfies(self,requirement):
-        if not isinstance(requirement,PaidAlternativeCastRequirement):
-            raise ValueError('Paid alternative condition requires its typed request')
-        return self.method == requirement.method and self.paid
+    def requirement(self):
+        return PaidAlternativeCastRequirement(self.method, self.schema_version, self.cost_text, self.line_index)
+
+    def satisfies(self, requirement):
+        if not isinstance(requirement, PaidAlternativeCastRequirement):
+            raise ValueError("Paid alternative condition requires its typed request")
+        return self.requirement() == requirement and self.paid
+
+
+def paid_opponent_draw_exile_requirement():
+    return PaidAlternativeCastRequirement(PAID_PLAIN_MANA_METHOD, 2, "{1}{B}", 0)
+
+
+def paid_alternative_opponent_draw_effect(player="opponent"):
+    return {"op": "draw", "count": 1, "player": player, "private": True}
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +112,7 @@ class PaidAlternativeEntryInformation:
     def __post_init__(self):
         if (type(self.schema_version) is not int or self.schema_version!=1
                 or not isinstance(self.source,ContinuousObjectIdentity) or not isinstance(self.fact,PaidAlternativeCastFact)
+                or self.fact.method != 'surge'
                 or type(self.source.object_id) is not str or not self.source.object_id
                 or type(self.source.logical_object_id) is not str
                 or not self.source.logical_object_id.startswith(self.source.object_id+'@')
@@ -110,7 +149,7 @@ def validate_paid_alternative_instruction(effect,*,allow_bound=False):
     if effect['cast_fact']!="$context.paid_alternative_cast":
         if not allow_bound:raise ValueError('Paid result needs its sealed casting context reference')
         fact=PaidAlternativeCastFact.from_dict(effect['cast_fact'])
-        if fact.method!=requirement.method:raise ValueError('Paid result method changed')
+        if fact.requirement()!=requirement:raise ValueError('Paid result method changed')
     for name in ('mechanic_ids','prefix_mechanic_ids'):
         values=effect[name]
         if (not isinstance(values,(list,tuple)) or any(type(v) is not str or not v for v in values)
@@ -120,6 +159,13 @@ def validate_paid_alternative_instruction(effect,*,allow_bound=False):
     if (not isinstance(children,(list,tuple)) or not 1<=len(children)<=8
             or any(not isinstance(c,Mapping) or c.get('op')=="apply_if_public_condition" for c in children)
             or not effect['mechanic_ids']):raise ValueError('Paid result requires bounded fixed child effects')
+    if requirement.method == PAID_PLAIN_MANA_METHOD:
+        if (requirement != paid_opponent_draw_exile_requirement()
+                or tuple(children) != (paid_alternative_opponent_draw_effect(),)
+                or type(children[0]["count"]) is not int or children[0]["private"] is not True
+                or tuple(effect["mechanic_ids"]) != ("cr-121-drawing-a-card",) or effect["prefix_mechanic_ids"]):
+            raise ValueError("The paid price requires its exact later opponent draw")
+        return requirement, tuple(children)
     from .resolution_conditions import cast_fact_result_is_fixed
     if not cast_fact_result_is_fixed(children,effect['mechanic_ids']):
         raise ValueError('Paid result child quantities or references are unrepresented')

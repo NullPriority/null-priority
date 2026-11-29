@@ -1,7 +1,7 @@
 /* Reserve the same measurement width for each slot on an affected paged lane. */
 .battlefield-row.has-attachment-rails {
   --attachment-gap: .6rem;
-  --attachment-rail-width: clamp(52px, 26cqw, 108px);
+  --attachment-rail-width: clamp(43px, 18cqw, 68px);
 }
 
 .battlefield-row.has-attachment-rails > .battlefield-card-slot {
@@ -14,19 +14,21 @@
 }
 
 .battlefield-row > .has-attached-cards {
-  grid-template-columns: var(--attachment-primary-width) var(--attachment-rail-width);
+  --attachment-face-width: min(var(--battlefield-print-width), var(--attachment-primary-width));
+  --attachment-face-height: min(var(--battlefield-card-height), calc(var(--attachment-primary-width) * 88 / 63));
+  grid-template-columns: var(--attachment-face-width) var(--attachment-rail-width);
   column-gap: var(--attachment-gap);
   align-items: start;
 }
 
-.battlefield-row > .has-attached-cards > .battlefield-card {
-  --frame-width: min(var(--battlefield-print-width), var(--attachment-primary-width));
-  --frame-height: min(var(--battlefield-card-height), calc(var(--attachment-primary-width) * 88 / 63));
+.battlefield-row > .has-attached-cards:has(> .battlefield-card:is(.tapped, [data-staged-attack="true"])) {
+  --attachment-face-width: min(var(--battlefield-card-height), var(--attachment-primary-width));
+  --attachment-face-height: min(var(--battlefield-print-width), calc(var(--attachment-primary-width) * 63 / 88));
 }
 
-.battlefield-row > .has-attached-cards > .battlefield-card.tapped {
-  --frame-width: min(var(--battlefield-card-height), var(--attachment-primary-width));
-  --frame-height: min(var(--battlefield-print-width), calc(var(--attachment-primary-width) * 63 / 88));
+.battlefield-row > .has-attached-cards > .battlefield-card {
+  --frame-width: var(--attachment-face-width);
+  --frame-height: var(--attachment-face-height);
 }
 
 .attachment-rail {
@@ -53,10 +55,7 @@
   align-content: start;
   gap: .2rem;
   min-width: 0;
-  max-block-size: max(14px, min(
-    100cqh - 4px,
-    var(--battlefield-slot-width) + var(--battlefield-caption-height) + var(--battlefield-card-inset) - 2px
-  ));
+  max-block-size: max(14px, min(100cqh - 4px, var(--attachment-face-height)));
   overflow: auto;
   overscroll-behavior: contain;
   padding: 1px .12rem;
@@ -72,6 +71,7 @@
   min-width: 0;
 }
 
+.permanent-attachments > .card-tile.compact.has-loaded-art { width: var(--attachment-art-width); }
 .permanent-attachments > .card-tile.compact:not(.has-image) { grid-template-columns: minmax(0, 1fr); }
 .permanent-attachments > .card-tile.compact img {
   display: block;
@@ -95,6 +95,12 @@
 .permanent-attachments .card-cost-overlay { display: none; }
 .permanent-attachments > .card-tile:focus-visible { outline: 2px solid var(--table-highlight); outline-offset: -2px; }
 
+@container battlefield-row (max-width: 420px) {
+  .battlefield-row.has-attachment-rails > .battlefield-card-slot {
+    --attachment-rail-width: clamp(38px, 14cqw, 52px);
+  }
+}
+
 @container battlefield-row (max-width: 205px) {
   .attachment-rail {
     --attachment-art-height: max(12px, min(32px, var(--battlefield-card-height), 100cqh - 21px));
@@ -117,10 +123,5 @@
   .battlefield-row.has-attachment-rails > .battlefield-card-slot {
     --attachment-gap: .4rem;
     --attachment-rail-width: min(43px, 38cqw);
-  }
-  .battlefield-row > .has-attached-cards .battlefield-card-footer .plus-counters {
-    max-width: 100%;
-    white-space: normal;
-    text-align: center;
   }
 }

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { activationStopSignature, findSafeAutoPass, ownSpellResponseHold, priorityActivityHold, priorityHoldForScope, readSourcePriorityYieldOffer, remainsOfCapturedStack, selectedPriorityStop, sourcePriorityYieldStatus } from "../src/tableAutomation.ts";
+import { activationStopSignature, findSafeAutoPass, ownSpellResponseHold, priorityActivityHold, priorityHoldForScope,
+  priorityResponseSignatures, readSourcePriorityYieldOffer, remainsOfCapturedStack, selectedPriorityStop,
+  sourcePriorityYieldStatus, stackItemSignature, turnYieldProgress } from "../src/tableAutomation.ts";
 import { loopFrame, opponentResponded, repeatableOffer } from "../src/loopShortcuts.ts";
 import type { ProjectedView } from "../src/protocol.ts";
 
@@ -205,12 +207,39 @@ test("stack resolve consent covers only its original unmodified remaining suffix
   }
 });
 
-test("explicit pass for this turn overrides ordinary response and step stops only for its pilot", () => {
-  for (const ordinary of ["Response to your spell", "Graveyard activity", "First main phase", "Beginning of combat"]) {
-    assert.equal(priorityHoldForScope(false, false, ordinary), ordinary);
-    assert.equal(priorityHoldForScope(true, false, ordinary), undefined);
+test("pass turn skips routine responses and preserves the player's configured stops", () => {
+  assert.equal(priorityHoldForScope(true, false, "Response to your spell"), undefined);
+  assert.equal(priorityHoldForScope(true, false, "Response to your spell", "Beginning of combat"), "Beginning of combat");
+  assert.equal(priorityHoldForScope(true, false, undefined, "Graveyard activity"), "Graveyard activity");
+  assert.equal(priorityHoldForScope(false, false, "Your turn"), "Your turn");
+  assert.equal(priorityHoldForScope(true, true, undefined, "End step"), "Loop shortcut");
+});
+
+test("pass turn continues through every opponent and returns on the player's next turn", () => {
+  const scope = { gameId: "current", seat: "B", startedTurn: 7, releasedPoint: "7/end/end_step/0" };
+  for (const [turn, player] of [[7, "B"], [8, "D"], [9, "A"], [10, "C"]] as const) {
+    assert.equal(turnYieldProgress(scope, "current", turn, player), "passing");
   }
-  assert.equal(priorityHoldForScope(true, true, "Response to your spell"), "Loop shortcut");
+  assert.equal(turnYieldProgress(scope, "current", 11, "B"), "returned");
+  assert.equal(turnYieldProgress(scope, "current", 8, "B"), "returned", "an extra turn also returns control");
+  assert.equal(turnYieldProgress(scope, "another-table", 11, "B"), "inactive");
+  assert.equal(turnYieldProgress(scope, "current", 6, "B"), "inactive");
+});
+
+test("resolve stack continues through existing responses and stops for newly offered responses", () => {
+  const pass = { action: "pass" };
+  const noInputMana = { action: "activate", mana_ability: true, form: { v: 1, fields: [] }, cost_summary: { tap: 1 } };
+  const response = { action: "activate", id: "return", expiry_revision: 10, proposal_fingerprint: "first" };
+  const initial = priorityResponseSignatures([pass, noInputMana, response]);
+  const renewed = { ...response, expiry_revision: 11, proposal_fingerprint: "renewed" };
+  const changed = { ...renewed, form: { v: 1, fields: [{ name: "targets" }] } };
+  assert.equal(initial.size, 1);
+  assert.deepEqual(priorityResponseSignatures([pass, noInputMana, renewed]), initial);
+  assert.equal(initial.has([...priorityResponseSignatures([changed])][0]), false);
+  assert.equal(findSafeAutoPass([pass, noInputMana], { stackDepth: 1 }), pass);
+  const stackItem = { id: "s1", targets: ["target-1"], source_priority_yield: { id: "old", targeted: false } };
+  assert.equal(stackItemSignature(stackItem), stackItemSignature({ ...stackItem, source_priority_yield: { id: "renewed" } }));
+  assert.notEqual(stackItemSignature(stackItem), stackItemSignature({ ...stackItem, targets: ["target-2"] }));
 });
 
 test("source yield requires the same opaque owner scope and passive exact top window", () => {

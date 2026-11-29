@@ -895,6 +895,53 @@
         "tlr": "not_legal",
         "vintage": "not_legal"
       }
+    },
+    {
+      "oracle_id": "f6476884-f73f-465f-8e7f-ea312a5b306d",
+      "name": "Loot, Exuberant Explorer",
+      "mana_cost": "{2}{G}",
+      "cmc": 3.0,
+      "oracle_text": "You may play an additional land on each of your turns.\n{4}{G}{G}, {T}: Look at the top six cards of your library. You may reveal a creature card with mana value less than or equal to the number of lands you control from among them and put it onto the battlefield. Put the rest on the bottom in a random order.",
+      "type_line": "Legendary Creature — Beast Noble",
+      "keywords": [],
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-11-15",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "power": "1",
+      "toughness": "4",
+      "loyalty": null,
+      "defense": null
     }
   ],
   "rulings": [
@@ -1017,6 +1064,18 @@
       "published_at": "2022-02-18",
       "source": "wotc",
       "comment": "If a channel ability requires a target, you may not activate it without a target just to discard the card."
+    },
+    {
+      "oracle_id": "f6476884-f73f-465f-8e7f-ea312a5b306d",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "The effect of Loot's first ability is cumulative with similar effects. For example, if you control both Loot and Exploration (an enchantment with \"You may play an additional land on each of your turns\"), you'll be able to play three lands during each of your turns."
+    },
+    {
+      "oracle_id": "f6476884-f73f-465f-8e7f-ea312a5b306d",
+      "published_at": "2024-11-08",
+      "source": "wotc",
+      "comment": "If a creature card in your library has {X} in its mana cost, X is 0 for the purpose of determining its mana value."
     }
   ]
 }

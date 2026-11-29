@@ -501,3 +501,173 @@ class OjerTaqNativeTests(InheritedNativeFixture, unittest.TestCase):
                                      (transformed.logical_object_id, transformed.active_face))
                     self.assertTrue(transformed.tapped)
                 self.replay(game, load=True)
+
+PRIMAL_VIGOR = "Primal Vigor"
+GLOBAL_QUANTITY_TEXT = "If one or more tokens would be created, twice that many of those tokens are created instead."
+
+
+class PrimalVigorNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "global-token-multiplier.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "ojer-taq-cards.json",
+            fixtures / "activation-paid-result-slot-cards.json",
+            fixtures / "announced-artifact-copy-cards.json",
+            fixtures / "additional-token-definition-cards.json",
+            fixtures / "counter-placement-event-cards.json",
+            fixtures / "backup-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Global token quantities", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def add_ojer(self, game):
+        source = self.add(game.engine, "Ojer Taq, Deepest Foundation // Temple of Civilization", seat="B")
+        source.active_face = "Ojer Taq, Deepest Foundation"
+        return source
+
+    @staticmethod
+    def created_tokens(game):
+        return [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+
+    def test_primal_vigor_compiler_and_typed_scope_are_closed(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.token_templates import static_token_quantity_replacement_handler
+        from quorune.semantic_runtime.token_replacements import (
+            GLOBAL_TOKEN_QUANTITY_CAPABILITY, GLOBAL_TOKEN_QUANTITY_HANDLER_ID,
+            GlobalTokenQuantityReplacementHandler, TokenQuantityReplacementHandler,
+        )
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup(PRIMAL_VIGOR, fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual(("exact", ()), (ir.status, ir.material_residuals))
+        face, = ir.faces
+        self.assertEqual(("token.create", "counter.place"), tuple(node.event for node in face.nodes))
+        template, descriptor, dependencies = static_token_quantity_replacement_handler(GLOBAL_QUANTITY_TEXT)
+        self.assertEqual("fixed-global-token-quantity-replacement-v1", template)
+        self.assertEqual((GLOBAL_TOKEN_QUANTITY_CAPABILITY,), dependencies)
+        self.assertEqual(GLOBAL_TOKEN_QUANTITY_HANDLER_ID, descriptor["handler_id"])
+        handler = GlobalTokenQuantityReplacementHandler()
+        self.assertEqual(2, handler.validate(descriptor))
+        for changed in (
+            {"condition": {"event_controller": "source_controller"}},
+            {"condition": {"created_types": ["creature"]}},
+            {"multiplier": 3},
+            {"schema_version": True},
+        ):
+            with self.subTest(changed=changed), self.assertRaises(SemanticNodeError):
+                handler.validate({**descriptor, **changed})
+        with self.assertRaises(SemanticNodeError):
+            TokenQuantityReplacementHandler().validate({
+                **descriptor, "handler_id": "replacement.token.quantity.v1",
+            })
+        self.assertIsNone(static_token_quantity_replacement_handler(
+            GLOBAL_QUANTITY_TEXT.replace("twice", "three times"),
+        ))
+        report, semantics = register_card(self.db, self.registry, PRIMAL_VIGOR)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = (program for program in semantics.programs_for_oracle(card.oracle_id)
+                    if program.event == "token.create")
+        deps = tuple(cap for cap in program.capability_dependencies if cap != GLOBAL_TOKEN_QUANTITY_CAPABILITY)
+        closure = self.registry.closure(deps, profile="commander_review").to_dict() if deps else None
+        withdrawn = replace(program, capability_dependencies=deps, capability_closure=closure)
+        binding = bind_semantic_program_runtime(withdrawn, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(binding["strict"])
+        with patch("quorune.compiler.token_templates.static_token_quantity_replacement_handler", return_value=None):
+            omitted = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotEqual("exact", omitted.status)
+
+        effects = tuple(handler.replacement_effect(descriptor, TokenCreationReplacementContext(
+            source, seat, "C", ("creature",), ("soldier",),
+        )) for source, seat in (("first-vigor", "A"), ("second-vigor", "B")))
+        event = dict(controller="C", created_types=("creature",), created_subtypes=("soldier",),
+                     effects=effects, apnap_order=("A", "B", "C"))
+        empty = resolve_token_creation_replacements(event_id="no-members", tokens=(), **event)
+        self.assertEqual((), empty.journal)
+        original = {"name": "Soldier", "tapped": True, "attacking": "A",
+                    "characteristics": {"type_line": "Token Creature — Soldier"}}
+        result = resolve_token_creation_replacements(
+            event_id="two-vigors", tokens=(original,), selections=(effects[0].effect_id,), **event,
+        )
+        self.assertEqual(4, len(result.tokens))
+        self.assertEqual(2, len(result.journal))
+        self.assertTrue(all(token["tapped"] and token["attacking"] == "A" for token in result.tokens))
+
+    def test_primal_vigor_doubles_opponent_treasure_controller_copy_and_preserves_counters(self):
+        game = self.session(61416090)
+        vigor = self.add(game.engine, PRIMAL_VIGOR)
+        ojer = self.add_ojer(game)
+        treasure = self.add(game.engine, "Strike It Rich", seat="B", zone="hand")
+        copy = self.add(game.engine, "Cackling Counterpart", zone="hand")
+        bear = self.add(game.engine, "Grizzly Bears")
+        growth = self.add(game.engine, "Battlegrowth", seat="B", zone="hand")
+        game.state.config.semantic_policy = "trusted_only"
+        for record in (vigor, ojer, treasure, copy, growth):
+            self.assert_closed(game, record)
+        self.prepare(game, actor="B", active="B", mana={"R": 1, "G": 1})
+        game.state.players["A"].mana_pool.update({"C": 1, "U": 2})
+        self.checkpoint(game)
+
+        self.cast(game, "B", treasure)
+        self.assertIsNone(self.resolve(game))
+        artifacts = self.created_tokens(game)
+        self.assertEqual(2, len(artifacts))
+        for token in artifacts:
+            self.assertEqual(("B", "B"), (token.owner, token.controller))
+            self.assertIn("treasure", game.engine._effective_type_parts(token)[1])
+        self.cast(game, "A", copy, [bear.ref])
+        self.assertIsNone(self.resolve(game))
+        copies = [token for token in self.created_tokens(game) if token.controller == "A"]
+        self.assertEqual(["Grizzly Bears"] * 2, [token.printed_name for token in copies])
+        self.assertTrue(all(token.owner == "A" for token in copies))
+        for token in copies:
+            self.assertEqual((2, 2), tuple(game.engine._numeric_stat(token.object_id, stat)
+                                          for stat in ("power", "toughness")))
+        self.cast(game, "B", growth, [bear.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[bear.object_id].counters["+1/+1"])
+        self.replay(game, load=True)
+
+    def test_primal_vigor_and_filtered_multiplier_use_the_affected_creators_replayable_order(self):
+        game = self.session(61416091)
+        vigor = self.add(game.engine, PRIMAL_VIGOR)
+        ojer = self.add_ojer(game)
+        spell = self.add(game.engine, "Raise the Alarm", seat="B", zone="hand")
+        hidden = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="primal-unrelated-hand")
+        game.state.config.semantic_policy = "trusted_only"
+        for record in (vigor, ojer, spell):
+            self.assert_closed(game, record)
+        self.prepare(game, actor="B", active="B", mana={"C": 1, "W": 1})
+        self.checkpoint(game)
+        self.cast(game, "B", spell)
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["B"]), (pending.kind, pending.actors))
+        self.assertEqual([], self.created_tokens(game))
+        for principal in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+            self.assertIsNone(game.packet(principal, full=True)["decision"])
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:B", full=True)))
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+        self.assertEqual(2, len(options))
+        self.assertTrue(any(row["label"].startswith(ojer.ref + ":") for row in options))
+        choose, = (row for row in options if row["label"].startswith(vigor.ref + ":"))
+        command = {"action_id": "choose", "replacement": choose["id"]}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        selected = game.act("pilot:B", command)
+        self.assertTrue(selected.ok, selected.summary)
+        self.assertIsNone(self.resolve(game))
+        tokens = self.created_tokens(game)
+        self.assertEqual(12, len(tokens))
+        self.assertTrue(all((token.controller, token.owner) == ("B", "B") for token in tokens))
+        self.assertEqual(1, len({token.zone_timestamp for token in tokens}))
+        self.replay(game, load=True)

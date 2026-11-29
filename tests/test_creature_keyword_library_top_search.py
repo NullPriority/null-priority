@@ -304,3 +304,203 @@ class CreatureKeywordLibraryTopSearchTests(InheritedNativeFixture, unittest.Test
         with patch("quorune.rules.qualified_library_search.library_card_keyword_abilities",
                    side_effect=metadata_keywords), self.assertRaises(AssertionError):
             offered()
+
+
+class InstantOrFlashSearchTests(InheritedNativeFixture, unittest.TestCase):
+    assert_private_offer = CreatureKeywordLibraryTopSearchTests.assert_private_offer
+    choose = CreatureKeywordLibraryTopSearchTests.choose
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "instant-or-flash-search.sqlite3"
+        fixture = ROOT / "tests/fixtures/instant-or-flash-search-cards.json"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Current instant or Flash search", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def add_hidden(self, game, name, ref, *, seat="A"):
+        row = self.add(game.engine, name, seat=seat, zone="library", ref=ref)
+        row.known_to.clear()
+        row.revealed_to.clear()
+        return row
+
+    def open_search(self, game):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.search", ["A"]), (pending.kind, pending.actors))
+
+    def test_exact_search_shapes_both_cards_and_disjunction_mutation(self):
+        from quorune.qualified_library_search_model import INSTANT_OR_FLASH_SEARCH_CAPABILITY
+
+        for name in ("Waterlogged Teachings // Inundated Archive", "Mystical Teachings"):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                settings = {"capability_registry": self.registry, "capability_profile": PROFILE}
+                ir = compile_oracle_card(card, **settings)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                choices = [node for face in ir.faces for node in face.nodes
+                           if INSTANT_OR_FLASH_SEARCH_CAPABILITY in node.capability_dependencies]
+                node, = choices
+                effect, = node.effects
+                self.assertEqual((7, 3), (effect["schema_version"], effect["qualification"]["schema_version"]))
+                decoded = QualifiedLibrarySearchSpec.from_effect(FrozenMap(effect))
+                self.assertTrue(decoded.instant_or_flash)
+                self.assertEqual(effect, decoded.effect())
+                for step in ({"reveal": 1}, {"destination": "graveyard"}, {"shuffle_after": False},
+                             {"qualification": {**effect["qualification"], "type_or_keyword": {
+                                 "type": "sorcery", "keyword": "flash",
+                             }}}):
+                    with self.assertRaises(ValueError):
+                        QualifiedLibrarySearchSpec.from_effect({**effect, **step})
+                for old, new in (("or a card", "and a card"), ("then shuffle.", "without shuffling.")):
+                    faces = tuple({**face, "oracle_text": face["oracle_text"].replace(old, new, 1)}
+                                  for face in card.faces)
+                    changed = replace(card, oracle_text=card.oracle_text.replace(old, new, 1), faces=faces)
+                    self.assertNotEqual("exact", compile_oracle_card(changed, **settings).status)
+                with patch("quorune.compiler.qualified_library_search_templates._INSTANT_OR_FLASH_SEARCH",
+                           "The exact production has been omitted."):
+                    self.assertEqual(1, len(compile_oracle_card(card, **settings).material_residuals))
+                admission, registry = register_card(self.db, self.registry, name)
+                self.assertTrue(admission["strict_capability_ready"], admission["blockers"])
+                program, = (p for p in registry.programs_for_oracle(card.oracle_id)
+                            if INSTANT_OR_FLASH_SEARCH_CAPABILITY in p.capability_dependencies)
+                deps = tuple(dep for dep in program.capability_dependencies if dep != INSTANT_OR_FLASH_SEARCH_CAPABILITY)
+                withdrawn = replace(program, capability_dependencies=deps,
+                                    capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict())
+                bound = bind_semantic_program_runtime(withdrawn, capability_registry=self.registry, profile=PROFILE)
+                self.assertIn(f"capability:undeclared_runtime_dependency:{INSTANT_OR_FLASH_SEARCH_CAPABILITY}",
+                              bound["blockers"])
+
+    def test_actual_waterlogged_search_uses_own_grant_and_private_four_card_window(self):
+        game = self.session(70123001)
+        spell = self.add(game.engine, "Waterlogged Teachings // Inundated Archive", zone="hand")
+        provider = self.add(game.engine, "Teferi, Mage of Zhalfir")
+        limiter = self.add(game.engine, "Aven Mindcensor", seat="B")
+        self.assert_closed(game, spell)
+        self.assert_closed(game, provider)
+        self.assert_closed(game, limiter)
+        deep = self.add_hidden(game, "Shock", "flash-search-eligible-beyond-window")
+        land = self.add_hidden(game, "Plains", "flash-search-window-land")
+        granted = self.add_hidden(game, "Grizzly Bears", "flash-search-live-granted")
+        printed = self.add_hidden(game, "Ambush Viper", "flash-search-intrinsic")
+        front = self.add_hidden(game, "Waterlogged Teachings // Inundated Archive", "flash-search-instant-front")
+        foreign = self.add_hidden(game, "Shock", "flash-search-foreign-instant", seat="B")
+        self.prepare(game, mana={"C": 3, "B": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell, [])
+        self.assertEqual("Waterlogged Teachings", game.state.stack[-1].chosen_face)
+        self.open_search(game)
+        options = (granted, printed, front)
+        exclusions = (deep, land, foreign)
+        self.assert_private_offer(game, options, exclusions)
+        window = game.packet("pilot:A", full=True)["decision"]["ctx"]["search_window"]
+        self.assertEqual({card.ref for card in (land, *options)}, {row["id"] for row in window})
+        self.choose(game, [granted], seat="B", accepted=False)
+        for invalid in exclusions:
+            self.choose(game, [invalid], accepted=False)
+        self.choose(game, [printed, front], accepted=False)
+        game = self.replay(game, load=True)
+        self.assert_private_offer(game, options, exclusions)
+        before = game.state.players["A"].stats.get("shuffle_count", 0)
+        self.choose(game, [granted])
+        self.assertEqual("hand", game.state.cards[granted.object_id].zone)
+        self.assertEqual(before + 1, game.state.players["A"].stats["shuffle_count"])
+        entries = {kind: next(row for row in reversed(game.state.events) if row.code == kind)
+                   for kind in ("library.search", "library.search.private", "library.shuffle")}
+        self.assertLess(entries["library.search"].event_id, entries["library.shuffle"].event_id)
+        self.assertIs(entries["library.search"].details["revealed"], True)
+        self.assertEqual([granted.ref], entries["library.search"].details["objects"])
+        self.assertEqual([granted.ref], entries["library.search.private"].details["objects"])
+        self.assertEqual(set(game.engine.seats), set(game.state.cards[granted.object_id].known_to))
+        hidden = (printed, front, *exclusions)
+        for viewer in VIEWERS:
+            packet = game.packet(viewer, full=True, cursor_key="instant-flash-live-" + viewer)
+            search, = (row for row in packet["events"] if row["c"] == "library.search")
+            self.assertIs(search["pub"], True)
+            if viewer != "spectator":
+                known = packet["state"]["players"]["A"]["known_hand"]
+                public, = (row for row in known if row["id"] == granted.ref)
+                self.assertEqual(granted.printed_name, public["n"])
+            self.assertNotIn("library.search.private", {row["c"] for row in packet["events"]})
+            self.assertTrue(all(card.ref not in json.dumps(packet) for card in hidden))
+        self.replay(game, load=True)
+
+    def test_actual_mystical_flashback_live_recheck_and_fail_to_find_still_shuffle(self):
+        from quorune.flashback import FLASHBACK_CAST_ANNOTATION, FLASHBACK_CAST_OPTION_ID
+
+        for find in (False, True):
+            with self.subTest(find=find):
+                game = self.session(70123002 + find)
+                source = self.add(game.engine, "Mystical Teachings", zone="graveyard")
+                grant = self.add(game.engine, "Teferi, Mage of Zhalfir")
+                bounce = self.add(game.engine, "Unsummon", zone="hand")
+                permission = self.add(game.engine, "Vedalken Orrery")
+                for card in (source, grant, bounce, permission):
+                    self.assert_closed(game, card)
+                plain = self.add_hidden(game, "Grizzly Bears", "flash-search-only-timing-permission")
+                adventure = self.add_hidden(game, "Giant Killer // Chop Down", "flash-search-instant-adventure-only")
+                split = self.add_hidden(game, "Discovery // Dispersal", "flash-search-combined-split-instant")
+                printed = self.add_hidden(game, "Ambush Viper", "mystical-intrinsic-flash")
+                instant = self.add_hidden(game, "Shock", "mystical-instant")
+                self.prepare(game, mana={"C": 5, "B": 1, "U": 1})
+                self.checkpoint(game)
+                offer = self.action(game, "A", source)
+                choices, = (row for row in offer["cost_options"] if row["id"] == FLASHBACK_CAST_OPTION_ID)
+                self.assertEqual({"B": 1, "GENERIC": 5},
+                                 {key: val for key, val in choices["requirements"].items() if val})
+                result = game.act("pilot:A", {"action_id": offer["id"], "from": "graveyard",
+                                             "cost_option": choices["id"], "pay": "manual",
+                                             "payment": {"C": 5, "B": 1}})
+                self.assertTrue(result.ok, result.summary)
+                self.assertTrue(game.state.cards[source.object_id].annotations[FLASHBACK_CAST_ANNOTATION])
+                remaining = {key: value for key, value in game.state.players["A"].mana_pool.items() if value}
+                self.assertEqual({"U": 1}, remaining)
+                self.cast_for(game, "A", bounce, [grant.ref])
+                self.resolve_top(game)
+                self.open_search(game)
+                options, exclusions = (split, printed, instant), (plain, adventure)
+                self.assert_private_offer(game, options, exclusions)
+                self.choose(game, [plain], accepted=False)
+                game = self.replay(game, load=True)
+                before = game.state.players["A"].stats.get("shuffle_count", 0)
+                self.choose(game, [split] if find else [])
+                search, = (row for row in game.state.events if row.code == "library.search")
+                self.assertEqual([split.ref] if find else [], search.details["objects"])
+                self.assertEqual("hand" if find else "library", game.state.cards[split.object_id].zone)
+                self.assertEqual(before + 1, game.state.players["A"].stats["shuffle_count"])
+                self.assertEqual("exile", game.state.cards[source.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_actual_inundated_archive_enters_tapped_and_later_produces_mana(self):
+        game = self.session(70123003)
+        archive = self.add(game.engine, "Waterlogged Teachings // Inundated Archive", zone="hand")
+        self.assert_closed(game, archive)
+        self.prepare(game)
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (row for row in actions if row["action"] == "play_land" and row["card"] == archive.ref)
+        result = game.act("pilot:A", {"action_id": offer["id"]})
+        self.assertTrue(result.ok, result.summary)
+        current = game.state.cards[archive.object_id]
+        self.assertEqual(("battlefield", "Inundated Archive", True), (current.zone, current.active_face, current.tapped))
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+
+        for seat in ("B", "C", "D", "A"):
+            OptionalResultFollowupFixture.finish_turn(self, game)
+            self.assertEqual(seat, game.state.active_player)
+        self.until(game, lambda state: state.state.step == "upkeep")
+        game = self.replay(game, load=True)
+        self.priority(game, "A")
+        current = game.state.cards[archive.object_id]
+        ability, = game.engine._activated_abilities(current)
+        self.assertEqual({(("B", 1),), (("U", 1),)},
+                         {tuple((color, amount) for color, amount in row.bundle.items() if amount)
+                          for row in ability.fixed_mana_outputs})
+        result = game.act("pilot:A", {"action_id": f"activate:{current.ref}:{ability.ability_id}", "mana_output": {"B": 1}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(1, game.state.players["A"].mana_pool["B"])
+        self.assertTrue(game.state.cards[archive.object_id].tapped)
+        self.replay(game, load=True)

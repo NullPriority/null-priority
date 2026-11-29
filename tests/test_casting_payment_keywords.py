@@ -24,6 +24,7 @@ from quorune.oracle_ir import (
     generated_programs,
     register_generated_programs,
 )
+from quorune.preflight import card_semantic_status
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
@@ -34,6 +35,7 @@ from quorune.rules.casting.commit import commit_cast
 from quorune.rules.casting.model import CastProposalError, CastProposalRequest
 from quorune.rules.casting.proposal import build_cast_offer, build_cast_proposal
 from quorune.semantic_runtime import SemanticNodeError
+from quorune.semantics import SemanticRegistry
 from quorune.semantic_runtime.cast_costs import (
     affinity_handler_descriptor,
     default_cast_cost_component_registry,
@@ -268,6 +270,28 @@ class CastingPaymentKeywordCompilerTests(unittest.TestCase):
                     node.handlers[0], None
                 )[0]
                 self.assertEqual(expected_variants, len(lowered.cast_cost_options()))
+
+    def test_preflight_evoke_ignores_reminder_word_but_requires_every_material_occurrence(self):
+        evoke = "Evoke {1}{G} (You may cast this spell for its evoke cost.)"
+        for extra_text, expected_missing in (("", False), ("\nSpells you cast have evoke.", True)):
+            with self.subTest(extra_text=extra_text):
+                record = self.record(evoke + extra_text, keywords=("Evoke",))
+                registry = SemanticRegistry(include_builtin_packs=False)
+                register_generated_programs(
+                    _NoRulingsDatabase(), registry, (record,),
+                    capability_registry=self.capabilities,
+                    capability_profile="commander_review",
+                    promote_exact_runtime_handlers=True,
+                )
+                row = card_semantic_status(record, registry, capability_registry=self.capabilities)
+                self.assertTrue(any(
+                    program["trust_level"] == "trusted"
+                    and "oracle_template:fixed-mana-evoke-v2" in program["scenario_tests"]
+                    for program in row["programs"]
+                ))
+                self.assertEqual(expected_missing, "keyword:evoke" in row["unresolved"])
+                if not expected_missing:
+                    self.assertEqual("fully_playable", row["status"])
 
     def test_evoke_nonmana_descriptor_and_raw_cost_fail_closed(self):
         admitted = self.compile("Evoke—Exile a green card from your hand.", keywords=("Evoke",))
@@ -766,16 +790,22 @@ class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
         )
         engine.move_card(endurance.object_id, "hand", log=False)
         engine.move_card(green.object_id, "hand", log=False)
-        engine._cast(
-            "B",
-            {
-                "card": endurance.ref,
-                "cost_option": "evoke",
-                "exile_card": green.ref,
-                "pay": "manual",
-                "payment": {},
-            },
-        )
+        engine._grant_priority("B")
+        engine.pump()
+        actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [action for action in actions if action.get("card") == endurance.ref]
+        evoke, = [option for option in offer["cost_options"] if option["id"] == "evoke"]
+        payment_choice = evoke["choice_schema"]["exile_cards"]
+        self.assertEqual(1, payment_choice["count"])
+        self.assertIn(green.ref, payment_choice["legal_refs"])
+        self.assertFalse(any(evoke["requirements"].values()))
+
+        result = session.act("pilot:B", {
+            "action_id": offer["id"], "cost_option": evoke["id"],
+            "exile_cards": [green.ref], "pay": "manual", "payment": {},
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("exile", session.state.cards[green.object_id].zone)
         engine.state.pending_decision = None
         engine.state.priority_player = None
         engine._prepare_stack_resolution()

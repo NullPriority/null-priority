@@ -9,7 +9,7 @@ maintenance: "hand-maintained"
 
 # System context
 
-Quorune is a deterministic, server-authoritative multiplayer card-game platform.
+Null Priority is a deterministic, server-authoritative multiplayer card-game platform.
 Its current rules profile targets Commander.
 Humans, scripted pilots, subprocess pilots, and optional Codex pilots all use
 the same projected legal-action protocol. They do not mutate game state or

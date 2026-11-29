@@ -17,6 +17,7 @@ from .external_entry_state_model import PERMANENT_CARD_TYPES
 from .errors import GameRuleError
 from .rules.linked_loyalty_exile_model import LINKED_LOYALTY_EXILE_FIELD
 from .linked_exile_return_model import (
+    LINKED_FRONT_FACE_UP_RETURN_BINDING,
     CONTROLLER_LIBRARY_TOP_HAND_BINDING, CONTROLLER_LIBRARY_TOP_HAND_VERSION,
     EXILED_TARGET_SEARCH_BINDING, ExiledObjectIdentity, LinkedExileReturnSpec, LINKED_ABILITY_TIMING, LINKED_RETURN_OPERATION,
     LINKED_TYPE_ENTRY_COUNTERS_VERSION, LINKED_TYPE_ENTRY_COUNTER_VERSIONS,
@@ -113,6 +114,10 @@ def return_linked_exiled_objects(
     effect: Mapping[str, Any],
     *, actor: str, operation: str, reason: str,
 ) -> list[str]:
+    from .rules.linked_death_exile_life import DEATH_EXILE_RETURN_FIELD, apply_death_exile_return
+
+    if DEATH_EXILE_RETURN_FIELD in effect:
+        return apply_death_exile_return(host, effect, actor=actor, reason=reason)
     from .linked_library_imprint_model import uses_library_imprint_death, uses_linked_artifact_library_instruction
 
     from .linked_library_imprint_model import uses_linked_saga_library_instruction
@@ -169,6 +174,11 @@ def return_linked_exiled_objects(
         entry_faces = {card.object_id: face for card in cards
                        if (face := transformed_return_face(host.card_record(card))) is not None}
         cards = tuple(card for card in cards if card.object_id in entry_faces)
+    elif spec.front_face_up:
+        for card in cards:
+            record = host.card_record(card)
+            if record is not None and record.layout in {"transform", "modal_dfc"} and len(record.faces) == 2:
+                entry_faces[card.object_id] = record.faces[0]["name"]
     if not cards:
         return []
     source = resolution_effect_source(host, effect)
@@ -387,6 +397,8 @@ def resolve_linked_exile_return(
     required = {"op", "phase", "binding_id", "spec", *(("cards",) if phase == "exile" else ())}
     permitted = {"_runtime_source", "_replacement_selections"}
     binding_id = effect.get("binding_id")
+    if spec.front_face_up and binding_id != LINKED_FRONT_FACE_UP_RETURN_BINDING:
+        raise GameRuleError("Front-face return requires its original linked pair")
     combined_entry = binding_id == EXILED_TARGET_SEARCH_BINDING
     if combined_entry and phase == "return":
         permitted.add("_aura_target_refs")

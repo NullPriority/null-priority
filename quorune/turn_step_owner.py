@@ -8,6 +8,9 @@ from dataclasses import replace
 from typing import Any, Mapping, Protocol, Sequence
 
 from .additional_beginning_model import AdditionalBeginningPhases
+from .additional_end_step_model import (
+    AdditionalEndSteps, END_STEP_BOUNDARY, END_STEP_INSTANCE_FIELD, current_end_step,
+)
 from .extra_combat_model import (
     MAIN_PHASE_COMBAT_GRANT_FIELD, MainPhaseCombatSchedule as LegacyMainPhaseCombatSchedule,
     MainPhaseInsertion, own_main_phase_for_combat,
@@ -288,7 +291,7 @@ class TurnStepOwner:
                 raise StateInvariantError("Inserted phases lost their current main phase")
             staged = current.prepend(*phases)
         self.state.main_phase_combat_schedule = staged
-        adds_main = instruction is MainPhaseCombatInstruction.COMBAT_THEN_MAIN_IMMEDIATE_UNTAP
+        adds_main = "postcombat_main" in phases
         details = {"source": source, "active_player": self.state.active_player, "main_phase": phase, "count": phases.count("combat")}
         if adds_main:
             details["main_phase_count"] = 1
@@ -346,7 +349,26 @@ class TurnStepOwner:
             return _COMBAT_START_INDEX
         return _END_STEP_INDEX
 
+    def schedule_additional_end_step(self, actor: str, *, source_ref: str) -> None:
+        current = current_end_step(self.state)
+        if current is None:
+            raise GameRuleError("An additional end step must follow the current actual end step")
+        schedule = self.state.additional_end_steps or AdditionalEndSteps(self.state.turn_sequence)
+        self.state.additional_end_steps = schedule.queue_one()
+        self._host._log(
+            actor,
+            "step.additional_end",
+            f"{actor} scheduled an additional end step.",
+            {"source": source_ref, "after": current.to_dict(),
+             "insertion_id": self.state.additional_end_steps.pending[0]},
+            importance=1,
+        )
+
     def _next_start_or_end_index(self, phase: str, step: str) -> int:
+        end_steps = self.state.additional_end_steps
+        if (phase, step) == END_STEP_BOUNDARY and end_steps is not None and end_steps.pending:
+            self.state.additional_end_steps = end_steps.enter_next()
+            return _END_STEP_INDEX
         queue = self.state.main_phase_extra_combats
         schedule = self.state.main_phase_combat_schedule
         if schedule is not None and (
@@ -648,6 +670,7 @@ class TurnStepOwner:
             )
         player.yield_policy = YieldPolicy()
         self.state.combat = self.state.combat.fresh()
+        self.state.additional_end_steps = None
         self.state.extra_combat_phases = 0
         self._clear_main_phase_combats()
         self.state.inserted_main_phase_count = 0
@@ -718,6 +741,8 @@ class TurnStepOwner:
 
         self.state.phase = phase
         self.state.step = step
+        if step == "cleanup":
+            self.state.additional_end_steps = None
         schedule = self.state.main_phase_combat_schedule
         if (phase, step) == (POSTCOMBAT_MAIN, "main") and schedule is not None and schedule.active_phase == POSTCOMBAT_MAIN:
             self.state.inserted_main_phase_count += 1
@@ -729,10 +754,14 @@ class TurnStepOwner:
         synchronize_forecast_reveals(self._host)
         self.state.priority_player = None
         self.state.priority_passes = []
+        end_steps = self.state.additional_end_steps
+        details = ({END_STEP_INSTANCE_FIELD: end_steps.current.to_dict()}
+                   if step == "end_step" and end_steps is not None else None)
         self._host._log(
             None,
             "step.begin",
             f"{self.state.turn_sequence}:{phase}/{step}.",
+            details,
             importance=0,
         )
         if step == "beginning_combat":
@@ -1066,6 +1095,7 @@ class TurnStepOwner:
                 self._host.move_card(object_id, "exile", reason=reason, log=False, semantic_events=False)
         removed_stack = [item.ref for item in self.state.stack]
         self.state.stack.clear()
+        self.state.additional_end_steps = None
         if not check_state_actions:
             clear_pending_trigger_batches(self._host)
         self._host.permissions.invalidate_current()

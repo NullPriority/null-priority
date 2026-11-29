@@ -23,6 +23,8 @@ TUTELAGE = "Dark Tutelage"
 SEER = "Pain Seer"
 AUGUR = "Darkstar Augur"
 AUGUR_ORACLE = "67d2a021-a042-4e5f-b6e4-39cb35514794"
+PROPHET = "Twilight Prophet"
+YURIKO = "Yuriko, the Tiger's Shadow"
 
 
 class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
@@ -314,4 +316,191 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.assertEqual(life - 1, game.state.players["A"].life)
         self.assertEqual([first.object_id, second.object_id], game.state.players["A"].zones["hand"][-2:])
+        self.replay(game, load=True)
+
+    def test_opponent_top_life_printed_programs_and_finite_results_are_exact(self):
+        from copy import deepcopy
+        from unittest.mock import patch
+
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from quorune.rules.library_selection_capability_shapes import (
+            REVEALED_TOP_HAND_OPPONENT_LIFE_CAPABILITY,
+            revealed_top_hand_opponent_life_effect,
+        )
+        from scripts.update_capability_evidence import build_index, discover_tests
+
+        profile = "commander_review"
+        for name, result in ((PROPHET, "drain_each_opponent"), (YURIKO, "lose_life_each_opponent")):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                compiled = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+                self.assertEqual("exact", compiled.status, compiled.material_residuals)
+                self.assertEqual(set(range(1, len(card.oracle_text.splitlines()) + 1)),
+                                 {node.span.line for node in compiled.faces[0].nodes})
+                binding, semantics = register_card(self.db, self.registry, name)
+                self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+                ability, = [program for program in semantics.programs_for_oracle(card.oracle_id)
+                            if REVEALED_TOP_HAND_OPPONENT_LIFE_CAPABILITY in program.capability_dependencies]
+                effect = revealed_top_hand_opponent_life_effect(result)
+                self.assertEqual((effect,), tuple(ability.effects))
+                self.assertIsNone(ability.target_schema)
+                for mutation in ({"life_result": "set_life_total"}, {"player": "$context.player"},
+                                 {"payment_multiplier": 2}):
+                    bad = replace(ability, effects=({**effect, **mutation},))
+                    report = bind_semantic_program_runtime(bad, capability_registry=self.registry, profile=profile)
+                    self.assertFalse(report["strict"], report)
+                for old, new in (("reveal the top card", "look at the top card"),
+                                 ("mana value", "power"),
+                                 ("Each opponent loses", "One opponent loses")):
+                    changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                    self.assertNotEqual("exact", compile_oracle_card(changed,
+                                        capability_registry=self.registry, capability_profile=profile).status)
+
+        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        row = next(row for row in raw["capabilities"] if row["id"] == REVEALED_TOP_HAND_OPPONENT_LIFE_CAPABILITY)
+        row.update(status="blocked", blockers=["Withhold the original reveal opponent-life result"])
+        registry = CapabilityRegistry(raw)
+        evidence = build_index(
+            registry_value=raw,
+            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
+            discovered_test_ids=set(discover_tests(ROOT).values()),
+        )
+        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        card = self.db.lookup(PROPHET, fuzzy=False)
+        self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=registry, capability_profile=profile).status)
+        with patch("quorune.compiler.fixed_library_selection_templates.RevealedTopHandOpponentLifeEffectTemplate.compiled",
+                   return_value=(None, (), None, ())):
+            result = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+            self.assertNotEqual("exact", result.status)
+
+    def test_opponent_top_life_prophet_reveals_split_value_before_independent_life_changes(self):
+        game = self.session(831001)
+        prophet = self.add(game.engine, PROPHET)
+        reflection = self.add(game.engine, "Boon Reflection")
+        fixed_total = self.add(game.engine, "Platinum Emperion", seat="B")
+        for card in (prophet, reflection, fixed_total):
+            self.assert_closed(game, card)
+        for index in range(8):
+            self.add(game.engine, "Plains", ref=f"prophet-blessing-land-{index}")
+        hidden = self.add(game.engine, "Swamp", zone="library", ref="prophet-private-next-card")
+        split = self.add(game.engine, "Fire // Ice", zone="library", ref="prophet-public-split-top")
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, actor="D", active="D")
+        self.checkpoint(game)
+        self.wait_for_upkeep(game, (prophet,))
+        self.assertTrue(game.state.players["A"].stats["citys_blessing"])
+        packet = json.dumps(game.packet("pilot:B", full=True))
+        self.assertNotIn(split.ref, packet)
+        self.assertNotIn(hidden.ref, packet)
+        game = self.replay(game, load=True)
+        mark = len(game.state.events)
+        self.resolve_top(game)
+        self.assertEqual((48, 40, 36, 36), tuple(game.state.players[seat].life for seat in "ABCD"))
+        self.assertEqual("hand", game.state.cards[split.object_id].zone)
+        self.assertEqual("library", game.state.cards[hidden.object_id].zone)
+        packet = json.dumps(game.packet("pilot:B", full=True))
+        self.assertIn(split.ref, packet)
+        self.assertNotIn(hidden.ref, packet)
+        events = [row for row in game.state.events[mark:] if row.code in
+                  ("library.look", "library.selection", "effect.life", "card.draw")]
+        self.assertEqual(["library.look", "library.selection", "effect.life"], [row.code for row in events])
+        self.assertEqual(4, events[-1].details["requested_amount"])
+        self.assertEqual({"A": 8, "B": 0, "C": -4, "D": -4}, events[-1].details["deltas"])
+        self.replay(game, load=True)
+
+    def test_opponent_top_life_prophet_checks_blessing_and_handles_empty_or_zero_value_top(self):
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+
+        for mode in ("unblessed", "empty", "land"):
+            with self.subTest(mode=mode):
+                game = self.session(831010 + len(mode))
+                prophet = self.add(game.engine, PROPHET)
+                self.assert_closed(game, prophet)
+                if mode != "unblessed":
+                    for index in range(9):
+                        self.add(game.engine, "Plains", ref=f"prophet-boundary-land-{index}")
+                if mode == "empty":
+                    for oid in tuple(game.state.players["A"].zones["library"]):
+                        game.engine.move_card(oid, "exile", log=False, semantic_events=False)
+                top = self.add(game.engine, "Swamp", zone="library", ref="prophet-zero-top") if mode != "empty" else None
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, actor="D", active="D")
+                self.checkpoint(game)
+                if mode == "unblessed":
+                    for _ in game.state.players:
+                        if game.state.active_player == "A":
+                            break
+                        OptionalResultFollowupFixture.finish_turn(self, game)
+                    self.assertEqual("A", game.state.active_player)
+                    self.until(game, lambda current: current.state.step == "upkeep")
+                    self.assertFalse(game.state.players["A"].stats.get("citys_blessing", False))
+                    self.assertEqual(0, self.trigger_count(game, prophet))
+                    self.assertEqual("library", game.state.cards[top.object_id].zone)
+                else:
+                    self.wait_for_upkeep(game, (prophet,))
+                    game = self.replay(game, load=True)
+                    mark = len(game.state.events)
+                    self.resolve_top(game)
+                    self.assertFalse(any(row.code == "effect.life" for row in game.state.events[mark:]))
+                    if top is not None:
+                        self.assertEqual("hand", game.state.cards[top.object_id].zone)
+                    else:
+                        self.assertFalse(game.state.players["A"].zones["library"])
+                self.assertEqual((40, 40, 40, 40), tuple(game.state.players[seat].life for seat in "ABCD"))
+                self.replay(game, load=True)
+
+    def test_opponent_top_life_yuriko_commander_ninjutsu_and_each_ninja_hit_replay(self):
+        from unittest.mock import patch
+        from quorune.oracle_ir import register_generated_programs
+
+        deck = DeckDefinition("Yuriko", [DeckEntry(YURIKO, 1, "commander"), DeckEntry("Island", 30)], [YURIKO])
+        with patch.object(self, "deck", deck):
+            game = self.session(4069001)
+        identity, = game.state.players["A"].zones["command"]
+        yuriko = game.state.cards[identity]
+        record = self.db.lookup(YURIKO, fuzzy=False)
+        register_generated_programs(self.db, game.engine.semantics, (record,), trust_level="provisional",
+            capability_registry=self.registry, capability_profile="commander_review",
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True)
+        self.assert_closed(game, yuriko)
+        returned = self.add(game.engine, "Grizzly Bears", ref="yuriko-returned-attacker")
+        mistaken = self.add(game.engine, "Grizzly Bears", ref="yuriko-unqualified-attacker")
+        changeling = self.add(game.engine, "Changeling Outcast")
+        for creature in (returned, mistaken, changeling):
+            creature.acquired_control_turn_count = -1
+        self.add(game.engine, "Island", ref="yuriko-blue-mana")
+        self.add(game.engine, "Swamp", ref="yuriko-black-mana")
+        split = self.add(game.engine, "Fire // Ice", zone="library", ref="yuriko-split-mana-value")
+        x_card = self.add(game.engine, "Feral Hydra", zone="library", ref="yuriko-x-mana-value")
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(returned, "B"), (changeling, "C"), (mistaken, "D")])
+        self.until(game, lambda current: current.state.step == "declare_blockers"
+                   and current.state.combat.blockers_declared and current.state.pending_decision.kind == "priority")
+        self.priority(game, "A")
+        action, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                   if row["id"].startswith(f"activate:{yuriko.ref}:")]
+        command = {"action_id": action["id"], "cost_objects": [returned.ref], "pay": "auto"}
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        self.assertEqual(("battlefield", "B", True),
+                         (game.state.cards[identity].zone, game.state.cards[identity].attacking, game.state.cards[identity].tapped))
+        self.assertEqual("hand", game.state.cards[returned.object_id].zone)
+        self.until(game, lambda current: self.trigger_count(current, yuriko) == 2)
+        self.assertEqual((40, 39, 39, 38), tuple(game.state.players[seat].life for seat in "ABCD"))
+        self.assertEqual(2, len(game.state.stack))
+        self.assertTrue(all(not item.targets for item in game.state.stack))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[x_card.object_id].zone)
+        self.assertEqual((40, 38, 38, 37), tuple(game.state.players[seat].life for seat in "ABCD"))
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[split.object_id].zone)
+        self.assertEqual((40, 34, 34, 33), tuple(game.state.players[seat].life for seat in "ABCD"))
         self.replay(game, load=True)

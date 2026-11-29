@@ -42,6 +42,7 @@ from quorune.target_forms import TargetCharacteristicForm
 from quorune.targets import TargetGroup
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.compiler.program_generation import (
     register_generated_programs,
 )
@@ -54,7 +55,7 @@ from quorune.rules.capabilities import (
 from quorune.semantics import SemanticProgram
 from quorune.errors import GameRuleError
 from quorune.model import StackItem
-from scripts.build_test_database import build_fixture_database
+from scripts.build_test_database import _card_payload, build_fixture_database
 
 
 def aura_record(oracle_id: str, *, restriction: str = "creature") -> CardRecord:
@@ -858,12 +859,33 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             self.assertFalse(engine.state.stack)
 
     def test_player_aura_cast_attachment_projection_and_replay(self):
-        session, aura, _target, records = self.fixture(
-            restriction="player"
+        record = replace(
+            aura_record("34dec18d-302f-4dc4-ae33-43781e235b8b", restriction="player"),
+            oracle_text="Enchant player",
         )
-        engine = session.engine
-        engine.state.players["A"].mana_pool["U"] = 1
-        with records:
+        commander = replace(
+            record, oracle_id="18532e75-9514-4a2f-b609-ced483f37d92", name="Exact Aura Pilot",
+            type_line="Legendary Creature — Human", oracle_text="", power="1", toughness="1", keywords=(),
+        )
+        deck = DeckDefinition("Pinned player Aura", [
+            DeckEntry(commander.name, board="commander"), DeckEntry("Island", 30), DeckEntry(record.name),
+        ], [commander.name])
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        folder = Path(temporary.name)
+        catalog_fixture = folder / "player-aura-cards.json"
+        catalog_fixture.write_text(json.dumps({
+            "schema_version": 1, "cards": [_card_payload(card) for card in (record, commander, self.db.lookup("Island"))],
+        }), encoding="utf-8")
+        catalog_path = folder / "player-aura.sqlite3"
+        build_fixture_database(catalog_fixture, catalog_path)
+        with CardDatabase(catalog_path) as catalog:
+            with patch.multiple(self, db=catalog, mishra=deck, zimone=deck):
+                session = self.make_session()
+            engine = session.engine
+            aura = self.card(engine, "A", record.name)
+            engine.move_card(aura.object_id, "hand", log=False)
+            engine.state.players["A"].mana_pool["U"] = 1
             action = next(
                 action
                 for action in engine._priority_action_hints("A")["actions"]
@@ -910,10 +932,9 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
             session.decisions.clear()
             result = session.act("pilot:A", {"action_id": "pass"})
             self.assertTrue(result.ok, result.summary)
-            with tempfile.TemporaryDirectory() as temporary:
-                record_dir = Path(temporary) / "player-aura-replay"
-                session.save(record_dir)
-                replay = replay_record(record_dir, self.db, verify=True)
+            record_dir = folder / "player-aura-replay"
+            session.save(record_dir)
+            replay = replay_record(record_dir, catalog, verify=True)
         self.assertTrue(replay["ok"], replay)
 
     def test_nonspell_player_aura_entry_uses_seat_choice(self):

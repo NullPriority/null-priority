@@ -51,7 +51,7 @@ class AbilitySourceCounterModelTests(unittest.TestCase):
             source_object_id=source.object_id,context={'source_logical_object_id':source.logical_object_id})
         facts={'type_line':'Artifact','colors':[]}
         state=SimpleNamespace(cards={source.object_id:source},stack=[item],pending_trigger_batches=[],
-            ability_source_information_version=version)
+            delayed_triggers=[],ability_source_information_version=version)
         host=SimpleNamespace(state=state,semantics=SimpleNamespace(get=lambda key:None),
             _effective_card_data=lambda card:dict(facts))
         return host,source,item,facts

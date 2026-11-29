@@ -3,7 +3,7 @@ from __future__ import annotations
 """Read current public battlefield membership for an applied instruction."""
 
 from dataclasses import replace
-from .live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
+from .live_battlefield_quantity_model import LiveBattlefieldQuantitySpec, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION
 from .object_query import object_matches_query, object_query_result
 
 
@@ -11,6 +11,12 @@ def current_live_battlefield_count(host, controller: str, spec: LiveBattlefieldQ
                                  *, source_ref: str | None = None) -> int:
     if controller not in host.state.players:
         raise ValueError('Live battlefield count controller is unavailable')
+    if spec.schema_version == OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION:
+        opponents = {seat for seat, player in host.state.players.items() if seat != controller and player.in_game}
+        return sum(
+            card.zone == "battlefield" and not card.phased_out and card.owner == controller
+            and card.controller in opponents for card in host.state.cards.values()
+        )
     if spec.exclude_source and (type(source_ref) is not str or not source_ref):
         raise ValueError('Source-excluding live count requires its physical source reference')
     query = replace(spec.query,

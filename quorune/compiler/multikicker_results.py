@@ -57,6 +57,12 @@ def multikicker_result_node(*, record, node_id, line, material_line, span, effec
     if entry is None and not (record.is_instant or record.is_sorcery):
         return None
     body = entry['body'] if entry is not None else material_line
+    target_node = _target_count_node(
+        record, cost, node_id, line, body, span, trusted_mechanics, capability_registry,
+        capability_profile, residuals,
+    ) if entry is None else None
+    if target_node is not None:
+        return target_node
     result = _result_body(body, record.name, source_event=entry is not None)
     if result is None:
         return None
@@ -95,3 +101,47 @@ def multikicker_result_node(*, record, node_id, line, material_line, span, effec
         capability_closure=closure.reachable if closure else (),
         capability_profile=closure.profile if closure else None,
         capability_fingerprint=closure.fingerprint if closure else None)
+
+def _target_count_node(record, cost, node_id, line, body, span, trusted_mechanics,
+                       capability_registry, capability_profile, residuals):
+    from ..rules.multikicker_target_shapes import COUNTERS, DAMAGE, instruction, node_dependencies, target_schema
+    from ..util import parse_mana_symbols
+
+    if parse_mana_symbols(record.mana_cost).count("X") != 1:
+        return None
+    reference = SourceReferenceSpec(record.name).regex_pattern
+    if re.fullmatch(
+        rf"Choose any target, then choose another target for each time this spell was kicked[.] "
+        rf"(?:{reference}|this spell) deals X damage to each of them[.]", body, re.I,
+    ):
+        operation, result_mechanic = DAMAGE, "cr-120-damage"
+    elif re.fullmatch(
+        r"Choose target creature, then choose another target creature for each time this spell was kicked[.] "
+        r"Put X [+]1/[+]1 counters on each of them[.]", body, re.I,
+    ):
+        operation, result_mechanic = COUNTERS, "cr-122-counters"
+    else:
+        return None
+
+    targets = target_schema(operation, cost)
+    effects = (instruction(operation),)
+    mechanics = ("cr-115-targets", result_mechanic)
+    gate = dependency_gate(
+        mechanics=mechanics, effects=effects, target_schema=targets, trusted_mechanics=trusted_mechanics,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        explicit_capabilities=node_dependencies(effects, targets),
+    )
+    ids = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Multikicker target count needs its paid instance and complete result",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="spell_ability", text=line, span=span, active_zone="stack", event="resolve",
+        lowerable=True, exact=not ids, template_id="multikicker-distinct-targets-v1",
+        effects=effects, target_schema=targets, mechanics=mechanics, residual_ids=ids,
+        capability_dependencies=gate.capabilities, capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )

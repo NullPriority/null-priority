@@ -187,7 +187,35 @@ class HalveCounterPlacementAmount:
 
 
 TRACK_UNPREVENTABLE_AMOUNT_VERSION = 5
+HALF_ROUNDED_UP_PREVENTION_VERSION = 6
+SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION = 8
 UNPREVENTABLE_DAMAGE_ATTEMPTS = "unpreventable_damage_attempts"
+COUNTER_AFTERMATH_PREVENTION_VERSION = 7
+
+
+@dataclass(frozen=True, slots=True)
+class StaticPreventionCounterSource:
+    ref: str
+    object_id: str
+    logical_object_id: str
+    controller: str
+
+    def __post_init__(self) -> None:
+        if (any(type(value) is not str or not value for value in (
+                self.ref, self.object_id, self.logical_object_id, self.controller))
+                or not self.logical_object_id.startswith(f"{self.object_id}@")):
+            raise ReplacementOperationError("Static prevention counters require the original source incarnation")
+
+    def to_dict(self) -> dict[str, str]:
+        return {"ref": self.ref, "object_id": self.object_id,
+                "logical_object_id": self.logical_object_id, "controller": self.controller}
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "StaticPreventionCounterSource":
+        if not isinstance(value, Mapping):
+            raise ReplacementOperationError("Static prevention counter source must be an object")
+        _exact_fields(value, {"ref", "object_id", "logical_object_id", "controller"}, operation="prevent counter source")
+        return cls(**value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,14 +225,37 @@ class PreventAmount:
     damage_remaining: int | None = None
     life_gain_player: str | None = None
     draw_for_combat_players: bool = False
+    counter_placing_player: str | None = None
+    source_incarnation_counter: StaticPreventionCounterSource | None = None
 
     def __post_init__(self) -> None:
+        if self.counter_placing_player is not None or self.schema_version == COUNTER_AFTERMATH_PREVENTION_VERSION:
+            player = self.counter_placing_player
+            if (type(self.schema_version) is not int or self.schema_version != COUNTER_AFTERMATH_PREVENTION_VERSION
+                    or type(player) is not str or not player or player.startswith("$") or player != player.strip()
+                    or self.amount is not None or self.damage_remaining is not None or self.life_gain_player is not None
+                    or self.source_incarnation_counter is not None
+                    or self.draw_for_combat_players is not False):
+                raise ReplacementOperationError("Prevention counter placement requires its own complete prevention version")
+            return
         if type(self.draw_for_combat_players) is not bool:
             raise ReplacementOperationError("Combat prevention draws require a Boolean marker")
+        if self.source_incarnation_counter is not None or self.schema_version == SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION:
+            if (type(self.schema_version) is not int
+                    or self.schema_version != SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION
+                    or not isinstance(self.source_incarnation_counter, StaticPreventionCounterSource)
+                    or self.draw_for_combat_players or self.amount is not None
+                    or self.damage_remaining is not None or self.life_gain_player is not None):
+                raise ReplacementOperationError("Static source counters require complete prevention and their exact version")
+            return
         if self.schema_version == TRACK_UNPREVENTABLE_AMOUNT_VERSION:
             if (type(self.schema_version) is not int or self.draw_for_combat_players
                     or self.amount is not None or self.damage_remaining is not None or self.life_gain_player is not None):
                 raise ReplacementOperationError("Unpreventable tracking requires complete prevention and its own version")
+        elif self.schema_version == HALF_ROUNDED_UP_PREVENTION_VERSION:
+            if (type(self.schema_version) is not int or self.draw_for_combat_players
+                    or self.amount is not None or self.damage_remaining is not None or self.life_gain_player is not None):
+                raise ReplacementOperationError("Rounded-up half prevention requires its own version with no other result")
         elif self.draw_for_combat_players or self.schema_version == 4:
             if (type(self.schema_version) is not int or self.schema_version != 4 or not self.draw_for_combat_players
                     or self.amount is not None or self.damage_remaining is not None or self.life_gain_player is not None):
@@ -227,23 +278,32 @@ class PreventAmount:
             _integer(self.amount, field="prevent amount", minimum=0)
 
     def requested_prevention(self, available: int) -> int:
+        if self.schema_version == HALF_ROUNDED_UP_PREVENTION_VERSION:
+            return (available + 1) // 2
         if self.damage_remaining is not None:
             return max(0, available - self.damage_remaining)
         return available if self.amount is None else self.amount
 
     @property
     def tracks_unpreventable_amount(self) -> bool:
-        return self.schema_version == TRACK_UNPREVENTABLE_AMOUNT_VERSION
+        return self.schema_version in (TRACK_UNPREVENTABLE_AMOUNT_VERSION, SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION)
 
     def to_dict(self) -> dict[str, Any]:
+        if self.source_incarnation_counter is not None:
+            return {"op": "prevent", "schema_version": self.schema_version,
+                    "source_incarnation_counter": self.source_incarnation_counter.to_dict()}
         if self.tracks_unpreventable_amount:
             return {"op": "prevent", "schema_version": TRACK_UNPREVENTABLE_AMOUNT_VERSION}
+        if self.schema_version == HALF_ROUNDED_UP_PREVENTION_VERSION:
+            return {"op": "prevent", "schema_version": HALF_ROUNDED_UP_PREVENTION_VERSION}
         if self.draw_for_combat_players:
             return {"op": "prevent", "schema_version": 4, "draw_for_combat_players": True}
         if self.life_gain_player is not None:
             return {"op": "prevent", "schema_version": self.schema_version, "life_gain_player": self.life_gain_player}
         if self.damage_remaining is not None:
             return {"op": "prevent", "schema_version": self.schema_version, "damage_remaining": self.damage_remaining}
+        if self.counter_placing_player is not None:
+            return {"op": "prevent", "schema_version": self.schema_version, "counter_placing_player": self.counter_placing_player}
         return {
             "op": "prevent",
             **({"amount": self.amount} if self.amount is not None else {}),
@@ -1299,7 +1359,11 @@ def _draw_operation_from_dict(value: Mapping[str, Any], operation: str) -> Repla
 
 def _prevent_amount_from_dict(value):
     op = "prevent"
-    if value.get("schema_version") == TRACK_UNPREVENTABLE_AMOUNT_VERSION:
+    if value.get("schema_version") == SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION or "source_incarnation_counter" in value:
+        _exact_fields(value, {"op", "schema_version", "source_incarnation_counter"}, operation=op)
+        return PreventAmount(schema_version=value["schema_version"],
+                             source_incarnation_counter=StaticPreventionCounterSource.from_dict(value["source_incarnation_counter"]))
+    if value.get("schema_version") in (TRACK_UNPREVENTABLE_AMOUNT_VERSION, HALF_ROUNDED_UP_PREVENTION_VERSION):
         _exact_fields(value, {"op", "schema_version"}, operation=op)
         return PreventAmount(schema_version=value["schema_version"])
     if "draw_for_combat_players" in value or value.get("schema_version") == 4:
@@ -1308,6 +1372,9 @@ def _prevent_amount_from_dict(value):
     if "life_gain_player" in value or value.get("schema_version") == 3:
         _exact_fields(value, {"op", "schema_version", "life_gain_player"}, operation=op)
         return PreventAmount(schema_version=value["schema_version"], life_gain_player=value["life_gain_player"])
+    if "counter_placing_player" in value or value.get("schema_version") == COUNTER_AFTERMATH_PREVENTION_VERSION:
+        _exact_fields(value, {"op", "schema_version", "counter_placing_player"}, operation=op)
+        return PreventAmount(schema_version=value["schema_version"], counter_placing_player=value["counter_placing_player"])
     if "schema_version" in value or "damage_remaining" in value:
         _exact_fields(value, {"op", "schema_version", "damage_remaining"}, operation=op)
         remaining = _integer(value["damage_remaining"], field="damage remaining", minimum=1)

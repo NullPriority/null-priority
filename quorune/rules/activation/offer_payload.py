@@ -2,7 +2,9 @@ from __future__ import annotations
 
 """Public activation price summary from already validated compiled cost facts."""
 
-from ...activated_ability_descriptor import SOURCE_COUNTER_PLACEMENT_OFFER_FIELD, SOURCE_LIBRARY_BOTTOM_OFFER
+from ...activated_ability_descriptor import (
+    SOURCE_COUNTER_PLACEMENT_OFFER_FIELD, SOURCE_LIBRARY_BOTTOM_OFFER, TOP_LIBRARY_EXILE_FIELD,
+)
 from .granting_attachment import payable_granting_attachment
 from .pricing import payable_activation_mana_options
 from .commander_identity_life import current_commander_identity_life, uses_commander_identity_life
@@ -93,6 +95,7 @@ def activation_offer_payload(source,selected,hint):
                 "announced_energy_reanimation",
                 "random_discard",
                 "mill_library",
+                TOP_LIBRARY_EXILE_FIELD,
                 "loyalty",
                 "loyalty_x",
                 "remove_source_counter",

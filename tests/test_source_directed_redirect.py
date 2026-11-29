@@ -1,5 +1,6 @@
 """Native source redirection, original target slots, and paid activation evidence."""
 
+from dataclasses import replace
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,6 +11,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import ability_fragment_to_dict
 from quorune.carddb import CardDatabase
+from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.continuous_effect_model import ContinuousObjectIdentity, ContinuousEffectDuration, ContinuousEffectOrigin, Layer
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import ContinuousEffect, ContinuousOperation
@@ -25,10 +27,12 @@ from quorune.trigger_participation import WardSpec
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from test_qualified_zone_event_queries import query_record
 
 
 class SourceDirectedRedirectTests(InheritedNativeFixture, unittest.TestCase):
     meddler = "Trial Slot Meddler"
+    specimen = "Hydroelectric Specimen // Hydroelectric Laboratory"
     skite = "Trial Redirect Golem"
     pinger = "Trial Needle Mage"
     copy_spell = "Trial Binding Reflection"
@@ -47,6 +51,10 @@ class SourceDirectedRedirectTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "bound-effect-program-cards.json",
             fixtures / "persistent-public-copy-cards.json",
             fixtures / "source-directed-redirect-cards.json",
+            fixtures / "ability-source-counter-cards.json",
+            fixtures / "cast-creature-targets.json",
+            fixtures / "stack-mana-value-counter-followups-cards.json",
+            fixtures / "target-recipient-result-cards.json",
         ], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
@@ -237,3 +245,215 @@ class SourceDirectedRedirectTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_card(name, registry).status)
         with patch("quorune.compiler.source_directed_redirect.source_directed_redirect_spec", return_value=None):
             self.assertNotEqual("exact", compile_card(self.skite, self.registry).status)
+
+    def test_single_spell_redirect_closes_only_the_optional_self_entry_scope(self):
+        body = "you may change the target of target instant or sorcery spell with a single target to this creature."
+        text = "When this creature enters, " + body
+        record = query_record(text)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("permanent.enter.self", node.event)
+        self.assertEqual({"zones": ["stack"], "categories": ["spell"], "types_any": ["instant", "sorcery"],
+                          "count": 1, "predicate": "single_announced_stack_target"}, node.target_schema)
+        self.assertIn(SOURCE_DIRECTED_REDIRECT_CAPABILITY, node.capability_dependencies)
+        for changed in (
+            text.replace("with a single target ", ""),
+            text.replace("you may change", "change"),
+            text.replace("instant or sorcery", "instant or creature"),
+            text.replace("to this creature", "to another creature"),
+        ):
+            with self.subTest(text=changed):
+                result = compile_oracle_card(replace(record, oracle_text=changed), capability_registry=self.registry)
+                self.assertTrue(result.material_residuals, result)
+
+        game = self.session(115_702_00)
+        source = self.add(game.engine, self.specimen, zone="hand")
+        self.assert_closed(game, source)
+        program, = (program for program in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if program.event == "permanent.enter.self")
+        for changed in (
+            replace(program, target_schema={**node.target_schema, "types_any": ["instant", "creature"]}),
+            replace(program, target_schema={key: value for key, value in node.target_schema.items() if key != "predicate"}),
+            replace(program, effects=[{**program.effects[0], "optional": False}]),
+            replace(program, effects=[{**program.effects[0], "source_directed_redirect_version": True}]),
+        ):
+            with self.subTest(descriptor=changed.effects, schema=changed.target_schema):
+                proof = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+                self.assertFalse(proof["strict"], proof)
+
+    def test_actual_specimen_redirects_or_preserves_the_spell_after_exact_replay(self):
+        game = self.session(115_702_01)
+        engine = game.engine
+        spell = self.add(engine, self.growth, zone="hand")
+        source = self.add(engine, self.specimen, seat="B", zone="hand")
+        original = self.add(engine, self.first)
+        self._begin(game, spell, source, mana={"G": 1}, response_mana={"C": 2, "U": 1})
+        initial_power = engine._numeric_stat(original.object_id, "power")
+        self.cast(game, "A", spell, [original.ref])
+        subject = game.state.stack[-1]
+        snapshot = dict(subject.context["target_snapshots"][original.ref])
+        self._entry_redirect(game, source, subject)
+        self.assertEqual(("slot:0", "decline"), self._choices(game))
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": "choose", "choice": "slot:1"}).ok)
+        self.assertFalse(game.act("pilot:C", {"action_id": "choose", "choice": "slot:0"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        for choice, recipient in (("slot:0", source), ("decline", original)):
+            with self.subTest(choice=choice):
+                resumed = self.replay(game, load=True)
+                self._choose(resumed, choice)
+                current, = resumed.state.stack
+                self.assertEqual((subject.ref, "A", [recipient.ref]), (current.ref, current.controller, current.targets))
+                if choice == "decline":
+                    self.assertEqual(snapshot, current.context["target_snapshots"][original.ref])
+                self.assertIsNone(self.resolve(resumed))
+                self.assertEqual(initial_power + (3 if choice == "decline" else 0),
+                                 resumed.engine._numeric_stat(original.object_id, "power"))
+                self.assertEqual(1 + (3 if choice == "slot:0" else 0),
+                                 resumed.engine._numeric_stat(source.object_id, "power"))
+                self.replay(resumed, load=True)
+
+    def test_actual_specimen_counts_announced_occurrences_and_targets_a_spell_copy(self):
+        game = self.session(115_702_02)
+        engine = game.engine
+        aura = self.add(engine, "Control Magic", zone="hand")
+        repeated = self.add(engine, "Common Bond", zone="hand")
+        spell = self.add(engine, self.growth, zone="hand")
+        source = self.add(engine, self.specimen, seat="B", zone="hand")
+        untargeted = self.add(engine, "Opt", seat="C", zone="hand")
+        copier = self.add(engine, "Twincast", seat="C", zone="hand")
+        pinger = self.add(engine, self.pinger, seat="C")
+        original = self.add(engine, self.first)
+        pinger.acquired_control_turn_count = -1
+        game.state.players["C"].mana_pool["U"] = 3
+        self._begin(game, aura, repeated, spell, source, untargeted, copier, pinger,
+                    mana={"C": 3, "U": 2, "G": 6, "W": 1}, response_mana={"C": 2, "U": 1})
+        self.cast(game, "A", aura, [original.ref])
+        aura_ref = game.state.stack[-1].ref
+        self.cast(game, "A", repeated, [original.ref, original.ref])
+        repeated_ref = game.state.stack[-1].ref
+        self.assertEqual([original.ref, original.ref], game.state.stack[-1].targets)
+        self.cast(game, "A", spell, [original.ref])
+        spell_ref = game.state.stack[-1].ref
+        self.cast(game, "C", copier, [spell_ref])
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["C"]), (pending.kind, pending.actors))
+        accepted = game.act("pilot:C", {"action_id": "choose", "targets": [original.ref]})
+        self.assertTrue(accepted.ok, accepted.summary)
+        copy, = (item for item in game.state.stack if item.kind == "spell_copy")
+        self.cast(game, "C", untargeted)
+        untargeted_ref = game.state.stack[-1].ref
+        action = self._activation_offer(game, pinger, "C")
+        accepted = game.act("pilot:C", {"action_id": action["id"], "targets": [original.ref], "pay": "auto"})
+        self.assertTrue(accepted.ok, accepted.summary)
+        ability_ref = game.state.stack[-1].ref
+
+        self.cast(game, "B", source)
+        self.resolve_top(game)
+        pending = game.state.pending_decision
+        self.assertEqual(("semantic.target", ["B"]), (pending.kind, pending.actors))
+        self.assertEqual({spell_ref, copy.ref}, set(pending.payload_by_actor["B"]["target_schema"]["legal_refs"]))
+        before = authoritative_state_hash(game.state)
+        for targets in ([], [aura_ref], [repeated_ref], [ability_ref], [untargeted_ref], [spell_ref, copy.ref]):
+            self.assertFalse(game.act("pilot:B", {"action_id": "choose", "targets": targets}).ok, targets)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        accepted = game.act("pilot:B", {"action_id": "choose", "targets": [copy.ref]})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual(("slot:0", "decline"), self._choices(game))
+        self._choose(game, "slot:0")
+        by_ref = {item.ref: item for item in game.state.stack}
+        self.assertEqual(("C", [source.ref]), (by_ref[copy.ref].controller, by_ref[copy.ref].targets))
+        self.assertEqual([original.ref], by_ref[spell_ref].targets)
+        self.replay(game, load=True)
+
+    def test_actual_specimen_redirects_one_sorcery_to_its_new_recipient(self):
+        game = self.session(115_702_04)
+        sorcery = self.add(game.engine, "Path of Peace", zone="hand")
+        source = self.add(game.engine, self.specimen, seat="B", zone="hand")
+        original = self.add(game.engine, self.first)
+        self._begin(game, sorcery, source, mana={"C": 3, "W": 1}, response_mana={"C": 2, "U": 1})
+        self.cast(game, "A", sorcery, [original.ref])
+        self._entry_redirect(game, source, game.state.stack[-1])
+        self.assertEqual(("slot:0", "decline"), self._choices(game))
+        self._choose(game, "slot:0")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[original.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual((40, 44), tuple(game.state.players[seat].life for seat in ("A", "B")))
+        self.replay(game, load=True)
+
+    def test_actual_specimen_revalidates_the_spell_and_the_original_source(self):
+        for case in ("illegal_recipient", "departed_spell", "returned_source", "departed_recipient"):
+            with self.subTest(case=case):
+                game = self.session(115_702_03)
+                engine = game.engine
+                spell = self.add(engine, "Generic Bound Growth" if case == "illegal_recipient" else self.growth,
+                                 zone="hand")
+                source = self.add(engine, self.specimen, seat="B", zone="hand")
+                original = self.add(engine, self.first)
+                reply = self.add(engine, "Counterspell" if case == "departed_spell" else "Unsummon",
+                                 seat="C", zone="hand")
+                game.state.players["C"].mana_pool["U"] = 2
+                self._begin(game, spell, source, reply, mana={"G": 1}, response_mana={"C": 4, "U": 2})
+                self.cast(game, "A", spell, [original.ref])
+                subject = game.state.stack[-1]
+                before = dict(subject.context["target_snapshots"][original.ref])
+                self._entry_redirect(game, source, subject)
+                trigger = game.state.stack[-1]
+                if case == "departed_spell":
+                    self.cast(game, "C", reply, [subject.ref])
+                    self.resolve_top(game)
+                    self.resolve_top(game)
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                elif case == "departed_recipient":
+                    self.cast(game, "C", reply, [original.ref])
+                    self.resolve_top(game)
+                    self.assertEqual(("slot:0", "decline"), self._choices(game))
+                    self._choose(game, "slot:0")
+                    self.assertEqual([source.ref], game.state.stack[-1].targets)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(4, game.engine._numeric_stat(source.object_id, "power"))
+                else:
+                    if case == "returned_source":
+                        self.cast(game, "C", reply, [source.ref])
+                        self.resolve_top(game)
+                        self._entry_redirect(game, source, subject)
+                        self.assertNotEqual(trigger.context["source_logical_object_id"],
+                                            game.state.cards[source.object_id].logical_object_id)
+                        self.assertEqual(("slot:0", "decline"), self._choices(game))
+                        self._choose(game, "decline")
+                    self.assertEqual(trigger.ref, game.state.stack[-1].ref)
+                    self.resolve_top(game)
+                    current, = game.state.stack
+                    self.assertEqual([original.ref], current.targets)
+                    self.assertEqual(before, current.context["target_snapshots"][original.ref])
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(4 if case == "illegal_recipient" else 5,
+                                     game.engine._numeric_stat(original.object_id, "power"))
+                self.replay(game, load=True)
+
+    def test_actual_laboratory_pays_three_or_enters_tapped_and_replays(self):
+        for pay in (False, True):
+            with self.subTest(pay=pay):
+                game = self.session(115_702_10 + pay)
+                source = self.add(game.engine, self.specimen, zone="hand")
+                self._begin(game, source, mana={}, response_mana={})
+                before = game.state.players["A"].life
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                land, = (action for action in actions if action["action"] == "play_land" and action.get("card") == source.ref)
+                accepted = game.act("pilot:A", {"action_id": land["id"], "pay_life": pay})
+                self.assertTrue(accepted.ok, accepted.summary)
+                actual = game.state.cards[source.object_id]
+                self.assertEqual(("battlefield", "Hydroelectric Laboratory", not pay),
+                                 (actual.zone, actual.active_face, actual.tapped))
+                self.assertEqual(before - (3 if pay else 0), game.state.players["A"].life)
+                self.assertFalse(game.state.stack)
+                if pay:
+                    action = self._activation_offer(game, source, "A")
+                    accepted = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.assertEqual(1, game.state.players["A"].mana_pool["U"])
+                    self.assertFalse(game.state.stack)
+                self.replay(game, load=True)

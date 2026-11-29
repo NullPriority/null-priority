@@ -7,15 +7,29 @@ from .continuous_components import (ContinuousEffectComponentRegistry, FixedPowe
     FixedQueryKeywordGrantHandler, FixedQueryCharacteristicGrantHandler, FixedQueryProtectionGrantHandler,
     FixedQueryCharacteristicProtectionGrantHandler, LevelerBandsHandler)
 
+def _recipient_anthem_components():
+    from .quantified_anthems import QuantifiedAnthemHandler
+    from .recipient_anthems import RecipientAnthemHandler
+    from .shared_type_anthems import SharedNameAnthemHandler, SharedTypeAnthemHandler
+
+    return (
+        QuantifiedAnthemHandler(),
+        RecipientAnthemHandler(),
+        SharedTypeAnthemHandler(),
+        SharedNameAnthemHandler(),
+    )
+
+
 @lru_cache(maxsize=1)
 def default_continuous_effect_component_registry(
 ) -> ContinuousEffectComponentRegistry:
     from .riot_grants import NontokenRiotGrantHandler
+    from ..rules.granted_land_animation import GrantedLandCountBaseHandler
     from ..rules.attached_attack_haste import AttachedAttackHastePermissionHandler
     from .station_symbols import StationSymbolsHandler
     from .commander_keyword_grants import CommanderKeywordGrantHandler
     from .cipher import CipherEncodingGrantHandler
-    from .conditional_flash import ConditionalFlashKeywordHandler
+    from .conditional_flash import ConditionalFlashKeywordHandler, OwnedOffBattlefieldFlashHandler
     from .negative_keyword_grants import DisjointNegativeKeywordGrantHandler
     from .enchanted_player_characteristics import EnchantedPlayerCharacteristicsHandler
     from .defender_declarations import DefenderAttachmentPermissionHandler, DefenderDeclarationPermissionHandler
@@ -53,9 +67,6 @@ def default_continuous_effect_component_registry(
     from .combat_metadata import CombatCounterpartLifelinkHandler
     from .battlefield_cascade_grants import ConditionalStackCascadeHandler
     from .counter_placement_keyword_grants import CounterPlacementKeywordGrantHandler
-    from .quantified_anthems import QuantifiedAnthemHandler
-    from .recipient_anthems import RecipientAnthemHandler
-    from .shared_type_anthems import SharedNameAnthemHandler, SharedTypeAnthemHandler
     from .graveyard_grants import GraveyardQueryAbilityGrantHandler, GraveyardConditionalAbilityGrantHandler
     from .graveyard_unearth_grants import GraveyardUnearthGrantHandler
     from .hand_ninjutsu_grants import HandNinjutsuGrantHandler
@@ -113,6 +124,7 @@ def default_continuous_effect_component_registry(
             FixedPublicStateGrantedAbilityHandler(),
             ConditionalColorGrantHandler(),
             ConditionalFlashKeywordHandler(),
+            OwnedOffBattlefieldFlashHandler(),
             ConditionalStackCascadeHandler(),
             FixedQueryPowerToughnessAnthemHandler(
                 handler_id='continuous.anthem.source-counter-total-query.v4', schema_version=4,
@@ -142,6 +154,7 @@ def default_continuous_effect_component_registry(
             SoulbondPairedGrantHandler(),
             FixedCharacteristicSettingsHandler(),
             FixedOpponentBaseToughnessHandler(),
+            GrantedLandCountBaseHandler(),
             NonownerCreatureModifierHandler(),
             EnchantedPlayerCharacteristicsHandler(),
             DisjointNegativeKeywordGrantHandler(),
@@ -151,19 +164,15 @@ def default_continuous_effect_component_registry(
             ControlledAuraRecipientSettingsHandler(),
             ConditionalCreatureTypeRemovalHandler(),
             AttachedControlHandler(),
-            QuantifiedAnthemHandler(),
-            RecipientAnthemHandler(),
-            SharedTypeAnthemHandler(),
-            SharedNameAnthemHandler(),
+            *_recipient_anthem_components(),
         )
     )
     registry.require_registered_capabilities(load_default_capability_registry())
     return registry.freeze()
 
 
-def off_battlefield_activation_grant_effects(host, card, *, maximum_layer=None):
-    """Collect registered battlefield activation grants for a card's current zone."""
-    from ..characteristic_read_frames import memoized_characteristic_read
+def off_battlefield_ability_grant_effects(host, card, *, maximum_layer=None):
+    """Collect typed battlefield grants for a card's current zone and owner."""
     from ..continuous_effect_model import Layer
     from .graveyard_unearth_grants import GRAVEYARD_UNEARTH_GRANT_HANDLER
     from .hand_ninjutsu_grants import HAND_NINJUTSU_GRANT_HANDLER
@@ -174,8 +183,21 @@ def off_battlefield_activation_grant_effects(host, card, *, maximum_layer=None):
         "graveyard": GRAVEYARD_UNEARTH_GRANT_HANDLER,
         "hand": HAND_NINJUTSU_GRANT_HANDLER,
     }.get(card.zone)
-    if handler_id is None:
+    activations = () if handler_id is None else _off_battlefield_grant_effects(host, card, handler_id)
+    return (*activations, *owned_off_battlefield_flash_effects(host, card))
+
+
+def owned_off_battlefield_flash_effects(host, card):
+    from .conditional_flash import OWNED_FLASH_HANDLER, OWNED_FLASH_ZONES
+
+    if not card.is_card_object or card.zone not in OWNED_FLASH_ZONES:
         return ()
+    return _off_battlefield_grant_effects(host, card, OWNED_FLASH_HANDLER)
+
+
+def _off_battlefield_grant_effects(host, card, handler_id):
+    from ..characteristic_read_frames import memoized_characteristic_read
+    from ..continuous_effect_model import Layer
 
     def collect():
         if not any(descriptor.get("handler_id") == handler_id

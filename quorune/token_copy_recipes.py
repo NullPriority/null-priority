@@ -171,6 +171,8 @@ GRAVEYARD_TARGET_TOKEN_COPY_VERSION = 6
 EQUIPPED_TOKEN_COPY_VERSION = 7
 POST_ENTRY_COPY_GRANT_VERSION = 8
 NAMED_ADDITIVE_COPY_VERSION = 9
+ENCHANTED_ARTIFACT_COPY_VERSION = 10
+_ATTACHMENT_COPY_VERSIONS = frozenset({3, EQUIPPED_TOKEN_COPY_VERSION, ENCHANTED_ARTIFACT_COPY_VERSION})
 EQUIPPED_TOKEN_COPY_CAPABILITY = "token.creation.equipped_nonlegendary_haste_copy"
 GRAVEYARD_TARGET_TOKEN_COPY_ORIGIN = "graveyard_target"
 
@@ -194,12 +196,12 @@ class TokenCopyRecipeSpec:
     post_entry_grant: GrantedTriggeredAbilitySpec | None = None
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, GRAVEYARD_TARGET_TOKEN_COPY_VERSION, EQUIPPED_TOKEN_COPY_VERSION, POST_ENTRY_COPY_GRANT_VERSION, NAMED_ADDITIVE_COPY_VERSION}:
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, GRAVEYARD_TARGET_TOKEN_COPY_VERSION, EQUIPPED_TOKEN_COPY_VERSION, POST_ENTRY_COPY_GRANT_VERSION, NAMED_ADDITIVE_COPY_VERSION, ENCHANTED_ARTIFACT_COPY_VERSION}:
             raise TokenCopyRecipeError("Copy recipe version is unsupported")
         if (self.creation_origin is not None and (self.schema_version!=2 or self.creation_origin!='embalm')
                 or self.schema_version==2 and self.creation_origin is None):raise TokenCopyRecipeError('Versioned copy creation origin is closed')
         attached = self.origin == "source_attachment"
-        if (self.schema_version in {3, EQUIPPED_TOKEN_COPY_VERSION}) != attached:
+        if (self.schema_version in _ATTACHMENT_COPY_VERSIONS) != attached:
             raise TokenCopyRecipeError("Source attachment requires an explicit attachment recipe")
         if self.schema_version == EQUIPPED_TOKEN_COPY_VERSION:
             if (self.attachment_kind != "equipped" or self.cleanup != "none"
@@ -208,7 +210,9 @@ class TokenCopyRecipeSpec:
                 raise TokenCopyRecipeError("Equipped copy requires its exact nonlegendary recipe and separate haste")
         elif attached:
             if (self.attachment_kind != "enchanted" or self.cleanup != "none"
-                    or self.temporary_keywords or self.keyword_duration != "zone_object"):
+                    or self.temporary_keywords or self.keyword_duration != "zone_object"
+                    or (self.schema_version == ENCHANTED_ARTIFACT_COPY_VERSION
+                        and self.exception != TokenCopyExceptionSpec())):
                 raise TokenCopyRecipeError("Enchanted copy recipe has one closed intrinsic lifecycle")
         elif self.attachment_kind is not None:
             raise TokenCopyRecipeError("Historical copy recipes cannot carry an attachment relation")
@@ -272,23 +276,27 @@ class TokenCopyRecipeSpec:
     def to_dict(self) -> dict[str, Any]:
         result = {"schema_version": self.schema_version, "origin": self.origin,
                 "exception": self.exception.to_dict(), "cleanup": self.cleanup,
-                "temporary_keywords": list(self.temporary_keywords), "keyword_duration": self.keyword_duration,**({"creation_origin":self.creation_origin} if self.schema_version==2 else {}), **({"attachment_kind":self.attachment_kind, "attachment_reference":self.attachment_reference()} if self.schema_version in {3, EQUIPPED_TOKEN_COPY_VERSION} else {})}
+                "temporary_keywords": list(self.temporary_keywords), "keyword_duration": self.keyword_duration,**({"creation_origin":self.creation_origin} if self.schema_version==2 else {}), **({"attachment_kind":self.attachment_kind, "attachment_reference":self.attachment_reference()} if self.schema_version in _ATTACHMENT_COPY_VERSIONS else {})}
         if self.post_entry_grant is not None:
             result["post_entry_grant"] = self.post_entry_grant.to_dict()
         return result
 
+    @property
+    def attachment_type(self) -> str:
+        return "artifact" if self.schema_version == ENCHANTED_ARTIFACT_COPY_VERSION else "creature"
+
     def attachment_reference(self) -> dict[str, Any]:
-        if self.schema_version not in {3, EQUIPPED_TOKEN_COPY_VERSION}:
+        if self.schema_version not in _ATTACHMENT_COPY_VERSIONS:
             raise TokenCopyRecipeError("Only an attachment copy recipe carries an attachment reference")
         from .attachment_references import AttachmentReferenceKind, AttachmentReferenceSpec
         relation = AttachmentReferenceKind.EQUIPPED if self.attachment_kind == "equipped" else AttachmentReferenceKind.ENCHANTED
-        return AttachmentReferenceSpec(relation, "creature", schema_version=2).to_dict()
+        return AttachmentReferenceSpec(relation, self.attachment_type, schema_version=2).to_dict()
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "TokenCopyRecipeSpec":
         fields={"schema_version", "origin", "exception", "cleanup", "temporary_keywords", "keyword_duration"}
         if isinstance(value,Mapping) and value.get("schema_version")==2:fields.add("creation_origin")
-        if isinstance(value, Mapping) and type(value.get("schema_version")) is int and value["schema_version"] in {3, EQUIPPED_TOKEN_COPY_VERSION}:
+        if isinstance(value, Mapping) and type(value.get("schema_version")) is int and value["schema_version"] in _ATTACHMENT_COPY_VERSIONS:
             fields.update({"attachment_kind", "attachment_reference"})
         if isinstance(value, Mapping) and value.get("schema_version") == POST_ENTRY_COPY_GRANT_VERSION:
             fields.add("post_entry_grant")
@@ -300,12 +308,12 @@ class TokenCopyRecipeSpec:
                      creation_origin=value.get("creation_origin"), attachment_kind=value.get("attachment_kind"),
                      post_entry_grant=(GrantedTriggeredAbilitySpec.from_dict(value["post_entry_grant"])
                                        if "post_entry_grant" in value else None))
-        if recipe.schema_version in {3, EQUIPPED_TOKEN_COPY_VERSION}:
+        if recipe.schema_version in _ATTACHMENT_COPY_VERSIONS:
             from .attachment_references import AttachmentReferenceSpec
 
             reference = AttachmentReferenceSpec.from_dict(value["attachment_reference"])
             if reference.to_dict() != recipe.attachment_reference():
-                raise TokenCopyRecipeError("Attached recipe requires its exact version-two creature reference")
+                raise TokenCopyRecipeError("Attached recipe requires its exact version-two attachment reference")
         return recipe
 
 
@@ -350,6 +358,7 @@ ANNOUNCED_HASTY_COPY_BATCH_CAPABILITY = "token.creation.announced_hasty_copy_bat
 TOKEN_COPY_BATCH_MECHANIC = "current-battlefield-token-copy-batch"
 CHOSEN_ENTRY_TOKEN_COPY_CAPABILITY = "token.creation.current_entered_chosen_type_copy_batch"
 CHOSEN_ENTRY_TOKEN_COPY_TEMPLATE = "create-chosen-entry-token-copy-batch-v1"
+ENTERED_TOKEN_COPY_BATCH_CAPABILITY = "token.creation.current_entered_copy_batch"
 
 
 class TokenCopyBatchKind(str, Enum):
@@ -360,6 +369,7 @@ class TokenCopyBatchKind(str, Enum):
     ANNOUNCED_OPPONENT_CREATURES = "announced_opponent_creatures"
     ANNOUNCED_HASTY_COPIES = "announced_hasty_copies"
     CONTROLLER_ENTERED_CHOSEN_TOKENS = "controller_entered_chosen_tokens"
+    CONTROLLER_ENTERED_TOKENS = "controller_entered_tokens"
 
 
 @dataclass(frozen=True, slots=True)
@@ -372,7 +382,8 @@ class TokenCopyBatchSpec:
     def __post_init__(self) -> None:
         version = {TokenCopyBatchKind.ANNOUNCED_OPPONENT_CREATURES: 2,
                    TokenCopyBatchKind.ANNOUNCED_HASTY_COPIES: 3,
-                   TokenCopyBatchKind.CONTROLLER_ENTERED_CHOSEN_TOKENS: 4}.get(self.kind, 1)
+                   TokenCopyBatchKind.CONTROLLER_ENTERED_CHOSEN_TOKENS: 4,
+                   TokenCopyBatchKind.CONTROLLER_ENTERED_TOKENS: 5}.get(self.kind, 1)
         if not isinstance(self.kind, TokenCopyBatchKind) or type(self.schema_version) is not int or self.schema_version != version:
             raise TokenCopyRecipeError("Token copy batch kind and version are closed")
 
@@ -411,6 +422,8 @@ class TokenCopyBatchSpec:
         from .fixed_token_production import FIXED_TOKEN_COPY_CAPABILITY_ID
 
         result = (TOKEN_COPY_BATCH_CAPABILITY, FIXED_TOKEN_COPY_CAPABILITY_ID)
+        if self.kind is TokenCopyBatchKind.CONTROLLER_ENTERED_TOKENS:
+            return (*result, ENTERED_TOKEN_COPY_BATCH_CAPABILITY, "state_query.permanent.public_state_predicate")
         if self.uses_chosen_entry_models:
             from .entry_designations import ENTRY_DESIGNATION_CAPABILITY
 
@@ -447,6 +460,9 @@ class TokenCopyBatchSpec:
             raise TokenCopyRecipeError("Announced copy models require their revalidated target slots")
         if self.kind is TokenCopyBatchKind.CONTROLLER_ARTIFACT_CREATURES:
             return ObjectQuerySpec(zones=("battlefield",), controller=player, types_all=("artifact", "creature"))
+        if self.kind is TokenCopyBatchKind.CONTROLLER_ENTERED_TOKENS:
+            return ObjectQuerySpec(zones=("battlefield",), controller=player, token=True,
+                                   state_predicate=PermanentStatePredicateSpec(entered_this_turn=True))
         if self.kind is TokenCopyBatchKind.CONTROLLER_TOKENS:
             return ObjectQuerySpec(zones=("battlefield",), controller=player, token=True)
         return ObjectQuerySpec(zones=("battlefield",), controller=player, types_all=("creature",),

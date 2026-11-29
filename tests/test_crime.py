@@ -53,10 +53,14 @@ class CrimeClassificationTests(unittest.TestCase):
 
 class CrimeHistoryTests(unittest.TestCase):
     def test_manifest_mode_pins_complete_history_and_rejects_disagreement(self):
-        from types import SimpleNamespace
-        from quorune.record_state_provenance import format_state_versions,validate_state_versions
-        state=SimpleNamespace(commander_damage_identity_version=None,control_history_version=None,
-            tap_state_event_version=None,turn_history=TurnHistory(crime_history_version=1))
+        from quorune.model import GameConfig, GameState
+        from quorune.record_state_provenance import format_state_versions, validate_state_versions
+
+        state = GameState(
+            game_id="crime-history-fixture", config=GameConfig(), players={}, cards={}, deck_names={},
+            commander_oracle_ids={}, turn_order=[], current_turn=None, last_normal_turn_player=None,
+            turn_history=TurnHistory(crime_history_version=1),
+        )
         markers=format_state_versions(state);self.assertEqual(1,markers['crime_history_version'])
         manifest={'format':markers};validate_state_versions(manifest,state)
         for wrong in (None,True,0,2,'1'):

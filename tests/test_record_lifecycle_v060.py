@@ -138,9 +138,9 @@ class RecordLifecycleAndTypedToolTests(unittest.TestCase):
             )
         )
 
-        with patch(
-            "quorune.report.card_semantic_status",
-            return_value={"status": "unresolved"},
+        with (
+            patch.object(session.engine.semantics, "programs_for_oracle", return_value=()),
+            patch("quorune.report.card_semantic_status", return_value={"status": "unresolved"}),
         ):
             coverage = _semantic_coverage(session.engine)
 

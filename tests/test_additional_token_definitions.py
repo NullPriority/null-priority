@@ -132,16 +132,25 @@ class AdditionalTokenDefinitionTests(unittest.TestCase):
             text='If one or more artifact tokens would be created under your control, those tokens plus an additional '+definition+' are created instead.'
             result=lower(text);self.assertIsNotNone(result)
             original = dict(_TOKEN_DEFINITIONS[definition.casefold()])
-            if definition == 'Food token':
-                self.assertEqual("two_tap_sac_gain_three_life_v1", original.pop("activated_ability_profile"))
-                original["ability_profile"] = "two_tap_sac_gain_three_life_v1"
-            self.assertEqual({**original, "name": definition.title(), "literal_token_name_version": 1}, result[1]["token"])
-            legacy = GenericAdditionalTokenReplacementHandler().validate({**result[1], "token": original})
+            published = dict(original)
+            if "activated_ability_profile" in published:
+                published["ability_profile"] = published.pop("activated_ability_profile")
+            if definition == "Food token":
+                self.assertEqual("two_tap_sac_gain_three_life_v1", published["ability_profile"])
+            self.assertEqual({**published, "name": definition.title(), "literal_token_name_version": 1}, result[1]["token"])
+            legacy = GenericAdditionalTokenReplacementHandler().validate({**result[1], "token": published})
             self.assertEqual(original["name"], legacy.token.name)
         for definition,name in (('Mutagen token','Mutagen Token'),('1/1 green Frog creature token','Frog Token'),('1/1 white Soldier creature token','Soldier Token')):
             result=lower('If one or more creature tokens would be created under your control, those tokens plus a '+definition+' are created instead.')
             self.assertIsNotNone(result);node=GenericAdditionalTokenReplacementHandler().validate(result[1]);self.assertEqual(name,node.token.name);self.assertEqual(('creature',),node.created_types_all);self.assertEqual(1,node.quantity)
-        for text in ('If one or more tokens would be created under your control, those tokens plus that many Food tokens are created instead.','If one or more tokens would be created under your control, you may create a Food token instead.','If one or more tokens would be created under your control, those tokens plus a tapped Food token are created instead.','If one or more tokens would be created under your control, those tokens plus a Mystery token are created instead.','If one or more tokens would be created under your control, those tokens plus a 1/1 green Frog creature token, then draw a card are created instead.'):
+        matching = lower(
+            "If one or more tokens would be created under your control, "
+            "those tokens plus that many Food tokens are created instead."
+        )
+        self.assertIsNotNone(matching)
+        self.assertEqual("match_pending_creation", matching[1]["quantity"])
+        self.assertEqual("token.creation.additional_matching_pending_quantity", matching[2])
+        for text in ('If one or more tokens would be created under your control, you may create a Food token instead.','If one or more tokens would be created under your control, those tokens plus a tapped Food token are created instead.','If one or more tokens would be created under your control, those tokens plus a Mystery token are created instead.','If one or more tokens would be created under your control, those tokens plus a 1/1 green Frog creature token, then draw a card are created instead.'):
             self.assertIsNone(lower(text),text)
 
     def test_all_originals_register_normally_with_independent_replacement_authority(self):

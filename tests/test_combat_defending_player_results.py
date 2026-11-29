@@ -34,7 +34,8 @@ class CombatDefendingPlayerCompilerTests(unittest.TestCase):
         from quorune.rules.combat_defending_players import combat_defending_player_runtime_dependencies
         spec=FixedKeywordEventEffectSpec('afflict',2)
         program=SimpleNamespace(event=spec.event,event_condition=spec.event_condition,active_zone='battlefield',
-            target_schema=spec.target_schema,coverage=('afflict','fixed-keyword-event-effect'),effects=spec.effects)
+            target_schema=spec.target_schema,coverage=('afflict','fixed-keyword-event-effect'),effects=spec.effects,
+            handlers=(), cost_schema=None, capability_dependencies=(), trigger_limit=None)
         self.assertEqual(('trigger.keyword.afflict.fixed',),combat_defending_player_runtime_dependencies(program))
         for change in ({'coverage':()}, {'event_condition':None}, {'target_schema':{}},
                 {'effects':({'op':'lose_life','player':'$context.defending_player','amount':True},)},
@@ -72,7 +73,8 @@ class CombatDefendingPlayerCompilerTests(unittest.TestCase):
         from quorune.rules.event_player_result_shapes import _event_player_reference_is_closed
         condition={'field':'card','op':'eq','value':'$source.ref'}
         program=SimpleNamespace(event='creature.becomes_blocked',event_condition=condition,active_zone='battlefield',
-            target_schema=None,coverage=('fixed-event-player-result',),effects=({'op':'lose_life','player':'$context.defending_player','amount':4},))
+            target_schema=None,coverage=('fixed-event-player-result',),effects=({'op':'lose_life','player':'$context.defending_player','amount':4},),
+            handlers=(), cost_schema=None, capability_dependencies=(), trigger_limit=None)
         self.assertIn('resolution.event_player.fixed_result',combat_defending_player_runtime_dependencies(program))
         for change in ({'event_condition':None},{'event_condition':{'any':[condition,{'field':'card','op':'eq','value':'other'}]}},
                 {'active_zone':'hand'},{'coverage':()}):

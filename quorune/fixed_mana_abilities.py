@@ -10,9 +10,9 @@ version-two descriptor after the selected output.
 """
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
-from itertools import combinations_with_replacement
+from itertools import combinations, combinations_with_replacement
 import re
 from typing import Any, Mapping
 
@@ -25,12 +25,15 @@ from .activation_condition_model import (
 )
 from .rules.activation_counter_cost import SourceCounterRemovalCost
 from .mana_restrictions import legacy_mana_spend_restriction_for_tail
-from .mana_restriction_model import valid_mana_ability_spend_restriction
+from .mana_restriction_model import canonical_mana_spend_restriction, valid_mana_ability_spend_restriction
 from .mana_spend_rules import decode_mana_spend_rule
 from .fixed_mana_spend_templates import fixed_mana_spend_rule_template
 from .replacement.immutable import FrozenMap, thaw_value
 from .util import normalize_mana_bundle
-from .fixed_mana_results import DISCARD_HAND_MANA_SOURCE, EXERT_MANA_SOURCE, FixedManaResultSpec, GAIN_CONTROLLER_LIFE, PLACE_MANA_POINT_COUNTER
+from .fixed_mana_results import (
+    DISCARD_HAND_MANA_SOURCE, EXERT_MANA_SOURCE, FixedManaResultSpec, GAIN_CONTROLLER_LIFE,
+    NEST_COUNTER_MANA_RESULT_VERSION, PLACE_MANA_NEST_COUNTER, PLACE_MANA_POINT_COUNTER,
+)
 from .next_cast_library_model import (
     NEXT_CAST_LIBRARY_ACCESS, NEXT_CAST_LIBRARY_MANA_RESULT_VERSION, printed_next_cast_library_mana,
 )
@@ -43,6 +46,8 @@ from .rules.exert_mana import (
 
 MANA_KEYS = ("W", "U", "B", "R", "G", "C")
 MANA_COST_KEYS = ("GENERIC", *MANA_KEYS)
+PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY = "mana.activated.paid_distinct_planeswalker_colors"
+PLANESWALKER_CAST_MANA_RESTRICTION = canonical_mana_spend_restriction((("spell", "types_any", ("planeswalker",)),))
 FIXED_MANA_HANDLER_ID = "ability.activated.mana.fixed-output.v1"
 FIXED_MANA_RESULT_HANDLER_ID = 'ability.activated.mana.fixed-result.v2'
 HAND_EXILE_MANA_HANDLER_ID = "ability.activated.mana.hand-exile-source.v6"
@@ -243,14 +248,16 @@ class FixedActivatedManaAbilitySpec:
                         self.source_counter_removal_cost, self.luck_counter_color_choice, self.exile_source_from_hand))):
             raise FixedManaAbilityError("Forage mana requires its exact tap, resource selection and two-color bundle")
 
-    def _validate_point_result(self):
-        if self.result is None or self.result.schema_version != 4:
+    def _validate_source_counter_result(self):
+        if self.result is None or self.result.schema_version not in {4, NEST_COUNTER_MANA_RESULT_VERSION}:
             return
-        if (not self.tap_source or self.cost_text.strip() != "{T}" or self.modes != (FixedManaMode(colorless=1),)
+        placed = self.result.counter_name
+        output = "Add {C}." if placed == "point" else "Add one mana of any color."
+        if (not self.tap_source or self.cost_text.strip() != "{T}" or self.modes != fixed_mana_modes_from_effect(output)
                 or any((self.sacrifice_source, self.life_payment, self.choices, self.activation_limit,
                         self.activation_conditions, self.spend_restriction, self.source_counter_removal_cost,
                         self.mana_cost_options, sum(self.mana_cost.values())))):
-            raise FixedManaAbilityError("A mana point counter requires one unmodified colorless tap ability")
+            raise FixedManaAbilityError(f"A mana {placed} counter requires its exact unmodified tap ability")
 
     def _validate_exert_price(self):
         if self.result is None or self.result.kind != EXERT_MANA_SOURCE:
@@ -363,7 +370,7 @@ class FixedActivatedManaAbilitySpec:
             raise FixedManaAbilityError(
                 "Fixed mana ability output modes must be unique"
             )
-        self._validate_point_result()
+        self._validate_source_counter_result()
         self._validate_exert_price()
         self._validate_whole_hand_mana_price()
         self._validate_mana_doubling()
@@ -625,23 +632,56 @@ def _five_colored_mana_modes() -> tuple[FixedManaMode, ...]:
     )
 
 
-def supports_paid_five_color_combination(ability: Any) -> bool:
-    """Admit only the complete five-generic tap conversion to paid plans."""
+@lru_cache(maxsize=1)
+def distinct_color_pair_modes() -> tuple[FixedManaMode, ...]:
+    return tuple(FixedManaMode.from_bundle(dict.fromkeys(pair, 1)) for pair in combinations("WUBRG", 2))
+
+
+def _supports_paid_color_filter(ability, *, generic, outputs, restriction):
     return (
         ability.mana_ability and ability.compiled_cost and ability.zones == ("battlefield",)
-        and len(ability.fixed_mana_outputs) == 126
-        and ability.tap_source
-        and dict(ability.mana) == {"GENERIC": 5, **dict.fromkeys(MANA_KEYS, 0)}
+        and ability.tap_source and dict(ability.mana) == {"GENERIC": generic, **dict.fromkeys(MANA_KEYS, 0)}
         and ability.loyalty_delta is None and ability.target_schema is None
         and not any((
             ability.untap_source, ability.sacrifice_source, ability.discard_source, ability.exile_source,
             ability.life_payment, ability.energy_payment, ability.random_discard_payment,
             ability.choices, ability.activation_limit, ability.activation_conditions,
             ability.mana_cost_options, ability.source_counter_removal_cost, ability.source_counter_placement_cost,
-            ability.sorcery_speed, ability.generic_reduction_per_legendary_creature,
-            ability.fixed_mana_result, ability.mana_spend_restriction,
+            ability.sorcery_speed, ability.generic_reduction_per_legendary_creature, ability.fixed_mana_result,
         ))
-        and ability.fixed_mana_outputs == _five_colored_mana_modes()
+        and ability.mana_spend_restriction == restriction
+        and ability.fixed_mana_outputs == outputs
+    )
+
+
+def supports_paid_five_color_combination(ability: Any) -> bool:
+    """Admit only the complete five-generic tap conversion to paid plans."""
+    return _supports_paid_color_filter(ability, generic=5, outputs=_five_colored_mana_modes(), restriction=None)
+
+
+def supports_paid_distinct_planeswalker_mana(ability: Any) -> bool:
+    """Admit the one-generic tap conversion for planeswalker spells."""
+    return _supports_paid_color_filter(
+        ability, generic=1, outputs=distinct_color_pair_modes(), restriction=PLANESWALKER_CAST_MANA_RESTRICTION,
+    )
+
+
+def _specified_color_combination(text: str) -> tuple[FixedManaMode, ...] | None:
+    match = re.fullmatch(
+        r"Add (?P<count>two|three) mana in any combination of \{(?P<first>[WUBRG])\}"
+        r"(?:, \{(?P<middle>[WUBRG])\},)? and/or \{(?P<last>[WUBRG])\}\.",
+        text,
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    colors = tuple(match[key].upper() for key in ("first", "middle", "last") if match[key])
+    if len(colors) != len(set(colors)):
+        return None
+    count = 2 if match["count"].casefold() == "two" else 3
+    return tuple(
+        FixedManaMode.from_bundle(Counter(bundle))
+        for bundle in combinations_with_replacement(colors, count)
     )
 
 
@@ -651,6 +691,8 @@ def fixed_mana_modes_from_effect(
     """Compile the complete fixed output clause or return ``None``."""
 
     text = " ".join(effect_text.split())
+    if text.casefold() == "add two mana of different colors.":
+        return distinct_color_pair_modes()
     if text.casefold() == "add two mana in any combination of colors.":
         return forage_mana_modes()
     if text.casefold() == "add one mana of any color.":
@@ -663,6 +705,8 @@ def fixed_mana_modes_from_effect(
         )
     if text.casefold() == "add five mana in any combination of colors.":
         return _five_colored_mana_modes()
+    if combination := _specified_color_combination(text):
+        return combination
     any_color = _ANY_COLOR.fullmatch(text)
     if any_color is not None:
         count = {"one": 1, "two": 2, "three": 3}[
@@ -784,12 +828,18 @@ def _fixed_mana_result_from_tail(ability, tail: str, source_name: str, *, output
         return FixedManaResultSpec(GAIN_CONTROLLER_LIFE, int(gain["amount"]), schema_version=3)
     named = "|" + SourceReferenceSpec(source_name).regex_pattern if source_name else ""
     subject = rf"(?:this (?:artifact|creature|land|permanent){named})"
-    if re.fullmatch(rf"\s*Put a point counter on {subject}\.\s*", tail, re.I):
-        from .rules.mana_point_result import is_unmodified_point_mana
+    counter = re.fullmatch(rf"\s*Put a (?P<name>point|nest) counter on {subject}\.\s*", tail, re.I)
+    if counter is not None:
+        from .rules.mana_point_result import is_unmodified_counter_mana
 
-        if not is_unmodified_point_mana(ability, restriction, output.strip()):
+        name = counter["name"].casefold()
+        if not is_unmodified_counter_mana(ability, restriction, output.strip(), name):
             return None
-        return FixedManaResultSpec(PLACE_MANA_POINT_COUNTER, 1, schema_version=4, counter_name="point")
+        if name == "point":
+            return FixedManaResultSpec(PLACE_MANA_POINT_COUNTER, 1, schema_version=4, counter_name=name)
+        return FixedManaResultSpec(
+            PLACE_MANA_NEST_COUNTER, 1, schema_version=NEST_COUNTER_MANA_RESULT_VERSION, counter_name=name,
+        )
     damage = re.fullmatch(rf"\s*{subject} deals (?P<amount>[1-9][0-9]*) damage to you\.\s*", tail, re.I)
     if damage is not None:
         return FixedManaResultSpec("damage_controller", int(damage["amount"]))
@@ -934,6 +984,10 @@ def compile_fixed_activated_mana_ability(
     if modes is None or not _restricted_modes_are_closed(
         restriction,
         modes,
+    ):
+        return None
+    if modes == distinct_color_pair_modes() and not supports_paid_distinct_planeswalker_mana(
+        replace(ability, fixed_mana_outputs=modes, mana_spend_restriction=restriction),
     ):
         return None
     hand_exile = (

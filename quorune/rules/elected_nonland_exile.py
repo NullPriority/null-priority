@@ -7,6 +7,9 @@ from .library_selection import LibrarySelectionObjectIdentity
 ELECTED_NONLAND_EXILE_SCOPE = "each_library_nonland_opponent_election"
 ELECTED_NONLAND_EXILE_MECHANIC = "each-library-nonland-election-free-casts"
 ELECTED_NONLAND_EXILE_CAPABILITY = "library.exile.each_nonland_opponent_election"
+EACH_NONLAND_EXILE_CAST_SCOPE = "each_library_nonland_resolving_casts"
+EACH_NONLAND_EXILE_CAST_CAPABILITY = "library.exile.each_nonland_resolving_casts"
+NONLAND_BATCH_SCOPES = (ELECTED_NONLAND_EXILE_SCOPE, EACH_NONLAND_EXILE_CAST_SCOPE)
 ELECTED_NONLAND_EXILE_VERSION = 1
 ELECTED_NONLAND_EXILE_SCAN_VERSION = 2
 ELECTION_FIELD = "nonland_election"
@@ -23,21 +26,21 @@ def _seat(seat):
     return type(seat) is str and bool(seat) and not seat.startswith("$")
 
 
-def elected_nonland_exile_instruction():
+def elected_nonland_exile_instruction(*, scope=ELECTED_NONLAND_EXILE_SCOPE):
     from ..fixed_top_exile import FIXED_TOP_EXILE_OPERATION
 
     return {
         "op": FIXED_TOP_EXILE_OPERATION, "schema_version": ELECTED_NONLAND_EXILE_VERSION,
-        "scope": ELECTED_NONLAND_EXILE_SCOPE, "player": "$controller",
+        "scope": scope, "player": "$controller",
     }
 
 
 def validate_elected_nonland_exile_instruction(effect, *, resolved=False):
     from ..replacement.immutable import thaw_value
 
-    if not isinstance(effect, Mapping):
+    if not isinstance(effect, Mapping) or effect.get("scope") not in NONLAND_BATCH_SCOPES:
         raise ValueError("Nonland exile requires a typed instruction")
-    expected = elected_nonland_exile_instruction()
+    expected = elected_nonland_exile_instruction(scope=effect["scope"])
     if resolved:
         expected["player"] = effect.get("player")
         if not _seat(expected["player"]):
@@ -45,7 +48,7 @@ def validate_elected_nonland_exile_instruction(effect, *, resolved=False):
     if (not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int
             or thaw_value(effect) != expected):
         raise ValueError("Nonland exile requires the original untargeted library instruction")
-    return ELECTED_NONLAND_EXILE_SCOPE
+    return effect["scope"]
 
 
 def validate_elected_nonland_exile_program(program):
@@ -55,6 +58,13 @@ def validate_elected_nonland_exile_program(program):
             or program.target_schema is not None or program.cost_schema is not None or program.handlers
             or FrozenMap(program.event_condition or {}) != FrozenMap(_TURN_TRIGGER)):
         raise ValueError("Nonland exile requires its original controller-upkeep trigger")
+
+
+def validate_each_nonland_exile_cast_program(program):
+    if ((program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or program.event_condition is not None or program.target_schema is not None
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None):
+        raise ValueError("Each-library free casting requires the original source-entry trigger")
 
 
 def captured_nonland_rows(results):
@@ -75,12 +85,12 @@ def validate_nonland_scan(effect):
     from ..fixed_top_exile import FIXED_TOP_EXILE_OPERATION
 
     if (set(effect) != {"op", "schema_version", "scope", "player", "instruction", SCAN_FIELD}
-            or effect["op"] != FIXED_TOP_EXILE_OPERATION or effect["scope"] != ELECTED_NONLAND_EXILE_SCOPE
+            or effect["op"] != FIXED_TOP_EXILE_OPERATION or effect["scope"] not in NONLAND_BATCH_SCOPES
             or type(effect["schema_version"]) is not int or effect["schema_version"] != ELECTED_NONLAND_EXILE_SCAN_VERSION):
         raise ValueError("Invalid nonland scan continuation")
     instruction = effect["instruction"]
-    validate_elected_nonland_exile_instruction(instruction, resolved=True)
-    if effect["player"] != instruction["player"]:
+    scope = validate_elected_nonland_exile_instruction(instruction, resolved=True)
+    if effect["scope"] != scope or effect["player"] != instruction["player"]:
         raise ValueError("Nonland scan controller changed")
     progress = effect[SCAN_FIELD]
     if not isinstance(progress, Mapping) or set(progress) != {"pending", "results", "completed"}:
@@ -92,6 +102,9 @@ def validate_nonland_scan(effect):
     if (not pending or len(suppliers) != len(pending) or not isinstance(done, (list, tuple))
             or not all(_seat(owner) for owner in done) or len(set(done)) != len(done) or suppliers.intersection(done)):
         raise ValueError("A completed library cannot continue its nonland scan")
+    if scope == EACH_NONLAND_EXILE_CAST_SCOPE and (len({owner for owner, _ in results}) != len(results)
+                                                  or {owner for owner, _ in results} != set(done)):
+        raise ValueError("Each finished library must retain its own first nonland result")
     return instruction, pending, results, tuple(done)
 
 

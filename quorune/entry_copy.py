@@ -66,6 +66,8 @@ def copiable_oracle_id(card: Any, characteristics: Mapping[str, Any] | None = No
     values = characteristics
     if values is None:
         values = (getattr(card, 'annotations', {}) or {}).get('copy_overrides')
+        if values is None:
+            return card.oracle_id
         if isinstance(values,Mapping) and DEFINED_TOKEN_FACES_FIELD in values:
             values=defined_token_current_characteristics(card,values)
     if isinstance(values, Mapping) and COPIABLE_ORACLE_FIELD in values:
@@ -257,6 +259,14 @@ class EntryCopySpec:
                 or any(canonical_creature_subtype(v) != v for v in query.subtypes_all)
                 or query.subtypes_all and query.types_all != ('creature',)):
             raise ValueError('Entry copy selection is outside the closed public permanent domain')
+
+    @property
+    def graveyard_copy_keyword_dependencies(self) -> tuple[str, ...]:
+        if self.schema_version != 3 or self.selection.zones != ("graveyard",) or "Menace" not in self.exception.add_keywords:
+            return ()
+        from .keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
+
+        return FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Menace"]
 
     @property
     def legendary_snow(self) -> bool:

@@ -350,8 +350,15 @@ def set_permanent_tapped(
     semantic_events: bool = True,
     untap_cost: bool = False,
     untap_restraint: PendingSourceUntapRestraint | None = None,
+    activation_lock_source_id: str | None = None,
 ) -> str:
     """Commit one validated tap-state intent through authoritative state."""
+
+    if activation_lock_source_id is not None and (
+        type(activation_lock_source_id) is not str or not activation_lock_source_id
+        or tapped is not True or revert or untap_cost or untap_restraint is not None
+    ):
+        raise TapStateError("Activation lock requires a typed resolution tap instruction")
 
     if untap_restraint is not None and (
         not isinstance(untap_restraint, PendingSourceUntapRestraint)
@@ -379,7 +386,10 @@ def set_permanent_tapped(
         return card.ref
     if card.zone != "battlefield":
         return card.ref
-    subject = ContinuousObjectIdentity(card.object_id, card.logical_object_id) if untap_restraint is not None else None
+    subject = (
+        ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+        if untap_restraint is not None or activation_lock_source_id is not None else None
+    )
     previous_tapped = card.tapped
     if tapped:
         changed = not card.tapped
@@ -413,9 +423,12 @@ def set_permanent_tapped(
             importance=1,
             changed_objects=[card.object_id],
         )
-    if subject is not None:
+    if untap_restraint is not None:
         from .rules.untap_permissions import commit_source_untap_restraint
         commit_source_untap_restraint(host, untap_restraint, (subject,))
+    if activation_lock_source_id is not None:
+        from .continuous_effect_state import commit_resolved_activation_prohibition
+        commit_resolved_activation_prohibition(host, source_id=activation_lock_source_id, subject=subject)
     return card.ref
 
 

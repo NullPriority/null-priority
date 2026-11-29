@@ -26,7 +26,25 @@ def bind_target_count_option(program: Any, option: Mapping[str, Any], response: 
         except (TypeError, ValueError, KeyError):
             return None
         return {**deepcopy(dict(option)), "target_schema": bound, "announced_x_modal_mode": DESTROY_MODE}
-    if not isinstance(schema, Mapping) or "count_parameter" not in schema:
+    if not isinstance(schema, Mapping):
+        return deepcopy(dict(option))
+    from ..multikicker_target_shapes import TARGET_FIELD, bound_target_schema, target_count
+
+    if TARGET_FIELD in schema:
+        x = response.get("x")
+        if (not has_mana_x or option.get("target_schema") is not None
+                or x is not None and (type(x) is not int or x < 0)):
+            return None
+        try:
+            count = target_count(schema, option)
+            bound = bound_target_schema(schema, count)
+        except (TypeError, ValueError):
+            return None
+        return {
+            **deepcopy(dict(option)), "target_schema": bound, TARGET_FIELD: count,
+            **({"announced_target_x": 0} if option.get("x_value_policy") == "zero" else {}),
+        }
+    if "count_parameter" not in schema:
         return deepcopy(dict(option))
     try:
         spec = AnnouncedTargetCardinality.from_dict(schema["count_parameter"])
@@ -44,6 +62,18 @@ def bind_target_count_option(program: Any, option: Mapping[str, Any], response: 
     return {**deepcopy(dict(option)), "target_schema": bound,
         **({"announced_target_x": maximum} if spec.parameter == "x" else {}),
         "target_count_parameter": spec.to_dict()}
+
+
+def validate_multikicker_target_commit(program, option, targets):
+    from ..multikicker_target_shapes import TARGET_FIELD, bound_target_schema, target_count
+
+    schema = getattr(program, "target_schema", None) or {}
+    if TARGET_FIELD not in schema:
+        return
+    count = target_count(schema, option)
+    if (count != len(targets) or len(set(targets)) != count or option.get(TARGET_FIELD) != count
+            or option.get("target_schema") != bound_target_schema(schema, count)):
+        raise ValueError("Multikicker commitment changed its announced distinct targets")
 
 
 def public_target_count_schema(schema: Mapping[str, Any], option: Mapping[str, Any]) -> dict[str, Any]:

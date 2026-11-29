@@ -161,6 +161,12 @@ def selected_player_result_node_capabilities(*, effects, target_schema, mechanic
 
 
 def any_number_target_node_capabilities(*, effects, target_schema, mechanic_ids):
+    from .selected_opponent_creature_tokens import (
+        opponent_creature_token_dependencies, uses_opponent_creature_token_count,
+    )
+
+    if any(uses_opponent_creature_token_count(effect.get("quantity")) for effect in effects):
+        return opponent_creature_token_dependencies(effects, target_schema)
     from .airbend import TARGETED_FIELD, airbend_node_capabilities
 
     if any(TARGETED_FIELD in effect for effect in effects):

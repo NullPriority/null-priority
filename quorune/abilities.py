@@ -35,7 +35,7 @@ from .activated_ability_descriptor import (
     ABILITY_LOCAL_MANA_REDUCTION_FIELD, SOURCE_COUNTER_PLACEMENT_COST,
     SOURCE_COUNTER_PLACEMENT_FIELD, SOURCE_COUNTER_PLACEMENT_OFFER_FIELD,
     SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_LIBRARY_BOTTOM_OFFER,
-    decode_source_counter_placement_cost, source_library_bottom_mana_price, validate_activated_ability_descriptor,
+    TOP_LIBRARY_EXILE_FIELD, decode_source_counter_placement_cost, source_library_bottom_mana_price, validate_activated_ability_descriptor,
 )
 from .cumulative_counter_upkeep import CounterPlacementCostSpec
 from .activation_cost_modifiers import (
@@ -184,6 +184,7 @@ class ActivatedAbility:
     ability_local_mana_reduction: AbilityLocalManaReduction | None = None
     variable_colored_reveal_price: VariableColoredRevealPrice | None = None
     mill_library_cost: int = 0
+    exile_library_top: bool = False
     source_library_bottom: bool = False
     source_counter_placement_cost: CounterPlacementCostSpec | None = None
     loyalty_x: bool = False
@@ -248,6 +249,13 @@ class ActivatedAbility:
                             self.energy_payment, self.mana_cost_options, self.random_discard_payment, self.waterbend))
                 )):
             raise ValueError("A library Mill price requires one card and its ordinary battlefield tap activation")
+        if type(self.exile_library_top) is not bool:
+            raise ValueError("The library-top exile price must be boolean")
+        if self.exile_library_top:
+            from .rules.controller_top_exile_activation import has_only_library_top_exile_price
+
+            if not has_only_library_top_exile_price(self):
+                raise ValueError("Library-top exile requires its standalone targetless battlefield price")
         _normalize_and_validate_ability_descriptors(self)
         _validate_ability_closed_vocabulary(self)
         if self.ability_local_mana_reduction is not None:
@@ -338,6 +346,8 @@ class ActivatedAbility:
         if self.random_discard_payment:result['random_discard_payment']=self.random_discard_payment
         if self.source_library_bottom:
             result[SOURCE_LIBRARY_BOTTOM_FIELD] = True
+        if self.exile_library_top:
+            result[TOP_LIBRARY_EXILE_FIELD] = True
         if self.mill_library_cost:
             result['mill_library_cost'] = self.mill_library_cost
         if self.source_counter_placement_cost is not None:
@@ -408,6 +418,7 @@ class ActivatedAbility:
             random_discard_payment=value.get('random_discard_payment',0),
             waterbend=FixedWaterbendCost.from_dict(value['waterbend']) if 'waterbend' in value else None,
             mill_library_cost=value.get('mill_library_cost', 0),
+            exile_library_top=value.get(TOP_LIBRARY_EXILE_FIELD, False),
             source_library_bottom=value.get(SOURCE_LIBRARY_BOTTOM_FIELD, False),
             source_counter_placement_cost=(
                 decode_source_counter_placement_cost(value[SOURCE_COUNTER_PLACEMENT_FIELD])
@@ -510,6 +521,8 @@ class ActivatedAbility:
             result['random_discard']=self.random_discard_payment
         if self.source_library_bottom:
             result[SOURCE_LIBRARY_BOTTOM_OFFER] = 1
+        if self.exile_library_top:
+            result[TOP_LIBRARY_EXILE_FIELD] = True
         if self.mill_library_cost:
             result['mill_library'] = self.mill_library_cost
         if self.source_counter_placement_cost is not None:
@@ -721,7 +734,7 @@ def _validate_ability_closed_vocabulary(ability: ActivatedAbility) -> None:
                 ability.energy_payment, ability.random_discard_payment, ability.waterbend,
                 ability.source_counter_removal_cost, ability.choices, ability.uncompiled_costs,
                 ability.announced_x_symbols, ability.announced_x_minimum, ability.mill_library_cost, ability.granting_attachment_payment,
-                ability.source_library_bottom,
+                ability.source_library_bottom, ability.exile_library_top,
                 ability.crew_threshold is not None, ability.saddle_threshold is not None,
                 ability.activation_conditions, ability.activation_limit is not None,
                 ability.sorcery_speed, ability.power_up, ability.boast, ability.forecast, ability.reconfigure))
@@ -886,10 +899,7 @@ def _fixed_equip_keyword_ability(
     raw_line: str,
     line_index: int,
     card_name: str,
-    keywords: Sequence[str],
 ) -> ActivatedAbility | None:
-    if "equip" not in {str(value).casefold() for value in keywords}:
-        return None
     spec = fixed_equip_ability_spec(_strip_inline_reminder_and_granted_text(raw_line))
     if spec is None:
         return None
@@ -1314,12 +1324,7 @@ def _parse_activated_line(
     craft = _craft_keyword_abilities(raw, line_index)
     if craft:
         return craft
-    equip = _fixed_equip_keyword_ability(
-        raw,
-        line_index,
-        card_name,
-        keywords,
-    )
+    equip = _fixed_equip_keyword_ability(raw, line_index, card_name)
     if equip is not None:
         return (equip,)
     line, keyword_override = _normalized_ability_line(raw)

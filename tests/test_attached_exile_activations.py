@@ -65,12 +65,18 @@ class AttachedExileActivationCompilerTests(unittest.TestCase):
                     'object.reference.source_attachment_information'}
         self.assertEqual(required, set(fixed_source_characteristics_node_capabilities(
             effects=effects, target_schema=None, mechanic_ids=mechanics)))
-        self.assertEqual(required, set(fixed_resolution_characteristics_runtime_dependencies(
-            SimpleNamespace(handlers=(), effects=effects, target_schema=None, coverage=()))))
+        def runtime_dependencies(instructions, target_schema=None):
+            program = SimpleNamespace(
+                handlers=(), effects=instructions, target_schema=target_schema, coverage=(),
+                capability_dependencies=(),
+            )
+            return fixed_resolution_characteristics_runtime_dependencies(program)
+
+        self.assertEqual(required, set(runtime_dependencies(effects)))
         for bad in (
             {**effect, 'card': {**reference, 'schema_version': 1}},
             {**effect, 'card': {**reference, 'required_card_type': 'creature'}},
-            {**effect, 'card': {**reference, 'relation': K.EQUIPPED.value}},
+            {**effect, 'card': {**reference, 'relation': K.FORTIFIED.value}},
             {**effect, 'power': True},
             {**effect, 'power': 0, 'toughness': 0},
         ):
@@ -78,11 +84,18 @@ class AttachedExileActivationCompilerTests(unittest.TestCase):
                 self.assertEqual((), fixed_source_characteristics_node_capabilities(
                     effects=(bad,), target_schema=None, mechanic_ids=mechanics))
                 with self.assertRaises(ValueError):
-                    fixed_resolution_characteristics_runtime_dependencies(
-                        SimpleNamespace(handlers=(), effects=(bad,), target_schema=None, coverage=()))
+                    runtime_dependencies((bad,))
         with self.assertRaises(ValueError):
-            fixed_resolution_characteristics_runtime_dependencies(
-                SimpleNamespace(handlers=(), effects=effects, target_schema={'count': 1}, coverage=()))
+            runtime_dependencies(effects, target_schema={'count': 1})
+        equipped = fixed_attached_stat_effect_template(
+            "Equipped creature gets +2/-2 until end of turn.", source_attachment_relation=K.EQUIPPED,
+        )
+        self.assertIsNotNone(equipped)
+        equipped_reference = AttachmentReferenceSpec(K.EQUIPPED, "permanent", schema_version=2).to_dict()
+        self.assertEqual(({**effect, "card": equipped_reference},), equipped[1])
+        self.assertEqual(required, set(fixed_source_characteristics_node_capabilities(
+            effects=equipped[1], target_schema=None, mechanic_ids=equipped[3],
+        )))
         for relation in (None, K.EQUIPPED):
             self.assertIsNone(fixed_attached_stat_effect_template(text, source_attachment_relation=relation))
         for unsupported in (

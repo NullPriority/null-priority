@@ -16,6 +16,7 @@ from .util import ORDINARY_FIXED_MANA_PATTERN, mana_cost_to_vector
 
 
 SOURCE_LIBRARY_BOTTOM_FIELD = "source_library_bottom"
+TOP_LIBRARY_EXILE_FIELD = "exile_library_top"
 SOURCE_LIBRARY_BOTTOM_OFFER = "bottom_library_self"
 SOURCE_LIBRARY_BOTTOM_CAPABILITY = "activation.source_zone_change.owner_library_bottom"
 SOURCE_LIBRARY_BOTTOM_TEXT = "put this creature on the bottom of its owner's library"
@@ -85,7 +86,7 @@ ACTIVATED_ABILITY_DESCRIPTOR_FIELDS = frozenset(
     }
 )
 _OPTIONAL_DESCRIPTOR_FIELDS = frozenset(
-    {ABILITY_LOCAL_MANA_REDUCTION_FIELD, "announced_energy_reanimation", "activation_grantor", SOURCE_LIBRARY_BOTTOM_FIELD, "variable_colored_reveal_price", "announced_x_symbols", "announced_x_minimum", "loyalty_x", "boast", "forecast", "fixed_mana_result", "granting_attachment_payment", "mana_cost_options", "mill_library_cost", "power_up", "random_discard_payment", "reconfigure", "saddle_threshold", SOURCE_COUNTER_PLACEMENT_FIELD, "source_counter_removal_cost", "waterbend"}
+    {ABILITY_LOCAL_MANA_REDUCTION_FIELD, "announced_energy_reanimation", "activation_grantor", SOURCE_LIBRARY_BOTTOM_FIELD, "variable_colored_reveal_price", "announced_x_symbols", "announced_x_minimum", "loyalty_x", "boast", "forecast", "fixed_mana_result", "granting_attachment_payment", "mana_cost_options", "mill_library_cost", TOP_LIBRARY_EXILE_FIELD, "power_up", "random_discard_payment", "reconfigure", "saddle_threshold", SOURCE_COUNTER_PLACEMENT_FIELD, "source_counter_removal_cost", "waterbend"}
 )
 
 _SEQUENCE_FIELDS = (
@@ -146,6 +147,8 @@ def validate_activated_ability_descriptor(value: Any) -> Mapping[str, Any]:
         raise ValueError("Optional Saddle threshold must be a nonnegative integer")
     if 'random_discard_payment' in value and (type(value['random_discard_payment']) is not int or not 1<=value['random_discard_payment']<=4):
         raise ValueError('Optional random-discard cost must be an exact positive supported count')
+    if TOP_LIBRARY_EXILE_FIELD in value and value[TOP_LIBRARY_EXILE_FIELD] is not True:
+        raise ValueError("The optional library-top exile price must be true")
     if "mill_library_cost" in value and (type(value["mill_library_cost"]) is not int or value["mill_library_cost"] != 1):
         raise ValueError("The optional library Mill cost must be exactly one")
     if any(not isinstance(value[field], list) for field in _SEQUENCE_FIELDS):

@@ -103,10 +103,12 @@ def state_based_replacement_frame(host: Any, *, include_legend_choices: bool = T
 
 def issue_state_based_replacement_choice(host: Any, required: Any, selections: Sequence[Any], zone_selections: Sequence[Any] = ()) -> None:
     chooser = required.pending.choice.chooser
+    from .semantic_runtime.zone_life_followup import zone_life_is_pending
+
     event_kinds={event.kind for event in required.batch.events}
-    if event_kinds not in ({'zone.change'},{'permanent.destroy'}):
+    zone_choice = event_kinds == {'zone.change'} or zone_life_is_pending(required.batch)
+    if not zone_choice and event_kinds != {'permanent.destroy'}:
         raise ReplacementEffectError('State-based replacement event domain is unsupported')
-    zone_choice = event_kinds == {'zone.change'}
     continuation={"replacement_resume_kind": "state_based_zone_change" if zone_choice else "state_based_destruction",
                   "state_based_frame": state_based_replacement_frame(host),
                   "replacement_selections": [thaw_value(value) for value in (zone_selections if zone_choice else selections)],
@@ -178,7 +180,11 @@ def decode_state_based_replacement(continuation_type, value: Mapping[str, Any], 
     elif frame['active_player'] not in batch.apnap_order:
         raise ReplacementEffectError('Legacy state-based replacement turn anchor is not a participant')
     zone_choice = value['replacement_resume_kind'] == 'state_based_zone_change'
-    if any(event.kind != ('zone.change' if zone_choice else 'permanent.destroy') for event in batch.events):
+    from .semantic_runtime.zone_life_followup import zone_life_is_pending
+
+    if not (zone_choice and zone_life_is_pending(batch)) and any(
+        event.kind != ('zone.change' if zone_choice else 'permanent.destroy') for event in batch.events
+    ):
         raise ReplacementEffectError("State-based destruction continuation has wrong event kind")
     from .replacement.replay import _decode_combat_selections
     from .replacement.immutable import FrozenMap

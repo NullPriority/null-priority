@@ -3,6 +3,25 @@ from collections.abc import Mapping
 
 MANA_SOURCE_COUNTER_PAYMENT_VERSION_FIELD='mana_source_counter_payment_version'
 MANA_COST_ORDER_VERSION_FIELD='mana_cost_order_version'
+MANA_AUTO_PAYMENT_PREFERENCE_FIELD = "mana_auto_payment_preference_version"
+MANA_AUTO_PAYMENT_PREFERENCE_VERSION = 1
+
+
+def mana_auto_payment_preference_fields(value):
+    if value is None:
+        return {}
+    if type(value) is not int or value != MANA_AUTO_PAYMENT_PREFERENCE_VERSION:
+        raise ValueError("Unsupported automatic mana payment preference version")
+    return {MANA_AUTO_PAYMENT_PREFERENCE_FIELD: value}
+
+
+def read_mana_auto_payment_preference_version(data: Mapping):
+    if MANA_AUTO_PAYMENT_PREFERENCE_FIELD not in data:
+        return None
+    value = data[MANA_AUTO_PAYMENT_PREFERENCE_FIELD]
+    if value is None:
+        raise ValueError("Declared automatic mana payment preference version cannot be null")
+    return mana_auto_payment_preference_fields(value)[MANA_AUTO_PAYMENT_PREFERENCE_FIELD]
 
 
 def mana_source_counter_payment_version(value):
@@ -47,6 +66,14 @@ def mana_cost_order_fields(value):
 
 def exact_mana_cost_order(state):
     return mana_cost_order_version(getattr(state,MANA_COST_ORDER_VERSION_FIELD,None))==1
+
+
+def read_mana_payment_state_versions(data: Mapping) -> dict[str, int | None]:
+    return {
+        MANA_SOURCE_COUNTER_PAYMENT_VERSION_FIELD: read_mana_source_counter_payment_version(data),
+        MANA_COST_ORDER_VERSION_FIELD: read_mana_cost_order_version(data),
+        MANA_AUTO_PAYMENT_PREFERENCE_FIELD: read_mana_auto_payment_preference_version(data),
+    }
 
 
 LAND_MANA_TAP_VERSION_FIELD = "land_mana_tap_event_version"

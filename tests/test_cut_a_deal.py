@@ -17,7 +17,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.rules.opponent_draw_followup import DISTINCT_DRAW_CAPABILITY, DISTINCT_DRAW_PHASE
+from quorune.rules.opponent_draw_result import OPPONENT_DRAW_CAPABILITY, OPPONENT_DRAW_RESULT_FIELD
 from scripts.build_test_database import build_fixture_database
 
 
@@ -159,12 +159,12 @@ class CutADealTests(InheritedNativeFixture, unittest.TestCase):
         spell = self.add(game.engine, ORIGINAL, zone="hand")
         self.assert_closed(game, spell)
         program, = game.engine.semantics.programs_for_oracle(card.oracle_id)
-        self.assertEqual(("opponents", "controller"), tuple(effect[DISTINCT_DRAW_PHASE] for effect in program.effects))
+        self.assertEqual(("observe", "count"), tuple(effect[OPPONENT_DRAW_RESULT_FIELD] for effect in program.effects))
         ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
         self.assertEqual("exact", ir.status)
         node, = ir.faces[0].nodes
         self.assertEqual((0, len(card.oracle_text)), (node.span.start, node.span.end))
-        dependencies = tuple(dep for dep in program.capability_dependencies if dep != DISTINCT_DRAW_CAPABILITY)
+        dependencies = tuple(dep for dep in program.capability_dependencies if dep != OPPONENT_DRAW_CAPABILITY)
         missing = replace(program, capability_dependencies=dependencies,
                           capability_closure=self.registry.closure(dependencies, profile=PROFILE).to_dict())
         wrong_order = replace(program, effects=tuple(reversed(program.effects)))

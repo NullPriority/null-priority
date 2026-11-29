@@ -155,36 +155,43 @@ class HandRuleTests(unittest.TestCase):
     def test_hidden_card_put_into_hand_keeps_identity_private(self):
         session = self.make_session(40203, players=4)
         engine = session.engine
-        session.packet("pilot:A", full=True)
-        session.packet("pilot:B", full=True)
+        others = ("pilot:A", "pilot:C", "pilot:D", "spectator")
+        for principal in (*others, "pilot:B"):
+            session.packet(principal, full=True)
 
         player = engine.state.players["B"]
         hidden = engine.state.cards[player.zones["library"][-1]]
         before = len(player.zones["hand"])
+        event_before = engine.state.event_sequence
         engine.move_card(
             hidden.object_id,
             "hand",
             reason="CR 402.3 private move",
         )
 
-        opponent_packet = session.packet("pilot:A", full=True)
-        opponent_view = opponent_packet["state"]["players"]["B"]
-        opponent_events = json.dumps(
-            opponent_packet.get("events", []),
-            sort_keys=True,
-        )
-        self.assertEqual(before + 1, opponent_view["hand_n"])
-        self.assertNotIn("hand", opponent_view)
-        self.assertNotIn("known_hand", opponent_view)
-        self.assertNotIn(hidden.ref, opponent_events)
-        self.assertNotIn(hidden.printed_name, opponent_events)
-        self.assertTrue(
-            any(
-                event["c"] == "zone.move"
-                and "moved a card" in event["s"]
-                for event in opponent_packet.get("events", [])
-            )
-        )
+        moves = [event for event in engine.state.events if event.event_id > event_before
+                 and event.code in {"zone.move", "zone.move.private"}]
+        self.assertEqual(["zone.move", "zone.move.private"], [event.code for event in moves])
+        public_move, private_move = moves
+        self.assertEqual(("library", "hand"), (public_move.details["from"], public_move.details["to"]))
+        self.assertNotIn("object", public_move.details)
+        self.assertEqual(hidden.ref, private_move.details["object"])
+        self.assertEqual("hand", hidden.zone)
+        for principal in others:
+            with self.subTest(principal=principal):
+                packet = session.packet(principal, full=True)
+                view = packet["state"]["players"]["B"]
+                self.assertEqual(before + 1, view["hand_n"])
+                self.assertNotIn("hand", view)
+                self.assertNotIn("known_hand", view)
+                events = packet.get("events", [])
+                projected, = (event for event in events if event["id"] == public_move.event_id)
+                self.assertEqual("zone.move", projected["c"])
+                self.assertTrue(projected["pub"])
+                self.assertNotIn(private_move.event_id, {event["id"] for event in events})
+                rendered = json.dumps(events, sort_keys=True)
+                self.assertNotIn(hidden.ref, rendered)
+                self.assertNotIn(hidden.printed_name, rendered)
 
         owner_packet = session.packet("pilot:B", full=True)
         owner_view = owner_packet["state"]["players"]["B"]
@@ -192,13 +199,11 @@ class HandRuleTests(unittest.TestCase):
             hidden.ref,
             {item["id"] for item in owner_view["hand"]},
         )
-        self.assertTrue(
-            any(
-                event["c"] == "zone.move.private"
-                and hidden.ref in event["s"]
-                for event in owner_packet.get("events", [])
-            )
-        )
+        owner_event, = (event for event in owner_packet.get("events", []) if event["id"] == private_move.event_id)
+        self.assertEqual("zone.move.private", owner_event["c"])
+        self.assertNotIn("pub", owner_event)
+        self.assertIn(hidden.ref, owner_event["s"])
+        self.assertIn(hidden.printed_name, owner_event["s"])
 
     def test_public_card_returned_to_hand_remains_known_not_lookable(self):
         session = self.make_session(40204, players=4)

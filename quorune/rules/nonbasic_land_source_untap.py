@@ -59,6 +59,10 @@ def decode_single_destruction_followup(value):
     from .destroyed_creature_copy import DESTROYED_CREATURE_COPY_KIND, DestroyedCreatureCopy
     from .target_controller_library_reveal import TargetControllerLibraryReveal, is_target_controller_library_descriptor
 
+    from .destroyed_creature_toughness_life import DESTROYED_CREATURE_TOUGHNESS_KIND, DestroyedCreatureToughnessLife
+
+    if isinstance(value, Mapping) and value.get("kind") == DESTROYED_CREATURE_TOUGHNESS_KIND:
+        return DestroyedCreatureToughnessLife.from_dict(value)
     if isinstance(value, Mapping) and value.get("kind") == DESTROYED_CREATURE_COPY_KIND:
         return DestroyedCreatureCopy.from_dict(value)
     if is_target_controller_library_descriptor(value):

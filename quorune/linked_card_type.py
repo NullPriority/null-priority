@@ -24,6 +24,13 @@ ANNOTATION = "linked_entry_card_type"
 # CR 205.2a, excluding the two types named by this choice. Some types have
 # no matching spells in Commander, but are still legal choices.
 OPTIONS = tuple(card_type for card_type in CARD_TYPES if card_type not in {"creature", "land"})
+LISTED_SPELL_TYPES = ("artifact", "creature", "enchantment", "instant", "sorcery")
+
+
+def validate_listed_spell_types(raw):
+    if not isinstance(raw, (list, tuple)) or tuple(raw) != LISTED_SPELL_TYPES:
+        raise ValueError("The linked choice requires its exact list of spell types")
+    return LISTED_SPELL_TYPES
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,11 +39,15 @@ class LinkedCardTypeChoice:
     component_id: str
     origin_logical_id: str
     all_types: bool = False
+    card_types: tuple[str, ...] = ()
 
     def __post_init__(self):
         if type(self.all_types) is not bool:
             raise ValueError("A linked card type requires a closed choice range")
-        if type(self.card_type) is not str or self.card_type not in (CARD_TYPES if self.all_types else OPTIONS):
+        if self.card_types not in ((), LISTED_SPELL_TYPES) or (self.all_types and self.card_types):
+            raise ValueError("The linked choice requires one supported card-type range")
+        options = CARD_TYPES if self.all_types else self.card_types or OPTIONS
+        if type(self.card_type) is not str or self.card_type not in options:
             raise ValueError("Choose a card type from the entry effect's legal types")
         if type(self.origin_logical_id) is not str or not self.origin_logical_id:
             raise ValueError("The card type requires the pre-entry object identity")
@@ -48,16 +59,19 @@ class LinkedCardTypeChoice:
                   "origin_logical_id": self.origin_logical_id}
         if self.all_types:
             result["all_types"] = True
+        if self.card_types:
+            result["card_types"] = list(self.card_types)
         return result
 
     @classmethod
     def from_dict(cls, value):
         fields = {"card_type", "component_id", "origin_logical_id"}
-        if not isinstance(value, Mapping) or not fields.issubset(value) or set(value) - fields - {"all_types"}:
+        if not isinstance(value, Mapping) or not fields.issubset(value) or set(value) - fields - {"all_types", "card_types"}:
             raise ValueError("The linked card type requires its exact entry choice")
         if "all_types" in value and value["all_types"] is not True:
             raise ValueError("The unrestricted choice uses its canonical entry result")
-        return cls(value["card_type"], value["component_id"], value["origin_logical_id"], value.get("all_types", False))
+        card_types = validate_listed_spell_types(value["card_types"]) if "card_types" in value else ()
+        return cls(value["card_type"], value["component_id"], value["origin_logical_id"], value.get("all_types", False), card_types)
 
     @property
     def templates(self):
@@ -67,7 +81,8 @@ class LinkedCardTypeChoice:
 
     def effect_id(self, ref):
         handler = PROTECTION_ENTRY_HANDLER if self.all_types else ENTRY_HANDLER
-        return f"{handler}:{ref}:{self.origin_logical_id}:{self.component_id}:{self.card_type}"
+        component = f"{self.component_id}:listed" if self.card_types else self.component_id
+        return f"{handler}:{ref}:{self.origin_logical_id}:{component}:{self.card_type}"
 
 
 def bound_card_type(source, program_key):

@@ -1,6 +1,7 @@
 """Exact revealed pair and public countered-exile loyalty bodies."""
 from ..public_library_piles_model import PILE_MECHANIC, PILE_SILVER_MECHANIC
 from ..rules.silver_exile_loyalty import (
+    ARTIFACT_EXILE_RETURN_MECHANIC, artifact_return_effect,
     SILVER_EXILE_RETURN_MECHANIC, silver_loyalty_dependencies, silver_pair_effect, silver_return_effect,
 )
 from .activated_costs import activated_ability_cost
@@ -18,6 +19,13 @@ def silver_loyalty_activation_result(ability, text, *, public_timing):
         result = silver_return_effect()
         mechanics = (SILVER_EXILE_RETURN_MECHANIC,)
         template = "owned-silver-exile-to-hand-v1"
+    elif wording == (
+        "you may reveal an artifact card you own from outside the game or choose a face-up "
+        "artifact card you own in exile. put that card into your hand."
+    ):
+        result = artifact_return_effect()
+        mechanics = (ARTIFACT_EXILE_RETURN_MECHANIC,)
+        template = "commander-owned-face-up-artifact-exile-to-hand-v1"
     else:
         return None
     cost = activated_ability_cost(ability, public_timing=public_timing)

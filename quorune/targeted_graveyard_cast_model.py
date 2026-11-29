@@ -50,6 +50,8 @@ def _validate_bounded_graveyard_cast(effect, *, resolved):
         raise ValueError("The bounded graveyard cast instruction changed")
 FIRST_PAID_GRAVEYARD_CAST_FIELD = "first_paid_cast_version"
 FIRST_PAID_GRAVEYARD_CAST_CAPABILITY = "casting.resolution.targeted_graveyard_first_paid"
+ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD = "any_type_paid_cast_version"
+ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY = "casting.resolution.targeted_graveyard_paid_any_type"
 
 
 def first_paid_graveyard_cast(effect):
@@ -61,6 +63,15 @@ def first_paid_graveyard_cast_effect():
             "owner_relation": "you", "exile_on_graveyard": False, FIRST_PAID_GRAVEYARD_CAST_FIELD: 1}
 
 
+def any_type_paid_graveyard_cast(effect):
+    return ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD in effect
+
+
+def any_type_paid_graveyard_cast_effect():
+    return {"op": GRAVEYARD_CAST_OPERATION, "player": "$controller", "card": "$target.0",
+            "owner_relation": "any", "exile_on_graveyard": True, ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD: 1}
+
+
 def validate_graveyard_cast_effect(effect, *, resolved=False):
     if is_bounded_graveyard_cast(effect):
         _validate_bounded_graveyard_cast(effect, resolved=resolved)
@@ -68,7 +79,14 @@ def validate_graveyard_cast_effect(effect, *, resolved=False):
     if not isinstance(effect, Mapping):
         raise ValueError("The resolving graveyard cast instruction must be a mapping")
     paid = first_paid_graveyard_cast(effect)
-    fields = GRAVEYARD_CAST_FIELDS | {FIRST_PAID_GRAVEYARD_CAST_FIELD} if paid else GRAVEYARD_CAST_FIELDS
+    any_type = any_type_paid_graveyard_cast(effect)
+    if paid and any_type:
+        raise ValueError("Graveyard cast payment authorities cannot be combined")
+    fields = GRAVEYARD_CAST_FIELDS
+    if paid:
+        fields |= {FIRST_PAID_GRAVEYARD_CAST_FIELD}
+    if any_type:
+        fields |= {ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD}
     if (set(effect) != fields or effect["op"] != GRAVEYARD_CAST_OPERATION
             or effect["owner_relation"] not in ("any", "opponent", "you")
             or type(effect["exile_on_graveyard"]) is not bool):
@@ -77,6 +95,10 @@ def validate_graveyard_cast_effect(effect, *, resolved=False):
         version = effect[FIRST_PAID_GRAVEYARD_CAST_FIELD]
         if type(version) is not int or version != 1 or effect["owner_relation"] != "you" or effect["exile_on_graveyard"]:
             raise ValueError("The first paid graveyard cast requires the exact owned-card permission")
+    elif any_type:
+        version = effect[ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD]
+        if type(version) is not int or version != 1 or effect["owner_relation"] != "any" or not effect["exile_on_graveyard"]:
+            raise ValueError("Any-type spending requires its exact public graveyard cast and exile rider")
     elif effect["owner_relation"] == "you" and not effect["exile_on_graveyard"]:
         raise ValueError("The free owned graveyard cast requires its exile rider")
     if resolved:
@@ -98,6 +120,7 @@ class GraveyardCastIntent:
     options_fingerprint: str
     response: FrozenMap
     replacement_selections: tuple[str | FrozenMap, ...] = ()
+    assist_payment: FrozenMap | None = None
 
     def __post_init__(self):
         validate_graveyard_cast_effect(self.effect, resolved=True)
@@ -119,19 +142,37 @@ class GraveyardCastIntent:
         ):
             raise ValueError("The resolving cast requires canonical replacement selections")
         object.__setattr__(self, "replacement_selections", selections)
+        if self.assist_payment is not None:
+            from .rules.casting.assist_frame import AssistCastFrame, assist_mana_bundle
+            from .errors import GameRuleError
+
+            payment = self.assist_payment
+            try:
+                if not isinstance(payment, Mapping) or set(payment) != {"frame", "caster_payment"}:
+                    raise ValueError("Resolving Assist payment has unknown fields")
+                frame = AssistCastFrame.from_dict(payment["frame"])
+                if (frame.resolving_choice is None or frame.stage != "caster_payment"
+                        or frame.caster != self.effect["player"] or frame.source_ref != self.effect["card"]):
+                    raise ValueError("Resolving Assist payment changed its original intent")
+                assist_mana_bundle(payment["caster_payment"])
+            except GameRuleError as exc:
+                raise ValueError(str(exc)) from exc
+            object.__setattr__(self, "assist_payment", FrozenMap(payment))
 
     def identity(self):
         return {"stack_ref": self.stack_ref, "effect": thaw_value(self.effect),
                 "logical_object_id": self.logical_object_id, "options_fingerprint": self.options_fingerprint,
-                "response": thaw_value(self.response)}
+                "response": thaw_value(self.response),
+                **({"assist_payment":thaw_value(self.assist_payment)} if self.assist_payment is not None else {})}
 
 
 def decode_graveyard_cast_identity(value):
+    fields = {"stack_ref", "effect", "logical_object_id", "options_fingerprint", "response"}
     if (not isinstance(value, Mapping)
-            or set(value) != {"stack_ref", "effect", "logical_object_id", "options_fingerprint", "response"}
+            or set(value) not in (fields, fields | {"assist_payment"})
             or not all(isinstance(value[key], Mapping) for key in ("effect", "response"))):
         raise ValueError("The graveyard cast continuation identity is malformed")
     return GraveyardCastIntent(
         value["stack_ref"], FrozenMap(value["effect"]), value["logical_object_id"],
-        value["options_fingerprint"], FrozenMap(value["response"]),
+        value["options_fingerprint"], FrozenMap(value["response"]), assist_payment=value.get("assist_payment"),
     ).identity()

@@ -60,7 +60,7 @@ class CreatedTokenCounterHandler:
         if self.operation==CREATE_THEN_COUNTER:
             token=effect['token']
             intent = _create_token_intent(token, actor, context.stack_label)
-            follow=FrozenMap({'op':COUNTER_CREATED,'schema_version':1,'controller':actor,
+            follow=FrozenMap({'op':COUNTER_CREATED,'schema_version':effect['schema_version'],'controller':actor,
                 'source':effect['source'],'amount':effect['amount'],'cards':[]})
             return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),preparation_intents=(intent,),
                 auto_continue=AutoContinue(reason='Apply the following instruction to actual creation results.',

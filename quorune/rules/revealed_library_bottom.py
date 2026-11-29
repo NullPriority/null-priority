@@ -35,7 +35,7 @@ def execute_ripple_bottom(host,intent):
     from .ripple import RIPPLE_CAST_CONTEXT
     from .revealed_library_cast import MANA_VALUE_CAST_CONTEXT
     context_field = MANA_VALUE_CAST_CONTEXT if intent.state.casts_once else RIPPLE_CAST_CONTEXT
-    if item.context.get(context_field)!=intent.state.source.to_dict():
+    if not intent.state.private_look and item.context.get(context_field)!=intent.state.source.to_dict():
         raise GameRuleError('Ripple bottom source facts changed')
     library=host.state.players[intent.actor].zones['library'];cards={}
     for identity in intent.state.looked:
@@ -52,11 +52,16 @@ def execute_ripple_bottom(host,intent):
         if intent.order != tuple(identity.ref for identity in intent.state.looked):
             raise GameRuleError("A randomized revealed remainder cannot accept a chosen order")
         commit_random_library_bottom_order(host, intent.actor, intent.stack_ref,
-                                           tuple(cards.values()), looked_are_public=True)
+                                           tuple(cards.values()), looked_are_public=not intent.state.private_look)
     elif intent.order:
         from .library_partition import commit_ordered_library_arrivals
         order=RevealedLibraryBottomOrder(intent.actor,'bottom',tuple(cards[ref].object_id for ref in intent.order))
         commit_ordered_library_arrivals(library,order,tuple(cards.values()))
+    if intent.state.private_look:
+        host._log(intent.actor, 'library.selection', 'The remaining cards went to the library bottom.',
+                  {'count':len(cards)}, visibility=[intent.actor, 'analyst'], importance=1,
+                  changed_objects=[card.object_id for card in cards.values()], changed_players=[intent.actor])
+        return len(cards)
     host._log(intent.actor,'library.revealed_remainder_bottom',
         f'{intent.actor} put {len(cards)} revealed card(s) on the bottom of their library.',
         {'count':len(cards),'objects':[identity.ref for identity in intent.state.looked]},

@@ -153,8 +153,13 @@ class ContinuousEffectSourceContext:
     source_commander_colors: tuple[str, ...] | None = None
     recipient_attack_counts: tuple[tuple[ContinuousObjectIdentity, int], ...] | None = None
     attachment_protection_cutoff: int | None = None
+    resolved_base_stat_quantity: int | None = None
 
     def __post_init__(self) -> None:
+        if self.resolved_base_stat_quantity is not None and (
+            type(self.resolved_base_stat_quantity) is not int or self.resolved_quantity is not None
+        ):
+            raise SemanticNodeError("A continuous base-stat quantity requires one separate signed value")
         facts = self.recipient_attack_counts
         if facts is not None and (
             type(facts) is not tuple

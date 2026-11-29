@@ -17,6 +17,7 @@ SOURCE_ENTRY_CAST_CONDITION='source_entry_cast_by_controller'
 SOURCE_ENTRY_CAST_COVERAGE='source_entry_cast_intervening'
 SOURCE_ENTRY_CAST_CAPABILITY='trigger.condition.source_entry_cast'
 SOURCE_ENTRY_CAST_MECHANIC='source-entry-cast-condition'
+SOURCE_ENTRY_ESCAPE_SACRIFICE_CAPABILITY='trigger.result.source_entry_escape_sacrifice'
 SOURCE_ENTRY_CAST_HAND_CAPABILITY='trigger.condition.source_entry_cast_hand'
 SOURCE_ENTRY_CAST_HAND_COVERAGE='source_entry_cast_hand_intervening'
 SOURCE_ENTRY_CAST_HAND_MECHANIC='source-entry-cast-hand-condition'
@@ -78,9 +79,12 @@ class CastSpellReceipt:
     stack_ref: str
     stack_logical_object_id: str
     schema_version: int=1
+    escaped: bool=False
 
     def __post_init__(self):
-        if (type(self.schema_version) is not int or self.schema_version!=1
+        if (type(self.schema_version) is not int or self.schema_version not in (1,2)
+                or type(self.escaped) is not bool or (self.schema_version == 2) is not self.escaped
+                or self.escaped and self.origin != "graveyard"
                 or not all(_text(value) for value in
                     (self.caster,self.origin,self.origin_owner,self.stack_ref))
                 or self.origin not in _CAST_ORIGINS or not _logical_identity(self.stack_logical_object_id)):
@@ -89,12 +93,15 @@ class CastSpellReceipt:
     def to_dict(self):
         return {'schema_version':self.schema_version,'caster':self.caster,'origin':self.origin,
             'origin_owner':self.origin_owner,'stack_ref':self.stack_ref,
-            'stack_logical_object_id':self.stack_logical_object_id}
+            'stack_logical_object_id':self.stack_logical_object_id,
+            **({"escaped": True} if self.escaped else {})}
 
     @classmethod
     def from_dict(cls,value):
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','caster','origin','origin_owner',
-                'stack_ref','stack_logical_object_id'}:
+        fields = {'schema_version','caster','origin','origin_owner','stack_ref','stack_logical_object_id'}
+        if isinstance(value, Mapping) and value.get("schema_version") == 2:
+            fields.add("escaped")
+        if not isinstance(value,Mapping) or set(value) != fields:
             raise ValueError('A cast receipt has a closed versioned wire shape')
         return cls(**dict(value))
 

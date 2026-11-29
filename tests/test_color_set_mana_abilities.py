@@ -918,9 +918,10 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
 
         identity = mock.Mock(side_effect=lambda seat: {"U", "G"} if seat == "B" else {"W"})
         host = SimpleNamespace(_commander_identity=identity)
+        source = SimpleNamespace(ref="commander-identity-mana-source")
 
         def verify_modes():
-            modes = _color_set_mana_modes(host, "B", spec.to_activated_ability())
+            modes = _color_set_mana_modes(host, "B", source, spec.to_activated_ability())
             actual = {color for mode in modes for color, amount in mode.bundle.items() if amount}
             self.assertEqual({"U", "G"}, actual)
 

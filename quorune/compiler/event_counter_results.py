@@ -249,3 +249,29 @@ def entry_event_counter_result(binding,body,*,effect_template,card_name):
         return ("fixed-entry-event-object-counter-draw-v1", (counter, *draws), None,
                 (FIXED_COUNTER_CONTROLLER_SEQUENCE_MECHANIC, *counter_mechanics, *draw_mechanics)), True
     return ("fixed-entry-event-object-counter-v1", (counter,), None, counter_mechanics), True
+
+
+def bound_public_event_counter_result(
+    binding, body, *, effect_template, card_name, accepted_variants=(),
+    allow_source_pronoun=False,
+):
+    """Lower grouped, source, target, or entry counters in dispatch order."""
+    counter_set = public_event_counter_set_result(
+        binding, body, effect_template=effect_template, card_name=card_name,
+        accepted_variants=accepted_variants,
+    )
+    if counter_set is not None:
+        return counter_set
+    source_counter = public_event_source_counter_result(
+        binding, body, effect_template=effect_template, card_name=card_name,
+        accepted_variants=accepted_variants, allow_source_pronoun=allow_source_pronoun,
+    )
+    if source_counter is not None:
+        return source_counter
+    target_counter = public_event_target_counter_result(
+        binding, body, effect_template=effect_template, card_name=card_name,
+        accepted_variants=accepted_variants,
+    )
+    if target_counter is not None:
+        return target_counter
+    return entry_event_counter_result(binding, body, effect_template=effect_template, card_name=card_name)

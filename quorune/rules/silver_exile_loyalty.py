@@ -9,6 +9,10 @@ SILVER_EXILE_RETURN_FIELD = "owned_silver_exile_return"
 SILVER_EXILE_RETURN_CAPABILITY = "zone.exile.owned_silver_counter_card_to_hand"
 SILVER_EXILE_RETURN_MECHANIC = "owned-silver-exile-return"
 SILVER_EXILE_RETURN_CANDIDATES = "_silver_exile_return_incarnations"
+ARTIFACT_EXILE_RETURN_FIELD = "owned_face_up_artifact_exile_return"
+ARTIFACT_EXILE_RETURN_CAPABILITY = "zone.exile.commander_owned_face_up_artifact_to_hand"
+ARTIFACT_EXILE_RETURN_MECHANIC = "commander-owned-face-up-artifact-exile-return"
+ARTIFACT_EXILE_RETURN_CANDIDATES = "_artifact_exile_return_incarnations"
 
 
 def silver_pair_effect():
@@ -18,6 +22,19 @@ def silver_pair_effect():
 
 def silver_return_effect(player="$controller"):
     return {"op": "choose_objects", "player": player, SILVER_EXILE_RETURN_FIELD: {"schema_version": 1}}
+
+
+def artifact_return_effect(player="$controller"):
+    return {"op": "choose_objects", "player": player,
+            ARTIFACT_EXILE_RETURN_FIELD: {"schema_version": 1, "rules_scope": "commander"}}
+
+
+def is_artifact_return(effect, *, player="$controller"):
+    if not isinstance(effect, Mapping):
+        return False
+    marker = effect.get(ARTIFACT_EXILE_RETURN_FIELD)
+    return (isinstance(marker, Mapping) and type(marker.get("schema_version")) is int
+            and thaw_value(effect) == artifact_return_effect(player))
 
 
 def is_silver_pair(effect):
@@ -57,6 +74,8 @@ def silver_loyalty_dependencies(*, effects, target_schema, active_zone, cost_sch
         return (PILE_CAPABILITY, PILE_SILVER_CAPABILITY) if _closed_loyalty_price(cost_schema, 1) else ()
     if is_silver_return(effect):
         return (SILVER_EXILE_RETURN_CAPABILITY,) if _closed_loyalty_price(cost_schema, -1) else ()
+    if is_artifact_return(effect):
+        return (ARTIFACT_EXILE_RETURN_CAPABILITY,) if _closed_loyalty_price(cost_schema, -2) else ()
     return ()
 
 
@@ -64,7 +83,7 @@ def silver_loyalty_runtime_dependencies(program):
     from .effect_shape_walkers import nested_effects
     from ..semantic_runtime.activated_abilities import ACTIVATED_ABILITY_CATALOG_HANDLER_ID, ActivatedAbilityCatalogHandler
 
-    if not any(is_silver_pair(effect) or SILVER_EXILE_RETURN_FIELD in effect
+    if not any(is_silver_pair(effect) or {SILVER_EXILE_RETURN_FIELD, ARTIFACT_EXILE_RETURN_FIELD}.intersection(effect)
                for effect in nested_effects((*program.effects, *program.handlers))):
         return ()
     required = silver_loyalty_dependencies(effects=program.effects, target_schema=program.target_schema,

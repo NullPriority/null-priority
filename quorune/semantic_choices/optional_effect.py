@@ -16,6 +16,7 @@ from ..rules.optional_draw_discard import (
     is_source_shared_type_draw_discard, validate_source_shared_type_draw_discard,
 )
 from ..rules.optional_targeted_control import is_optional_targeted_control, validate_optional_targeted_control
+from ..rules.opposing_owner_entry_life import uses_opposing_graveyard_life, validate_opposing_graveyard_life
 from ..rules.landfall_life_loss_counters import (
     uses_optional_loss_source_counters, validate_optional_loss_source_counters,
 )
@@ -37,6 +38,7 @@ from ..rules.event_outcome_shapes import (
     uses_cast_reveal_counter,
     validate_cast_reveal_counter,
 )
+from ..rules.event_player_result_shapes import uses_opponent_creature_entry_loss
 from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..semantic_runtime import SemanticNodeError, default_semantic_interpreter
 from .context import SemanticChoiceContext, SemanticChoiceQuery
@@ -280,6 +282,14 @@ def _validated_effects(
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
         return actor, effects
+    if uses_opposing_graveyard_life(effect):
+        if type(actor) is not str or actor not in query.active_seats:
+            raise SemanticChoiceError("Graveyard life loss requires its active controller")
+        try:
+            effects = validate_opposing_graveyard_life(effect, actor=actor)
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        return actor, tuple(FrozenMap(value) for value in effects)
     shared_source = is_source_shared_type_draw_discard(effect)
     targeted_control = is_optional_targeted_control(effect)
     shared_entrant_mana = is_optional_entry_shared_type_mana(effect)
@@ -288,7 +298,8 @@ def _validated_effects(
     graveyard_return = (
         isinstance(effect, Mapping) and effect.get("schema_version") == OPTIONAL_GRAVEYARD_TARGET_RETURN_VERSION
     )
-    if shared_source or graveyard_return or targeted_control or shared_entrant_mana or entry_exempt:
+    if (shared_source or graveyard_return or targeted_control or shared_entrant_mana or entry_exempt
+            or uses_opponent_creature_entry_loss(effect)):
         expected.add("schema_version")
     if not isinstance(effect, Mapping) or set(effect) != expected:
         raise SemanticChoiceError("Optional effect fields are malformed")
@@ -469,7 +480,8 @@ class OptionalEffectHandler:
 
         if uses_source_upkeep_handoff(effect):
             return prepare_source_upkeep_handoff(effect, context)
-        if ((is_optional_targeted_control(effect) or uses_optional_loss_source_counters(effect))
+        if ((is_optional_targeted_control(effect) or uses_optional_loss_source_counters(effect)
+             or uses_opposing_graveyard_life(effect))
                 and context.actor != context.stack_controller):
             raise SemanticChoiceError("The resolving controller owns this optional choice")
         if is_optional_entry_shared_type_mana(effect) and context.actor != context.stack_controller:
@@ -492,6 +504,11 @@ class OptionalEffectHandler:
             return SemanticChoicePreparation(
                 request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue("The targeted player cannot lose life"),
+            )
+        if uses_opposing_graveyard_life(effect) and not _can_choose_observed_life_loss(context.query, effects[0]):
+            return SemanticChoicePreparation(
+                request=None, continuation_effect=FrozenMap(effect),
+                auto_continue=AutoContinue("The original graveyard owner cannot lose life"),
             )
         cast_reveal = uses_cast_reveal_counter(effect)
         if cast_reveal and not context.query.library_refs(player, top_first=True):
@@ -522,12 +539,23 @@ class OptionalEffectHandler:
                 request=None, continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue("The defending player is no longer in the game"),
             )
+        if _unavailable_optional_fixed_mill(effects, player, context.query):
+            return SemanticChoicePreparation(None, FrozenMap(effect),
+                auto_continue=AutoContinue("The player cannot legally choose that mill"))
         if _prohibited_optional_library_search(effects,player,context.query):
             return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
                 auto_continue=AutoContinue(reason='The optional library search cannot be chosen'))
+        if uses_opponent_creature_entry_loss(effect) and not _can_choose_observed_life_loss(context.query, effects[0]):
+            return SemanticChoicePreparation(
+                request=None, continuation_effect=FrozenMap(effect),
+                auto_continue=AutoContinue("The original entry controller cannot lose life"),
+            )
+        prompt = "Reveal the top card of your library?" if cast_reveal else "Apply the optional effect?"
+        if uses_opponent_creature_entry_loss(effect):
+            prompt = f"Have {effects[0]['player']} lose 1 life?"
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
-                prompt="Reveal the top card of your library?" if cast_reveal else "Apply the optional effect?",
+                prompt=prompt,
                 choice=ScalarChoice(
                     field_name="choice",
                     legal_values=("apply", "decline"),
@@ -566,7 +594,9 @@ class OptionalEffectHandler:
                 "Optional effect continuation chooser is malformed"
             )
         life_counter = uses_optional_loss_source_counters(continuation.effect)
-        if (is_optional_targeted_control(continuation.effect) or life_counter) and actor != continuation.semantic_frame.controller:
+        graveyard_life = uses_opposing_graveyard_life(continuation.effect)
+        if ((is_optional_targeted_control(continuation.effect) or life_counter or graveyard_life)
+                and actor != continuation.semantic_frame.controller):
             raise SemanticChoiceError("The original resolving controller owns this optional choice")
         if uses_discarded_card_play(continuation.effect) and actor != continuation.semantic_frame.controller:
             raise SemanticChoiceError("The original resolving controller owns the discard-exile choice")
@@ -585,7 +615,12 @@ class OptionalEffectHandler:
             return _complete_cast_reveal_counter(continuation, actor, choice, query)
         if choice == "apply" and _unavailable_defending_hand(effects, query):
             raise SemanticChoiceError("The defending player is no longer in the game")
+        if (choice == "apply" and uses_opponent_creature_entry_loss(continuation.effect)
+                and not _can_choose_observed_life_loss(query, effects[0])):
+            raise SemanticChoiceError("The original entry controller can no longer lose life")
         if choice=='apply' and _prohibited_optional_library_search(effects,actor,query):raise SemanticChoiceError('The optional library search cannot be chosen')
+        if choice == "apply" and _unavailable_optional_fixed_mill(effects, actor, query):
+            raise SemanticChoiceError("The player can no longer legally choose that mill")
         from ..permanent_event_state_model import optional_draw_proliferate_is_closed
 
         if (choice == "apply" and optional_draw_proliferate_is_closed(effects, player=actor)
@@ -606,6 +641,8 @@ class OptionalEffectHandler:
                 raise SemanticChoiceError("The targeted player can no longer lose life")
             if counters["card"] is None:
                 effects = (loss,)
+        if graveyard_life and choice == "apply" and not _can_choose_observed_life_loss(query, effects[0]):
+            raise SemanticChoiceError("The original graveyard owner can no longer lose life")
         if shared_entrant_mana and effects[0]["amount"] == 0:
             effects = ()
         return SemanticChoiceCompletion(
@@ -613,11 +650,25 @@ class OptionalEffectHandler:
         )
 
 
+def _can_choose_observed_life_loss(query, loss):
+    owner = loss["player"]
+    return owner in query.active_seats and query.life_gain_permissions.allows_loss(owner)
+
+
 def _prohibited_optional_library_search(effects,player,query):
     if len(effects)!=1 or effects[0].get('op')!='search':return False
     zone=effects[0].get('zone','library')
     if zone!='library' and zone!=('library',) and zone!=['library']:return False
     return not query.library_search_allowed(effects[0].get('searching_player') or player)
+
+
+def _unavailable_optional_fixed_mill(effects, player, query):
+    if len(effects) != 1:
+        return False
+    effect = effects[0]
+    count = effect.get("count")
+    return (effect.get("op") == "mill" and effect.get("player") == player
+            and type(count) is int and count > len(query.library_refs(player, top_first=True)))
 
 
 OPTIONAL_EFFECT_CHOICE_HANDLERS = (OptionalEffectHandler(),)

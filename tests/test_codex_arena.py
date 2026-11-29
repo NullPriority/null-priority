@@ -48,6 +48,8 @@ class CodexArenaBoundaryTests(unittest.TestCase):
         self.assertIn(f"/{__version__} ", SCRYFALL_USER_AGENT)
         self.assertEqual(
             {
+                "null-priority": "quorune.cli:main",
+                "null-priority-server": "server.__main__:main",
                 "quorune": "quorune.cli:main",
                 "simctl": "quorune.cli:main",
                 "quorune-server": "server.__main__:main",

@@ -32,7 +32,7 @@ from ..keyword_counters import keyword_counter_mechanic
 from ..linked_card_type import (
     CAPABILITY as LINKED_CARD_TYPE_CAPABILITY, ENTRY_FIELD as LINKED_CARD_TYPE_ENTRY_FIELD,
     ENTRY_HANDLER as LINKED_CARD_TYPE_ENTRY_HANDLER, OPTIONS as LINKED_CARD_TYPE_OPTIONS,
-    PROTECTION_CAPABILITY, PROTECTION_ENTRY_HANDLER, LinkedCardTypeChoice,
+    PROTECTION_CAPABILITY, PROTECTION_ENTRY_HANDLER, LinkedCardTypeChoice, validate_listed_spell_types,
 )
 from ..replacement.counted_entry_counters import CreateCountedEntryCounters
 from ..replacement_effects import ReplacementClass, ReplacementEffect, SetField
@@ -131,19 +131,26 @@ class LinkedCardTypeEntryHandler(EntryDesignationHandler):
     capability_dependencies: tuple[str, ...] = (ENTRY_DESIGNATION_CAPABILITY, LINKED_CARD_TYPE_CAPABILITY)
 
     def validate(self, descriptor):
-        exact_fields(descriptor, {"handler_id", "schema_version", "event"}, field="linked card-type entry")
+        fields = {"handler_id", "schema_version", "event"}
+        if not self.all_types and "card_types" in descriptor:
+            fields.add("card_types")
+        exact_fields(descriptor, fields, field="linked card-type entry")
         if (descriptor["handler_id"], type(descriptor["schema_version"]),
                 descriptor["schema_version"], descriptor["event"]) != (self.handler_id, int, 1, self.event):
             raise SemanticNodeError("Linked card-type entry requires its exact replacement descriptor")
+        try:
+            return validate_listed_spell_types(descriptor["card_types"]) if "card_types" in fields else ()
+        except ValueError as exc:
+            raise SemanticNodeError(str(exc)) from exc
 
     def subject_replacement_effects(self, descriptor, *, subject, component_id):
-        self.validate(descriptor)
+        card_types = self.validate(descriptor)
         if subject.destination_controller is None:
             raise SemanticNodeError("Linked card-type entry requires a destination controller")
         from ..type_subtype_vocabulary import CARD_TYPES
 
-        options = CARD_TYPES if self.all_types else LINKED_CARD_TYPE_OPTIONS
-        choices = (LinkedCardTypeChoice(card_type, component_id, subject.logical_object_id, self.all_types)
+        options = CARD_TYPES if self.all_types else card_types or LINKED_CARD_TYPE_OPTIONS
+        choices = (LinkedCardTypeChoice(card_type, component_id, subject.logical_object_id, self.all_types, card_types)
                    for card_type in options)
         return tuple(ReplacementEffect(
             effect_id=choice.effect_id(subject.object_ref),

@@ -118,6 +118,27 @@ def reflexive_payment_template(text, *, compile_effect, bound_trigger=False, all
         (FIXED_EFFECT_PAYMENT_MECHANIC, REFLEXIVE_PAYMENT_MECHANIC))
 
 
+def bound_energy_attack_angel_result(binding, text):
+    from ..rules.reflexive_payment_shapes import (
+        BOUND_ENERGY_ATTACK_ANGEL_MECHANICS, BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE, bound_energy_attack_angel_child,
+    )
+
+    if (binding.event.value, binding.variant, binding.active_zone) != ("creature.attacks", "controller_attack_batch", "battlefield"):
+        return None
+    material = " ".join(text.split())
+    expected = ("You may pay {E}{E}{E}. When you do, put two +1/+1 counters and a flying counter "
+                "on target attacking creature. It becomes an Angel in addition to its other types.")
+    if material.casefold() != expected.casefold():
+        return None
+    effects, schema = bound_energy_attack_angel_child()
+    result = reflexive_payment_template(
+        material, compile_effect=lambda _body: (BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE, effects, schema,
+                                                 BOUND_ENERGY_ATTACK_ANGEL_MECHANICS),
+        bound_trigger=True,
+    )
+    return (BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE, *result[1:]) if result is not None else None
+
+
 def binding_aware_reflexive_payment_template(text, *, compile_result, allow_attack_discard=False):
     requires_current_ability = False
 

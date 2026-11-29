@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import keep_all, load_assets, make_session
+from common import keep_all, load_assets, make_session, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.abilities import parse_activated_abilities
 from quorune.activation_usage import ActivationLimit
@@ -221,6 +221,9 @@ class FixedManaModelTests(unittest.TestCase):
     def test_closed_output_grammar_rejects_ambient_variants(self):
         for text in (
             "Add {G} for each creature you control.",
+            "Add two mana in any combination of {U}, {B}, and/or {U}.",
+            "Add two mana in any combination of {U}, {B}, and/or {C}.",
+            "Add X mana in any combination of {U} and/or {B}.",
             "Add one mana of any color in your commander's color identity.",
             "Add {G}. Spend this mana only to cast a creature spell.",
             "Add {G}. This artifact deals 1 damage to you.",
@@ -743,6 +746,181 @@ class FixedManaCompilerTests(unittest.TestCase):
         ):
             with self.assertRaises(AssertionError):
                 assert_exact_modes()
+
+
+class SpecifiedColorManaTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "specified-color-mana.sqlite3"
+        fixture_root = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixture_root / "bound-effect-program-cards.json",
+            fixture_root / "fixed-specified-color-mana-cards.json",
+        ], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Specified mana colors", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    @staticmethod
+    def activation_offer(game, source):
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next(action for action in actions if action["id"] == f"activate:{source.ref}:ab1")
+
+    @staticmethod
+    def output_options(action):
+        return {
+            frozenset(option["value"].items())
+            for option in action["choice_schema"]["mana_output"]["options"]
+        }
+
+    def test_relic_offers_six_exact_allocations_and_activates_immediately(self):
+        game = self.session(605851)
+        source = self.add(game.engine, "Relic of Sauron")
+        hidden = self.add(game.engine, "Generic Bound Plains", zone="hand", seat="B",
+                          ref="hidden:B:specified")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        offer = self.activation_offer(game, source)
+        expected = ({"U": 2}, {"B": 2}, {"R": 2}, {"U": 1, "B": 1},
+                    {"U": 1, "R": 1}, {"B": 1, "R": 1})
+        self.assertEqual({frozenset(mode.items()) for mode in expected}, self.output_options(offer))
+        before = authoritative_state_hash(game.state)
+        payload = {"action_id": offer["id"]}
+        for seat, amount in (("B", {"R": 2}), ("A", {"W": 2}), ("A", {"R": 3}), ("A", {"B": True})):
+            result = game.act("pilot:" + seat, {**payload, "mana_output": amount})
+            self.assertFalse(result.ok, result.summary)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {**payload, "mana_output": {"U": 1, "R": 1}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertFalse(game.state.stack)
+        self.assertEqual({"U": 1, "R": 1}, {key: amount for key, amount in
+                         game.state.players["A"].mana_pool.items() if amount})
+        self.assertFalse(game.act("pilot:A", {**payload, "mana_output": {"R": 2}}).ok)
+        for seat in "ACD":
+            projection = packet_without_decision_capability(game.packet("pilot:" + seat, full=True))
+            self.assertNotIn(hidden.ref, json.dumps(projection))
+            self.assertNotIn(hidden.object_id, json.dumps(projection))
+        self.assertIn(hidden.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.replay(game, load=True)
+
+    def test_relic_funds_a_cast_requiring_two_distinct_colors(self):
+        game = self.session(605852)
+        source = self.add(game.engine, "Relic of Sauron")
+        spell = self.add(game.engine, "Generic Mixed Cost", zone="hand")
+        self.assert_closed(game, source)
+        self.assert_closed(game, spell)
+        self.prepare(game)
+        self.checkpoint(game)
+        result = game.act("pilot:A", {"action_id": "cast:" + spell.ref, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("stack", game.state.cards[spell.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_relic_pays_three_and_draws_twice_before_private_discard(self):
+        game = self.session(605853)
+        source = self.add(game.engine, "Relic of Sauron")
+        foreign = self.add(game.engine, "Generic Bound Plains", zone="hand", seat="C",
+                           ref="hidden:C:specified")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 3})
+        player = game.state.players["A"]
+        top, second = reversed(player.zones["library"][-2:])
+        discard = game.state.cards[second]
+        self.checkpoint(game)
+        result = game.act("pilot:A", {"action_id": f"activate:{source.ref}:ab2", "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(1, len(game.state.stack))
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        decision = self.resolve(game)
+        self.assertIsNotNone(decision)
+        self.assertEqual("hand", game.state.cards[top].zone)
+        self.assertEqual("hand", game.state.cards[second].zone)
+        self.assertEqual(("pilot:A",), tuple(game.pending_principals()))
+        owner_packet = packet_without_decision_capability(game.packet("pilot:A", full=True))
+        outside_packet = packet_without_decision_capability(game.packet("pilot:D", full=True))
+        self.assertNotIn(foreign.ref, json.dumps(owner_packet))
+        self.assertNotIn(discard.ref, json.dumps(outside_packet))
+        command = {"action_id": "choose", "cards": [discard.ref]}
+        before = authoritative_state_hash(game.state)
+        for seat, payload in (("C", command), ("A", {**command, "cards": [foreign.ref]})):
+            result = game.act("pilot:" + seat, payload)
+            self.assertFalse(result.ok, result.summary)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("graveyard", game.state.cards[second].zone)
+        self.assertEqual("hand", game.state.cards[top].zone)
+        self.replay(game, load=True)
+
+    def test_forest_paid_sources_offer_four_bundles_and_enforce_the_exact_price(self):
+        for index, name in enumerate(("Orcish Lumberjack", "Goblin Clearcutter")):
+            with self.subTest(source=name):
+                game = self.session(605854 + index)
+                source = self.add(game.engine, name)
+                source.acquired_control_turn_count = -1
+                forest = self.add(game.engine, "Generic Specified Forest", ref="forest-A")
+                rival = self.add(game.engine, "Generic Specified Forest", seat="B", ref="forest-B")
+                plains = self.add(game.engine, "Generic Bound Plains")
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                offer = self.activation_offer(game, source)
+                expected = ({"G": 3}, {"G": 2, "R": 1}, {"G": 1, "R": 2}, {"R": 3})
+                self.assertEqual({frozenset(mode.items()) for mode in expected}, self.output_options(offer))
+                payload = {"action_id": offer["id"], "mana_output": {"G": 2, "R": 1}}
+                before = authoritative_state_hash(game.state)
+                for wrong in ([], [rival.ref], [plains.ref], [forest.ref, plains.ref]):
+                    result = game.act("pilot:A", {**payload, "cost_cards": wrong})
+                    self.assertFalse(result.ok, result.summary)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                result = game.act("pilot:A", {**payload, "cost_cards": [forest.ref]})
+                self.assertTrue(result.ok, result.summary)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertEqual("graveyard", game.state.cards[forest.object_id].zone)
+                self.assertEqual("battlefield", game.state.cards[rival.object_id].zone)
+                self.assertFalse(game.state.stack)
+                self.assertEqual(2, game.state.players["A"].mana_pool["G"])
+                self.assertEqual(1, game.state.players["A"].mana_pool["R"])
+                self.replay(game, load=True)
+
+    def test_removing_specified_color_lowering_demotes_the_actual_relic(self):
+        def witness():
+            from quorune.card_programs import bind_card_program_runtime
+            from quorune.card_programs.adapters import compile_best_available_card_program
+            from quorune.semantics import SemanticRegistry
+
+            source = self.db.lookup("Relic of Sauron", fuzzy=False)
+            direct = SemanticRegistry(include_builtin_packs=False)
+            program = compile_best_available_card_program(
+                self.db, source, semantic_registry=direct,
+                capability_registry=self.registry, capability_profile="commander_review",
+            )
+            binding = bind_card_program_runtime(
+                program, capability_registry=self.registry, profile="commander_review",
+            )
+            self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+
+        witness()
+        with mock.patch("quorune.fixed_mana_abilities._specified_color_combination", return_value=None):
+            with self.assertRaises(AssertionError):
+                witness()
 
 
 class PoolDoublingManaTests(InheritedNativeFixture, unittest.TestCase):

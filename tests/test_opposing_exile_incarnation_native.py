@@ -129,7 +129,7 @@ class OpposingExileIncarnationNativeTests(InheritedNativeFixture, unittest.TestC
                     self.assertNotEqual("exact", result.status)
         descriptor = each_opponent_top_exile_effect(grant_incarnation_play=True)
         self.assertTrue(validate_each_opponent_top_exile(descriptor))
-        for drift in ({"schema_version": True}, {"schema_version": 3}, {"controller": "B"}, {"exile_face_down": True}):
+        for drift in ({"schema_version": True}, {"schema_version": -1}, {"controller": "B"}, {"exile_face_down": True}):
             with self.subTest(drift=drift), self.assertRaises(ValueError):
                 validate_each_opponent_top_exile({**descriptor, **drift})
 

@@ -9,7 +9,8 @@ from . import regex_working_set as re
 from typing import Any, Callable, Mapping
 
 from ..scalar_effect_amount_model import (
-    SCALAR_AMOUNT_KIND, SCALAR_AMOUNT_MECHANIC, ScalarAmountOrigin, ScalarEffectAmountSpec,
+    CONTROLLER_EXCESS_DRAWS_FACT, SCALAR_AMOUNT_KIND, SCALAR_AMOUNT_MECHANIC,
+    ScalarAmountOrigin, ScalarEffectAmountSpec,
 )
 from ..query_effect_amount_model import CAST_X_AMOUNT_KIND, CastXAmountSpec, PublicQueryAmountError
 from ..rules.source_references import SourceReferenceSpec
@@ -317,6 +318,10 @@ def scalar_effect_amount_template(text: str, *, source_name: str, compile_fixed:
         return None
     if producer is None:
         history_fact = _HISTORY.get(" ".join(quantity.casefold().split()))
+        if (event == "step.begin"
+                and body.casefold() == "put x +1/+1 counters on target creature you control"
+                and quantity.casefold().replace("’", "'") == "the number of cards you've drawn this turn minus one"):
+            history_fact = CONTROLLER_EXCESS_DRAWS_FACT
         if history_fact:
             producer = ScalarEffectAmountSpec(ScalarAmountOrigin.HISTORY, history_fact=history_fact)
         elif (death_subject := re.fullmatch(r"the number of (.+)", quantity, re.I)) is not None:
@@ -420,6 +425,17 @@ def trigger_scalar_effect_amount_template(text: str, *, binding, source_name: st
     if ((binding.event.value, binding.variant) == ("step.begin", "combat on your turn")
             and getattr(binding, "active_zone", None) == "battlefield"
             and binding.event_condition == SOURCE_POWER_COMBAT_COUNTER_CONDITION):
+        if re.fullmatch(
+            r"Another target creature you control gains haste and gets \+X/\+X until end of turn, "
+            r"where X is that creature['’]s power\.", text.strip(), re.I,
+        ):
+            from ..rules.target_creature_power_results import (
+                TARGET_POWER_HASTE_TEMPLATE, target_power_haste_effect, target_power_haste_schema,
+            )
+
+            return (TARGET_POWER_HASTE_TEMPLATE, (target_power_haste_effect(),), target_power_haste_schema(),
+                    (SCALAR_AMOUNT_MECHANIC, "declared-effect-amount", "cr-115-targets",
+                     "cr-611-continuous-effects", "haste"))
         mechanics = ("cr-122-counters", "declared-effect-amount", SCALAR_AMOUNT_MECHANIC)
         if re.fullmatch(r"Put X \+1/\+1 counters on each creature you control, "
                         r"where X is this creature['’]s power\.?", text.strip(), re.I):
@@ -452,6 +468,12 @@ def trigger_scalar_effect_amount_template(text: str, *, binding, source_name: st
         from ..rules.event_player_result_shapes import combat_damage_energy_effect
 
         return ("combat-damage-controller-energy-v1", (combat_damage_energy_effect(),), None,
+                ("cr-122-counters", SCALAR_AMOUNT_MECHANIC))
+    if (event == "damage.dealt.self" and binding.variant == "source_combat_damage_player"
+            and text == binding.body and re.fullmatch(r"They get that many poison counters\.", text.strip(), re.I)):
+        from ..rules.event_player_result_shapes import combat_damage_poison_effect
+
+        return ("combat-damage-recipient-poison-v1", (combat_damage_poison_effect(),), None,
                 ("cr-122-counters", SCALAR_AMOUNT_MECHANIC))
     if event == "spell.cast" and re.fullmatch(r"You (?:gain|lose) life equal to its mana value\.?", text.strip(), re.I):
         text = re.sub(r"\bits mana value\b", "that spell's mana value", text, flags=re.I)
@@ -514,6 +536,11 @@ def _shared_counter_token_projection(effect, effects):
 def scalar_amount_shape_context(effects, mechanics):
     """Project only validated result slots, retaining the original fixed owner."""
     from ..scalar_effect_amount_model import PAID_SACRIFICE_MANA_VALUE_MECHANIC
+    from ..rules.source_death_legendary_counters import MECHANIC as DEATH_COUNTER_SET_MECHANIC, source_death_legendary_counter_projection
+
+    if DEATH_COUNTER_SET_MECHANIC in mechanics:
+        fixed = source_death_legendary_counter_projection(effects[0]) if len(effects) == 1 else None
+        return ((fixed,), set(mechanics) - {SCALAR_AMOUNT_MECHANIC, "declared-effect-amount"}) if fixed is not None else None
 
     from ..counter_placement_sets import source_power_combat_counter_projection, uses_source_power_combat_counter_set
 

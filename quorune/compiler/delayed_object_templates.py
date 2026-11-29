@@ -128,3 +128,45 @@ def _delayed_source_counter_result(binding,body,*,card_name):
         'action':primitive['op'],'counter':primitive['counter'],'amount':primitive['amount'],'source':'$source',
         'timing':'end_of_combat' if match['time'].casefold()=='at end of combat' else 'next_end_step'}
     return ('fixed-delayed-source-counter-v2',(effect,),None,(DELAYED_OBJECT_MECHANIC,*mechanics)),False
+
+
+def controlled_death_delayed_return_node(*, node_id, line, material_line, span, card_name,
+        capability_registry, capability_profile, residuals):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..delayed_object_model import (
+        CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES, CONTROLLED_DEATH_DELAYED_RETURN_EVENT,
+        controlled_death_delayed_return_condition, controlled_death_delayed_return_effect,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    match = re.fullmatch(
+        r"(?:When|Whenever) (?P<source>.+?) or another nontoken creature you control dies, "
+        r"return that card to the battlefield under your control at the beginning of the next end step\.",
+        material_line, re.I,
+    )
+    if match is None:
+        return None
+    subject = match["source"]
+    if subject.casefold() not in {"this creature", "this permanent"} and not SourceReferenceSpec(card_name).matches(subject):
+        return None
+    gate = explicit_capabilities_gate(CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile)
+    residual_ids = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Delayed death return requires the original observer, graveyard arrivals and next-end-step owners",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=CONTROLLED_DEATH_DELAYED_RETURN_EVENT, lowerable=True, exact=not gate.blockers,
+        template_id="source-or-controlled-death-delayed-return-v1",
+        effects=(controlled_death_delayed_return_effect(),), target_schema=None,
+        event_condition=controlled_death_delayed_return_condition(),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        mechanics=(DELAYED_OBJECT_MECHANIC, "cr-603-handling-triggered-abilities"),
+        residual_ids=residual_ids, capability_dependencies=gate.capabilities,
+        capability_closure=gate.closure.reachable if gate.closure else (),
+        capability_profile=gate.closure.profile if gate.closure else None,
+        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+    )

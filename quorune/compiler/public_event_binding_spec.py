@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+from ..rules.source_references import SourceReferenceSpec
+
 
 @dataclass(frozen=True, slots=True)
 class FixedPublicEventBindingSpec:
@@ -34,6 +36,13 @@ class FixedPublicEventBindingSpec:
             )
         if len(set(self.capabilities)) != len(self.capabilities):
             raise ValueError("Public event binding capabilities must be unique")
+
+
+def public_event_source_subject(subject: str, *, card_name: str | None) -> bool:
+    normalized = " ".join(subject.casefold().split())
+    return normalized == "this creature" or bool(
+        card_name and SourceReferenceSpec(card_name).matches(subject)
+    )
 
 
 def public_event_binding(

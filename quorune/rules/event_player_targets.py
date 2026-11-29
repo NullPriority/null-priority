@@ -137,6 +137,10 @@ def _opponent_upkeep_creature_tap_dependencies(program, schema):
 
 
 def event_player_target_runtime_dependencies(program):
+    from .control_capability_shapes import damaged_player_artifact_control_runtime_dependencies
+
+    if control := damaged_player_artifact_control_runtime_dependencies(program):
+        return control
     schema = program.target_schema
     from .targeted_graveyard_outcomes import (
         DAMAGE_GRAVEYARD_OUTCOME_CAPABILITY, DAMAGE_TARGET_BOUND_FIELD, targeted_graveyard_outcome_runtime_dependencies,

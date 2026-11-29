@@ -449,6 +449,9 @@ def _complete_stack_resolution(
     )
     if evoked:
         card.annotations["evoked"] = evoke_payment_annotation(item.context[EVOKE_PAYMENT_FIELD])
+    from .rules.casting.blitz import granted_blitz_stack_grant_applies
+
+    granted_blitz_cleanup = granted_blitz_stack_grant_applies(host, item, card)
     final_destination = fixed_cast_lifecycle_resolution_destination(item, destination) or "graveyard"
     host.move_card(
         card.object_id,
@@ -480,6 +483,7 @@ def _complete_stack_resolution(
         card=card,
         resolved_logical_object_id=resolved_logical_object_id,
         applied_replacement_effect_ids=applied_replacement_effect_ids,
+        granted_blitz_cleanup=granted_blitz_cleanup,
     )
     from .adventure import complete_adventure_resolution
     complete_adventure_resolution(item,card)

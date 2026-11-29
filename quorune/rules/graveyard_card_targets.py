@@ -676,6 +676,7 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
     from ..replacement.immutable import FrozenMap, thaw_value
     from ..targeted_graveyard_cast_model import (
         FIRST_PAID_GRAVEYARD_CAST_CAPABILITY, GRAVEYARD_CAST_CAPABILITY, GRAVEYARD_CAST_MECHANIC,
+        ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY, any_type_paid_graveyard_cast,
         first_paid_graveyard_cast, is_bounded_graveyard_cast,
         surveil_graveyard_cast_effects, validate_graveyard_cast_effect,
     )
@@ -707,6 +708,10 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
 
         return (GRAVEYARD_CAST_CAPABILITY, FIRST_PAID_GRAVEYARD_CAST_CAPABILITY, PUBLIC_HISTORY_QUERY_CAPABILITY,
                 TURN_CAST_PROHIBITION_CAPABILITY, "target.revalidate_resolution")
+    if any_type_paid_graveyard_cast(effect):
+        return (GRAVEYARD_CAST_CAPABILITY, ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY,
+                "mana.spending.as_though", "target.revalidate_resolution",
+                "casting.payment.assist.resolving_targeted_graveyard")
     from ..relative_power_target import MANA_VALUE_POWER_CAPABILITY
     return (
         GRAVEYARD_CAST_CAPABILITY, "target.revalidate_resolution",
@@ -717,6 +722,7 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
 def targeted_graveyard_cast_runtime_dependencies(program):
     from ..targeted_graveyard_cast_model import (
         FIRST_PAID_GRAVEYARD_CAST_CAPABILITY, FIRST_PAID_GRAVEYARD_CAST_FIELD,
+        ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY, ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, any_type_paid_graveyard_cast,
         GRAVEYARD_CAST_MECHANIC, GRAVEYARD_CAST_OPERATION, first_paid_graveyard_cast,
         is_bounded_graveyard_cast,
     )
@@ -727,6 +733,15 @@ def targeted_graveyard_cast_runtime_dependencies(program):
                    or contains_nested_key((program.effects, getattr(program, "handlers", ())), FIRST_PAID_GRAVEYARD_CAST_FIELD))
     if marked_paid and (len(effects) != 1 or not first_paid_graveyard_cast(effects[0])):
         raise GraveyardCardTargetError("First paid graveyard casting requires its complete resolving instruction")
+    marked_any_type = (
+        ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY in getattr(program, "capability_dependencies", ())
+        or contains_nested_key((program.effects, getattr(program, "handlers", ())), ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD)
+    )
+    if marked_any_type and (
+            len(program.effects) != 1 or len(effects) != 1 or not any_type_paid_graveyard_cast(effects[0])
+            or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or program.event_condition is not None or program.cost_schema is not None or program.handlers):
+        raise GraveyardCardTargetError("Any-type paid graveyard casting requires its complete original entry trigger")
     if not effects:
         return ()
     if any(is_bounded_graveyard_cast(effect) for effect in effects):

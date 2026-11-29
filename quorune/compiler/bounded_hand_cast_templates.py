@@ -34,6 +34,23 @@ def announced_x_damage_hand_cast_spell_compiler(fallback):
     return compile_spell
 
 
+def equipped_damage_hand_cast_trigger_result(binding, body):
+    from ..rules.bounded_hand_cast import (
+        EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, EQUIPPED_PLAYER_COMBAT_DAMAGE, equipped_damage_hand_cast_instructions,
+    )
+
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            != ("damage.dealt", "equipped_creature_combat_damage_a_player", "battlefield")
+            or body != binding.body or FrozenMap(binding.event_condition or {}) != EQUIPPED_PLAYER_COMBAT_DAMAGE
+            or re.fullmatch(
+                r"Draw a card, then you may cast a spell from your hand with mana value less than or equal to "
+                r"that damage without paying its mana cost\.", " ".join(body.split()), re.I,
+            ) is None):
+        return None
+    return (EQUIPPED_DAMAGE_HAND_CAST_TEMPLATE, equipped_damage_hand_cast_instructions(), None,
+            (BOUNDED_HAND_CAST_MECHANIC, "cr-121-drawing-a-card")), True
+
+
 def damaged_player_hand_cast_trigger_result(binding, body):
     if ((binding.event.value, binding.variant, binding.active_zone)
             != ("damage.dealt.self", "source_combat_damage_player", "battlefield")

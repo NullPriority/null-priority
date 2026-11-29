@@ -8,7 +8,11 @@ HAND_GRAVEYARD_RECYCLING_CAPABILITY = 'zone.shuffle.hand_and_graveyard'
 SOURCE_GRAVEYARD_RECYCLING_VERSION = 3
 RANDOM_GRAVEYARD_BOTTOM_VERSION = 4
 RANDOM_GRAVEYARD_BOTTOM_CAPABILITY = 'library.order.random_graveyard_bottom'
-GRAVEYARD_RECYCLING_SCOPES = frozenset({'controller', 'target_player', 'all_players'})
+ARRIVAL_OWNER_GRAVEYARD_RECYCLING_VERSION = 5
+ARRIVAL_OWNER_GRAVEYARD_RECYCLING_CAPABILITY = 'zone.shuffle.arriving_source_owners_graveyard'
+NONLAND_GRAVEYARD_RECYCLING_LIFE_VERSION = 6
+NONLAND_GRAVEYARD_RECYCLING_LIFE_CAPABILITY = 'zone.shuffle.nonland_graveyard_life'
+GRAVEYARD_RECYCLING_SCOPES = frozenset({'controller', 'target_player', 'all_players', 'arrival_owner'})
 
 
 def random_graveyard_bottom_target_schema():
@@ -18,7 +22,9 @@ def random_graveyard_bottom_target_schema():
 def uses_source_graveyard_recycling(effect):
     recycling = effect.get("recycling")
     return (effect.get("op") == GRAVEYARD_RECYCLING_OPERATION and isinstance(recycling, Mapping)
-            and recycling.get("schema_version") == SOURCE_GRAVEYARD_RECYCLING_VERSION)
+            and recycling.get("schema_version") in {
+                SOURCE_GRAVEYARD_RECYCLING_VERSION, NONLAND_GRAVEYARD_RECYCLING_LIFE_VERSION,
+            })
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,10 +36,13 @@ class GraveyardRecyclingSpec:
         if (type(self.scope) is not str or self.scope not in GRAVEYARD_RECYCLING_SCOPES
                 or type(self.schema_version) is not int or self.schema_version not in {
                     1, 2, SOURCE_GRAVEYARD_RECYCLING_VERSION, RANDOM_GRAVEYARD_BOTTOM_VERSION,
+                    ARRIVAL_OWNER_GRAVEYARD_RECYCLING_VERSION, NONLAND_GRAVEYARD_RECYCLING_LIFE_VERSION,
                 }
                 or self.include_hand and self.scope not in {'controller','all_players'}
                 or self.include_source and self.scope != 'controller'
-                or self.random_bottom and self.scope != 'target_player'):
+                or self.random_bottom and self.scope != 'target_player'
+                or self.arrival_owner != (self.scope == 'arrival_owner')
+                or self.gain_life_for_nonlands and self.scope != 'controller'):
             raise ValueError('Whole-graveyard recycling needs one exact scope and version')
 
     @property
@@ -49,8 +58,16 @@ class GraveyardRecyclingSpec:
         return self.schema_version == RANDOM_GRAVEYARD_BOTTOM_VERSION
 
     @property
+    def arrival_owner(self):
+        return self.schema_version == ARRIVAL_OWNER_GRAVEYARD_RECYCLING_VERSION
+
+    @property
+    def gain_life_for_nonlands(self):
+        return self.schema_version == NONLAND_GRAVEYARD_RECYCLING_LIFE_VERSION
+
+    @property
     def requires_source_context(self):
-        return self.include_source or self.random_bottom
+        return self.include_source or self.random_bottom or self.arrival_owner or self.gain_life_for_nonlands
 
     @property
     def origins(self):
@@ -64,6 +81,8 @@ class GraveyardRecyclingSpec:
             value['include_source'] = True
         if self.random_bottom:
             value['random_bottom'] = True
+        if self.gain_life_for_nonlands:
+            value['nonland_and_gain_life'] = True
         return value
 
     @classmethod
@@ -75,8 +94,14 @@ class GraveyardRecyclingSpec:
             2: 'include_hand',
             SOURCE_GRAVEYARD_RECYCLING_VERSION: 'include_source',
             RANDOM_GRAVEYARD_BOTTOM_VERSION: 'random_bottom',
+            NONLAND_GRAVEYARD_RECYCLING_LIFE_VERSION: 'nonland_and_gain_life',
         }.get(version) if type(version) is int else None
         expected = {'scope', 'schema_version'} | ({additional} if additional else set())
         if set(value) != expected or additional and value[additional] is not True:
             raise ValueError('Whole-graveyard recycling fields are incomplete or unknown')
         return cls(value['scope'], version)
+
+
+def arrival_owner_graveyard_recycling_effect():
+    spec = GraveyardRecyclingSpec('arrival_owner', ARRIVAL_OWNER_GRAVEYARD_RECYCLING_VERSION)
+    return {'op': GRAVEYARD_RECYCLING_OPERATION, 'recycling': spec.to_dict(), 'player': '$context.owner'}

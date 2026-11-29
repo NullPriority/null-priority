@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_card_return import event_card_return_effect, event_card_return_intent
@@ -756,3 +757,208 @@ class EventCardReturnActionTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary); self.resolve(session)
         self.assertEqual('command', session.state.cards[source.object_id].zone)
         self.replay(session)
+
+
+class OpponentSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "opponent-sacrifice-return.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/opponent-sacrifice-return-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Opponent sacrifice return", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def source(self, game):
+        source = self.add(game.engine, "It That Betrays", ref="sacrifice-watcher")
+        source.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        return source
+
+    def start(self, game, *, actor="A", active="A", mana=None):
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, actor=actor, active=active, mana=mana)
+        self.checkpoint(game)
+
+    def submit(self, game, seat, response, *, accepted=True):
+        before = authoritative_state_hash(game.state)
+        outcome = game.act("pilot:" + seat, response)
+        self.assertEqual(accepted, outcome.ok, outcome.summary)
+        if not accepted:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def rites(self, game, spell, paid, *, seat="B"):
+        self.priority(game, seat)
+        self.submit(game, seat, {"action_id": "cast:" + spell.ref, "sacrifice_cards": [paid.ref], "pay": "auto"})
+
+    def watch_triggers(self, game, source):
+        return [item for item in game.state.stack if item.source_object_id == source.object_id
+                and item.context.get("event") == "permanent.sacrificed"]
+
+    def test_cast_sacrifice_returns_a_borrowed_opponent_controlled_card_before_the_spell(self):
+        game = self.session(115508901)
+        watcher = self.source(game)
+        borrowed = self.add(game.engine, "Grizzly Bears", ref="betrayal-borrowed")
+        game.engine.change_control(borrowed.object_id, "B", reason="Initial borrowed permanent")
+        rites = self.add(game.engine, "Village Rites", seat="B", zone="hand")
+        self.assert_closed(game, rites)
+        self.start(game, actor="B", active="B", mana={"B": 1})
+        self.rites(game, rites, borrowed)
+        spell, triggered = game.state.stack
+        self.assertEqual(rites.object_id, spell.card_object_id)
+        self.assertEqual([triggered], self.watch_triggers(game, watcher))
+        self.assertEqual([], triggered.targets)
+        self.assertEqual(("A", "B"), (triggered.context["owner"], triggered.context["previous_controller"]))
+        self.assertIn(borrowed.object_id, game.state.players["A"].zones["graveyard"])
+        before_draws = len(game.state.players["B"].draw_history)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        current = game.state.cards[borrowed.object_id]
+        self.assertEqual(("battlefield", "A", "A"), (current.zone, current.owner, current.controller))
+        self.assertEqual(before_draws, len(game.state.players["B"].draw_history))
+        self.assertEqual(rites.object_id, game.state.stack[-1].card_object_id)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before_draws + 2, len(game.state.players["B"].draw_history))
+        self.replay(game, load=True)
+
+    def test_activated_sacrifice_returns_the_card_and_ignores_tokens_and_own_sacrifices(self):
+        for index, mode in enumerate(("opponent_card", "opponent_token", "own_card")):
+            with self.subTest(mode=mode):
+                game = self.session(115508902 + index)
+                watcher = self.source(game)
+                actor = "A" if mode == "own_card" else "B"
+                claws = self.add(game.engine, "Claws of Gix", seat=actor)
+                self.assert_closed(game, claws)
+                if mode == "opponent_token":
+                    game.engine.create_token(actor, name="Saproling Token", characteristics={
+                        "type_line": "Token Creature — Saproling", "power": "1", "toughness": "1", "colors": ["G"],
+                    })
+                    payment, = (card for card in game.state.cards.values() if card.is_token)
+                else:
+                    payment = self.add(game.engine, "Grizzly Bears", seat=actor)
+                self.start(game, actor=actor, active=actor, mana={"C": 1})
+                rows = game.packet("pilot:" + actor, full=True)["decision"]["ctx"]["legal"]["actions"]
+                activation, = (row for row in rows if row["id"].startswith("activate:" + claws.ref + ":"))
+                before_life = game.state.players[actor].life
+                self.submit(game, actor, {"action_id": activation["id"], "cost_cards": [payment.ref], "pay": "auto"})
+                if mode == "opponent_card":
+                    trigger, = self.watch_triggers(game, watcher)
+                    self.assertEqual(trigger.ref, game.state.stack[-1].ref)
+                    self.resolve_top(game)
+                    self.assertEqual(("battlefield", "A"),
+                                     (game.state.cards[payment.object_id].zone, game.state.cards[payment.object_id].controller))
+                    self.assertEqual(before_life, game.state.players[actor].life)
+                else:
+                    self.assertFalse(self.watch_triggers(game, watcher))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(before_life + 1, game.state.players[actor].life)
+                self.replay(game, load=True)
+
+    def test_sacrifice_follows_replaced_exile_and_loses_a_card_that_left_and_reentered_graveyard(self):
+        for index, mode in enumerate(("redirected", "moved_again")):
+            with self.subTest(mode=mode):
+                game = self.session(115508905 + index)
+                watcher = self.source(game)
+                payment = self.add(game.engine, "Grizzly Bears", seat="B")
+                rites = self.add(game.engine, "Village Rites", seat="B", zone="hand")
+                if mode == "redirected":
+                    self.assert_closed(game, self.add(game.engine, "Rest in Peace", seat="C"))
+                else:
+                    cremate = self.add(game.engine, "Cremate", seat="B", zone="hand")
+                    pull = self.add(game.engine, "Pull from Eternity", seat="B", zone="hand")
+                    for card in (cremate, pull):
+                        self.assert_closed(game, card)
+                self.start(game, actor="B", active="B", mana={"B": 2, "W": 1})
+                self.rites(game, rites, payment)
+                from quorune.rules.sacrifice_battlefield_return import ARRIVALS
+
+                trigger, = self.watch_triggers(game, watcher)
+                arrival, = trigger.context[ARRIVALS]
+                original = game.state.cards[payment.object_id]
+                self.assertEqual(original.logical_object_id, arrival["logical_object_id"])
+                self.assertEqual("exile" if mode == "redirected" else "graveyard", arrival["zone"])
+                if mode == "moved_again":
+                    self.cast(game, "B", cremate, [payment.ref])
+                    self.resolve_top(game)
+                    self.cast(game, "B", pull, [payment.ref])
+                    self.resolve_top(game)
+                    current = game.state.cards[payment.object_id]
+                    self.assertEqual("graveyard", current.zone)
+                    self.assertNotEqual(arrival["logical_object_id"], current.logical_object_id)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                result = game.state.cards[payment.object_id]
+                self.assertEqual(("battlefield", "A") if mode == "redirected" else ("graveyard", "B"),
+                                 (result.zone, result.controller))
+                self.replay(game, load=True)
+
+    def test_annihilator_at_a_planeswalker_returns_both_costs_and_aura_uses_untargeted_shroud_choice(self):
+        from quorune.attachments import attach_objects
+
+        game = self.session(115508907)
+        watcher = self.source(game)
+        walker = self.add(game.engine, "Ashiok, Nightmare Weaver", seat="B")
+        walker.counters["loyalty"] = 3
+        walker.annotations["loyalty_initialized"] = True
+        aura = self.add(game.engine, "Pacifism", seat="B")
+        spared = self.add(game.engine, "Plains", seat="B", ref="annihilator-spared")
+        creature = self.add(game.engine, "Grizzly Bears", seat="C")
+        shroud = self.add(game.engine, "Inkwell Leviathan", seat="D")
+        attach_objects(game.state.cards, aura, creature, source_timestamp=game.engine._next_zone_timestamp())
+        self.assertIn("shroud", game.engine._combat_keywords(shroud))
+        self.assert_closed(game, aura)
+        self.start(game)
+        self.attack(game, [(watcher, walker.ref)])
+        self.assertEqual("declare_attackers", game.state.step)
+        self.assertEqual("B", game.state.stack[-1].context["defending_player"])
+        decision = self.resolve(game)
+        self.assertEqual(("choice.apnap", ["B"]), (decision.kind, decision.actors))
+        game = self.replay(game, load=True)
+        self.submit(game, "B", {"action_id": "choose", "cards": [walker.ref, aura.ref]})
+        self.assertEqual("battlefield", game.state.cards[spared.object_id].zone)
+        # Ordinary APNAP gives the two new mandatory returns to their controller to order.
+        pending = game.state.pending_decision
+        if pending is not None and pending.kind == "trigger.order":
+            refs = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
+            self.submit(game, "A", {"action_id": "order", "triggers": refs})
+        self.assertEqual(2, len(self.watch_triggers(game, watcher)))
+        self.assertTrue(all(not item.targets for item in self.watch_triggers(game, watcher)))
+        self.assertEqual("declare_attackers", game.state.step)
+        self.assertIn(watcher.object_id, game.state.combat.attackers)
+        pending = self.resolve(game)
+        self.assertEqual(("aura.entry", ["A"]), (pending.kind, pending.actors))
+        self.assertIn(shroud.ref, game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"])
+        self.submit(game, "B", {"action_id": "choose", "aura_target": shroud.ref}, accepted=False)
+        game = self.replay(game, load=True)
+        self.submit(game, "A", {"action_id": "choose", "aura_target": shroud.ref})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("battlefield", "A", shroud.object_id),
+                         (game.state.cards[aura.object_id].zone, game.state.cards[aura.object_id].controller,
+                          game.state.cards[aura.object_id].attached_to))
+        self.assertEqual("A", game.state.cards[walker.object_id].controller)
+        self.assertEqual("declare_attackers", game.state.step)
+        self.replay(game, load=True)
+
+    def test_sacrifice_return_requires_the_complete_nontoken_opponent_occurrence(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.sacrifice_battlefield_return import ARRIVALS, CAPABILITY, VERSION
+
+        game = self.session(115508908)
+        source = self.source(game)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if CAPABILITY in p.capability_dependencies)
+        deps = [cap for cap in program.capability_dependencies if cap != CAPABILITY]
+        effect, = program.effects
+        for changed in (
+            replace(program, effects=[{**effect, VERSION: True}]),
+            replace(program, effects=[{**effect, ARRIVALS: "$context.card"}]),
+            replace(program, event_condition=program.event_condition["all"][0]),
+            replace(program, capability_dependencies=deps,
+                    capability_closure=self.registry.closure(deps, profile="commander_review").to_dict()),
+        ):
+            self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                         profile="commander_review")["strict"])

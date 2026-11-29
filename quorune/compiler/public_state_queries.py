@@ -1198,6 +1198,13 @@ def _fixed_hand_or_turn_event_condition(
         normalized,
         re.IGNORECASE,
     )
+    draw_more_than_one = re.fullmatch(
+        r"you['’]ve drawn more than (?:one|1) card this turn", normalized, re.IGNORECASE,
+    )
+    if draw_more_than_one is not None:
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.CONTROLLER_DRAW_COUNT_AT_LEAST, amount=2,
+        )
     draw = re.fullmatch(
         r"you['’]ve drawn (?P<count>two|three|four|five|six|seven|eight|"
         r"nine|ten|[0-9]+) or more cards this turn",

@@ -1161,12 +1161,34 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
         if (name === "replacement" && list(field.options).some((raw) => entryTypes[text(record(raw).value)])) {
           return <EntryCreatureTypePicker key={name} field={field} value={values[name]} onValue={onValue} types={entryTypes} />;
         }
+        if (name === "choice" && field.control === "select" && view?.decision?.ctx.operation === "choose_mana"
+            && view.decision.ctx.selection === "one_color") {
+          const options = list(field.options).map(record);
+          if (options.length && options.every((option) => /^(?:[WUBRGC]|decline)$/.test(text(option.value)))) {
+            return <fieldset key={name} className="choice-field" data-testid="choice-mana-color">
+              <legend>Mana color</legend>
+              <div className="choice-options">
+                {options.map((option) => {
+                  const value = text(option.value);
+                  const symbol = `{${value}}`;
+                  const decline = value === "decline";
+                  return <label key={value} className="choice-option">
+                    <input type="radio" name={`${costGroup}-mana-color`} value={value} checked={text(values[name]) === value}
+                      aria-label={decline ? "Decline" : spokenMana(symbol)} onChange={() => onValue(value)} />
+                    {decline ? "Decline" : <ManaText text={symbol} />}
+                  </label>;
+                })}
+              </div>
+            </fieldset>;
+          }
+        }
         if (view && cards && cardPicker(field)) {
           return <CardChoiceGrid key={name} field={field} value={values[name]}
             onValue={onValue} labelFor={labelFor} view={view} cards={cards} />;
         }
         if (view && field.control === "assignment_map" && (name === "attackers" || name === "blocks")) {
-          return <CombatAssignment key={name} field={field} value={values[name]} onValue={onValue} view={view} labelFor={labelFor} />;
+          return <CombatAssignment key={name} field={field} value={values[name]} onValue={onValue}
+            view={view} labelFor={labelFor} onInspect={onInspect} />;
         }
         return <ChoiceControl key={name} field={field} values={values} onChange={onChange} labelFor={labelFor}
           view={view} onInspect={onInspect} tableTargetGroups={tableTargets?.field === name ? tableTargets.groupIds : undefined} />;

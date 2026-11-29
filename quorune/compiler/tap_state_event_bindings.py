@@ -150,6 +150,21 @@ def tapped_entry_untap_binding(material_line, *, card_name=None):
     )
 
 
+def untapped_opponent_entry_binding(material_line):
+    from ..rules.entry_permanent_results import (
+        UNTAPPED_ENTRY_TAP_TEMPLATE, UNTAPPED_ENTRY_TAP_VARIANT, untapped_opponent_entry_condition,
+    )
+
+    match = re.fullmatch(r"Whenever an artifact or creature an opponent controls enters untapped, (?P<body>.+)",
+                         material_line, re.I)
+    if match is None:
+        return None
+    return FixedPublicEventBindingSpec(
+        event="permanent.enter", variant=UNTAPPED_ENTRY_TAP_VARIANT, body=match["body"],
+        template_id=UNTAPPED_ENTRY_TAP_TEMPLATE, mechanic="trigger-event-normalized-zone-change",
+        condition=untapped_opponent_entry_condition(),
+    )
+
 
 
 def final_saga_chapter_binding_spec(material_line: str, *, card_name: str | None):
@@ -207,6 +222,8 @@ def public_trigger_binding_spec(material_line: str, *, card_name: str | None):
         return points
     if tapped_entry := tapped_entry_untap_binding(material_line, card_name=card_name):
         return tapped_entry
+    if untapped_entry := untapped_opponent_entry_binding(material_line):
+        return untapped_entry
     for parser in (final_saga_chapter_binding_spec, monarch_became_binding_spec, source_death_land_exile_binding, source_departure_hand_return_binding, source_departure_library_binding, unblocked_attacker_binding_spec, attached_player_creature_entry_binding_spec,entry_creature_pump_binding,fixed_public_event_binding_spec, fixed_public_action_event_binding_spec,
                    tap_state_event_binding_spec, counter_placement_event_binding_spec, eerie_binding_spec, fixed_public_multi_event_binding_spec, phase_occurrence_binding_spec, target_announcement_binding_spec, self_death_return_binding, scheduled_player_binding_spec, source_damage_death_binding,token_creation_event_binding_spec,crime_event_binding_spec,chosen_color_event_binding_spec,chosen_type_event_binding_spec,explore_event_binding_spec,mutate_event_binding_spec):
         value = parser(material_line, card_name=card_name)
@@ -217,8 +234,21 @@ def public_trigger_binding_spec(material_line: str, *, card_name: str | None):
 
 def tap_state_bound_result(binding, body: str, *, effect_template, card_name: str):
     from ..rules.tap_state_capability_shapes import SOURCE_ATTACK_CONDITION
+    from ..rules.entry_permanent_results import (
+        UNTAPPED_ENTRY_TAP_TEMPLATE, UNTAPPED_ENTRY_TAP_VARIANT, untapped_entry_tap_choice,
+    )
     from .tap_state_templates import SourceTapStateEffectTemplate, TapStateAction
 
+    if binding.variant == UNTAPPED_ENTRY_TAP_VARIANT and body == binding.body:
+        from .token_templates import fixed_token_creation_effect_template
+
+        match = re.fullmatch(r"They may tap that permanent\. If they don['’]t, "
+                             r"(?P<token>you create a 1/1 white Vampire creature token with lifelink\.)",
+                             body, re.I)
+        token = fixed_token_creation_effect_template(match["token"]) if match is not None else None
+        if token is not None:
+            return (UNTAPPED_ENTRY_TAP_TEMPLATE, (untapped_entry_tap_choice(token.effect),), None,
+                    token.mechanics), True
     if (
         (binding.event.value, binding.variant, binding.active_zone)
         == ("creature.attacks", "source_attacks", "battlefield")

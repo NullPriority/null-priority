@@ -245,6 +245,7 @@ def _revalidate_activation(
                 ability,
                 proposed.option_id,
                 targets=proposal.targets,
+                announced_x=details.get("announced_x"),
             )
         except ValueError as exc:
             raise ActivationProposalError(
@@ -412,8 +413,16 @@ def _commit_resource_costs(
             ) from exc
         loyalty_applied_delta = result[0].placed
     if loyalty_delta is not None:
+        from ...loyalty_usage import LOYALTY_TURN_MARKER_FIELD, LOYALTY_USAGE_FIELD, loyalty_usage_after_payment
+
+        usage = loyalty_usage_after_payment(source.annotations, logical_object_id=source.logical_object_id,
+                                            turn_sequence=host.state.turn_sequence)
         source.annotations["loyalty_initialized"] = True
-        source.annotations["loyalty_activated_turn_sequence"] = host.state.turn_sequence
+        source.annotations[LOYALTY_TURN_MARKER_FIELD] = host.state.turn_sequence
+        if usage is None:
+            source.annotations.pop(LOYALTY_USAGE_FIELD, None)
+        else:
+            source.annotations[LOYALTY_USAGE_FIELD] = usage
         host._log(
             proposal.seat,
             "cost.loyalty",
@@ -682,6 +691,8 @@ def _commit_source_cost(
             raise ActivationProposalError("Owner-library-bottom cost requires the controlled battlefield source")
         destination = "library"
     if destination is not None:
+        from ...semantic_runtime.zone_life_followup import zone_life_cost_selections
+
         raw_journal = response.get("_mana_replacement_selections") or {}
         if not isinstance(raw_journal, Mapping):
             raise ActivationProposalError(
@@ -715,6 +726,7 @@ def _commit_source_cost(
                 "Activation source-cost replacement selections are malformed",
                 reason="replacement_journal_malformed",
             )
+        selections = (*selections, *zone_life_cost_selections(raw_journal, source.ref))
         if origin == "hand" and ability.exile_source and ability.mana_ability:
             from ...mana_mode_effects import pay_hand_exile_mana_cost
 
@@ -973,7 +985,12 @@ def _dispatch_completed_activation_triggers(host, proposal, item, program, abili
     publish_creature_ability_activation(host, creature_activation)
     from ..nonmana_activation_copy import publish_nonmana_activation_copy_occurrence
 
-    publish_nonmana_activation_copy_occurrence(host, item)
+    publish_nonmana_activation_copy_occurrence(
+        host, item, source_types=creature_activation.nonmana_source_types if creature_activation else (),
+    )
+    from ..creature_ability_activation import publish_loyalty_ability_activation
+
+    publish_loyalty_ability_activation(host, item, ability)
 
 
 def commit_activation(
@@ -1054,12 +1071,20 @@ def _commit_activation_costs_and_stack(
     """Commit one revalidated activation proposal through typed state owners."""
 
     source, ability, mana_option, original = _revalidate_activation(host, proposal)
-    creature_activation = capture_creature_ability_activation(host, proposal.seat, source)
+    program = host.semantics.get(proposal.semantic_key)
+    from ..matching_discard_counter import bound_target, is_matching_counter, validate_pair
+
+    if is_matching_counter(program):
+        price = validate_pair(host, proposal.seat, ability, proposal.targets, response)
+        details = thaw_json(proposal.details)
+        if (details.get("matching_discard_price") != price
+                or details.get("target_schema_override") != bound_target(price["value"])):
+            raise GameRuleError("The matched discard and target changed before payment")
+    creature_activation = capture_creature_ability_activation(host, proposal.seat, source, nonmana=not ability.mana_ability)
     source_logical_object_id = source.logical_object_id
     source_was_snow = ability.mana_ability and "snow" in host._type_parts(
         str(host._effective_card_data(source).get("type_line") or "")
     )[2]
-    program = host.semantics.get(proposal.semantic_key)
     from ..ordered_source_owner_hand_entry import capture_source_owner_draw_land
 
     source_owner_context = capture_source_owner_draw_land(program, source)
@@ -1126,6 +1151,11 @@ def _commit_activation_costs_and_stack(
         source_activation_context={**(source_activation_context or {}),**attachment_controller_context}
     if source_owner_context:
         source_activation_context = {**(source_activation_context or {}), **source_owner_context}
+    from ..named_card_copy import capture_named_copy_history
+
+    named_copy_history = capture_named_copy_history(program, source)
+    if named_copy_history:
+        source_activation_context = {**(source_activation_context or {}), **named_copy_history}
     if designation_information is not None:
         source_activation_context={**(source_activation_context or {}),DESIGNATION_INFORMATION_FIELD:designation_information}
     if ability.mana_ability:

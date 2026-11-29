@@ -7,14 +7,20 @@ from typing import Any, Callable, Mapping, Sequence
 from ..attachment_references import AttachmentReferenceKind
 from ..abilities import ActivatedAbility, parse_activated_abilities
 from ..ability_fragments import (
+    GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION,
     GrantedActivatedAbilitySpec,
     GrantedTriggeredAbilitySpec,
     ability_fragment_to_dict,
+)
+from ..created_token_counter_model import (
+    ATTACHMENT_COUNT_COUNTER_CAPABILITY, ATTACHMENT_COUNT_COUNTER_VERSION,
+    CREATE_THEN_COUNTER, uses_attachment_count_counters, validate_created_token_counter,
 )
 from ..fixed_mana_abilities import compile_fixed_activated_mana_ability
 from ..mana_restrictions import valid_mana_spend_restriction
 from ..granted_activation_model import (
     GRANTED_SOURCE_COUNTER_CAPABILITY, GRANTED_SPORE_COUNTER_COST,
+    GRANTED_LOYALTY_VERSION, granted_loyalty_capability,
     GRANTING_ATTACHMENT_PAYMENT_CAPABILITY, GRANTING_ATTACHMENT_PAYMENT_FIELD,
     GRANTING_ATTACHMENT_REFLEXIVE_CAPABILITY, GRANTING_ATTACHMENT_SACRIFICE_REF,
     GrantingAttachmentPayment, GrantingAttachmentPaymentKind, RESTRICTED_MANA_GRANT_CAPABILITY,
@@ -110,6 +116,7 @@ def _closed_granted_activation(
     ability: ActivatedAbility,
     *,
     source_counter_removal_cost: SourceCounterRemovalCost | None = None,
+    allow_loyalty: bool = False,
 ) -> bool:
     """Keep grants inside the shared closed granted-activation schema."""
 
@@ -126,7 +133,7 @@ def _closed_granted_activation(
         and not ability.exile_source
         and ability.energy_payment == 0
         and ability.random_discard_payment == 0
-        and ability.loyalty_delta is None
+        and (ability.loyalty_delta is None or allow_loyalty and ability.loyalty_delta in (-12, -3, -1, 0, 1))
         and ability.source_counter_removal_cost == source_counter_removal_cost
         and not ability.uncompiled_costs
         and ability.generic_reduction_per_legendary_creature == 0
@@ -157,6 +164,7 @@ def attached_granted_ability_plan(
     granting_attachment_payment: GrantingAttachmentPayment | None = None,
     printed_cost_text: str | None = None,
     source_counter_removal_cost: SourceCounterRemovalCost | None = None,
+    allow_loyalty: bool = False,
 ) -> AttachedGrantedAbilityPlan | None:
     """Build one closed typed grant from an independently exact inner node."""
 
@@ -181,7 +189,7 @@ def attached_granted_ability_plan(
             keywords=keywords,
         )
         if len(abilities) != 1 or not _closed_granted_activation(
-            abilities[0], source_counter_removal_cost=source_counter_removal_cost,
+            abilities[0], source_counter_removal_cost=source_counter_removal_cost, allow_loyalty=allow_loyalty,
         ):
             return None
         ability = abilities[0]
@@ -242,7 +250,9 @@ def attached_granted_ability_plan(
                 granting_attachment_payment=granting_attachment_payment,
                 source_counter_removal_cost=(source_counter_removal_cost.to_dict()
                     if source_counter_removal_cost is not None else None),
-                schema_version=(6 if source_counter_removal_cost is not None else
+                loyalty_delta=ability.loyalty_delta,
+                schema_version=(GRANTED_LOYALTY_VERSION if ability.loyalty_delta is not None else
+                                6 if source_counter_removal_cost is not None else
                                 5 if granting_attachment_payment is not None else 4 if restricted_grant
                                 else 3 if ability.crew_threshold is not None else 2 if extended_cost else 1),
             )
@@ -256,9 +266,24 @@ def attached_granted_ability_plan(
                 *((RESTRICTED_MANA_GRANT_CAPABILITY,) if restricted_grant else ()),
                 *((GRANTING_ATTACHMENT_PAYMENT_CAPABILITY,) if granting_attachment_payment is not None else ()),
                 *((GRANTED_SOURCE_COUNTER_CAPABILITY,) if source_counter_removal_cost is not None else ()),
+                *((granted_loyalty_capability(ability.loyalty_delta),) if ability.loyalty_delta is not None else ()),
             ),
         )
+    return _triggered_attachment_grant_plan(
+        node=node, quoted_text=quoted_text, oracle_id=oracle_id, face_id=face_id,
+        source_line=source_line, node_id=node_id, display_text=display_text,
+        granting_attachment_payment=granting_attachment_payment,
+    )
+
+
+def _triggered_attachment_grant_plan(
+    *, node, quoted_text, oracle_id, face_id, source_line, node_id, display_text,
+    granting_attachment_payment,
+) -> AttachedGrantedAbilityPlan | None:
     if node.kind != "triggered_ability" or not node.event:
+        return None
+    attachment_count = len(node.effects) == 1 and uses_attachment_count_counters(node.effects[0])
+    if attachment_count and (node.event != "creature.attacks" or granting_attachment_payment is not None):
         return None
     if granting_attachment_payment is not None and (
         node.event != 'creature.attacks'
@@ -285,13 +310,39 @@ def attached_granted_ability_plan(
                 semantic_key=semantic_key,
                 event=node.event,
                 label=display_text or quoted_text,
-                schema_version=3 if granting_attachment_payment is not None else 1,
+                schema_version=(GRANTED_ATTACK_ATTACHMENT_PROVIDER_VERSION if attachment_count
+                                else 3 if granting_attachment_payment is not None else 1),
                 granting_attachment_payment=granting_attachment_payment,
             )
         ),
-        capability_dependencies=((GRANTING_ATTACHMENT_REFLEXIVE_CAPABILITY,)
+        capability_dependencies=((ATTACHMENT_COUNT_COUNTER_CAPABILITY,) if attachment_count
+                                 else (GRANTING_ATTACHMENT_REFLEXIVE_CAPABILITY,)
                                  if granting_attachment_payment is not None else ()),
     )
+
+
+def _bind_granted_characteristic_amount(inner, capability_registry, capability_profile):
+    source_characteristics = _source_characteristic_amount_base(inner.effects)
+    if source_characteristics is not None and inner.target_schema is None:
+        from ..rules.capabilities import capability_dependencies_for_node
+        template_id, effects, target_schema, mechanics = source_characteristics.compiled()
+        mechanics = tuple(dict.fromkeys((*inner.mechanics, *mechanics)))
+        dependencies = tuple(sorted(set(inner.capability_dependencies) | set(capability_dependencies_for_node(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+            cost_schema=inner.cost,
+        ))))
+        if not dependencies or capability_registry is None:
+            return None
+        closure = capability_registry.closure(dependencies, profile=capability_profile)
+        if not closure.trusted:
+            return None
+        inner = replace(
+            inner, template_id=template_id, effects=effects, target_schema=target_schema,
+            mechanics=mechanics, capability_dependencies=dependencies,
+            capability_closure=closure.reachable, capability_profile=closure.profile,
+            capability_fingerprint=closure.fingerprint,
+        )
+    return inner
 
 
 def _compile_granted_ability_pair(
@@ -320,6 +371,8 @@ def _compile_granted_ability_pair(
     compiled_quote: str | None = None,
     granting_attachment_payment: GrantingAttachmentPayment | None = None,
     source_counter_removal_cost: SourceCounterRemovalCost | None = None,
+    attachment_count: bool = False,
+    allow_loyalty: bool = False,
 ) -> tuple[OracleNode, OracleNode] | None:
     """Compile one accepted grant shell and one independent inner ability."""
 
@@ -342,26 +395,16 @@ def _compile_granted_ability_pair(
     )
     if inner is None or not inner.exact or inner_residuals:
         return None
-    source_characteristics = _source_characteristic_amount_base(inner.effects)
-    if source_characteristics is not None and inner.target_schema is None:
-        from ..rules.capabilities import capability_dependencies_for_node
-        template_id, effects, target_schema, mechanics = source_characteristics.compiled()
-        mechanics = tuple(dict.fromkeys((*inner.mechanics, *mechanics)))
-        dependencies = tuple(sorted(set(inner.capability_dependencies) | set(capability_dependencies_for_node(
-            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
-            cost_schema=inner.cost,
-        ))))
-        if not dependencies or capability_registry is None:
+    if attachment_count:
+        if (inner.event != 'creature.attacks' or inner.target_schema is not None
+                or len(inner.effects) != 1 or inner.effects[0].get('op') != CREATE_THEN_COUNTER):
             return None
-        closure = capability_registry.closure(dependencies, profile=capability_profile)
-        if not closure.trusted:
-            return None
-        inner = replace(
-            inner, template_id=template_id, effects=effects, target_schema=target_schema,
-            mechanics=mechanics, capability_dependencies=dependencies,
-            capability_closure=closure.reachable, capability_profile=closure.profile,
-            capability_fingerprint=closure.fingerprint,
-        )
+        effect = {**inner.effects[0], 'schema_version': ATTACHMENT_COUNT_COUNTER_VERSION, 'amount': 0}
+        validate_created_token_counter(effect)
+        inner = replace(inner, effects=(effect,))
+    inner = _bind_granted_characteristic_amount(inner, capability_registry, capability_profile)
+    if inner is None:
+        return None
     printed_cost_text = None
     if granting_attachment_payment is not None:
         if inner.kind == 'triggered_ability':
@@ -393,6 +436,7 @@ def _compile_granted_ability_pair(
         granting_attachment_payment=granting_attachment_payment,
         printed_cost_text=printed_cost_text,
         source_counter_removal_cost=source_counter_removal_cost,
+        allow_loyalty=allow_loyalty,
     )
     if plan is None:
         return None
@@ -471,6 +515,18 @@ def _granting_equipment_attack_payment_quote(
     return normalized, GrantingAttachmentPayment(GrantingAttachmentPaymentKind.SACRIFICE)
 
 
+def _granting_aura_attachment_count_quote(quoted: str, source_name: str) -> str | None:
+    match = re.fullmatch(
+        r"(Whenever this creature attacks, create a 1/1 green Squirrel creature token\. )"
+        r"Put a \+1/\+1 counter on that token for each Aura and Equipment attached to "
+        r"this creature other than (?P<provider>[^.]+)\.?",
+        ' '.join(quoted.split()), re.I,
+    )
+    if match is None or normalize_card_name(match['provider']) != normalize_card_name(source_name):
+        return None
+    return match[1] + 'Put a +1/+1 counter on it.'
+
+
 def compile_attached_granted_ability_nodes(
     *,
     record: CardRecord,
@@ -510,6 +566,11 @@ def compile_attached_granted_ability_nodes(
         payment_quote = (_granting_equipment_payment_quote(quoted, source_name)
                          or _granting_equipment_attack_payment_quote(quoted, source_name))
     compiled_quote, payment = payment_quote if payment_quote is not None else (quoted, None)
+    attachment_count_quote = None
+    if paired is None and source_attachment_relation is AttachmentReferenceKind.ENCHANTED:
+        attachment_count_quote = _granting_aura_attachment_count_quote(quoted, source_name)
+        if attachment_count_quote is not None:
+            compiled_quote = attachment_count_quote
     if _EXTERNAL_ATTACHMENT_REFERENCE.search(compiled_quote) and not granted_characteristic_reference_is_closed(compiled_quote):
         return None
     normalized_name = source_name.casefold().strip()
@@ -525,6 +586,7 @@ def compile_attached_granted_ability_nodes(
         quoted=quoted,
         compiled_quote=compiled_quote,
         granting_attachment_payment=payment,
+        attachment_count=attachment_count_quote is not None,
         compile_shell=lambda fragment, fragment_capabilities: (
             (paired_quoted_handler if paired is not None else attached_quoted_ability_handler)(
                 material_line,

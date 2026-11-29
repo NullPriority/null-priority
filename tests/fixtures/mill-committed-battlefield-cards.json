@@ -123,6 +123,56 @@
       "released_at": "2024-06-14",
       "toughness": null,
       "type_line": "Enchantment"
+    },
+    {
+      "cmc": 3.0,
+      "color_identity": [
+        "G"
+      ],
+      "colors": [
+        "G"
+      ],
+      "defense": null,
+      "keywords": [
+        "Reach",
+        "Mill"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{G}",
+      "name": "Six",
+      "oracle_id": "dbcbdf37-c40f-4068-b4a7-a849cab1056c",
+      "oracle_text": "Reach\nWhenever Six attacks, mill three cards. You may put a land card from among them into your hand.\nDuring your turn, nonland permanent cards in your graveyard have retrace. (You may cast permanent cards from your graveyard by discarding a land card in addition to paying their other costs.)",
+      "power": "2",
+      "produced_mana": [],
+      "released_at": "2024-06-14",
+      "toughness": "4",
+      "type_line": "Legendary Creature — Treefolk"
     }
   ],
   "fixture_kind": "public_exact-list_card_data",
@@ -197,6 +247,12 @@
       "comment": "You must still follow any timing restrictions and permissions for the permanent spell you cast from exile. Normally, you’ll be able to cast it only during your main phase while the stack is empty.",
       "oracle_id": "68f36dfa-bbd2-4860-b09b-37e35136be72",
       "published_at": "2023-09-01",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a spell you cast with retrace is countered, it's put back into your graveyard. You may use the retrace ability to cast it again.",
+      "oracle_id": "dbcbdf37-c40f-4068-b4a7-a849cab1056c",
+      "published_at": "2024-06-07",
       "source": "wotc"
     }
   ],

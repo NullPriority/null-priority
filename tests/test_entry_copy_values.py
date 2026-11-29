@@ -9,6 +9,38 @@ from quorune.compiler.entry_copy_templates import entry_copy_spec
 
 
 class EntryCopyValueModelTests(unittest.TestCase):
+    def test_absent_copy_metadata_uses_printed_identity_without_mapping_checks(self):
+        from types import MappingProxyType, SimpleNamespace
+        from unittest.mock import patch
+
+        from quorune import entry_copy
+        from quorune.copiable_program_source import COPIABLE_ORACLE_FIELD
+
+        card = SimpleNamespace(oracle_id="printed", annotations={})
+        with patch.object(entry_copy, "isinstance", wraps=isinstance, create=True) as mapping_check:
+            self.assertEqual("printed", entry_copy.copiable_oracle_id(card))
+            card.annotations["copy_overrides"] = None
+            self.assertEqual("printed", entry_copy.copiable_oracle_id(card))
+        mapping_check.assert_not_called()
+
+        card.annotations["copy_overrides"] = {COPIABLE_ORACLE_FIELD: "stored-copy"}
+        self.assertEqual("stored-copy", entry_copy.copiable_oracle_id(card))
+        explicit = MappingProxyType({COPIABLE_ORACLE_FIELD: "explicit-copy"})
+        self.assertEqual("explicit-copy", entry_copy.copiable_oracle_id(card, explicit))
+        self.assertEqual("printed", entry_copy.copiable_oracle_id(card, {}))
+
+        for malformed in (None, False, 0, ""):
+            with self.subTest(malformed=malformed):
+                invalid = {COPIABLE_ORACLE_FIELD: malformed}
+                card.annotations["copy_overrides"] = invalid
+                with self.assertRaisesRegex(ValueError, "Copiable program provenance"):
+                    entry_copy.copiable_oracle_id(card)
+                with self.assertRaisesRegex(ValueError, "Copiable program provenance"):
+                    entry_copy.copiable_oracle_id(card, invalid)
+
+        card.annotations["copy_overrides"] = "legacy nonmapping value"
+        self.assertEqual("printed", entry_copy.copiable_oracle_id(card))
+
     def test_legacy_copy_exception_bytes_and_extended_value_shapes_are_closed(self):
         old=TokenCopyExceptionSpec().to_dict()
         self.assertNotIn('name',old);self.assertNotIn('card_types',old);self.assertNotIn('retain_source_stats',old)
@@ -78,6 +110,37 @@ class EntryCopyValueCompilerBoundaryTests(unittest.TestCase):
         changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']=='zone.entry.copy_value_exceptions').update(status='blocked',blockers=['omitted copy value owner'])
         self.assertNotEqual('exact',compile_oracle_card(named,capability_registry=CapabilityRegistry(changed)).status)
 
+    def test_graveyard_copy_subtypes_and_menace_require_the_complete_clause(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+        from test_qualified_zone_event_queries import query_record
+
+        text = (
+            "Borrowed mask — You may have this creature enter as a copy of a creature card in a graveyard, "
+            "except it is a Klingon Spy in addition to its other types and has menace."
+        )
+        caps = load_default_capability_registry()
+        result = compile_oracle_card(query_record(text), capability_registry=caps)
+        self.assertEqual("exact", result.status)
+        spec = entry_copy_spec(text, source_name="Generic Copier")
+        self.assertEqual(("klingon", "spy"), spec.exception.add_subtypes)
+        self.assertEqual(("Menace",), spec.exception.add_keywords)
+        registry = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        next(item for item in registry["capabilities"] if item["id"] == "combat.block.menace").update(
+            status="blocked", blockers=["omitted copied keyword authority"]
+        )
+        blocked = compile_oracle_card(query_record(text), capability_registry=CapabilityRegistry(registry))
+        self.assertTrue(blocked.material_residuals)
+        for variant in (
+            text.replace("Klingon Spy", "Klingon Klingon"),
+            text.replace("Klingon Spy", "Invented Spy"),
+            text.replace("a creature card in a graveyard", "an artifact card in a graveyard"),
+            text.replace("Borrowed mask", "Raid"),
+            text + " Draw a card.",
+        ):
+            with self.subTest(variant=variant):
+                self.assertIsNone(entry_copy_spec(variant, source_name="Generic Copier"))
+
     def test_graveyard_card_domain_and_granted_crew_codec_reject_ambiguous_forms(self):
         from quorune.object_predicate import ObjectQuerySpec
         from quorune.ability_fragments import GrantedActivatedAbilitySpec
@@ -133,6 +196,29 @@ class EntryCopyValueRuntimeTests(unittest.TestCase):
         self.assertEqual('Elvish Visionary',s.engine.display_name(source.object_id))
         self.assertEqual(before,len(s.state.players['A'].zones['hand']))
         self.replay(s,load=True)
+
+    def test_graveyard_copy_additive_types_and_menace_are_copiable(self):
+        session, source, target = self.start(
+            707214, "Generic Graveyard Mask", target_zone="graveyard", target_seat="B"
+        )
+        clone = self.add(session.engine, "Clone", zone="hand", ref="graveyard-mask-second-copy")
+        self.checkpoint(session)
+        before = len(session.state.players["A"].zones["hand"])
+        self.cast(session, "A", source)
+        session = self.choose_copy(session, target)
+        self.assertEqual("graveyard", session.state.cards[target.object_id].zone)
+        self.assertEqual(before, len(session.state.players["A"].zones["hand"]))
+        copy = session.state.cards[source.object_id]
+        self.cast(session, "A", clone)
+        session = self.choose_copy(session, copy)
+
+        for original in (source, clone):
+            current = session.state.cards[original.object_id]
+            data = session.engine._effective_card_data(current)
+            self.assertEqual("Elvish Visionary", session.engine.display_name(current.object_id))
+            self.assertEqual({"bird", "elf", "shaman", "spy"}, session.engine._type_parts(data["type_line"])[1])
+            self.assertIn("menace", session.engine._combat_keywords(current))
+        self.replay(session, load=True)
 
     def test_chameleon_retained_full_name_is_copiable_through_second_clone(self):
         s,source,target=self.start(707202,'Chameleon, Master of Disguise')

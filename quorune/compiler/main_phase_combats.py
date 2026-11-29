@@ -4,7 +4,8 @@ from . import regex_working_set as re
 from .dependency_gate import dependency_gate
 from .ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 from ..rules.main_phase_combat_model import (
-    IMMEDIATE_COMBAT_MECHANIC, MAIN_COMBAT_MECHANIC, MainPhaseCombatInstruction, main_phase_combat_effect,
+    CONTROLLED_ATTACKERS_MECHANIC, IMMEDIATE_COMBAT_MECHANIC, MAIN_COMBAT_MECHANIC,
+    MainPhaseCombatInstruction, main_phase_combat_effect,
 )
 
 
@@ -18,7 +19,19 @@ _IMMEDIATE = re.compile(
     r"combat phase followed by an additional main phase\.",
     re.IGNORECASE,
 )
+_CONTROLLED_ATTACKERS = re.compile(
+    r"Untap all creatures you control that attacked this turn\. If it['’]s your main phase, "
+    r"there is an additional combat phase after this phase, followed by an additional main phase\.",
+    re.IGNORECASE,
+)
 _TEMPLATE = f"{MAIN_COMBAT_MECHANIC}-v1"
+
+
+def controlled_attacker_combat_template(text):
+    if _CONTROLLED_ATTACKERS.fullmatch(text) is None:
+        return None
+    effect = main_phase_combat_effect(MainPhaseCombatInstruction.COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS)
+    return f"{CONTROLLED_ATTACKERS_MECHANIC}-v1", (effect,), None, (CONTROLLED_ATTACKERS_MECHANIC,)
 
 
 def compile_main_phase_combat_face(

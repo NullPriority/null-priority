@@ -31,9 +31,9 @@ from ...compiled_flashback import (
 )
 from ...compiled_kicker import compiled_kicker_spec
 from .paid_entry_copy_costs import with_paid_entry_copy_cost_schema
-from .multikicker_costs import with_multikicker_cost_schema
+from .multikicker_costs import multikicker_payment_choice_schema, with_multikicker_cost_schema
 from .replicate_costs import with_replicate_cost_schema
-from .base_cost_options import _flashback_base_options, _zone_cast_base_options, initial_cast_base_authority
+from .base_cost_options import _flashback_base_options, _zone_cast_base_options, initial_cast_base_authority, declared_alternative_base_options
 from .emerge_costs import emerge_base_options, reduce_emerge_total, finalize_emerge_selection
 from .offering_costs import offering_cost_variants, reduce_offering_cast_total, finalize_offering_selection
 from .disturb_costs import disturb_base_options
@@ -67,7 +67,6 @@ from ..casting_additional_cost_groups import (
     fixed_life_payment_additional_cost, announced_additional_cost_dependencies,
 )
 from .lifecycle_costs import (
-    alternative_cost_condition_met,
     retrace_base_options,
     with_fixed_cast_lifecycle_costs,
     with_fixed_public_alternative_costs,
@@ -517,27 +516,14 @@ def _initial_options(
     base.extend(battlefield_alternative_base_options(host,seat,card,cast_type_line=cast_type_line,
         enabled=not(cast_without_mana or suppress_source_costs or alternative_base is not None or intrinsic_disturb),
         has_mana_x=has_x,x_value=x_value,commander_tax=commander_tax,temporary_permission=temporary_permission))
-    for raw in [] if cast_without_mana or alternative_base is not None else schema.get("alternate_costs", []):
-        alternative = dict(raw)
-        if (
-            alternative.get("source_zone") is not None
-            and str(alternative["source_zone"]) != card.zone
-        ):
-            continue
-        if not alternative_cost_condition_met(
-            host, seat, card, dict(alternative.get("condition") or {})
-        ):
-            continue
-        requirements = host._mana_vector(alternative.get("requirements"))
-        requirements["GENERIC"] += commander_tax
-        base.append(
-            {
-                **alternative,
-                "id": str(alternative["id"]),
-                "kind": str(alternative.get("kind") or "alternate"),
-                "requirements": requirements,
-            }
-        )
+    from .blitz import granted_blitz_base_options
+    base.extend(granted_blitz_base_options(
+        host, seat, card, ordinary=base, printed=printed, cast_type_line=cast_type_line,
+        enabled=not (cast_without_mana or suppress_source_costs or alternative_base is not None or intrinsic_disturb),
+        x_value=x_value, hint=hint, existing_ids={option["id"] for option in schema.get("alternate_costs", ())},
+    ))
+    if not (cast_without_mana or alternative_base is not None):
+        base.extend(declared_alternative_base_options(host, seat, card, schema, commander_tax=commander_tax))
     if intrinsic_disturb:
         base=disturb_base_options(host,seat,card,commander_tax=commander_tax)
     from .fixed_text_variant_costs import all_fixed_variant_cost_options
@@ -550,7 +536,9 @@ def _initial_options(
         return None
     base.extend(variants)
     from .option_expansion import expand_optional_mana_costs
-    expanded = expand_optional_mana_costs(host, card, base, schema, response=response, hint=hint)
+    expanded = expand_optional_mana_costs(
+        host, card, base, schema, seat=seat, program=program, response=response, hint=hint,
+    )
     mandatory = [dict(value) for value in schema.get("additional_costs", [])]
     alternative_expansion = expand_fixed_alternative_options(
         expanded, mandatory, mana_vector=host._mana_vector,
@@ -1344,6 +1332,7 @@ def _finalize_option_payment(host,seat,card,option,program,mandatory_costs,mecha
     if payment is None:
         return None
     choice_schema, selected_cards = payment
+    choice_schema = multikicker_payment_choice_schema(option, choice_schema)
     bind_hand_credit_choice(choice_schema, option)
     if tap_choice_schema is not None:choice_schema.update(tap_choice_schema)
     from .conspire_costs import conspire_payment_cards
@@ -1353,7 +1342,7 @@ def _finalize_option_payment(host,seat,card,option,program,mandatory_costs,mecha
     from .assist_costs import ASSIST_OPTION_FIELD, select_assist_cost
     excluded = {payment_card.object_id for payment_card in selected_cards} | hand_credit_reserved_ids(option)
     if option.get(ASSIST_OPTION_FIELD) == 1:
-        if not select_assist_cost(host, seat, option, response, hint=hint, choice_schema=choice_schema,
+        if not select_assist_cost(host, seat, option, response, card=card, hint=hint, choice_schema=choice_schema,
                                   spend_context=spend_context, exclude_sources=excluded):
             return None
     elif not host._cost_is_affordable(
@@ -1380,11 +1369,16 @@ def _finalize_option_payment(host,seat,card,option,program,mandatory_costs,mecha
     elif x_value_policy not in (None, ANNOUNCED_X_PITCH_POLICY):
         return None
     elif (has_x or kicker_x is not None) and x_value_policy is None:
-        minimum_x = max(option.get('library_top_minimum_x', 0), int(kicker_x is not None))
+        from ...semantic_runtime.battlefield_blitz import GRANTED_BLITZ_FIELD
+        granted_blitz = option.get(GRANTED_BLITZ_FIELD)
+        minimum_x = max(
+            option.get('library_top_minimum_x', 0), int(kicker_x is not None),
+            granted_blitz['minimum_x'] if granted_blitz is not None else 0,
+        )
         from ...harmonize import FINGERPRINT as HARMONIZE_FINGERPRINT, harmonize_generic_reduction
         from .affordable_x import quoted_printed_x_price
         quoted_price = (quoted_printed_x_price(host, card, option, response)
-                        if hint or kicker_x is not None or HARMONIZE_FINGERPRINT in option else None)
+                        if hint or kicker_x is not None or HARMONIZE_FINGERPRINT in option or granted_blitz is not None else None)
         maximum = _maximum_affordable_x_with_mechanics(
             host,
             seat,
@@ -1486,7 +1480,8 @@ def _cast_cost_options_for_submission(host, seat, card, program, submission, *, 
     from ..death_cast_permissions import with_qualified_death_choices
     expanded=with_qualified_death_choices(host,seat,card,expanded,force_without_mana_cost=force_without_mana_cost)
     from .turn_cast_grants import with_turn_cast_grant_choices
-    expanded=with_turn_cast_grant_choices(host,seat,card,expanded,cast_type_line=cast_type_line,force_without_mana_cost=force_without_mana_cost)
+    expanded = with_turn_cast_grant_choices(host, seat, card, expanded, cast_type_line=cast_type_line,
+        mandatory_costs=mandatory, force_without_mana_cost=force_without_mana_cost)
     from .optional_life_costs import optional_life_cost_variants
     expanded=optional_life_cost_variants(host,seat,card,expanded,cast_type_line=cast_type_line)
     target_mana_x = has_x
@@ -1497,8 +1492,10 @@ def _cast_cost_options_for_submission(host, seat, card, program, submission, *, 
     allocation = variable_damage_allocation(target_schema)
     announced_mana_value = has_announced_mana_value_limit(target_schema)
     from ..announced_x_modal import uses_announced_x_modal
+    from ..multikicker_target_shapes import TARGET_FIELD as MULTIKICKER_TARGET_FIELD
     if not has_x and isinstance(target_schema, Mapping) and (
-            "count_parameter" in target_schema or announced_mana_value or uses_announced_x_modal(target_schema)
+            "count_parameter" in target_schema or MULTIKICKER_TARGET_FIELD in target_schema
+            or announced_mana_value or uses_announced_x_modal(target_schema)
             or allocation is not None and allocation.quantity is None):
         _printed, target_mana_x = host._compiled_printed_cost_options(seat, card, x_value=0, hint=True)
         if target_mana_x:

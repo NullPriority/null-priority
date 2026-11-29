@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
-from ..live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
+from ..live_battlefield_quantity_model import LiveBattlefieldQuantitySpec, owned_opponent_battlefield_quantity
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 
@@ -54,6 +54,8 @@ def resolution_quantity(value: str, *, source_name: str, complete_value: bool = 
         if match is None:
             return None
         text = match['objects']
+    if text.casefold() == "permanents you own that your opponents control":
+        return owned_opponent_battlefield_quantity()
     if text.casefold() == 'unlocked doors among rooms you control':
         from ..shared_type_doors import RoomDoorQuantity
 

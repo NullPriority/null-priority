@@ -98,6 +98,7 @@ class ResolvingLibraryExileObservationTests(unittest.TestCase):
             "event_condition": {"field": "effect_controller", "op": "eq", "value": "$source.controller"},
             "target_schema": None, "cost_schema": None, "handlers": (), "trigger_limit": None,
             "effects": (opponent_library_exile_play_effect(),),
+            "capability_dependencies": (OPPONENT_LIBRARY_EXILE_EVENT_CAPABILITY, OPPONENT_LIBRARY_EXILE_PLAY_CAPABILITY),
         }
         required = library_exile_trigger_runtime_dependencies(SimpleNamespace(**fields))
         self.assertIn(OPPONENT_LIBRARY_EXILE_EVENT_CAPABILITY, required)

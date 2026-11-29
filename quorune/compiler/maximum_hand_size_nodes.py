@@ -44,7 +44,7 @@ def no_maximum_hand_size_node(
         compiled = (LINKED_OPPONENT_MAXIMUM_TEMPLATE, fixed_hand_size_setting_descriptor(spec),
                     (HAND_SIZE_ADJUSTMENT_CAPABILITY_ID, ENTRY_DESIGNATION_CAPABILITY))
     elif setting := re.fullmatch(
-        r"your maximum hand size is (zero|one|two|three|four|five|six|seven|eight|nine|ten|[0-9]{1,2})",
+        r"your maximum hand size is (zero|one|two|three|four|five|six|seven|eight|nine|ten|twenty|[0-9]{1,2})",
         line_scope,
     ):
         spec = FixedHandSizeSettingSpec(0 if setting[1] == "zero" else fixed_number(setting[1]))

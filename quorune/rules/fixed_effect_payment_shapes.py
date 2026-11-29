@@ -187,9 +187,13 @@ def fixed_payment_event_player_runtime_dependencies(program):
     required.update(fractional_life_payment_program_dependencies(program))
     from .event_player_result_shapes import _event_player_reference_is_closed
     from .attached_copy_payment import attached_copy_payment_program_dependencies, uses_attached_copy_payment
+    from ..source_maintenance import entry_permanent_tap_runtime_dependencies, uses_entry_permanent_tap_payment
 
     def visit(value):
         if isinstance(value,Mapping):
+            if uses_entry_permanent_tap_payment(value):
+                required.update(entry_permanent_tap_runtime_dependencies(program, value))
+                return
             if uses_attached_copy_payment(value):
                 required.update(attached_copy_payment_program_dependencies(program, value))
                 return

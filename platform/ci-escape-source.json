@@ -2337,6 +2337,131 @@
       ],
       "impact_edge_status": "added",
       "resolution": "Exercise the same current composition, targeting, counter, activation and prevention owners with complete fixtures. Preserve native supported cases and reject nearby open counter, Ward and search variants. Route Blood Hound, literal named search and sacrifice Ward owners to their older retention suites. The normalized cast-value repair also passes the two native failures in this shard."
+    },
+    {
+      "id": "ci-20261128-pr576-opponent-views-priority-race",
+      "run_id": 46179346757,
+      "head_sha": "812328a971e6aac708ef1913481872c41e35afd5",
+      "category": "flaky_test",
+      "deterministic": false,
+      "summary": "The opponent-view journey captured its starting revision while a priority pass was already in flight. The observer received that accepted command during the display-settings assertions.",
+      "failed_surfaces": [
+        "PR / Browser / lifecycle (job 141087264638)"
+      ],
+      "regressions": [
+        "web/tests/opponent-views.spec.ts: opponents can be focused and crowded card groups page without scrolling"
+      ],
+      "impact_edge_status": "not_applicable",
+      "resolution": "Let the test driver own priority from the start and match the observer's live board revision to the accepted projection before exercising settings. Keep the revision, navigation, paging, resize, and persistence assertions."
+    },
+    {
+      "id": "ci-20261128-pr576-windows-functional-10-current-contracts",
+      "run_id": 46179346757,
+      "head_sha": "812328a971e6aac708ef1913481872c41e35afd5",
+      "category": "source_correctness",
+      "deterministic": true,
+      "summary": "Windows functional shard 10 reported eleven failures from nine failed methods and two copy registration subtests. The witnesses still described older card closure, numeric projection, combat schedule, history schema, and trigger ordering contracts. One mutation hook and one constructed program also no longer matched their live owners.",
+      "failed_surfaces": [
+        "PR / Windows / functional-10 (job 141087264999)",
+        "PR / Python / functional-10 (job 141087264734)"
+      ],
+      "regressions": [
+        "test_continuous_effect_duration.ContinuousEffectEngineTests.test_exact_continuous_effects_compose_while_replacements_stay_residual",
+        "test_continuous_effect_duration.ContinuousEffectEngineTests.test_targeted_effect_expires_and_round_trips_without_private_projection",
+        "test_scheduled_player_triggers.ScheduledPlayerTriggerCompilerTests.test_departure_mode_requires_a_closed_scheduled_step_and_recipient",
+        "test_self_exile_return_spells.SelfExileReturnSpellTests.test_fresh_originals_kill_self_exit_producer_destination_and_binding_omissions",
+        "test_damage_triggered_extra_combat.MainPhaseCombatNativeTests.test_actual_seize_hand_and_flashback_insert_two_pairs_and_replay",
+        "test_damage_triggered_extra_combat.MainPhaseCombatNativeTests.test_seize_main_groups_and_beginning_phases_keep_lifo_and_the_original_successor",
+        "test_fixed_query_quoted_ability_grants.FixedQueryQuotedAbilityGrantRuntimeTests.test_global_granted_triggers_preserve_multiplicity_apnap_and_privacy",
+        "test_fixed_query_quoted_ability_grants.IndividuallyLimitedQueryGrantTests.test_two_providers_grant_fresh_uses_per_incarnation_and_keep_pending_effects",
+        "test_copiable_entry_ability_grants.CopiableEntryAbilityRuntimeTests.test_original_copiable_grant_carriers_require_normal_registration_and_child_closure",
+        "test_scalar_history_quantities.ScalarHistoryQuantityCompilerTests.test_own_graveyard_death_count_requires_the_scoped_query"
+      ],
+      "impact_edge_status": "not_applicable",
+      "resolution": "Retain precision of public P/T and exact card closure, populate the scheduled program contract, and patch the relocated self-exile binding owner. Update the inserted postcombat-main and scoped history encoding expectations. Exercise historical private trigger ordering and new automatic ordering independently, keeping multiplicity, exact replay, capability withdrawal and privacy assertions."
+    },
+    {
+      "id": "ci-20261128-pr576-windows-functional-09-lifecycle-contracts",
+      "run_id": 46179346757,
+      "head_sha": "812328a971e6aac708ef1913481872c41e35afd5",
+      "category": "source_correctness",
+      "deterministic": true,
+      "summary": "Windows functional shard 09 reported ten failures in lifecycle expectations, stale test doubles, newly closed card clauses and the measured delivery identity. A focused carryover review reproduced the old string projection expectation in the Stridehangar anthem case.",
+      "failed_surfaces": [
+        "PR / Windows / functional-09 (job 141087264843)"
+      ],
+      "regressions": [
+        "test_activation_cost_modifiers.ActivationCostModifierModelTests.test_zero_legendary_coefficient_does_not_read_an_unrelated_battlefield_quantity",
+        "test_attached_exile_activations.AttachedExileActivationCompilerTests.test_fixed_attached_stats_require_the_closed_result_and_versioned_reference",
+        "test_batched_support_measurement.BatchedSupportMeasurementTests.test_current_delivery_identity_is_distinct_and_keeps_the_landed_policy",
+        "test_continuous_compiler_hardening.ClosedContinuousGrammarTests.test_previously_false_anthem_promotions_are_demoted",
+        "test_continuous_effect_components.ContinuousEffectComponentTests.test_registered_anthem_component_replaces_name_dispatch",
+        "test_counted_energy_actions.CombatDamageEnergyNativeTests.test_wrong_prevention_amount_mutation_fails_the_actual_original_journey",
+        "test_escaped_entry_counters.EscapedEntryCounterRuntimeTests.test_actual_originals_close_only_when_all_siblings_are_supported",
+        "test_fight_excess_mana.FightExcessManaTests.test_actual_fight_seals_deathtouch_excess_and_preserves_only_red_until_cleanup",
+        "test_fight_excess_mana.FightExcessManaTests.test_exact_fight_and_turn_mana_grammar_rejects_mutated_qualifiers",
+        "test_fight_excess_mana.FightExcessManaTests.test_historical_retention_flag_keeps_red_through_phase_changes_and_replay",
+        "test_prowess_rules.ProwessRuntimeTests.test_spell_cast_event_dispatch_mutant_is_killed",
+        "test_server_launcher.ServerLauncherTests.test_engine_managed_empty_priority_is_default_and_can_be_disabled"
+      ],
+      "impact_edge_status": "not_applicable",
+      "resolution": "Bind test doubles to the real activation and cast contracts. Retain negative and supported attachment cases, exact card bindings, numeric presentation and both priority flags. Require a measured legacy delivery outcome above the unchanged floor. Preserve the historical red-pool marker through phase changes and verify existing current mana and cleanup behavior."
+    },
+    {
+      "id": "ci-20261128-pr576-python-functional-08-retained-runtime-and-fixtures",
+      "run_id": 46179346757,
+      "head_sha": "812328a971e6aac708ef1913481872c41e35afd5",
+      "category": "source_correctness",
+      "deterministic": true,
+      "summary": "Python functional shard 08 exposed rolled-copy versus counter-token dispatch overlap, a null result passed to later binders, and unstable private search previews after restore. Additional fixtures referenced older program shapes or explicit trigger ordering.",
+      "failed_surfaces": [
+        "PR / Python / functional-08 (job 141087264779)"
+      ],
+      "regressions": [
+        "test_target_restrictions.TargetRestrictionModelTests.test_current_source_changes_and_immediate_departure_lki_do_not_use_returned_object",
+        "test_target_restrictions.TargetRestrictionModelTests.test_source_with_no_types_is_known_empty_and_missing_characteristics_reject",
+        "test_dungeon_progress.DungeonProgressTests.test_direct_player_attack_subscription_requires_its_closed_condition_and_capability",
+        "test_permanent_composition.CompositionCaptureNativeTests.test_buried_trigger_uses_retained_source_after_another_actual_creature_cast",
+        "test_semantic_handlers.TypedSemanticHandlerTests.test_registry_is_deterministic_and_rejects_duplicate_ownership",
+        "test_attacking_token_results.SourceCounterAttackingTokenNativeTests.test_anim_pakal_gnome_only_and_prevented_counter_create_no_tokens",
+        "test_attacking_token_results.SourceCounterAttackingTokenNativeTests.test_anim_pakal_reads_last_known_counters_after_the_same_card_returns",
+        "test_attacking_token_results.SourceCounterAttackingTokenNativeTests.test_anim_pakal_uses_the_replaced_count_and_separate_defenders",
+        "test_library_search_dispatch_native.LibrarySearchDispatchNativeTests.test_fabled_passage_validates_the_descriptor_and_independent_runtime_authority",
+        "test_library_search_dispatch_native.LibrarySearchDispatchNativeTests.test_fabled_passage_witness_kills_omitting_reached_untap",
+        "test_source_attack_alone.MotivatedPonyCompilerTests.test_current_attack_and_food_history_are_both_closed",
+        "test_fixed_library_searches.FixedLibrarySearchCompilerTests.test_multi_tapped_land_search_compiles_as_one_closed_batch",
+        "test_fixed_library_searches.FixedLibrarySearchCompilerTests.test_searched_basic_land_untap_requires_the_complete_closed_instruction",
+        "test_mutate_cast_native.MutateCastNativeTests.test_actual_merge_retains_controller_and_duplicate_mutation_abilities_after_pending_load",
+        "test_mutate_cast_metadata.MutateResolutionOwnerTests.test_cost_owner_target_owner_and_fallback_omission_mutants_are_killed",
+        "test_unblocked_attacker_events.UnblockedDefenderPoisonCompilerTests.test_raw_poison_cannot_rebind_the_trigger_or_add_a_target",
+        "test_additional_token_definitions.AdditionalTokenDefinitionTests.test_complete_definition_producer_preserves_old_payloads_and_rejects_riders",
+        "test_sylvan_library.SylvanLibraryTests.test_borrowed_source_and_controlled_turn_keep_the_private_choice_with_the_current_pilot",
+        "test_intrinsic_mana_ability_loss.IntrinsicManaLayerBoundaryTests.test_explicit_later_mana_grant_survives_without_recreating_intrinsic",
+        "test_intrinsic_mana_ability_loss.IntrinsicManaLayerBoundaryTests.test_repeated_ability_removal_never_revives_intrinsic_mana",
+        "test_intrinsic_mana_ability_loss.IntrinsicManaLayerBoundaryTests.test_type_changes_precede_intrinsic_mana_and_later_ability_loss",
+        "test_source_counter_quantity_sequences.SourceCounterQuantityCompilerTests.test_shared_counter_results_preserve_order_binding_and_closed_source",
+        "test_source_sacrifice_payments.SourceSacrificePaymentOwnerTests.test_paid_event_player_result_retains_independent_occurrence_scope",
+        "test_attached_player_attack_tokens.AttachedPlayerAttackTokenNativeTests.test_actual_controller_attack_creates_once_and_tapped_gold_pays_native_mana",
+        "test_variable_actual_life_transfer.VariableActualLifeTransferCompilerTests.test_unknown_correlations_other_player_quantities_and_unowned_coefficients_remain_residual",
+        "test_attached_player_attack_tokens.AttachedPlayerAttackTokenNativeTests.test_actual_departure_rechecks_the_original_attacked_player_at_resolution",
+        "test_attached_player_attack_tokens.AttachedPlayerAttackTokenNativeTests.test_qualifying_creature_that_enters_attacking_can_keep_an_existing_result",
+        "test_next_turn_duration.NextTurnJournalTests.test_departed_anchor_expires_at_its_first_eligible_slot",
+        "test_next_turn_duration.NextTurnJournalTests.test_living_anchor_waits_past_a_skipped_extra_turn",
+        "test_next_turn_duration.NextTurnJournalTests.test_omitting_expiry_is_detected_at_the_departed_extra_boundary",
+        "test_draw_replacement_components.DrawReplacementComponentTests.test_draw_registry_is_frozen_and_capability_bound",
+        "test_per_player_target_sets.PerPlayerTargetSetOwnerTests.test_compiler_lowering_uses_existing_announced_sets_and_infers_fine_authority",
+        "test_target_player_basic_land_search.TargetPlayerBasicLandSearchNativeTests.test_fertilid_keeps_target_search_private_and_replays_pending_choice",
+        "test_combat_defending_player_results.CombatDefendingPlayerCompilerTests.test_defending_player_scope_rejects_wrong_events_and_unproved_attacker_identity",
+        "test_combat_defending_player_results.CombatDefendingPlayerCompilerTests.test_existing_afflict_owner_retains_its_exact_instruction_and_rejects_changed_shapes",
+        "test_damage_source_identity.DamageSourceIdentityOwnerTests.test_intervening_recheck_keeps_the_already_captured_event_source_identity",
+        "test_opponent_library_exile_codec.OpponentLibraryExileCodecTests.test_hidden_stale_and_independent_grants_keep_separate_authority",
+        "test_opponent_library_exile_codec.OpponentLibraryExileCodecTests.test_spending_permission_retains_type_restrictions_and_actual_mana",
+        "test_resolving_library_exile.ResolvingLibraryExileObservationTests.test_runtime_permission_requires_its_causal_controller_and_event",
+        "test_opposing_exile_incarnation_native.OpposingExileIncarnationNativeTests.test_printed_scopes_and_malformed_play_instruction",
+        "test_spell_owner_targeting.SpellOwnerTargetingTests.test_shared_matcher_uses_spell_owner_across_target_controllers"
+      ],
+      "impact_edge_status": "not_applicable",
+      "resolution": "Keep the copy marker and actual scope validation, stop the resolver after a canceled instruction, and retain issued search order for the same authorized preview rows. Refresh current typed fixtures and preserve historical ordering, allowed targets, source identity restrictions and exact replay."
     }
   ],
   "recent_pull_requests": [

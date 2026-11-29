@@ -412,20 +412,38 @@ def commit_transform_batch(
         raise PermanentTransformError(
             "Transform count snapshots must match the requested batch"
         )
-    if transform_timestamp_version(getattr(host.state,'transform_timestamp_version',None))==1:
+    from .rules.transform_opponent_designation import EVENT as OPPONENT_EVENT, commit_opponent_designation, opponent_subject
+
+    timestamps = transform_timestamp_version(getattr(host.state,'transform_timestamp_version',None)) == 1
+    has_designations = bool(host.semantics.programs_for_event(OPPONENT_EVENT))
+    choices = ()
+    eligible = tuple(cards)
+    if timestamps or has_designations:
         plans={card.object_id:_prepared_transform_faces(host,card,expected_transform_count=expected.get(card.object_id),
             day_night_instruction=day_night_instruction) for card in cards}
-        cards=tuple(card for card in cards if plans[card.object_id] is not None)
-        if len(cards)>1:cards=ordered_transform_cards(cards,host.apnap_order())
+        eligible=tuple(card for card in cards if plans[card.object_id] is not None)
+        if len(eligible) > 1 and (timestamps or has_designations):
+            eligible=ordered_transform_cards(eligible,host.apnap_order())
+        if has_designations:
+            choices = tuple(subject for card in eligible
+                            if (subject := opponent_subject(host, card, plans[card.object_id])) is not None)
+    if timestamps or choices:
+        cards=eligible if timestamps else tuple(card for card in cards if plans[card.object_id] is not None)
         composed_names={card.object_id:str(host._effective_card_data(card).get('name') or '')
             for card in cards if isinstance(plans[card.object_id],PreparedCompositionTransform)}
-        from .transform_timestamp_order import select_transform_timestamp_cards
-        timestamped=tuple(card for card in cards if card.object_id not in composed_names)
+        from .transform_timestamp_order import select_transform_timestamp_cards, selected_transform_opponents
+        timestamped=tuple(card for card in cards if card.object_id not in composed_names) if timestamps else ()
         ordered=select_transform_timestamp_cards(host,timestamped,reason=reason,day_night_instruction=day_night_instruction,
-            expected_counts=expected)
-        remaining=iter(ordered)
-        cards=tuple(card if card.object_id in composed_names else next(remaining) for card in cards)
+            expected_counts=expected, opponent_choices=choices)
+        designations = selected_transform_opponents(choices)
+        if timestamps:
+            remaining=iter(ordered)
+            cards=tuple(card if card.object_id in composed_names else next(remaining) for card in cards)
         results=tuple(_commit_transform_faces(host,card,plans[card.object_id]) for card in cards)
+        for card in cards:
+            if card.object_id in designations:
+                subject, opponent = designations[card.object_id]
+                commit_opponent_designation(card, subject, opponent)
         results=tuple(replace(result,previous_face=composed_names[result.object_id],
             current_face=str(host._effective_card_data(host.state.cards[result.object_id]).get('name') or ''))
             if result.object_id in composed_names else result for result in results)

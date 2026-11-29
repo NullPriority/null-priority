@@ -8,6 +8,7 @@ from ..paid_alternative_cast_model import (
     PAID_ALTERNATIVE_ENTRY_CONDITION,PAID_ALTERNATIVE_ENTRY_FIELD,
     PaidAlternativeCastRequirement,PaidAlternativeCastFact,PaidAlternativeEntryInformation,
     validate_paid_alternative_instruction,validated_paid_entry_occurrence,
+    PAID_PLAIN_MANA_METHOD, PAID_OPPONENT_DRAW_EXILE_CAPABILITY, paid_alternative_opponent_draw_effect,
 )
 
 _OP='apply_if_public_condition'
@@ -24,12 +25,49 @@ def _result_dependencies(effects,mechanics):
 
 def paid_alternative_payload_dependencies(effect):
     if effect.get('op')!=_OP or effect.get('schema_version')!=VERSION:return ()
-    _requirement,children=validate_paid_alternative_instruction(effect)
+    requirement,children=validate_paid_alternative_instruction(effect)
     from ..resolution_conditions import RESOLUTION_CONDITION_CAPABILITY
-    return tuple(sorted({CAP,RESOLUTION_CONDITION_CAPABILITY,*_result_dependencies(children,effect['mechanic_ids'])}))
+
+    required = {CAP, RESOLUTION_CONDITION_CAPABILITY}
+    if requirement.method == PAID_PLAIN_MANA_METHOD:
+        required.add(PAID_OPPONENT_DRAW_EXILE_CAPABILITY)
+        children = (paid_alternative_opponent_draw_effect("$controller"),)
+    return tuple(sorted(required | _result_dependencies(children,effect['mechanic_ids'])))
+
+
+def is_paid_opponent_draw_instruction(effect):
+    condition = effect.get("condition")
+    return (effect.get("op") == _OP and effect.get("schema_version") == VERSION
+            and isinstance(condition, Mapping) and condition.get("method") == PAID_PLAIN_MANA_METHOD)
+
+
+def _closed_paid_opponent_draw_exile(effects, target_schema, mechanic_ids):
+    from ..compiler.exile_templates import targeted_exile_effect_template
+    from ..replacement.immutable import thaw_value
+    from .node_capability_shapes import targeted_exile_node_capabilities
+
+    if len(effects) != 2 or MECHANIC not in mechanic_ids or not is_paid_opponent_draw_instruction(effects[0]):
+        return ()
+    wrapper, exile = effects
+    required = paid_alternative_payload_dependencies(wrapper)
+    if wrapper["player"] != "$controller":
+        return ()
+    template = targeted_exile_effect_template("Exile target creature or planeswalker.")
+    if (thaw_value(target_schema) != template.target_schema or type(target_schema["count"]) is not int
+            or thaw_value(exile) != template.effects[0]):
+        return ()
+    ordinary = targeted_exile_node_capabilities(
+        effects=(exile,), target_schema=target_schema, mechanic_ids=template.mechanics,
+    )
+    return (*required, *ordinary) if ordinary else ()
 
 
 def paid_alternative_result_capabilities(*,effects,target_schema,mechanic_ids,**kwargs):
+    if any(is_paid_opponent_draw_instruction(effect) for effect in effects):
+        try:
+            return _closed_paid_opponent_draw_exile(effects, target_schema, mechanic_ids)
+        except (TypeError, ValueError, KeyError):
+            return ()
     if (not effects or effects[-1].get('op')!=_OP or effects[-1].get('schema_version')!=VERSION
             or target_schema is not None or MECHANIC not in mechanic_ids):return ()
     try:
@@ -44,6 +82,12 @@ def paid_alternative_result_capabilities(*,effects,target_schema,mechanic_ids,**
 def paid_alternative_program_dependencies(program):
     has_result=any(isinstance(e,Mapping) and e.get('op')==_OP and e.get('schema_version')==VERSION for e in program.effects)
     entry=(getattr(program,'event_condition',None)=={'field':PAID_ALTERNATIVE_ENTRY_CONDITION,'op':'eq','value':'surge'})
+    has_paid_opponent_draw = (
+        PAID_OPPONENT_DRAW_EXILE_CAPABILITY in getattr(program, "capability_dependencies", ())
+        or "fixed-paid-opponent-draw-before-exile-v1" in str(getattr(program, "provenance", {}).get("template_id", ""))
+    )
+    if has_paid_opponent_draw and not any(is_paid_opponent_draw_instruction(effect) for effect in program.effects):
+        raise ValueError("Paid opponent draw must retain its original conditional instruction")
     if not has_result and not entry:return ()
     from ..card_programs.admission import program_has_declared_complete_source_admission
     if not program_has_declared_complete_source_admission(program):
@@ -65,10 +109,19 @@ def paid_alternative_fact_from_option(requirement,selected_option):
         raise ValueError('Paid alternative casting needs its typed requirement and authorized option')
     raw=selected_option.get('fixed_public_alternative_cost');paid=False
     if raw is not None:
-        from ..public_alternative_costs import FixedPublicAlternativeCostSpec,FixedPublicAlternativeCostKind
-        spec=FixedPublicAlternativeCostSpec.from_dict(raw)
-        paid=spec.kind is FixedPublicAlternativeCostKind.SURGE
-    return PaidAlternativeCastFact(requirement.method,paid)
+        from ..public_alternative_costs import (
+            FixedPublicAlternativeCostSpec, FixedPublicAlternativeCostKind, FixedPublicAlternativeConditionKind,
+        )
+        spec = FixedPublicAlternativeCostSpec.from_dict(raw)
+        if requirement.method == "surge":
+            paid = spec.kind is FixedPublicAlternativeCostKind.SURGE
+        else:
+            paid = (spec.kind is FixedPublicAlternativeCostKind.PLAIN
+                    and spec.condition.kind is FixedPublicAlternativeConditionKind.ALWAYS
+                    and spec.cost_text == requirement.cost_text and spec.line_index == requirement.line_index
+                    and not spec.additional_costs)
+    return PaidAlternativeCastFact(requirement.method, paid, requirement.schema_version,
+                                   requirement.cost_text, requirement.line_index)
 
 
 def _source_requirements(host,card,*,entry_only=False):
@@ -83,7 +136,12 @@ def _source_requirements(host,card,*,entry_only=False):
         if (CAP not in program.capability_dependencies or not host.semantic_program_is_current_trusted(program)
                 or not program_matches_face(record,program,card)
                 or entry_only and program.event!='permanent.enter.self'):continue
-        if paid_alternative_program_dependencies(program):requirements.add(PaidAlternativeCastRequirement('surge'))
+        if paid_alternative_program_dependencies(program):
+            if program.event == "permanent.enter.self":
+                requirements.add(PaidAlternativeCastRequirement("surge"))
+            else:
+                requirements.update(PaidAlternativeCastRequirement.from_dict(effect["condition"])
+                    for effect in program.effects if effect.get("op") == _OP and effect.get("schema_version") == VERSION)
     if len(requirements)>1:raise ValueError('Paid alternative source requirements disagree')
     return tuple(requirements)
 

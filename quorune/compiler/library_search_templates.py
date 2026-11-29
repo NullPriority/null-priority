@@ -13,12 +13,14 @@ from ..replacement.immutable import FrozenMap
 from ..library_search_model import (
     SearchedLandUntapSearch,
     AnyNumberCreatureSubtypeSearch,
+    AnyNumberTappedLandTypeSearch,
     FIXED_COUNTED_LIBRARY_SEARCH_MECHANIC_ID,
     FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID,
     FixedCountedLibrarySearchTemplate,
     TargetNameLibrarySearchSpec,
     TARGET_PLAYER_BASIC_LAND_SEARCH_MECHANIC,
     SEARCH_ALTERNATIVES,
+    artifact_or_dragon_battlefield_search,
     counted_search_selector_is_closed,
     search_selector,
     target_player_basic_land_search_effect,
@@ -353,6 +355,10 @@ def fixed_counted_library_search_effect_template(
     text: str,
 ) -> FixedCountedLibrarySearchTemplate | None:
     normalized = " ".join(text.strip().split())
+    if normalized.casefold() == (
+        "search your library for an artifact or dragon card, put that card onto the battlefield, then shuffle."
+    ):
+        return artifact_or_dragon_battlefield_search()
     if normalized.casefold() == ("search your library for up to two creature cards with different names, "
                                   "reveal them, put them into your hand, then shuffle."):
         return FixedCountedLibrarySearchTemplate(
@@ -444,6 +450,15 @@ class FixedLibrarySearchTemplate:
                 else (FIXED_LIBRARY_SEARCH_MECHANIC_ID,)
             ),
         )
+
+
+def any_number_tapped_land_type_search_template(text):
+    match = re.fullmatch(
+        r"Search your library for any number of (?P<subtype>Plains|Island|Swamp|Mountain|Forest) cards, "
+        r"put them onto the battlefield tapped, then shuffle\.",
+        " ".join(text.split()), re.IGNORECASE,
+    )
+    return AnyNumberTappedLandTypeSearch(match["subtype"].casefold()).compiled() if match is not None else None
 
 
 def optional_literal_name_any_number_search_template(text):

@@ -27,6 +27,8 @@ TOKEN_MANA_LIFE_PROFILE = "tap_sac_red_or_green_gain_two_life_v1"
 TOKEN_MANA_LIFE_ABILITY = "{T}, Sacrifice this token: Add {R} or {G}. You gain 2 life."
 GOLD_TOKEN_MANA_PROFILE = "sac_any_color_mana_v1"
 GOLD_TOKEN_MANA_ABILITY = "Sacrifice this token: Add one mana of any color."
+TAP_ANY_COLOR_TOKEN_MANA_PROFILE = "tap_any_color_mana_v1"
+TAP_ANY_COLOR_TOKEN_MANA_ABILITY = "{T}: Add one mana of any color."
 GOLD_TOKEN_CHARACTERISTICS = MappingProxyType({
     "type_line": "Token Artifact — Gold",
     "display_text": GOLD_TOKEN_MANA_ABILITY,
@@ -66,6 +68,16 @@ def named_mana_life_token(name: str) -> dict[str, Any]:
         "characteristics": {
             "type_line": "Token Artifact", "colors": [], "display_text": TOKEN_MANA_LIFE_ABILITY,
             TOKEN_LITERAL_NAME_VERSION_FIELD: 1, "activated_ability_profile": TOKEN_MANA_LIFE_PROFILE,
+        },
+    }
+
+
+def replicated_ring_token_effect(*, controller: str = "$controller") -> dict[str, Any]:
+    return {
+        "op": "create_token", "controller": controller, "name": "Replicated Ring", "quantity": 8,
+        "characteristics": {
+            "type_line": "Token Snow Artifact", "colors": [], "display_text": TAP_ANY_COLOR_TOKEN_MANA_ABILITY,
+            TOKEN_LITERAL_NAME_VERSION_FIELD: 1, "activated_ability_profile": TAP_ANY_COLOR_TOKEN_MANA_PROFILE,
         },
     }
 

@@ -59,8 +59,10 @@ from .combat import (
 from . import defender
 from . import menace
 from .combat_damage_assignment import CombatDamageAssignmentError
-from .combat_damage_engine_adapter import EngineCombatDamageQuery
-from .combat_damage_projection import project_combat_damage_assignment
+from .combat_damage_engine_adapter import (
+    EngineCombatDamageQuery,
+    current_combat_damage_proposal,
+)
 from .combat_damage_sequence import (
     CombatDamageAnnouncement,
     CombatDamageAssignmentSequence,
@@ -1971,6 +1973,10 @@ class CommanderEngine(
                 "step": step,
                 "player": active,
             }
+            if step == "end_step" and self.state.additional_end_steps is not None:
+                from .additional_end_step_model import END_STEP_INSTANCE_FIELD
+
+                context[END_STEP_INSTANCE_FIELD] = self.state.additional_end_steps.current.to_dict()
             queue = self.state.main_phase_extra_combats
             if step == "beginning_combat" and queue is not None and queue.combat_grant is not None:
                 from .extra_combat_model import MAIN_PHASE_COMBAT_GRANT_FIELD
@@ -2550,6 +2556,10 @@ class CommanderEngine(
                 f"Playing {card.printed_name} from {card.zone} is not "
                 "authorized by a compiled zone permission."
             )
+        from .semantic_runtime.entry_admission import creature_card_entry_is_prohibited
+
+        if creature_card_entry_is_prohibited(self, card):
+            raise GameRuleError("This card cannot enter the battlefield from its current zone")
         if "enters_tapped" in response or "tapped" in response:
             raise GameRuleError("Land entry state is derived by the rules engine")
         raw_entry_selections = response.get(
@@ -2680,7 +2690,8 @@ class CommanderEngine(
             authorized_hand_incarnation=authorized_hand_incarnation,
         )
         try:
-            proposal = build_cast_proposal(self, request)
+            with characteristic_read_frame(self):
+                proposal = build_cast_proposal(self, request)
             commit_cast(self, proposal, response)
         except CastProposalError as exc:
             raise GameRuleError(str(exc)) from exc
@@ -2766,6 +2777,8 @@ class CommanderEngine(
                         "exile": "exile",
                     }.get(choice.kind, "graveyard")
                 )
+                from .semantic_runtime.zone_life_followup import zone_life_cost_selections
+
                 raw_journal = response.get(
                     "_mana_replacement_selections"
                 ) or {}
@@ -2794,7 +2807,7 @@ class CommanderEngine(
                     destination,
                     reason="activated ability cost",
                     semantic_events=True,
-                    replacement_selections=tuple(selections),
+                    replacement_selections=(*selections, *zone_life_cost_selections(raw_journal, card.ref)),
                     transition_kind=cost_transition_kind(
                         typed_cost.log_kind
                         if typed_cost is not None
@@ -3666,6 +3679,7 @@ class CommanderEngine(
         characteristics: Mapping[str, Any],
         object_kind: str,
         zone: str,
+        catalog_original: CardRecord | None = None,
     ) -> CardInstance:
         """Create one serialized noncard copy object.
 
@@ -3677,22 +3691,23 @@ class CommanderEngine(
         self._require_seat(controller, in_game=True)
         if object_kind not in {"spell_copy", "card_copy"}:
             raise GameRuleError("A copy object needs a typed copy kind")
-        if zone not in {
-            "library",
-            "hand",
-            "battlefield",
-            "graveyard",
-            "exile",
-            "command",
-            "stack",
-        }:
+        if catalog_original is not None and (
+            not isinstance(catalog_original, CardRecord) or source is not None
+            or object_kind != "card_copy" or zone != "outside"
+            or catalog_original.name != characteristics.get("name")
+        ):
+            raise GameRuleError("An outside copy requires its named catalog original")
+        if zone not in {"library", "hand", "battlefield", "graveyard", "exile", "command", "stack"} and (
+            zone != "outside" or catalog_original is None
+        ):
             raise GameRuleError(f"Unsupported copy-object zone {zone}")
         ref = self._next_ref("O")
         object_id = self._stable_runtime_id("copy-object", ref)
         copied_values = copy.deepcopy(dict(characteristics))
         from .token_copy_faces import copied_object_name,copied_object_oracle_id
         name = copied_object_name(self,source,copied_values)
-        oracle_id = copied_object_oracle_id(self,source,copied_values,ref)
+        oracle_id = (catalog_original.oracle_id if catalog_original is not None
+                     else copied_object_oracle_id(self,source,copied_values,ref))
         public = zone in PUBLIC_ZONES or zone in {
             "battlefield",
             "stack",
@@ -3719,7 +3734,7 @@ class CommanderEngine(
         )
         from .game_object_store import GameObjectStore
         GameObjectStore(self).commit(upserts=(card,))
-        if zone != "stack":
+        if zone not in {"stack", "outside"}:
             self.state.players[controller].zones[zone].append(
                 object_id
             )
@@ -5111,6 +5126,7 @@ class CommanderEngine(
     ]:
         return self._declaration_costs("block", defender, domains)
 
+    @characteristic_read_method
     def _block_declaration_components(
         self,
         defender: str,
@@ -5793,11 +5809,12 @@ class CommanderEngine(
 
     def _begin_combat_damage(self) -> None:
         self._initialize_combat_damage_steps()
-        actors = [
-            seat
-            for seat in self.apnap_order()
-            if self._combat_damage_source_options(seat)
-        ]
+        with characteristic_read_frame(self):
+            actors = [
+                seat
+                for seat in self.apnap_order()
+                if self._combat_damage_source_options(seat)
+            ]
         self._continue_combat_damage_assignments(
             CombatDamageAssignmentSequence(actors=tuple(actors))
         )
@@ -5820,8 +5837,8 @@ class CommanderEngine(
                 "Combat damage assignment order became stale"
             )
         for announcement in sequence.announcements:
-            current_proposal = project_combat_damage_assignment(
-                EngineCombatDamageQuery(self), announcement.actor
+            current_proposal = current_combat_damage_proposal(
+                self, announcement.actor
             )
             if current_proposal.proposal_id != announcement.proposal_id:
                 raise GameRuleError(
@@ -5829,9 +5846,7 @@ class CommanderEngine(
                 )
         current = sequence
         while (seat := current.pending_actor) is not None:
-            proposal = project_combat_damage_assignment(
-                EngineCombatDamageQuery(self), seat
-            )
+            proposal = current_combat_damage_proposal(self, seat)
             automatic = proposal.automatic_assignments()
             if automatic is not None:
                 current = current.announce(
@@ -5931,9 +5946,7 @@ class CommanderEngine(
             raise GameRuleError(
                 "Only the current APNAP player may assign combat damage"
             )
-        proposal = project_combat_damage_assignment(
-            EngineCombatDamageQuery(self), seat
-        )
+        proposal = current_combat_damage_proposal(self, seat)
         try:
             assignments = proposal.validate(
                 decision.responses[seat].get("assignments") or []
@@ -5958,9 +5971,7 @@ class CommanderEngine(
     ) -> list[dict[str, Any]]:
         """Compatibility validator for pending pre-sequence Game Record v3 state."""
 
-        proposal = project_combat_damage_assignment(
-            EngineCombatDamageQuery(self), seat
-        )
+        proposal = current_combat_damage_proposal(self, seat)
         try:
             assignments = proposal.validate(submitted)
         except CombatDamageAssignmentError as exc:
@@ -5970,9 +5981,7 @@ class CommanderEngine(
     def _combat_damage_source_options(
         self, seat: str
     ) -> dict[str, dict[str, Any]]:
-        return project_combat_damage_assignment(
-            EngineCombatDamageQuery(self), seat
-        ).projected_options()
+        return current_combat_damage_proposal(self, seat).projected_options()
 
     def _combat_damage_target_exists(
         self,
@@ -6673,9 +6682,15 @@ class CommanderEngine(
         unique = [seat for seat in unique_preserving_order(seats) if seat in self.active_seats]
         if not unique:
             return
+        from .player_result_events import (
+            prepare_player_elimination_departures,
+            publish_player_elimination_events,
+            settle_still_controlled_permanents,
+        )
         from .unattachment_triggers import prepare_player_departure_unattachments, dispatch_player_departure_unattachments
 
         pin_player_departure_trigger_facts(self, unique)
+        owned_departures = prepare_player_elimination_departures(self, unique)
         attachment_departures = prepare_player_departure_unattachments(self, unique)
         departing_monarch = self.state.monarch in unique
         monarch_before_departure = self.state.monarch
@@ -6723,24 +6738,7 @@ class CommanderEngine(
             control_effects.end_player_control_effects(self.state, seat)
             expired_spell_copies = control_effects.end_player_stack_control_effects(self, unique)
             control_effects.synchronize_control_effects(self, reason="control effect controller left game")
-            # Preserve owner-based restoration for historical unjournaled control.
-            # Current retained custody has settled; exile any surviving permanent
-            # whose controller is departing (CR 800.4a).
-            for card in sorted(
-                self.state.cards.values(),
-                key=lambda value: (value.ref, value.object_id),
-            ):
-                if card.zone == "battlefield" and card.controller == seat and card.owner != seat:
-                    if card.phasing_record is not None:
-                        continue
-                    if self.state.control_history_version == control_history.CONTROL_HISTORY_VERSION:
-                        self.move_card(card.object_id, "exile", reason="controller left game", log=False)
-                        continue
-                    owner = card.owner
-                    if self.state.players[owner].in_game:
-                        self.change_control(card.object_id, owner, reason="controller left game")
-                    else:
-                        self.move_card(card.object_id, "exile", reason="controller left game", log=False)
+            settle_still_controlled_permanents(self, seat, publish_departures=owned_departures is not None)
             self.state.stack = [
                 item for item in self.state.stack
                 if (item.controller != seat or item.card_object_id is not None) and item.ref not in expired_spell_copies
@@ -6749,6 +6747,7 @@ class CommanderEngine(
             self.state.priority_passes = [passed for passed in self.state.priority_passes if passed != seat]
             self._log(seat, "player.eliminated", f"{seat} left the game: {reason}.", {"reason": reason}, importance=3, changed_players=[seat])
 
+        publish_player_elimination_events(self, unique, owned_departures, reason=reason)
         dispatch_player_departure_unattachments(self, attachment_departures)
         remaining = self.active_seats
         from .initiative_runtime import transfer_departing_initiative

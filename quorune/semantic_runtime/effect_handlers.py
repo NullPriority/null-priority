@@ -322,6 +322,10 @@ def effect_descriptor_capability_dependencies(effect, registered):
         from ..rules.target_graveyard_escape import validate_target_graveyard_escape_effect
 
         validate_target_graveyard_escape_effect(effect)
+    if registered["operation"] == "grant_graveyard_spell_set_flashback":
+        from ..rules.target_graveyard_flashback import validate_graveyard_flashback_set_effect
+
+        validate_graveyard_flashback_set_effect(effect)
     if registered["operation"] == "grant_target_graveyard_flashback":
         from ..rules.target_graveyard_flashback import validate_target_graveyard_flashback_effect
 
@@ -397,6 +401,11 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
         if is_graveyard_exile_copy_effect(effect):
             return GRAVEYARD_EXILE_COPY_DEPENDENCIES
+        from ..rules.land_self_copy import LAND_SELF_COPY_DEPENDENCIES, is_land_self_copy_effect, validate_land_self_copy_effect
+
+        if is_land_self_copy_effect(effect):
+            validate_land_self_copy_effect(effect)
+            return LAND_SELF_COPY_DEPENDENCIES
         from ..rules.persistent_public_copy import (
             CONTROLLED_ARTIFACT_COPY_DEPENDENCIES, PERSISTENT_PUBLIC_COPY_DEPENDENCIES,
             is_controlled_artifact_copy_effect, is_persistent_public_copy_effect,
@@ -451,6 +460,10 @@ def _domain_capabilities(operation):
         from ..temporary_graveyard_escape import TEMPORARY_ESCAPE_CAPABILITY
 
         return (TEMPORARY_ESCAPE_CAPABILITY,)
+    if operation == "grant_graveyard_spell_set_flashback":
+        from ..rules.target_graveyard_flashback import GRAVEYARD_FLASHBACK_SET_CAPABILITY
+
+        return (GRAVEYARD_FLASHBACK_SET_CAPABILITY,)
     if operation == "grant_target_graveyard_flashback":
         from ..rules.target_graveyard_flashback import GRAVEYARD_FLASHBACK_CAPABILITY
 

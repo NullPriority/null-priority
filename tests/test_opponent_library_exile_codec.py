@@ -71,7 +71,7 @@ class OpponentLibraryExileCodecTests(unittest.TestCase):
         class Host:
             def __init__(self):
                 self.state = SimpleNamespace(
-                    players={seat: SimpleNamespace(turns_begun=1, zones={"exile": []}) for seat in "ABC"},
+                    players={seat: SimpleNamespace(turns_begun=1, zones={"exile": []}, in_game=True) for seat in "ABC"},
                     cards={},
                 )
                 self.logs = []

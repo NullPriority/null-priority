@@ -301,7 +301,7 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
             bound = bind_semantic_program_runtime(program, capability_registry=self.registry, profile="commander_review")
             self.assertFalse(bound["strict"])
         for producer in (
-            "quorune.compiler.source_self_effect_templates._optional_entry_phase_out",
+            "quorune.compiler.source_self_effect_templates._entry_target_effect",
             "quorune.compiler.activated_mana_nodes.compile_self_zone_move",
         ):
             with patch(producer, return_value=None):

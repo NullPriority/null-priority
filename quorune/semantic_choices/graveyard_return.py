@@ -1,6 +1,7 @@
 """Actor-scoped, non-target card choice followed by the existing return owner."""
 from collections.abc import Mapping
 from dataclasses import dataclass
+from itertools import combinations
 import re
 
 from ..public_characteristic_aggregates import reduce_public_characteristic_values
@@ -34,8 +35,10 @@ def _eligible_return_rows(query, actor, selection):
     if (len(refs) != len(set(refs)) or any(row is None or row.owner != actor
             or row.token or not row.logical_object_id or not selection.matches(row) for row in rows)):
         raise SemanticChoiceError('Graveyard return candidates do not match their owned public query')
-    if selection.different_name_permanents and any(not row.physical_card for row in rows):
-        raise SemanticChoiceError("The return choices must be current permanent cards")
+    if (selection.different_name_permanents or selection.combined_mana_value_return) and any(
+        not row.physical_card for row in rows
+    ):
+        raise SemanticChoiceError("The return choices must be current physical cards")
     if not selection.greatest_power or not rows:
         return rows
     powers = tuple(0 if row.effective_power is None else row.effective_power for row in rows)
@@ -112,6 +115,8 @@ class GraveyardReturnChoiceHandler:
         refs = tuple(row.ref for row in rows)
         if selection.committed_creature_return:
             return _prepare_committed_return(effect, context, rows, selection.committed_count)
+        if selection.combined_mana_value_return:
+            return _prepare_combined_return(effect, context, rows, selection.total_mana_value_max)
         optional = not selection.required
         if selection.different_name_permanents:
             return _prepare_different_name_return(effect, context, rows)
@@ -155,6 +160,8 @@ class GraveyardReturnChoiceHandler:
             raise SemanticChoiceError('Graveyard return continuation identities are malformed')
         if selection.different_name_permanents:
             return _complete_different_name_return(response, query, actor, selection, identities)
+        if selection.combined_mana_value_return:
+            return _complete_combined_return(selection, response, query, actor, refs, identities, label)
         selected = response.get('card')
         if selection.committed_creature_return:
             return _complete_committed_return(selection, response, query, actor, refs, identities, label)
@@ -240,6 +247,51 @@ def _complete_different_name_return(response, query, actor, selection, identitie
     return SemanticChoiceCompletion(prepend_effects=(FrozenMap(effect),))
 
 
+def _prepare_combined_return(effect, context, rows, maximum):
+    rows = tuple(sorted(rows, key=lambda row: row.ref))
+    refs = tuple(row.ref for row in rows)
+    conflicts = tuple(
+        {"refs": [first.ref, second.ref], "maximum": 1}
+        for first, second in combinations(rows, 2)
+        if first.mana_value + second.mana_value > maximum
+    )
+    return SemanticChoicePreparation(
+        request=SemanticChoiceRequest(
+            prompt=f"Choose up to two creature cards with total mana value {maximum} or less.",
+            choice=ObjectChoice(
+                field_name="cards", legal_refs=refs, zones=("graveyard",), minimum=0,
+                maximum=min(2, len(refs)), optional=True, owner_relation="actor",
+                schema_extras=FrozenMap({"subset_maxima": conflicts}) if conflicts else FrozenMap(),
+            ),
+            public_context=FrozenMap({
+                "stack": context.stack_ref, "operation": OPERATION,
+                "objects": [{"id": row.ref, "name": row.printed_name} for row in rows],
+            }),
+        ),
+        continuation_effect=FrozenMap({
+            **effect, "_choice_actor": context.actor, "_legal_refs": refs,
+            "_legal_logical_ids": {row.ref: row.logical_object_id for row in rows},
+            "_stack_label": context.stack_label,
+        }),
+    )
+
+
+def _complete_combined_return(selection, response, query, actor, refs, identities, label):
+    selected = response.get("cards", ())
+    if (not isinstance(selected, (list, tuple)) or len(selected) > 2
+            or any(type(ref) is not str or ref not in identities for ref in selected)
+            or len(set(selected)) != len(selected)):
+        raise SemanticChoiceError("Choose up to two distinct creature cards from your graveyard")
+    if not selected:
+        return SemanticChoiceCompletion()
+    current = {row.ref: row for row in _eligible_return_rows(query, actor, selection)}
+    if any(ref not in current or current[ref].logical_object_id != identities[ref] for ref in selected):
+        raise SemanticChoiceError("A chosen creature card no longer matches its graveyard incarnation")
+    if sum(current[ref].mana_value for ref in selected) > selection.total_mana_value_max:
+        raise SemanticChoiceError("The chosen creature cards exceed the total mana-value maximum")
+    return _complete_creature_return_batch(actor, refs, selected, label)
+
+
 def _prepare_committed_return(effect, context, rows, committed_count):
     count = min(committed_count, len(rows))
     refs = tuple(row.ref for row in rows)
@@ -271,6 +323,10 @@ def _complete_committed_return(selection, response, query, actor, refs, identiti
         or len(set(selected)) != count
     ):
         raise SemanticChoiceError('Choose the required distinct current creature cards from your graveyard')
+    return _complete_creature_return_batch(actor, refs, selected, label)
+
+
+def _complete_creature_return_batch(actor, refs, selected, label):
     chosen = set(selected)
     return SemanticChoiceCompletion(intents=(FrontFaceGraveyardCreatureReturnIntent(
         actor=actor, object_refs=tuple(ref for ref in refs if ref in chosen),

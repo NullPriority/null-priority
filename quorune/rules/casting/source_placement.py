@@ -18,7 +18,12 @@ def revalidate_cast_source(host, proposal, details, response):
     """Resolve the exact declared source and recheck any live library access."""
     from .model import CastProposalError
 
-    card = host._resolve_object(proposal.seat, proposal.card_ref, zones={proposal.origin}, owned_only=False)
+    if proposal.origin == "outside":
+        from ..named_card_copy import require_outside_cast_copy
+
+        card = require_outside_cast_copy(host, proposal.seat, proposal.card_ref)
+    else:
+        card = host._resolve_object(proposal.seat, proposal.card_ref, zones={proposal.origin}, owned_only=False)
     if card.object_id != proposal.object_id or card.zone != proposal.origin:
         raise CastProposalError('The casting source changed after proposal construction', reason='stale_source')
     record = host.card_record(card)
@@ -69,6 +74,32 @@ class _CastAffordabilityHost:
 def prospective_characteristic_read_host(host,seat,source):
     view,_spell=prospective_cost_condition_view(host,seat,source)
     return _ProspectiveCharacteristicReadHost(view.original,view.state)
+
+
+def prospective_cost_spell_row(host, caster, card, *, cast_type_line, face_down_method):
+    """Read the declared spell's characteristics after proposed stack placement."""
+    from ...morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
+    from ...object_query import object_query_result
+
+    # Rebind characteristic readers to the proposed state through the actual engine.
+    if isinstance(host, _CastAffordabilityHost):
+        host = host.original
+    candidate = card
+    if face_down_method is not None:
+        candidate = replace(card, face_down=True, annotations={
+            **card.annotations, MORPH_FACE_DOWN_ANNOTATION: face_down_characteristics(face_down_method),
+        })
+    read_host = prospective_characteristic_read_host(host, caster, candidate)
+    spell = read_host.state.cards[card.object_id]
+    effective = read_host._effective_card_data(spell)
+    type_line = (
+        cast_type_line if cast_type_line is not None and face_down_method is None
+        else str(effective.get("type_line") or "")
+    )
+    return object_query_result(
+        spell, effective, type_parts=read_host._type_parts(type_line),
+        known_to_actor=True, attached_to_ref=None,
+    )
 
 
 def casting_affordability_host(host,source):

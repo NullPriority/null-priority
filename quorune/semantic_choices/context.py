@@ -104,6 +104,8 @@ class CostRulesQuery(Protocol):
 
     def authorized_cast_options(self) -> tuple[Mapping[str, Any], ...]: ...
 
+    def remaining_named_copy_choices(self) -> tuple[str, ...]: ...
+
 
 class SemanticChoiceQuery(
     ObjectRulesQuery,
@@ -149,6 +151,8 @@ class SemanticChoiceQuery(
                                   *, subject_kind: str = 'permanent') -> bool: ...
 
     def library_refs(self, seat: str, *, top_first: bool) -> tuple[str, ...]: ...
+    @property
+    def manifest_dread_entry_prohibited(self) -> bool: ...
     def library_search_allowed(self,seat:str)->bool: ...
     def library_search_refs(self, seat: str) -> tuple[str, ...]: ...
 
@@ -220,6 +224,7 @@ class SnapshotSemanticChoiceQuery:
     mana_by_seat: FrozenMap = field(default_factory=FrozenMap)
     affordable_costs: frozenset[str] = frozenset()
     authorized_cast_option_rows: tuple[FrozenMap, ...] = ()
+    named_copy_choices: tuple[str, ...] = ()
     canonical_names: FrozenMap = field(default_factory=FrozenMap)
     resolving_library_name_rows: FrozenMap = field(default_factory=FrozenMap)
     target_schemas: FrozenMap = field(default_factory=FrozenMap)
@@ -259,8 +264,11 @@ class SnapshotSemanticChoiceQuery:
     land_entry_life_options: FrozenMap = field(default_factory=FrozenMap)
     land_entry_life_budget: int = 0
     library_search_refs_by_seat: FrozenMap = field(default_factory=FrozenMap)
+    manifest_dread_entry_prohibited: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.manifest_dread_entry_prohibited) is not bool:
+            raise ValueError("Manifest Dread admission requires a boolean result")
         if type(self.attacking_token_entry_allowed) is not bool:
             raise ValueError('Attacking token entry fact must be boolean')
         if self.attacking_card_entry_status not in (None, 'missing', 'ordinary', 'attacking'):
@@ -391,6 +399,9 @@ class SnapshotSemanticChoiceQuery:
 
     def authorized_cast_options(self) -> tuple[Mapping[str, Any], ...]:
         return tuple(self.authorized_cast_option_rows)
+
+    def remaining_named_copy_choices(self) -> tuple[str, ...]:
+        return self.named_copy_choices
 
     def life_gain_allowed(self,seat:str)->bool:
         return seat in self.active_seats and self.life_gain_permissions.allows_gain(seat)

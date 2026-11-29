@@ -9,6 +9,7 @@ TEXT = 'Put a +1/+1 counter on target creature for each 1 life you gained.'
 
 def binding(**change):
     return Row(**({'event': Row(value='life.gained'), 'variant': 'controller_life_gain',
+        'active_zone': 'battlefield',
         'event_condition': {'field': 'player', 'op': 'eq', 'value': '$source.controller'}} | change))
 
 

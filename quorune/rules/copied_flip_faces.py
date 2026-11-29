@@ -85,7 +85,8 @@ def capture_copied_flip_faces(host, model) -> CopiedFlipFaces | None:
 
     def capture(face):
         label = face["name"]
-        view = replace(model, active_face=label, annotations={
+        # Only a battlefield view exposes the alternate printed flip characteristics.
+        view = replace(model, zone="battlefield", active_face=label, annotations={
             key: value for key, value in model.annotations.items() if key != FLIPPED_STATUS
         })
         values = dict(host._copyable_characteristics(view))

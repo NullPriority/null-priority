@@ -3,7 +3,8 @@ from dataclasses import dataclass
 from . import regex_working_set as re
 from ..graveyard_recycling_model import (
     GraveyardRecyclingSpec, GRAVEYARD_RECYCLING_OPERATION, RANDOM_GRAVEYARD_BOTTOM_VERSION,
-    SOURCE_GRAVEYARD_RECYCLING_VERSION, random_graveyard_bottom_target_schema,
+    NONLAND_GRAVEYARD_RECYCLING_LIFE_VERSION, SOURCE_GRAVEYARD_RECYCLING_VERSION,
+    random_graveyard_bottom_target_schema,
 )
 
 
@@ -23,6 +24,9 @@ class GraveyardRecyclingTemplate:
         if self.spec.random_bottom:
             return ('whole-graveyard-random-bottom-v4', (recycling,), random_graveyard_bottom_target_schema(),
                     ('fixed-owner-zone-move', 'cr-115-targets'))
+        if self.spec.gain_life_for_nonlands:
+            return ("nonland-graveyard-recycling-life-v1", (recycling,), None,
+                    ("fixed-owner-zone-move", "cr-119-life"))
         if self.spec.include_source:
             from .life_templates import fixed_life_effect_template
 
@@ -37,6 +41,11 @@ class GraveyardRecyclingTemplate:
 
 def graveyard_recycling_template(text):
     normalized = ' '.join(text.strip().split())
+    if normalized.casefold() == (
+        "shuffle all nonland cards from your graveyard into your library. "
+        "you gain life equal to the number of cards shuffled into your library this way."
+    ):
+        return GraveyardRecyclingTemplate(GraveyardRecyclingSpec('controller', NONLAND_GRAVEYARD_RECYCLING_LIFE_VERSION))
     if re.fullmatch(
         r'Up to one target player puts all the cards from their graveyard '
         r'on the bottom of their library in a random order\.?', normalized, re.I,

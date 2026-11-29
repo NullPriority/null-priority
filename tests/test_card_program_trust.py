@@ -137,6 +137,71 @@ class CardProgramFingerprintAuditTests(unittest.TestCase):
 
 
 class CardProgramTrustTests(unittest.TestCase):
+    def test_deck_component_binding_snapshot_has_isolated_inputs_and_results(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.card_programs import binding as owner
+        from quorune.oracle_ir import generated_programs
+
+        profile = "commander_review"
+        record = self.db.lookup("Stridehangar Automaton")
+        program = next(program for program in generated_programs(
+            self.db, record, trust_level="trusted",
+            capability_registry=self.capabilities, capability_profile=profile,
+        ) if program.handlers and program.capability_dependencies)
+
+        def bind(current=program):
+            return owner.bind_semantic_program_runtime(
+                current, capability_registry=self.capabilities, profile=profile,
+            )
+
+        expected = bind()
+        self.assertTrue(expected["strict"], expected["blockers"])
+        with (
+            patch.object(owner, "runtime_component_inventory", wraps=owner.runtime_component_inventory) as inventory,
+            patch.object(owner, "runtime_component_registry_fingerprint",
+                         wraps=owner.runtime_component_registry_fingerprint) as fingerprint,
+        ):
+            with owner.deck_component_binding_snapshot():
+                result = bind()
+                self.assertEqual(expected, result)
+                result["runtime_components"][0]["handler_id"] = "external mutation"
+                self.assertEqual(expected, bind())
+                stale = replace(program, capability_closure={
+                    **program.capability_closure, "fingerprint": "0" * 64,
+                })
+                self.assertIn("capability:closure_binding_mismatch", bind(stale)["blockers"])
+                self.assertEqual((1, 1), (inventory.call_count, fingerprint.call_count))
+            self.assertEqual(expected, bind())
+            self.assertEqual((2, 2), (inventory.call_count, fingerprint.call_count))
+            with owner.deck_component_binding_snapshot():
+                self.assertEqual(expected, bind())
+                self.assertEqual((3, 3), (inventory.call_count, fingerprint.call_count))
+
+    def test_deck_review_requirements_cache_preserves_mutable_program_authority(self):
+        from unittest.mock import patch
+        from quorune.card_programs import runtime_requirements as owner
+        from quorune.semantics import SemanticProgram
+
+        program = SemanticProgram(key="deck-cache-probe", label="Probe", effects=[{"op": "draw", "count": 1}])
+
+        def requirements(current):
+            return {str(current.effects[0]["count"])}, set()
+
+        with patch.object(owner, "_collect_dynamic_runtime_requirements", side_effect=requirements) as collect:
+            with owner.deck_requirement_snapshot():
+                required, blockers = owner.program_dynamic_runtime_requirements(program)
+                self.assertEqual({"1"}, required)
+                required.add("external mutation")
+                blockers.add("external mutation")
+                self.assertEqual(({"1"}, set()), owner.program_dynamic_runtime_requirements(program))
+                self.assertEqual(1, collect.call_count)
+                program.effects[0]["count"] = 2
+                self.assertEqual(({"2"}, set()), owner.program_dynamic_runtime_requirements(program))
+                self.assertEqual(2, collect.call_count)
+            self.assertEqual(({"2"}, set()), owner.program_dynamic_runtime_requirements(program))
+            self.assertEqual(3, collect.call_count)
+
     def test_corrected_bare_subtype_anthem_supersedes_only_matching_reviewed_source(self):
         from dataclasses import replace
         from quorune.oracle_ir import generated_programs
@@ -494,10 +559,12 @@ class CardProgramTrustTests(unittest.TestCase):
             "replacement.zone.conditional-self-entry-counter.v1",
             runtime_component_ids,
         )
+        component_families = {(row["handler_id"], row["family"]) for row in status["runtime_components"]}
         self.assertIn(
             ("modification.cast-cost.untapped-mana-floor.v1", "casting.cost.minimum_mana.untapped_source"),
-            {(row["handler_id"], row["family"]) for row in status["runtime_components"]},
+            component_families,
         )
+        self.assertIn(("prevention.damage.half_rounded_up.v1", "prevention.damage.fixed"), component_families)
         self.assertIn(
             "replacement.counter.quantity.v2",
             {
@@ -537,6 +604,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "ability.activated.self_zone_move",
                 "ability.activated.unearth",
                 "continuous.ability.battlefield_creature_activation_grant",
+                "continuous.ability.graveyard_creature_activation_grant",
                 "continuous.ability.graveyard_unearth_grant",
                 "continuous.ability.hand_ninjutsu_grant",
                 "ability.enchant.linked_graveyard_creature",
@@ -617,12 +685,14 @@ class CardProgramTrustTests(unittest.TestCase):
                 "casting.additional.paid_entry_copy",
                 "casting.bestow.fixed_mana",
                 "casting.impending.fixed_mana",
+                "casting.cost.blitz_commander_history_reduction",
                 "casting.cost.minimum_mana.untapped_source",
                 "casting.cost.modifier.fixed_query",
                 "casting.cost.optional_life_colored_reduction",
                 "casting.permission.source_once_per_turn",
                 "casting.permission.source_graveyard_exile",
                 "casting.permission.source_graveyard_permanent_types",
+                "casting.permission.source_graveyard_retrace",
                 "casting.permission.source_tapped_entry",
                 "casting.permission.command_owned_graveyard",
                 "casting.permission.source_current_mill",
@@ -647,6 +717,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "casting.additional_cost.per_target_fixed_mana",
                 "casting.alternative_cost.emerge_fixed_mana",
                 "casting.additional_cost.offering",
+                "casting.lifecycle.battlefield_blitz_grant",
                 "casting.lifecycle.disturb_fixed_mana",
                 "casting.lifecycle.more_than_meets_the_eye_fixed_mana",
                 "casting.lifecycle.source_granted_escape",
@@ -699,6 +770,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "continuous.characteristics.controlled_enchantment_animation",
                 "continuous.characteristics.fixed_nonowner_creature_modifier",
                 "continuous.characteristics.fixed_opponent_base_toughness",
+                "continuous.resolution.land_animation_granted_live_base_stats",
                 "continuous.characteristics.enchanted_player_query",
                 "continuous.ability.disjoint_negative_keyword_grant",
                 "continuous.control.attached_source",
@@ -709,6 +781,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "continuous.ability.nontoken_riot_grant",
                 "continuous.ability.conditional_stack_cascade",
                 "continuous.ability.conditional_flash",
+                "continuous.ability.owned_off_battlefield_flash",
                 "continuous.ability.public_state_color_grant",
                 "continuous.declaration.public_state",
                 "continuous.defender_permission.public_state",
@@ -738,6 +811,8 @@ class CardProgramTrustTests(unittest.TestCase):
                 "modification.activation.loyalty-cost",
                 "prevention.damage.all",
                 "prevention.damage.static-self-triggered-reflection",
+                "prevention.damage.static-source-incarnation-counter",
+                "prevention.damage.other-controlled-creature-counters",
                 "prevention.damage.fixed",
                 "prevention.damage.fixed_self_counter",
                 "prohibition.combat.goad",
@@ -754,6 +829,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "state_query.devotion.fixed_increase",
                 "replacement.counter.quantity",
                 "replacement.damage.quantity",
+                "replacement.mill.amount.v1",
                 "replacement.damage.redirection.static",
                 "replacement.damage.result.life_floor",
                 "replacement.draw.dredge",
@@ -810,10 +886,12 @@ class CardProgramTrustTests(unittest.TestCase):
                 "replacement.zone.self-entry-counter",
                 "replacement.zone.sunburst",
                 "rule.cast.static",
+                "rule.zone.battlefield-entry-prohibition",
                 "rule.player.static_match_outcome_restriction",
                 "rule.stack.split_second",
                 "rule.cleanup.no_maximum_hand_size",
                 "rule.mana.step_color_retention",
+                "permanent.transform.opponent_designation",
                 "rule.cleanup.fixed_hand_size_adjustment",
                 "rule.cleanup.fixed_hand_size_setting",
                 "restriction.activation.chosen_name_nonmana",

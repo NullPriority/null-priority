@@ -5,7 +5,7 @@ import copy
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from .characteristic_read_frames import characteristic_read_method
 from .model import CardInstance, StackItem
@@ -24,6 +24,10 @@ from .zone_trigger_events import (
     normalized_zone_trigger_events,
     sealed_public_characteristic_facts,
 )
+
+
+if TYPE_CHECKING:
+    from .zone_transition_model import ZoneDepartureSnapshot
 
 
 _EXILE_ZONE = "exile"
@@ -76,6 +80,63 @@ class DepartureTriggerSnapshot:
     source_characteristics: Mapping[
         str, Mapping[str, Any]
     ] = field(default_factory=dict)
+
+
+def build_zone_change_occurrence(
+    owner,
+    card: CardInstance,
+    *,
+    departure: ZoneDepartureSnapshot,
+    destination: str | None,
+    reason: str,
+    transition_kind: ZoneTransitionKind,
+    read_ahead_chapter: int | None,
+    discard_effect_origin: DiscardEffectOrigin | None = None,
+) -> ZoneChangeOccurrence:
+    from .rules.permanent_event_state import current_zone_event_characteristics
+    from .token_creation import token_copy_snapshot
+
+    from .rules.entry_cast_information import information_for_committed_entry
+    from .rules.paid_alternative_cast_facts import information_for_paid_entry
+    from .rules.ravenous import ravenous_entry_information
+
+    return ZoneChangeOccurrence(
+        object_id=card.object_id,
+        card_ref=card.ref,
+        owner=card.owner,
+        origin=departure.origin,
+        destination=destination or card.zone,
+        previous_controller=departure.controller,
+        current_controller=card.controller,
+        previous_logical_object_id=departure.logical_object_id,
+        current_logical_object_id=card.logical_object_id,
+        zone_change_counter=card.zone_change_counter,
+        token=card.is_token,
+        card_object=card.is_card_object,
+        previous_characteristics=departure.characteristics,
+        current_characteristics=current_zone_event_characteristics(owner.host,card),
+        previous_counters=departure.counters,
+        current_counters=dict(card.counters) if departure.counters is not None else None,
+        schema_version=2 if departure.counters is not None else 1,
+        previous_copy_snapshot=departure.copy_snapshot,
+        current_copy_snapshot=(token_copy_snapshot(owner.host, card)
+                               if card.zone == "battlefield" else None),
+        previous_attachments=departure.attachments,
+        previous_attached_to=departure.attached_to,
+        tapped=card.tapped,
+        cause=reason,
+        transition_kind=transition_kind,
+        read_ahead_chapter=read_ahead_chapter,
+        cast_option=departure.cast_option if departure.origin == 'stack' and card.zone == 'battlefield' else None,
+        paid_entry_copy=departure.paid_entry_copy if departure.origin == 'stack' and card.zone == 'battlefield' else None,
+        multikicker_paid=departure.multikicker_paid if departure.origin == 'stack' and card.zone == 'battlefield' else None,
+        declared_cast_costs=departure.declared_cast_costs if departure.origin == 'stack' and card.zone == 'battlefield' else None,
+        source_entry_cast_information=information_for_committed_entry(owner.host, card, departure),
+        source_entry_x_information=ravenous_entry_information(owner.host, card, departure),
+        paid_alternative_entry_information=information_for_paid_entry(owner.host, card, departure),
+        discard_effect_origin=discard_effect_origin,
+        putting_player=departure.putting_player if card.zone == "battlefield" else None,
+    )
 
 
 def semantic_event_sources(
@@ -200,9 +261,9 @@ def dispatch_committed_batch_zone_events(host, snapshots, occurrences, *, trigge
     with capture_batch(host, occurrences):
         _dispatch_batch_zone_members(host, snapshots, occurrences, trigger_batch=trigger_batch)
     dispatch_committed_discard_groups(host, occurrences, trigger_batch=trigger_batch)
-    from .rules.library_creature_arrival import dispatch_grouped_library_creature_arrivals
+    from .rules.library_creature_arrival import dispatch_grouped_library_arrivals
 
-    dispatch_grouped_library_creature_arrivals(host, occurrences, trigger_batch=trigger_batch)
+    dispatch_grouped_library_arrivals(host, occurrences, trigger_batch=trigger_batch)
 
 
 def _dispatch_batch_zone_members(host, snapshots, occurrences, *, trigger_batch):
@@ -298,9 +359,9 @@ def dispatch_zone_change_occurrence(
     events = normalized_zone_trigger_events(occurrence)
     if not history_pre_recorded:
         record_zone_change_history(host, occurrence, events=events)
-        from .rules.library_creature_arrival import dispatch_grouped_library_creature_arrivals
+        from .rules.library_creature_arrival import dispatch_grouped_library_arrivals
 
-        dispatch_grouped_library_creature_arrivals(host, (occurrence,), trigger_batch=pending)
+        dispatch_grouped_library_arrivals(host, (occurrence,), trigger_batch=pending)
     from .unattachment_triggers import dispatch_departure_unattachments
     departure = DepartureTriggerSnapshot(
         tuple(departure_sources), departure_source_zones, departure_source_characteristics,
@@ -316,6 +377,10 @@ def dispatch_zone_change_occurrence(
             _dispatch_opponent_source_discard(host, card, occurrence, context, pending)
         if event.kind == "permanent.enter":
             context = _committed_entry_context(host, context, card, occurrence)
+        if event.kind == "permanent.sacrificed":
+            from .rules.sacrifice_battlefield_return import capture_sacrifice_arrivals
+
+            context = capture_sacrifice_arrivals(host, context, occurrence, composition_departures)
         if event.kind == "creature.dies":
             from .event_card_return import death_source_exile_context, event_library_departure_context
 
@@ -558,5 +623,6 @@ __all__ = [
     "capture_departure_trigger_sources",
     "dispatch_zone_change_occurrence",
     "record_zone_change_history",
+    "build_zone_change_occurrence",
     "semantic_event_sources",
 ]

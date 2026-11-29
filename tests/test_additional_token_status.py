@@ -5,6 +5,7 @@ from copy import deepcopy
 import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -304,3 +305,188 @@ class AdditionalTokenStatusTests(unittest.TestCase):
         self.assertEqual((4, 3), (s.engine._numeric_stat(target.object_id, "power"),
                                   s.engine._numeric_stat(target.object_id, "toughness")))
         self.replay(s)
+
+
+
+class GrimHirelingTreasureTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Grim Hireling"
+    treasure = "Fixture Treasure Relic"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "announced-treasure-sacrifice.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/announced-treasure-sacrifice-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Announced Treasure sacrifice", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def offers(self, game, source):
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return [row for row in actions if row.get("source") == source.ref and row["id"].startswith("activate:")]
+
+    @staticmethod
+    def request(offer, target, x, paid):
+        return {"action_id": offer["id"], "targets": [target.ref], "x": x,
+                "cost_objects": [card.ref for card in paid], "pay": "auto"}
+
+    def reject_unchanged(self, game, command, *, seat="A"):
+        from quorune.record import authoritative_state_hash
+
+        before = authoritative_state_hash(game.state)
+        outcome = game.act("pilot:" + seat, command)
+        self.assertFalse(outcome.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def stats(self, game, creature):
+        return tuple(game.engine._numeric_stat(creature.object_id, key) for key in ("power", "toughness"))
+
+    def test_actual_hireling_zero_and_announced_artifact_cost_survive_payment_replacement_replay(self):
+        from quorune.fixed_token_production import TREASURE_TOKEN_CHARACTERISTICS
+
+        game = self.session(107_320)
+        source = self.add(game.engine, self.source_name)
+        target = self.add(game.engine, "Hill Giant", seat="B")
+        paid = tuple(self.add(game.engine, self.treasure, ref=f"paid-treasure-{index}") for index in (1, 2))
+        foreign = self.add(game.engine, self.treasure, seat="B", ref="foreign-treasure")
+        wrong = self.add(game.engine, "Darksteel Relic")
+        game.engine.create_token("A", name="Treasure Token", characteristics=TREASURE_TOKEN_CHARACTERISTICS)
+        token, = (card for card in game.state.cards.values() if card.is_token)
+        self.add(game.engine, "Generic Payment Destination Replacement", seat="B")
+        self.add(game.engine, "Generic Payment Competing Replacement", seat="C")
+        private = self.add(game.engine, "Plains", seat="D", zone="hand", ref="hireling-private")
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"B": 2})
+        self.checkpoint(game)
+
+        offer, = self.offers(game, source)
+        legal = offer["choice_schema"]["cost_objects"]["legal_refs"]
+        self.assertEqual({token.ref, *(card.ref for card in paid)}, set(legal))
+        self.assertEqual(3, offer["choice_schema"]["x"]["maximum"])
+        self.assertTrue(all(not card.is_token for card in paid))
+        for invalid_x, invalid_paid in ((1, [wrong]), (1, [foreign]), (2, [paid[0], paid[0]]),
+                                         (2, paid[:1]), (1, paid), (0, paid[:1]), (True, paid[:1])):
+            self.reject_unchanged(game, self.request(offer, target, invalid_x, invalid_paid))
+        self.reject_unchanged(game, self.request(offer, wrong, 0, []))
+        zero = self.request(offer, target, 0, [])
+        self.reject_unchanged(game, zero, seat="B")
+        accepted = game.act("pilot:A", zero)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual(0, game.state.stack[-1].x_value)
+        self.assertEqual(1, game.state.players["A"].mana_pool["B"])
+        self.priority(game, "A")
+        self.assertFalse(self.offers(game, source))
+        self.reject_unchanged(game, zero)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((3, 3), self.stats(game, target))
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "battlefield" for card in (*paid, token)))
+
+        self.priority(game, "A")
+        offer, = self.offers(game, source)
+        accepted = game.act("pilot:A", self.request(offer, target, 2, tuple(reversed(paid))))
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIn("replacement", game.state.pending_decision.kind)
+        self.assertFalse(game.state.stack)
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "battlefield" for card in paid))
+        for seat in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        game = self.replay(game, load=True)
+        choices = 0
+        while game.state.pending_decision and "replacement" in game.state.pending_decision.kind:
+            self.assertLess(choices, 3)
+            principal, = game.pending_principals()
+            self.assertEqual("pilot:A", principal)
+            option = game.packet(principal, full=True)["decision"]["ctx"]["options"][0]
+            applied = game.act(principal, {"action_id": "choose", "replacement": option["id"]})
+            self.assertTrue(applied.ok, applied.summary)
+            choices += 1
+        self.assertEqual(2, choices)
+        self.assertEqual(2, game.state.stack[-1].x_value)
+        self.assertEqual(0, game.state.players["A"].mana_pool["B"])
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "exile" for card in paid))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((1, 1), self.stats(game, target))
+        self.assertEqual("battlefield", game.state.cards[token.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_actual_hireling_combat_funds_later_sorcery_and_departed_target_keeps_cost_paid(self):
+        game = self.session(107_321)
+        source = self.add(game.engine, self.source_name)
+        attacker = self.add(game.engine, "Grizzly Bears")
+        attacker.acquired_control_turn_count = -1
+        target = self.add(game.engine, "Hill Giant", seat="B")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Swamp")
+        self.add(game.engine, "Island", seat="B")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda current: self.trigger_count(current, source) == 1)
+        self.assertEqual(38, game.state.players["B"].life)
+        self.assertIsNone(self.resolve(game))
+        treasure = tuple(card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")
+        self.assertEqual(2, len(treasure))
+        self.assertTrue(all(card.controller == "A" and card.printed_name == "Treasure Token" for card in treasure))
+        self.priority(game, "A")
+        self.assertEqual("combat", game.state.phase)
+        self.assertFalse(self.offers(game, source))
+        self.until(game, lambda current: current.state.phase == "postcombat_main")
+        self.priority(game, "A")
+        offer, = self.offers(game, source)
+        paid = game.act("pilot:A", self.request(offer, target, 2, treasure))
+        self.assertTrue(paid.ok, paid.summary)
+        self.assertEqual(2, game.state.stack[-1].x_value)
+        self.assertTrue(all(card.object_id not in game.state.cards or game.state.cards[card.object_id].zone != "battlefield"
+                            for card in treasure))
+        game = self.replay(game, load=True)
+        self.cast(game, "B", bounce, [target.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[target.object_id].zone)
+        self.assertEqual(2, game.state.stack[-1].x_value)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(card.object_id not in game.state.cards or game.state.cards[card.object_id].zone != "battlefield"
+                            for card in treasure))
+        self.replay(game, load=True)
+
+    def test_treasure_runtime_requires_artifact_scope_sorcery_timing_and_both_negative_slots(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.announced_subtype_sacrifice import ANNOUNCED_TREASURE_SACRIFICE_CAPABILITY
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        game = self.session(107_322)
+        source = self.add(game.engine, self.source_name)
+        profile = "commander_review"
+        record = self.db.by_oracle_id(source.oracle_id)
+        self.assert_closed(game, source)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(record.oracle_id)
+                    if ANNOUNCED_TREASURE_SACRIFICE_CAPABILITY in p.capability_dependencies and p.effects)
+        def bound(candidate):
+            return bind_semantic_program_runtime(candidate, capability_registry=self.registry, profile=profile)
+        self.assertTrue(bound(program)["strict"])
+        dependencies = tuple(cap for cap in program.capability_dependencies if cap != ANNOUNCED_TREASURE_SACRIFICE_CAPABILITY)
+        stripped = replace(program, capability_dependencies=dependencies,
+                           capability_closure=self.registry.closure(dependencies, profile=profile).to_dict())
+        self.assertIn("capability:undeclared_runtime_dependency:" + ANNOUNCED_TREASURE_SACRIFICE_CAPABILITY,
+                      bound(stripped)["blockers"])
+        cost = deepcopy(program.cost_schema)
+        cost["choices"][0]["q"]["types_all"] = []
+        handler, = deepcopy(program.handlers)
+        handler["ability"]["sorcery_speed"] = False
+        with self.assertRaises(SemanticNodeError):
+            replace(program, handlers=(handler,))
+        mutated = (replace(program, cost_schema=cost),
+                   replace(program, effects=({**program.effects[0], "power": "$x"},)))
+        for candidate in mutated:
+            self.assertFalse(bound(candidate)["strict"])
+        args = dict(capability_registry=self.registry, capability_profile=profile)
+        self.assertEqual("exact", compile_oracle_card(record, **args).status)
+        with patch("quorune.compiler.activation_x_costs._announced_subtype_cost", return_value=None):
+            self.assertTrue(compile_oracle_card(record, **args).material_residuals)

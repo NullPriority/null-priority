@@ -50,7 +50,11 @@ def prepare_entry_controller_choices(snapshot, *, capture, destination_controlle
     effects = tuple(effect for effect in snapshot.effects if _is_controller_effect(effect))
     if not effects:
         return None
-    events = tuple(event for event in zone_change_snapshot_events(snapshot) if replacement_choice(event, effects))
+    events = tuple(
+        event for subject, event in zip(snapshot.subjects, zone_change_snapshot_events(snapshot), strict=True)
+        if (subject.entry_admission is None or not subject.entry_admission.prohibited)
+        and replacement_choice(event, effects)
+    )
     if not events:
         return None
     progress = advance_replacement_batch(

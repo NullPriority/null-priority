@@ -155,10 +155,13 @@ class AssistCastFrame:
     pending: PendingAssistReplacement | None = None
     contribution: FrozenMap | None = None
     schema_version: int = 1
+    resolving_choice: FrozenMap | None = None
 
     def __post_init__(self):
         if (
-            type(self.schema_version) is not int or self.schema_version != 1
+            type(self.schema_version) is not int or self.schema_version not in (1, 2)
+            or self.schema_version == 1 and self.resolving_choice is not None
+            or self.schema_version == 2 and not isinstance(self.resolving_choice, Mapping)
             or any(type(value) is not str or not value for value in (self.caster, self.helper, self.source_ref))
             or self.caster == self.helper
             or type(self.stage) is not str
@@ -173,7 +176,8 @@ class AssistCastFrame:
             or not isinstance(self.cast_response.get("_mana_payment_id"), str)
             or not self.cast_response["_mana_payment_id"]
             or ASSIST_INTERNAL_FIELDS.intersection(self.cast_response)
-            or self.priority_frame.get("priority_player") != self.caster
+            or self.schema_version == 1 and self.priority_frame.get("priority_player") != self.caster
+            or self.schema_version == 2 and self.priority_frame.get("priority_player") is not None
         ):
             raise GameRuleError("Assist cast frame does not bind the original action")
         if not isinstance(self.plans, (tuple, list)) or any(not isinstance(step, AssistManaStep) for step in self.plans):
@@ -195,6 +199,15 @@ class AssistCastFrame:
         object.__setattr__(self, "priority_frame", FrozenMap(self.priority_frame))
         object.__setattr__(self, "cast_response", FrozenMap(self.cast_response))
         object.__setattr__(self, "plans", tuple(self.plans))
+        if self.resolving_choice is not None:
+            from .resolving_assist import retained_resolving_assist_choice
+
+            *_, intent = retained_resolving_assist_choice(self.resolving_choice, self.caster, self.source_ref)
+            refs = self.priority_frame.get("stack_refs")
+            if (not isinstance(refs, (list, tuple)) or not refs or refs[-1] != intent.stack_ref
+                    or self.payment_id != f"{intent.stack_ref}:targeted-graveyard:{intent.logical_object_id}"):
+                raise GameRuleError("Resolving Assist must retain its exact original payment and parent frame")
+            object.__setattr__(self, "resolving_choice", FrozenMap(self.resolving_choice))
 
     @property
     def actor(self):
@@ -209,7 +222,10 @@ class AssistCastFrame:
 
     @classmethod
     def from_dict(cls, value):
-        raw = _closed_mapping(value, _FRAME_FIELDS, "Assist cast frame fields changed")
+        fields = _FRAME_FIELDS
+        if isinstance(value, Mapping) and value.get("schema_version") == 2:
+            fields |= {"resolving_choice"}
+        raw = _closed_mapping(value, fields, "Assist cast frame fields changed")
         plans = raw["plans"]
         if not isinstance(plans, (tuple, list)):
             raise GameRuleError("Assist mana plans are malformed")
@@ -224,4 +240,5 @@ class AssistCastFrame:
             "plans": [step.to_dict() for step in self.plans],
             "pending": None if self.pending is None else self.pending.to_dict(),
             "contribution": None if self.contribution is None else thaw_value(self.contribution),
+            **({"resolving_choice": thaw_value(self.resolving_choice)} if self.schema_version == 2 else {}),
         }

@@ -922,6 +922,16 @@ def attached_fixed_characteristics_handler(
     if special is not None:return special
     text = _TRAILING_REMINDER.sub("", oracle_line.strip()).strip()
     if re.fullmatch(
+        r"Equipped creature has base power and toughness X/X, where X is your life total\.?",
+        text, re.I,
+    ):
+        from ..semantic_runtime.attached_continuous import EQUIPPED_CONTROLLER_LIFE_BASE_QUANTITY
+
+        modifier = _attached_modifier()
+        modifier["quantity"] = EQUIPPED_CONTROLLER_LIFE_BASE_QUANTITY.to_dict()
+        modifier["base_stats_from_quantity"] = True
+        return _attached_characteristics_descriptor(["creature"], modifier)
+    if re.fullmatch(
         r"Equipped permanent isn['’]t a planeswalker and is a creature in addition to its other types\.?",
         text,
         re.I,

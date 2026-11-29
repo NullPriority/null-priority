@@ -421,7 +421,10 @@ def _validate_sacrifice_discard_fallback_choice(host, effect, continuation):
 
 
 def _validate_apnap_choice_contract(host, effect, continuation):
-    from ..rules.keep_three_sacrifice import KEEP_THREE_SACRIFICE_FIELD, keep_three_sacrifice_scope
+    from ..rules.keep_three_sacrifice import (
+        KEEP_THREE_SACRIFICE_FIELD, KEEP_UP_TO_TWO_SACRIFICE_FIELD,
+        keep_three_sacrifice_scope, keep_up_to_two_sacrifice_is_closed,
+    )
     if 'scheduled_permanent_return_offered' in continuation:
         from ..drawing.model import DrawError
         from ..drawing.scheduled_permanent_return import require_scheduled_permanent_return
@@ -432,6 +435,16 @@ def _validate_apnap_choice_contract(host, effect, continuation):
             raise GameRuleError(str(exc)) from exc
         return
     validate_apnap_count(effect)
+    if KEEP_UP_TO_TWO_SACRIFICE_FIELD in effect:
+        item = next((row for row in host.state.stack if row.ref == continuation.get("stack_ref")), None)
+        player = item.context.get("player") if item is not None else None
+        if (item is None or item.kind != "triggered_ability" or item.targets
+                or item.controller not in host.active_seats or item.context.get("currently_resolving") is not True
+                or (item.context.get("event"), item.context.get("step")) != ("step.begin", "end_step")
+                or type(player) is not str or player not in host.active_seats
+                or not keep_up_to_two_sacrifice_is_closed(effect, actor=item.controller, player=player)):
+            raise GameRuleError("Creature retention requires its original resolving end-step player")
+        return
     if SHARED_TYPE_SACRIFICE in effect:
         validate_shared_sacrifice_occurrence(host, effect, continuation)
         return

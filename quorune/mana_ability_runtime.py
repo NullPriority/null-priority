@@ -422,7 +422,7 @@ def typed_mana_modes_for_abilities(
 
 
 def has_ordinary_mana_mode_price(ability: ActivatedAbility) -> bool:
-    from .fixed_mana_abilities import supports_paid_five_color_combination
+    from .fixed_mana_abilities import supports_paid_distinct_planeswalker_mana, supports_paid_five_color_combination
     from .rules.exert_mana import is_exert_mana
     from .fixed_mana_results import doubles_unspent_mana
     from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
@@ -430,6 +430,7 @@ def has_ordinary_mana_mode_price(ability: ActivatedAbility) -> bool:
     if (is_exert_mana(ability)
             or doubles_unspent_mana(ability)
             or supports_paid_five_color_combination(ability)
+            or supports_paid_distinct_planeswalker_mana(ability)
             or ability.fixed_mana_result is not None and ability.fixed_mana_result.kind == NEXT_CAST_LIBRARY_ACCESS):
         return True
     spec = ability.color_set_mana_output
@@ -514,8 +515,13 @@ def mana_output_for_ability(
                    if chosen_color_mana_output(ability) is not None else mana_modes_for_ability(host, seat, source, ability))
     raw_output = response.get("mana_output")
     if raw_output is not None:
-        from .fixed_mana_abilities import supports_paid_five_color_combination
+        from .fixed_mana_abilities import supports_paid_distinct_planeswalker_mana, supports_paid_five_color_combination
 
+        if supports_paid_distinct_planeswalker_mana(ability) and (
+            not isinstance(raw_output, Mapping)
+            or any(type(amount) is not int for amount in raw_output.values())
+        ):
+            raise GameRuleError("A distinct-color pair requires integer mana quantities")
         if supports_paid_five_color_combination(ability) and (
             not isinstance(raw_output, Mapping)
             or any(type(amount) is not int for amount in raw_output.values())

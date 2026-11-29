@@ -1,7 +1,7 @@
 from __future__ import annotations
 from ..rules.opponent_blight import OpponentBlightBatchIntent
 from .token_creation_intents import execute_token_creation_intent
-from ..semantic_runtime.stack_execution import execute_stack_copy
+from ..semantic_runtime.stack_execution import execute_stack_copy, execute_stack_counter
 from ..semantic_runtime.life_batch_intent import LifeLossBatchIntent
 from ..semantic_runtime.life_gain_cost_intent import LifeGainCostBatchIntent
 from ..semantic_runtime.control_intents import (
@@ -22,7 +22,8 @@ from ..counter_placement import (
     CounterPlacementRequest,
     place_counters,
 )
-from ..counter_doubling import resolve_effect_counters_on_refs as place_counters_on_refs
+from ..counter_doubling import player_counter_doubling_requests, resolve_effect_counters_on_refs as place_counters_on_refs
+from ..counter_names import ALL_COUNTER_AMOUNTS
 from ..counter_placement_sets import CounterPlacementSetError
 from ..counter_doubling import resolve_effect_counter_set as resolve_counter_placement_set
 from ..counter_placement_targets import (
@@ -80,7 +81,6 @@ from ..semantic_runtime import (
     ChooseOneRestBottomRandomIntent,
     CopyControlledTokensIntent,
     CopyStackItemIntent,
-    CounterStackIntent,
     DealFixedDamageSetIntent,
     DestroyPermanentSetIntent,
     CreateTokenIntent,
@@ -122,6 +122,7 @@ from ..zone_object_keyword_grants import (
     commit_zone_object_keyword_grant,
 )
 from .public_zone_move_intent import commit_public_zone_move_intent
+from .chosen_counter_removal import commit_chosen_counter_batch, commit_loyalty_for_impulse
 from ..zone_object_subtype_grants import (
     ZoneObjectSubtypeGrantError,
     commit_zone_object_subtype_addition,
@@ -458,6 +459,11 @@ class SemanticChoiceIntentHostMixin:
             raise GameRuleError(
                 "The selected object no longer has the required card type"
             )
+        if intent.destination == "battlefield":
+            from ..semantic_runtime.entry_admission import creature_card_entry_is_prohibited
+
+            if creature_card_entry_is_prohibited(self, card, face_down=intent.library_face_down_entry):
+                return ""
         tapped: bool | None = None
         if intent.tapped_policy == "land_entry":
             record = self.card_record(card)
@@ -1107,6 +1113,9 @@ class SemanticChoiceIntentHostMixin:
             self._queue_siege_defeated_trigger(card)
         return result
 
+    remove_counter_batch_intent = commit_chosen_counter_batch
+    remove_loyalty_for_impulse_intent = commit_loyalty_for_impulse
+
     def remove_all_counters_intent(
         self,
         intent: RemoveAllCountersIntent | AllPermanentCountersThenTokenExileIntent,
@@ -1234,9 +1243,12 @@ class SemanticChoiceIntentHostMixin:
                     "A player counter subject is no longer in the game"
                 )
         try:
-            results = place_counters(
-                self,
-                tuple(
+            if intent.amount == ALL_COUNTER_AMOUNTS:
+                requests = player_counter_doubling_requests(self, actor=intent.actor, source_ref=intent.source_ref)
+                if any(request.counter_name == RAD_COUNTER for request in requests):
+                    require_rad_authority(self)
+            else:
+                requests = tuple(
                     CounterPlacementRequest(
                         subject_kind="player",
                         subject_id=player,
@@ -1246,7 +1258,9 @@ class SemanticChoiceIntentHostMixin:
                         source_ref=intent.source_ref,
                     )
                     for player in intent.player_ids
-                ),
+                )
+            results = place_counters(
+                self, requests,
                 selections=intent.replacement_selections,
                 reason=intent.reason,
             )
@@ -1254,39 +1268,7 @@ class SemanticChoiceIntentHostMixin:
             raise GameRuleError(str(exc)) from exc
         return tuple(result.subject_id for result in results)
 
-    def counter_stack_intent(self, intent: CounterStackIntent) -> None:
-        if not any(item.ref == intent.stack_ref for item in self.state.stack):
-            return
-        if intent.activation_prohibition is not None:
-            from ..stack_counter import counter_ability_with_activation_lock
-
-            prohibition = intent.activation_prohibition
-            counter_ability_with_activation_lock(
-                self, intent.stack_ref, source=prohibition.source,
-                actor=intent.actor, reason=intent.reason, mode=prohibition.mode,
-            )
-            return
-        if intent.ability_source_loss is not None:
-            from ..stack_counter import counter_ability_with_source_loss
-
-            counter_ability_with_source_loss(
-                self, intent.stack_ref, source=intent.ability_source_loss,
-                actor=intent.actor, reason=intent.reason,
-            )
-            return
-        if intent.counter_destination is not None:
-            from ..stack_counter import counter_stack_item
-
-            counter_stack_item(
-                self, intent.stack_ref, reason=intent.reason, countered_by=intent.countered_by,
-                source_controller=intent.source_controller,
-                counter_destination=intent.counter_destination, replacement_selections=intent.replacement_selections,
-            )
-            return
-        self._counter_stack_item(
-            intent.stack_ref, reason=intent.reason, countered_by=intent.countered_by,
-            source_controller=intent.source_controller,
-        )
+    counter_stack_intent = execute_stack_counter
 
     def player_outcome_intent(self, intent: EliminatePlayersIntent | WinGameIntent) -> None:
         from ..rules.match_outcome_restrictions import current_match_outcome_restrictions

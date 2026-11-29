@@ -16,9 +16,13 @@ from ..trigger_processing import pin_trigger_context_entry
 ENTRANT_POWER_BRANCH_CAPABILITY = "resolution.effect.entrant_power_branch"
 ENTRANT_GREATEST_POWER_DRAW_CAPABILITY = "resolution.effect.entrant_greatest_power_draw"
 ENTRANT_GREATEST_POWER_DRAW_TEMPLATE = "entrant-greatest-power-optional-draw-v2"
+ENTRANT_STAT_GAP_LIFE_CAPABILITY = "resolution.effect.entrant_stat_gap_life_loss"
+ENTRANT_STAT_GAP_LIFE_TEMPLATE = "entrant-stat-gap-opponent-life-loss-v1"
+ENTRANT_STAT_GAP_LIFE_VERSION = 3
 ENTRANT_POWER_BRANCH_FIELD = "entrant_power_branch_version"
 ENTRANT_POWER_CONTEXT = "entrant_power_before_departure"
 ENTRANT_CONTROLLER_LKI = "capture_entrant_controller_with_power"
+ENTRANT_TOUGHNESS_LKI = "capture_entrant_toughness_with_power"
 OPERATION = "apply_if_public_condition"
 CONTROLLED_CREATURE_ENTRY = {"field": "controller", "op": "eq", "value": "$source.controller"}
 OTHER_CREATURE_ENTRY = {"field": "card", "op": "ne", "value": "$source.ref"}
@@ -37,6 +41,26 @@ def entrant_power_branch_effect(minimum, count):
 
 def entrant_greatest_power_draw_effect():
     return {"op": OPERATION, ENTRANT_POWER_BRANCH_FIELD: 2, "player": "$controller"}
+
+
+def entrant_stat_gap_life_effect():
+    return {"op": OPERATION, ENTRANT_POWER_BRANCH_FIELD: ENTRANT_STAT_GAP_LIFE_VERSION,
+            "player": "$controller", "target": "$target.0"}
+
+
+def entrant_stat_gap_life_target():
+    return {"zones": ["player"], "categories": ["player"], "count": 1, "player_relation": "opponent"}
+
+
+def _stat_gap_life_parts(effect, *, actor="$controller", bound=False):
+    expected = {**entrant_stat_gap_life_effect(), "player": actor}
+    if bound:
+        target, count = effect.get("target"), effect.get("count")
+        if type(target) is not str or not target or target.startswith("$") or type(count) is not int or count < 0:
+            raise ValueError("Entrant stat difference requires its bound target and nonnegative amount")
+        expected.update(target=target, count=count)
+    if type(effect.get(ENTRANT_POWER_BRANCH_FIELD)) is not int or effect != expected:
+        raise ValueError("Entrant stat difference requires one exact targeted life loss result")
 
 
 def _greatest_power_draw_parts(effect, *, actor="$controller", bound=False):
@@ -61,7 +85,19 @@ def _branch_parts(effect, *, actor="$controller", bound=False):
     return effect["minimum"], effect["counter_count"]
 
 
-def entrant_power_branch_capabilities(effect):
+def entrant_power_branch_capabilities(effect, target_schema=None):
+    if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_STAT_GAP_LIFE_VERSION:
+        _stat_gap_life_parts(effect)
+        if (not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+                or FrozenMap(target_schema) != FrozenMap(entrant_stat_gap_life_target())):
+            raise ValueError("Entrant stat difference requires one original opponent target")
+        return (
+            ENTRANT_STAT_GAP_LIFE_CAPABILITY, "resolution.effect.public_condition",
+            "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap",
+            "target.revalidate_resolution", "life.change.effect",
+        )
+    if target_schema is not None:
+        raise ValueError("The untargeted entrant-power branches require their original scope")
     if effect.get(ENTRANT_POWER_BRANCH_FIELD) == 2:
         _greatest_power_draw_parts(effect)
         return (
@@ -82,16 +118,17 @@ def entrant_power_branch_runtime_dependencies(program):
     if not any(uses_entrant_power_branch(effect) for effect in nested_effects((*program.effects, *program.handlers))):
         return ()
     if ((program.event, program.active_zone) != ("creature.enter", "battlefield")
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.cost_schema is not None or program.handlers
             or len(program.effects) != 1 or not uses_entrant_power_branch(program.effects[0])):
-        raise ValueError("Entrant power requires its original untargeted creature entry")
+        raise ValueError("Entrant power requires its original creature entry")
     effect = program.effects[0]
     greatest = effect[ENTRANT_POWER_BRANCH_FIELD] == 2
     if program.event_condition != (OTHER_CREATURE_ENTRY if greatest else CONTROLLED_CREATURE_ENTRY):
         raise ValueError("Entrant power requires its original creature entry predicate")
-    if greatest and CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage:
-        raise ValueError("Greatest-power draw requires current source ability discovery")
-    return entrant_power_branch_capabilities(effect)
+    stat_gap = effect[ENTRANT_POWER_BRANCH_FIELD] == ENTRANT_STAT_GAP_LIFE_VERSION
+    if (greatest or stat_gap) and CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage:
+        raise ValueError("Entrant characteristic results require current source ability discovery")
+    return entrant_power_branch_capabilities(effect, program.target_schema)
 
 
 def _entry_identity(event, facts):
@@ -114,6 +151,8 @@ def entrant_power_trigger_context(program, event, facts):
     context = {ENTRANT_POWER_CONTEXT: None}
     if effect[ENTRANT_POWER_BRANCH_FIELD] == 2:
         context[ENTRANT_CONTROLLER_LKI] = True
+    if effect[ENTRANT_POWER_BRANCH_FIELD] == ENTRANT_STAT_GAP_LIFE_VERSION:
+        context[ENTRANT_TOUGHNESS_LKI] = True
     return context
 
 
@@ -138,6 +177,18 @@ def _entry_creature_power(host, card):
     return power
 
 
+def _entry_creature_stat_pair(host, card):
+    data = host._effective_card_data(card)
+    types, _, _ = host._type_parts(data.get("type_line", ""))
+    if "creature" not in types:
+        return 0, 0
+    power = exact_numeric_characteristic(card, data, "power")
+    toughness = exact_numeric_characteristic(card, data, "toughness")
+    if type(power) is not int or type(toughness) is not int:
+        raise ValueError("The original creature's effective power and toughness are unavailable")
+    return power, toughness
+
+
 def pin_entrant_power_departures(host, cards, *, error_type):
     departing = {card.object_id: card for card in cards if card.zone == "battlefield" and not card.phased_out}
     if not departing:
@@ -147,6 +198,9 @@ def pin_entrant_power_departures(host, cards, *, error_type):
         object_id, identity, reference = _entry_identity(context.get("event"), context)
         card = departing.get(object_id)
         if _current_entrant(card, identity, reference):
+            if context.get(ENTRANT_TOUGHNESS_LKI) is True:
+                power, toughness = _entry_creature_stat_pair(host, card)
+                return {"logical_object_id": identity, "power": power, "toughness": toughness}
             if context.get(ENTRANT_CONTROLLER_LKI) is True:
                 return {"logical_object_id": identity, "power": _entry_creature_power(host, card),
                         "controller": card.controller}
@@ -183,7 +237,30 @@ def _greatest_power_draw_recipient(host, item, card, *, current, identity):
     return controller if not greatest or power > greatest[0].effective_power else None
 
 
+def _bind_entrant_stat_gap_life(host, effect, item, *, resolve):
+    _stat_gap_life_parts(effect)
+    target = resolve(effect["target"])
+    if (item.kind != "triggered_ability" or tuple(item.targets) != (target,)
+            or target == item.controller or target not in host.active_seats
+            or item.context.get(ENTRANT_TOUGHNESS_LKI) is not True or ENTRANT_POWER_CONTEXT not in item.context):
+        raise ValueError("Entrant stat difference requires its original creature and legal opponent")
+    object_id, identity, reference = _entry_identity(item.context.get("event"), item.context)
+    card = host.state.cards.get(object_id)
+    if _current_entrant(card, identity, reference):
+        power, toughness = _entry_creature_stat_pair(host, card)
+    else:
+        snapshot = item.context[ENTRANT_POWER_CONTEXT]
+        if (not isinstance(snapshot, Mapping) or set(snapshot) != {"logical_object_id", "power", "toughness"}
+                or snapshot["logical_object_id"] != identity
+                or type(snapshot["power"]) is not int or type(snapshot["toughness"]) is not int):
+            raise ValueError("Entrant stat difference requires both original last-known characteristics")
+        power, toughness = snapshot["power"], snapshot["toughness"]
+    return {**effect, "player": item.controller, "target": target, "count": abs(power - toughness)}
+
+
 def bind_entrant_power_branch(host, effect, item, *, resolve):
+    if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_STAT_GAP_LIFE_VERSION:
+        return _bind_entrant_stat_gap_life(host, effect, item, resolve=resolve)
     greatest = effect.get(ENTRANT_POWER_BRANCH_FIELD) == 2
     if greatest:
         _greatest_power_draw_parts(effect)
@@ -210,6 +287,13 @@ def bind_entrant_power_branch(host, effect, item, *, resolve):
 
 
 def resolved_entrant_power_branch(effect, actor, stack_controller, *, active_seats=()):
+    if effect.get(ENTRANT_POWER_BRANCH_FIELD) == ENTRANT_STAT_GAP_LIFE_VERSION:
+        _stat_gap_life_parts(effect, actor=actor, bound=True)
+        target = effect["target"]
+        if actor != stack_controller or target == actor or target not in active_seats:
+            raise ValueError("Entrant stat difference must resolve for its controller and original opponent")
+        amount = effect["count"]
+        return (FrozenMap({"op": "lose_life", "player": target, "amount": amount}),) if amount else ()
     if effect.get(ENTRANT_POWER_BRANCH_FIELD) == 2:
         _greatest_power_draw_parts(effect, actor=actor, bound=True)
         recipient = effect["recipient"]

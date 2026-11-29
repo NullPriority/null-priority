@@ -102,13 +102,14 @@ def targetless_activation_prices(host, seat, source, ability):
     return current_activation_mana_options(host, seat, ability, source, modifiers=witness.modifiers)
 
 
-def select_activation_mana_option(host, seat, source, ability, requested_id, *, targets=None):
+def select_activation_mana_option(host, seat, source, ability, requested_id, *, targets=None, announced_x=None):
     from ...activation_mana_cost import select_activation_mana_option as owned_option
     raw = current_activation_cost_modifiers(host, seat, source, ability)
     if targets is None and any(isinstance(value, ActivationCostModifierSource) for value in raw):
         raise ValueError('Select activation targets before a target-dependent mana price')
     witness, = activation_modifier_witnesses(host, seat, source, ability, raw, targets=targets or ())
-    return owned_option(host, seat, source, ability, requested_id, modifiers=witness.modifiers)
+    value = chosen_activation_x(ability, {"x": announced_x})
+    return owned_option(host, seat, source, ability, requested_id, modifiers=witness.modifiers, announced_x=value or 0)
 
 
 def _ordinary_witness_price_is_payable(host, seat, source, ability, requirements):

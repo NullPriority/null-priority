@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from ..replacement.immutable import FrozenMap
+
 from ..attachment_references import ATTACHMENT_INFORMATION_CAPABILITY, AttachmentReferenceSpec
 from ..object_predicate import ObjectQuerySpec, object_query_capabilities
-from ..next_turn_effect import NEXT_TURN_EFFECT_CAPABILITY, next_turn_effect_dependencies
+from ..next_turn_effect import NEXT_TURN_EFFECT_CAPABILITY, NEXT_TURN_EFFECT_FIELD, next_turn_effect_dependencies
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
 from ..source_tap_effect import source_tap_effect_dependencies
 from ..basic_type_setting_model import BASIC_TYPE_SETTING_CAPABILITY
@@ -182,6 +184,33 @@ def targeted_tap_then_ability_loss_capabilities(*, effects, target_schema, mecha
     return (*tap, PERMANENT_CHARACTERISTIC_CAPABILITY, "continuous.resolution.fixed_characteristics_until_end_of_turn") if tap else ()
 
 
+NEXT_TURN_ARTIFACT_ANIMATION_CAPABILITY = "continuous.resolution.optional_artifact_mana_value_next_turn"
+
+
+def next_turn_artifact_animation_schema():
+    return {"zones": ["battlefield"], "categories": ["permanent"], "up_to": 1,
+            "types_any": ["artifact"], "types_none": ["creature"]}
+
+
+def is_next_turn_artifact_animation(effect):
+    from ..resolution_characteristic_model import DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION
+
+    return (isinstance(effect, Mapping) and effect.get("op") == CHARACTERISTIC_OPERATION
+            and effect.get("schema_version") == DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION
+            and NEXT_TURN_EFFECT_FIELD in effect)
+
+
+def next_turn_artifact_animation_activation_capabilities(*, effects, target_schema, mechanic_ids, active_zone, cost_schema):
+    from .silver_exile_loyalty import _closed_loyalty_price
+
+    if (len(effects) != 1 or not is_next_turn_artifact_animation(effects[0])
+            or active_zone != "battlefield" or not _closed_loyalty_price(cost_schema, 1)):
+        return ()
+    return fixed_resolution_characteristic_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+    )
+
+
 def is_next_turn_target_land_animation(effect):
     return (isinstance(effect, Mapping) and effect.get("op") == CHARACTERISTIC_OPERATION
             and effect.get("schema_version") == NEXT_TURN_TARGET_LAND_ANIMATION_VERSION)
@@ -221,6 +250,18 @@ def next_turn_land_animation_activation_capabilities(*, effects, target_schema, 
 
 def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema: Any, mechanic_ids: Any) -> tuple[str, ...]:
     mechanics=set(mechanic_ids)
+    from .granted_land_animation import MECHANIC as LAND_GRANT_MECHANIC, animation_target_schema, uses_granted_land_animation
+
+    if any(uses_granted_land_animation(effect) for effect in effects):
+        if (len(effects) != 1 or target_schema is None
+                or FrozenMap(target_schema) != FrozenMap(animation_target_schema())
+                or not {LAND_GRANT_MECHANIC, "cr-115-targets", "cr-611-continuous-effects"} <= mechanics):
+            return ()
+        try:
+            spec, _selection = fixed_resolution_characteristic_instruction(effects[0])
+        except (TypeError, ValueError, KeyError):
+            return ()
+        return spec.capability_dependencies
     if any(is_next_turn_target_land_animation(effect) for effect in effects):
         return targeted_untap_then_animate_land_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
@@ -236,8 +277,6 @@ def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema:
     if any(is_creature_subtype_set_result(effect) for effect in effects):
         return creature_subtype_set_node_capabilities(effects=effects, target_schema=target_schema, mechanics=mechanics)
     if FIXED_TARGET_LAND_TYPE_MECHANIC in mechanics:
-        from ..replacement.immutable import FrozenMap
-
         if (len(effects) != 1 or not {"cr-611-continuous-effects", "cr-115-targets"} <= mechanics
                 or not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int):
             return ()
@@ -315,6 +354,12 @@ def fixed_resolution_characteristic_capabilities(*, effects: Any, target_schema:
 
         if selection != "$target.0" or "cr-115-targets" not in mechanics:
             return ()
+        if is_next_turn_artifact_animation(effects[0]):
+            if (spec.quantity != RECIPIENT_MANA_VALUE or not isinstance(target_schema, Mapping)
+                    or type(target_schema.get("up_to")) is not int or target_schema != next_turn_artifact_animation_schema()):
+                return ()
+            return tuple(sorted({*dependencies, DERIVED_CHARACTERISTIC_CAPABILITY,
+                                 NEXT_TURN_ARTIFACT_ANIMATION_CAPABILITY, "target.revalidate_resolution"}))
         if spec.quantity == RECIPIENT_MANA_VALUE:
             expected = DirectPermanentTargetSpec(types_any=("artifact",), types_none=("creature",))
         else:
@@ -397,6 +442,19 @@ def validate_derived_characteristic_program(program) -> tuple[str, ...]:
     )
     if DERIVED_CHARACTERISTIC_CAPABILITY not in owners:
         raise ValueError("Derived base stats require a complete animation and its exact target schema")
+    if NEXT_TURN_ARTIFACT_ANIMATION_CAPABILITY in owners:
+        from ..replacement.immutable import thaw_value
+        from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+        if (not next_turn_artifact_animation_activation_capabilities(
+                effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+                active_zone=program.active_zone, cost_schema=program.cost_schema)
+                or program.event != "activate" or len(program.handlers) != 1 or program.event_condition is not None):
+            raise ValueError("Next-turn artifact animation needs its original +1 battlefield loyalty ability")
+        ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+        if (ability.mana_ability or ability.builtin_semantic_key != program.key or ability.loyalty_delta != 1
+                or thaw_value(ability.target_schema) != thaw_value(program.target_schema)):
+            raise ValueError("Next-turn artifact animation lost its catalog or optional target")
     spec, _selection = fixed_resolution_characteristic_instruction(program.effects[0])
     if spec.quantity != RECIPIENT_MANA_VALUE and (program.event != "resolve" or not program.ability_id.startswith("spell:")):
         raise ValueError("Announced X for base stats requires its spell's cast")

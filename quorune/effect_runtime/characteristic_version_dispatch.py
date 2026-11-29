@@ -12,7 +12,10 @@ def apply_versioned_characteristic_effect(host,effect,*,actor,reason):
     from ..rules.captured_counter_keyword_grant import CAPTURED_COUNTER_KEYWORD_GRANT_FIELD
     from ..rules.captured_draw_keyword_grant import CAPTURED_DRAW_KEYWORD_GRANT_FIELD
     from ..rules.main_phase_creature_cohort import COHORT_GRANT_FIELD
+    from ..rules.nonhand_cast_entry_haste import FIELD as ENTRY_HASTE_FIELD, apply_original_entry_haste
 
+    if ENTRY_HASTE_FIELD in effect:
+        return True, apply_original_entry_haste(host, effect, actor=actor, reason=reason)
     if COHORT_GRANT_FIELD in effect:
         from .creature_cohort_grant import apply_creature_cohort_grant
 

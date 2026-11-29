@@ -36,7 +36,7 @@ The built-in adapters are:
 - `ManualJsonPilot` for one validated file/stdin response;
 - `SubprocessJsonPilot` for one JSON request on stdin and one JSON response on
   stdout; and
-- the optional Codex adapter described in the [Quorune Pilot Harness](codex-arena.md).
+- the optional Codex adapter described in the [Null Priority Pilot Harness](codex-arena.md).
 
 Timeout, nonzero exit, empty output, invalid JSON, schema failure, or identity
 drift is visible and fail-closed. Strict authoritative play does not invoke a

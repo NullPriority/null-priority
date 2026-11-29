@@ -144,7 +144,7 @@ def _group_facts(owner,group,cards,departures,order,reason):
     return tuple(facts)
 
 
-def publish_composition_departure_batch(owner,batch,committed,counter_results):
+def publish_composition_departure_batch(owner,batch,committed,counter_results,committed_counters=()):
     """Publish histories for every subject before discovering any batch trigger."""
     from .control_effects import synchronize_control_effects
     from .rules.city_blessing import synchronize_citys_blessing
@@ -180,7 +180,7 @@ def publish_composition_departure_batch(owner,batch,committed,counter_results):
     for _sources, facts in grouped_facts:
         dispatch_committed_discard_groups(owner.host,
             (fact for fact, _card in facts[1:]), trigger_batch=triggers)
-    dispatch_counter_event_trees(owner.host,tuple(counter_results),reason=batch.reason,trigger_batch=triggers)
+    dispatch_counter_event_trees(owner.host,tuple(counter_results),reason=batch.reason,trigger_batch=triggers,results=committed_counters)
     observe_public_state_triggers(owner.host,trigger_batch=triggers)
     enqueue_trigger_batch(owner.host,triggers)
     from .conditional_exile_return import return_from_departure_snapshots

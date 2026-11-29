@@ -451,11 +451,12 @@ class FixedActivatedZoneChangeCostCompilerTests(unittest.TestCase):
             ),
         )[0]
         source = SimpleNamespace(zone="hand", object_id="source", ref="S")
+        host = SimpleNamespace(state=SimpleNamespace(continuous_effects=()))
         with self.assertRaisesRegex(
             ActivationProposalError,
             "requires the source on the battlefield",
         ):
-            _commit_source_cost(SimpleNamespace(), source, ability, {})
+            _commit_source_cost(host, source, ability, {})
 
     def test_selected_zone_cost_dependencies_fail_closed(self):
         record = self.db.lookup("Goblin Turncoat")

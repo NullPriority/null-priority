@@ -98,21 +98,25 @@ class FixedDamageSourceLkiValueTests(unittest.TestCase):
                 bound_stack_damage_source(host,effect,item)
 
     def test_waiting_batches_pin_once_and_failed_snapshot_preparation_publishes_no_updates(self):
+        from dataclasses import replace
         from quorune.rules.stack_damage_sources import SOURCE_DAMAGE_CONTEXT, pin_stack_damage_departures
         from quorune.trigger_batches import create_pending_trigger_batch
-        from quorune.model import StackItem
+        from quorune.model import DelayedTrigger, StackItem
         from quorune.damage_source import DamageError
-        source = SimpleNamespace(object_id='source-object',logical_object_id='old-incarnation',ref='same-source-ref',controller='D',face_down=False,zone_change_counter=0,zone='battlefield')
+        source = SimpleNamespace(object_id='source-object',logical_object_id='old-incarnation',ref='same-source-ref',
+            owner='A',controller='D',face_down=False,phased_out=False,zone_change_counter=0,zone='battlefield')
         item = StackItem(stack_id='item-id',ref='pending-ref',kind='triggered_ability',controller='A',label='Pending fixed damage',source_object_id=source.object_id,
             context={'source_logical_object_id':source.logical_object_id,'dynamic_effects':[{'op':'damage','source':'$source','target':'B','amount':3}]})
         batch = create_pending_trigger_batch(batch_id='batch-id',ref='batch-ref',items=[item.to_dict()],apnap_order=['A','B','C','D'],turn_sequence=1,priority_epoch=1)
-        host = SimpleNamespace(state=SimpleNamespace(stack=[],pending_trigger_batches=[batch],cards={source.object_id:source}),
+        host = SimpleNamespace(state=SimpleNamespace(stack=[],pending_trigger_batches=[batch],delayed_triggers=[],
+            cards={source.object_id:source}),
             semantics=SimpleNamespace(get=lambda key:None))
         with patch('quorune.rules.stack_damage_sources.source_snapshot',return_value=self.snapshot()):
             pin_stack_damage_departures(host,[source])
         current = host.state.pending_trigger_batches[0]
         self.assertEqual(batch.batch_id,current.batch_id)
         self.assertEqual(self.snapshot().to_dict(),current.to_dict()['groups'][0]['items'][0]['context'][SOURCE_DAMAGE_CONTEXT])
+        item = replace(item, stack_id='active-id', ref='active-ref', context=deepcopy(item.context))
         before = current.to_dict(); before_stack = deepcopy(item.context)
         host.state.stack=[item]
         with patch('quorune.rules.stack_damage_sources.source_snapshot',side_effect=DamageError('Unavailable source facts')):
@@ -130,6 +134,33 @@ class FixedDamageSourceLkiValueTests(unittest.TestCase):
             with self.assertRaises(StateInvariantError):ZoneTransitionOwner(host).pin_characteristic_departures([source])
         self.assertEqual(before_stack,item.context)
         self.assertEqual(before,host.state.pending_trigger_batches[0].to_dict())
+
+        old = replace(self.snapshot(), keywords=())
+        delayed = DelayedTrigger(
+            trigger_id='delayed-id', ref='delayed-ref', controller='A', label='Waiting damage source',
+            source_object_id=source.object_id, source_logical_object_id=source.logical_object_id,
+            event_kind='step.begin', condition={'step': 'end'},
+            stack_template={'context': {SOURCE_DAMAGE_CONTEXT: old.to_dict()}},
+        )
+        host.state.delayed_triggers = [delayed]
+        before_delayed = delayed.to_dict()
+
+        def fail_after_damage_pin(*args, **kwargs):
+            saved = host.state.delayed_triggers[0].stack_template['context'][SOURCE_DAMAGE_CONTEXT]
+            self.assertEqual(self.snapshot().to_dict(), saved)
+            raise StateInvariantError('A later characteristic snapshot was unavailable')
+
+        with patch('quorune.zone_transitions.pin_scalar_characteristic_departures', side_effect=mutate_scalar), \
+             patch('quorune.token_copy_references.pin_copy_characteristic_departures'), \
+             patch('quorune.zone_transitions.pin_host_relative_power_source_departures'), \
+             patch('quorune.zone_transitions.pin_host_station_departures'), \
+             patch('quorune.rules.stack_damage_sources.source_snapshot', return_value=self.snapshot()), \
+             patch('quorune.target_source.pin_targeting_source_departures', side_effect=fail_after_damage_pin):
+            with self.assertRaisesRegex(StateInvariantError, 'later characteristic snapshot'):
+                ZoneTransitionOwner(host).pin_characteristic_departures([source])
+        self.assertEqual(before_stack, item.context)
+        self.assertEqual(before, host.state.pending_trigger_batches[0].to_dict())
+        self.assertEqual(before_delayed, host.state.delayed_triggers[0].to_dict())
 
     def test_other_creatures_include_a_new_incarnation_of_the_original_damage_source(self):
         from quorune.fixed_damage_set import snapshot_fixed_damage_set

@@ -329,6 +329,17 @@ def _fixed_v2_cost_modifier(normalized: str) -> PublicCastCostModifierV2Spec | N
     if fixed is None:
         return None
     raw_subject = fixed.group("subject")
+    power = re.fullmatch(r"Creature spells you cast with power ([0-9]+) or greater", raw_subject, re.I)
+    if power is not None:
+        if fixed["direction"].casefold() != "less":
+            return None
+        return _build_v2_cost_modifier(
+            affected_controller=CastCostAffectedController.SOURCE_CONTROLLER,
+            predicates_any=(ObjectQuerySpec(types_all=("creature",)),),
+            mana_adjustment=(("GENERIC", -int(fixed["amount"])),),
+            minimum_spell_power=int(power[1]),
+            schema_version=4,
+        )
     if raw_subject.casefold() == "spells your opponents cast from graveyards or from exile":
         if fixed.group("direction").casefold() != "more":
             return None

@@ -236,7 +236,7 @@ def _priority_action_cost_event_id(batch: ReplacementEventBatch) -> str:
     event = batch.events[0]
     from .replacement.face_status_copy import FACE_UP_COPY_EVENT
 
-    if event.kind not in {"counter.place", "zone.change", "life.change", FACE_UP_COPY_EVENT} or not event.event_id:
+    if event.kind not in {"counter.place", "zone.change", "life.change", "mill.amount", FACE_UP_COPY_EVENT} or not event.event_id:
         raise ReplacementEffectError(
             "Priority-action cost continuation has an unsupported event"
         )
@@ -280,28 +280,37 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
     from .semantic_runtime.zone_move_intent import ReturnedCreatureCounterIntent
     from .semantic_runtime.intents import (
         DealFixedDamageSetIntent, DestroyPermanentIntent, DestroyPermanentSetIntent, DestroyPermanentTargetsIntent,
-        MillCardsIntent, MovePublicZoneSetIntent, RemoveCountersIntent, RevealEachLibraryTopIntent,
+        ImpulseAccessIntent, MillCardsIntent, MovePublicZoneSetIntent, RemoveCountersIntent, RevealEachLibraryTopIntent,
     )
+    from .impulse_access_model import REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS
 
     from .delayed_object_model import RESOLVE_OBJECT_ACTION, SOURCE_BOUND_RETURN_OFFER, is_source_bound_creature_return
     from .rules.granted_death_role_return import is_granted_death_role_return
+    from .rules.committed_mill_cards import uses_town_mill_hand_move
     from .rules.hand_entry_followup import uses_committed_hand_entry_life
+    from .rules.reanimation_toughness_life import uses_returned_toughness_life
     from .phasing_model import uses_counted_creature_phase_hold
     from .public_zone_moves import FixedMixedZoneExileSpec, MixedZoneExileScope
     from .rules.excess_damage_treasure import EXCESS_TREASURE_FIELD
     from .rules.random_graveyard_returns import RandomGraveyardReturnIntent
+    from .semantic_runtime.graveyard_recycling import GraveyardRecyclingIntent
+    from .rules.hand_entry_followup import uses_committed_hand_entry_draw_repeat
 
     return any(
         isinstance(intent, DomainEffectIntent) and intent.operation == RESOLVE_OBJECT_ACTION
         and is_source_bound_creature_return(intent.effect) and intent.effect.get("action") == SOURCE_BOUND_RETURN_OFFER
         or isinstance(intent, DomainEffectIntent) and is_granted_death_role_return(intent.effect)
+        or isinstance(intent, DomainEffectIntent) and uses_town_mill_hand_move(intent.effect)
         or isinstance(intent, DomainEffectIntent) and uses_committed_hand_entry_life(intent.effect)
+        or isinstance(intent, DomainEffectIntent) and uses_returned_toughness_life(intent.effect)
         or isinstance(intent, DomainEffectIntent) and uses_counted_creature_phase_hold(intent.effect)
         or isinstance(intent, (TokenMillRepeatIntent, LibraryBottomResultIntent, EarthbendIntent, GraveyardCardCounterLifeIntent, GraveyardExileBranchIntent,
             GraveyardExileTokenIntent, GraveyardExileTypeOutcomeIntent, TargetedGraveyardExileOutcomeIntent,
             CommittedTargetExileIntent, ReturnedCreatureCounterIntent))
         or isinstance(intent, RandomGraveyardReturnIntent) and intent.selection.exile_for_cast
+        or isinstance(intent, GraveyardRecyclingIntent) and intent.recycling.gain_life_for_nonlands
         or isinstance(intent, FixedSourceSacrificeIntent) and intent.cast_participant is not None
+        or isinstance(intent, ImpulseAccessIntent) and intent.schema_version in REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS
         or isinstance(intent, DealFixedDamageSetIntent) and intent.gain_life_from_dealt
         or isinstance(intent, RemoveCountersIntent) and intent.gain_life_from_removed
         or (isinstance(intent, MovePublicZoneSetIntent) and isinstance(intent.spec, FixedMixedZoneExileSpec)
@@ -318,6 +327,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
             and intent.operation == "creature_power_damage"
             and intent.effect.get(FIGHT_EXCESS_MANA_FIELD) == 1
         )
+        or isinstance(intent, DomainEffectIntent) and uses_committed_hand_entry_draw_repeat(intent.effect)
         or (
             isinstance(intent, (DestroyPermanentIntent, DestroyPermanentSetIntent, DestroyPermanentTargetsIntent,
                                 MillCardsIntent, MovePublicZoneSetIntent, RevealEachLibraryTopIntent))
@@ -802,6 +812,12 @@ def complete_replacement_order_choice(
     )
     selection = _bind_entry_card_name_choice(host, effects, response, selection, error_type=error_type)
     selection = _scope_replayed_event_choice(host, restored, pending, selection)
+    from .semantic_runtime.zone_life_followup import zone_life_is_pending
+
+    if zone_life_is_pending(batch):
+        if type(selection) is not str or len(batch.events) != 1:
+            raise error_type("A selected zone life result requires one scoped replacement choice")
+        selection = {"effect_id": selection, "event_id": batch.events[0].event_id}
     from .zone_devour import validate_devour_resume
     from .entry_results import validate_pending_amplify_reveals
     from .rules.graveyard_entry_copy import validate_graveyard_copy_resume
@@ -824,6 +840,11 @@ def complete_replacement_order_choice(
         from .drawing.library_choice_coordination import resume_library_choice_movement
 
         resume_library_choice_movement(host, restored, selection, error_type=error_type)
+        return
+    if restored.resume_kind == "draw_dredge_mill":
+        from .drawing.coordinator import resume_dredge_mill_replacement
+
+        resume_dredge_mill_replacement(host, restored, selection, error_type=error_type)
         return
     if restored.resume_kind == "draw_discard_or_mill":
         from .drawing.discard_coordination import resume_draw_discard_replacement

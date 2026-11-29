@@ -520,8 +520,7 @@ def _original_ability_source(state, item):
 
 def counter_ability_with_activation_lock(host, ref, *, source, actor, reason, mode):
     from .continuous_effect_model import ContinuousObjectIdentity
-    from .continuous_effect_state import commit_continuous_effect
-    from .declaration_rule_effects import ResolvedActivationProhibition
+    from .continuous_effect_state import commit_resolved_activation_prohibition
 
     parent = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
     target = next((item for item in host.state.stack if item.ref == ref), None)
@@ -538,10 +537,10 @@ def counter_ability_with_activation_lock(host, ref, *, source, actor, reason, mo
         return
     card = _original_ability_source(host.state, target)
     if card is not None:
-        commit_continuous_effect(host.state, ResolvedActivationProhibition(
-            effect_id=host._next_ref("CE"), source_id=source.object_id or source.stack_ref,
-            timestamp=host._next_zone_timestamp(), subject=ContinuousObjectIdentity(card.object_id, card.logical_object_id),
-        ))
+        commit_resolved_activation_prohibition(
+            host, source_id=source.object_id or source.stack_ref,
+            subject=ContinuousObjectIdentity(card.object_id, card.logical_object_id),
+        )
 
 
 def counter_ability_with_source_loss(host, ref, *, source, actor, reason):

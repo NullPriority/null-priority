@@ -30,7 +30,7 @@ def _candidates(host,seat,cost,source_object_id):
         rows.append(object_query_result(card,data,type_parts=host._type_parts(str(data.get('type_line') or '')),
             known_to_actor=True,attached_to_ref=None))
     predicate=ObjectQuerySpec(zones=('battlefield',),controller=seat,types_any=cost.permanent_types,
-        subtypes_all=cost.creature_subtypes,colors_all=cost.colors_all,tapped=False,known_to_actor=True)
+        subtypes_all=cost.creature_subtypes,colors_all=cost.colors_all,keywords_all=cost.keywords_all,tapped=False,known_to_actor=True)
     return tuple(host.state.cards[row.object_id] for row in sorted(query_objects(rows,predicate),key=lambda r:r.ref))
 
 

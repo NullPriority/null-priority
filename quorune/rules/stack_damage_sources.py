@@ -140,13 +140,14 @@ def _frame_effects(host, item):
         context.get('dynamic_effects', ()), context.get('cast_option_effects', ()))
 
 
-def pin_stack_damage_departures(host, cards, *, error_type=DamageError):
+def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_out=False):
     """Prepare all source facts before updating stack and waiting occurrences."""
     try:
         departing = {(card.object_id, card.logical_object_id):card for card in cards}
         updates = {}; snapshots = {}
         delayed_updates = []
-        for index, trigger in enumerate(host.state.delayed_triggers):
+        delayed_triggers = () if phase_out else host.state.delayed_triggers
+        for index, trigger in enumerate(delayed_triggers):
             template = trigger.stack_template
             context = template.get("context", {})
             prior = context.get(SOURCE_DAMAGE_CONTEXT)
@@ -162,8 +163,9 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError):
             frames.extend(item for group in batch.to_dict()['groups'] for item in group['items'])
         from .event_damage_sources import event_damage_departure_updates
         from ..event_damage_source_model import EVENT_DAMAGE_SOURCE_CONTEXT
-        dealer_updates = event_damage_departure_updates(host, frames, departing)
-        for item in frames:
+        dealer_updates = event_damage_departure_updates(host, frames, departing, phase_out=phase_out)
+        ordinary_frames = () if phase_out else frames
+        for item in ordinary_frames:
             context = item.get('context', {})
             prior = context.get(SOURCE_DAMAGE_CONTEXT)
             if not needs_stack_damage_source(_frame_effects(host, item)) and SOURCE_DAMAGE_CONTEXT not in context:

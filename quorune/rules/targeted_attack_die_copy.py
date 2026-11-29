@@ -118,7 +118,11 @@ def bind_targeted_attack_die_copy(host, item, raw, *, instruction_pointer):
 
 
 def is_rolled_attacking_copy(effect):
-    return effect.get("op") == ATTACKING_TOKEN_OPERATION and effect.get("token_entry_version") == TOKEN_ENTRY_VERSION
+    return (
+        effect.get("op") == ATTACKING_TOKEN_OPERATION
+        and effect.get("token_entry_version") == TOKEN_ENTRY_VERSION
+        and ("copy_of" in effect or "copy_snapshot" in effect)
+    )
 
 
 def is_repeat_offer(effect):

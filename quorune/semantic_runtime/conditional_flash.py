@@ -95,3 +95,44 @@ class ConditionalFlashKeywordHandler:
             operations=(ContinuousOperation('add_ability','Flash'),),origin=ContinuousEffectOrigin.STATIC_ABILITY,
             applies=ObjectQuerySpec(),relation=ContinuousEffectRelation.SOURCE_OBJECT,
             related_object=ContinuousObjectIdentity(context.source_object_id,context.source_logical_object_id)),)
+
+
+OWNED_OFF_BATTLEFIELD_FLASH = "continuous.ability.owned_off_battlefield_flash"
+OWNED_FLASH_HANDLER = "continuous.ability.owned-off-battlefield-flash.v1"
+OWNED_FLASH_ZONES = ("command", "exile", "graveyard", "hand", "library", "stack")
+
+
+def owned_flash_descriptor():
+    return {"handler_id": OWNED_FLASH_HANDLER, "schema_version": 1, "event": "characteristics.evaluate"}
+
+
+@dataclass(frozen=True, slots=True)
+class OwnedOffBattlefieldFlashHandler:
+    handler_id: str = OWNED_FLASH_HANDLER
+    schema_version: int = 1
+    family: str = "continuous.ability.owned_off_battlefield_flash"
+    event: str = "characteristics.evaluate"
+    rule_references: tuple[str, ...] = ("109.5", "113.6", "611.3a", "611.3b", "613.1f", "702.8a")
+    capability_dependencies: tuple[str, ...] = (OWNED_OFF_BATTLEFIELD_FLASH,)
+
+    def validate(self, descriptor):
+        expected = owned_flash_descriptor()
+        exact_fields(descriptor, set(expected), field="owned creature-card Flash")
+        if type(descriptor["schema_version"]) is not int or descriptor != expected:
+            raise SemanticNodeError("Owned creature-card Flash requires its exact layer-six descriptor")
+
+    def may_affect_static_components(self, descriptor):
+        self.validate(descriptor)
+        return False
+
+    def lower(self, descriptor, context):
+        self.validate(descriptor)
+        if not context.source_logical_object_id:
+            raise SemanticNodeError("Owned creature-card Flash requires its live source incarnation")
+        return (ContinuousEffect(
+            effect_id=f"{context.source_object_id}:{context.component_id}:6",
+            source_id=context.source_object_id, layer=Layer.ABILITY, sublayer="6",
+            timestamp=context.source_timestamp, operations=(ContinuousOperation("add_ability", "Flash"),),
+            origin=ContinuousEffectOrigin.STATIC_ABILITY,
+            applies=ObjectQuerySpec(zones=OWNED_FLASH_ZONES, types_all=("creature",), owner=context.source_controller),
+        ),)

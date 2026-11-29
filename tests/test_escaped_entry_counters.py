@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_counter_model import DynamicEntryCounterAmountSpec, DynamicEntryCounterCalculation, DynamicEntryCounterValueSource
@@ -32,7 +33,7 @@ from test_granted_skulk import record
 
 FIXTURE = ROOT/'tests/fixtures/escaped-entry-counter-cards.json'
 CLOSED = ('Phoenix of Ash','Ox of Agonas','Underworld Charger','Woe Strider',
-    'Underworld Rage-Hound','Voracious Typhon','Loathsome Chimera','Chainweb Aracnir')
+    'Underworld Rage-Hound','Voracious Typhon','Loathsome Chimera','Chainweb Aracnir','Alex Wilder, Runaway')
 
 
 class EscapedEntryCounterCompilerTests(unittest.TestCase):
@@ -393,6 +394,160 @@ class EscapedEntryCounterRuntimeTests(unittest.TestCase):
         self.resolve(session)
         self.assertEqual({},session.state.cards[source.object_id].counters)
         self.replay(session,load=True)
+
+
+class EscapeSacrificeLifeDrawLandTests(InheritedNativeFixture, unittest.TestCase):
+    original = "Uro, Titan of Nature's Wrath"
+
+    @classmethod
+    def setUpClass(cls):
+        from tempfile import TemporaryDirectory
+
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "escape-sacrifice-life-draw-land.sqlite3"
+        fixture = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixture / "bound-effect-program-cards.json", fixture / "escape-sacrifice-life-draw-land-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Escape sacrifice and land", [
+            DeckEntry("Generic Bound Commander",1,"commander"), DeckEntry("Generic Bound Plains",30),
+        ], ["Generic Bound Commander"])
+
+    def order_entry(self, game, source, *, escaped):
+        from quorune.source_entry_cast_information import EntryCastInformation, SOURCE_ENTRY_CAST_INFORMATION_FIELD
+
+        self.assertEqual("trigger.order",game.state.pending_decision.kind)
+        frames = [item for batch in game.state.pending_trigger_batches for item in batch.items
+                  if item.payload.get("source_object_id") == source.object_id]
+        self.assertEqual(2,len(frames))
+        by_operation = {game.engine.semantics.get(item.payload["semantic_key"]).effects[0]["op"]:item.ref
+                        for item in frames}
+        result=game.act("pilot:A",{"action_id":"order","triggers":[by_operation["life"],by_operation["self_zone_move"]]})
+        self.assertTrue(result.ok,result.summary)
+        self.assertEqual(by_operation["self_zone_move"],game.state.stack[-1].ref)
+        info=EntryCastInformation.from_dict(game.state.stack[-1].context[SOURCE_ENTRY_CAST_INFORMATION_FIELD])
+        self.assertEqual(escaped,bool(info.cast and info.cast.escaped))
+        self.assertEqual(game.state.cards[source.object_id].logical_object_id,info.source.logical_object_id)
+
+    def land_choice(self, game, card=None):
+        self.assertEqual("semantic.choice",game.state.pending_decision.kind)
+        self.assertIsNone(game.packet("pilot:B",full=True)["decision"])
+        command={"action_id":"choose"}
+        if card is not None:
+            command["card"]=game.state.cards[card.object_id].ref
+        result=game.act("pilot:A",command)
+        self.assertTrue(result.ok,result.summary)
+
+    def test_escape_entry_receipt_preserves_v1_and_rejects_other_origins(self):
+        from quorune.source_entry_cast_information import CastSpellReceipt
+
+        original = CastSpellReceipt("A","graveyard","A","S1","original@3")
+        existing = original.to_dict()
+        self.assertNotIn("escaped",existing)
+        self.assertEqual(original,CastSpellReceipt.from_dict(existing))
+        escaped = {**existing,"schema_version":2,"escaped":True}
+        self.assertTrue(CastSpellReceipt.from_dict(escaped).escaped)
+        for false in ({"schema_version":1},{"origin":"hand"},{"escaped":False},{"escaped":1}):
+            with self.subTest(false=false),self.assertRaises(ValueError):
+                CastSpellReceipt.from_dict({**escaped,**false})
+
+    def test_actual_non_escape_cast_queues_both_and_puts_the_newly_drawn_land(self):
+        game=self.session(702138127)
+        source=self.add(game.engine,self.original,zone="hand")
+        played=self.add(game.engine,"Plains",zone="hand")
+        drawn=self.add(game.engine,"Forest",zone="library")
+        self.assert_closed(game,source)
+        self.prepare(game,mana={"C":1,"G":1,"U":1})
+        self.checkpoint(game)
+        accepted=game.act("pilot:A",{"action_id":"play-land:"+played.ref})
+        self.assertTrue(accepted.ok,accepted.summary)
+        plays=game.state.players["A"].land_plays_remaining
+        self.assertEqual(0,plays)
+        life=game.state.players["A"].life
+        self.cast_for(game,"A",source)
+        self.resolve_top(game)
+        game=self.replay(game,load=True)
+        self.order_entry(game,source,escaped=False)
+        self.resolve_top(game)
+        self.assertEqual("graveyard",game.state.cards[source.object_id].zone)
+        self.assertIsNotNone(self.resolve(game))
+        self.assertEqual(life+3,game.state.players["A"].life)
+        self.assertEqual("hand",game.state.cards[drawn.object_id].zone)
+        game=self.replay(game,load=True)
+        self.land_choice(game,drawn)
+        self.assertEqual("battlefield",game.state.cards[drawn.object_id].zone)
+        self.assertEqual(plays,game.state.players["A"].land_plays_remaining)
+        self.replay(game,load=True)
+
+    def test_actual_reanimation_sacrifices_and_escaped_entry_and_attack_survive(self):
+        game=self.session(702138128)
+        source=self.add(game.engine,self.original,zone="graveyard")
+        raise_uro=self.add(game.engine,"Zombify",zone="hand")
+        doubler=self.add(game.engine,"Boon Reflection")
+        haste=self.add(game.engine,"Fervor")
+        dredge=self.add(game.engine,"Darkblast",zone="graveyard")
+        land=self.add(game.engine,"Forest",zone="hand",ref="escape-land-choice")
+        fodder = tuple(self.add(game.engine,"Generic Bound Plains",zone="graveyard",ref=f"escape-exile-{slot}")
+                       for slot in range(5))
+        for card in (source,raise_uro,doubler,haste,dredge):
+            self.assert_closed(game,card)
+        self.prepare(game,mana={"B":1,"C":3,"G":2,"U":2})
+        self.checkpoint(game)
+        reanimation = self.action(game, "A", raise_uro)
+        result = game.act("pilot:A", {"action_id": reanimation["id"], "targets": [source.ref],
+                                      "pay": "manual", "payment": {"B": 1, "C": 3}})
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        self.order_entry(game,source,escaped=False)
+        self.resolve_top(game)
+        self.assertEqual("graveyard",game.state.cards[source.object_id].zone)
+        self.assertIsNotNone(self.resolve(game))
+        result=game.act("pilot:A",{"action_id":"choose","choice":"draw"})
+        self.assertTrue(result.ok,result.summary)
+        self.land_choice(game)
+        self.assertEqual("hand",game.state.cards[land.object_id].zone)
+
+        current=game.state.cards[source.object_id]
+        self.priority(game,"A")
+        self.assertEqual({"G": 2, "U": 2}, {color: amount for color, amount in
+                         game.state.players["A"].mana_pool.items() if amount})
+        action=self.action(game,"A",current)
+        escape, = [option for option in action["cost_options"] if option["id"] == "escape"]
+        self.assertEqual({"G":2,"U":2},{key:value for key,value in escape["requirements"].items() if value})
+        command={"action_id":action["id"],"cost_option":"escape","pay":"auto","exile_cards":[card.ref for card in fodder]}
+        before=authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A",{**command,"exile_cards":[current.ref,*command["exile_cards"][:4]]}).ok)
+        self.assertEqual(before,authoritative_state_hash(game.state))
+        result=game.act("pilot:A",command)
+        self.assertTrue(result.ok,result.summary)
+        self.assertTrue(all(game.state.cards[card.object_id].zone=="exile" for card in fodder))
+        game=self.replay(game,load=True)
+        self.resolve_top(game)
+        self.order_entry(game,source,escaped=True)
+        game=self.replay(game,load=True)
+        self.resolve_top(game)
+        self.assertEqual("battlefield",game.state.cards[source.object_id].zone)
+        life=game.state.players["A"].life
+        self.assertIsNotNone(self.resolve(game))
+        self.assertEqual(life+6,game.state.players["A"].life)
+        self.assertEqual("draw.replacement",game.state.pending_decision.kind)
+        result=game.act("pilot:A",{"action_id":"choose","choice":dredge.ref})
+        self.assertTrue(result.ok,result.summary)
+        self.assertEqual("hand",game.state.cards[dredge.object_id].zone)
+        self.land_choice(game,land)
+        self.assertEqual("battlefield",game.state.cards[land.object_id].zone)
+
+        life=game.state.players["A"].life
+        hand=len(game.state.players["A"].zones["hand"])
+        source=game.state.cards[source.object_id]
+        self.attack(game,[(source,"B")])
+        self.assertIsNotNone(self.resolve(game))
+        self.assertEqual(life+6,game.state.players["A"].life)
+        self.assertEqual(hand+1,len(game.state.players["A"].zones["hand"]))
+        self.land_choice(game)
+        self.replay(game,load=True)
 
 
 if __name__ == '__main__':

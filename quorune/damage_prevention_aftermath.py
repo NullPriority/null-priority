@@ -311,6 +311,110 @@ def _reflected_source_requests(host, events):
     return tuple(result)
 
 
+def _recipient_counter_prevention_requests(host, events, effects):
+    owners = {
+        effect.effect_id: (effect.source_id, operation.counter_placing_player)
+        for effect in effects for operation in effect.operations
+        if isinstance(operation, PreventAmount) and operation.counter_placing_player is not None
+    }
+    if not owners:
+        return
+    grouped = {}
+    for event in events:
+        payload = event.payload
+        for effect_id, prevented in (payload.get("prevention_applied") or {}).items():
+            if effect_id not in owners:
+                continue
+            if type(prevented) is not int or prevented < 0:
+                raise PreventionAftermathError("Recipient counter aftermath needs the amount actually prevented")
+            if prevented == 0:
+                continue
+            source_ref, placing_player = owners[effect_id]
+            ref = payload.get("target")
+            object_id = payload.get("target_object_id")
+            incarnation = payload.get("target_logical_object_id")
+            if (payload.get("target_kind") != "permanent" or payload.get("target_controller") != placing_player
+                    or any(type(value) is not str or not value for value in (ref, object_id, incarnation))
+                    or ref == source_ref or "creature" not in payload.get("target_types", ())):
+                raise PreventionAftermathError("Recipient counter aftermath lost its applied creature and controller")
+            current = host.state.cards.get(object_id)
+            if (current is None or current.zone != "battlefield" or current.phased_out
+                    or current.ref != ref or current.logical_object_id != incarnation):
+                continue
+            key = (effect_id, incarnation, object_id, ref)
+            grouped.setdefault(key, []).append((event.event_id, prevented))
+
+    for index, ((effect_id, _, object_id, ref), receipts) in enumerate(sorted(grouped.items())):
+        source_ref, placing_player = owners[effect_id]
+        amount = sum(prevented for _, prevented in receipts)
+        event_ids = tuple(sorted({event_id for event_id, _ in receipts}))
+        application = PreventionApplication(effect_id, source_ref, amount, event_ids, ())
+        instruction = PreparedAftermathInstruction(
+            effect_id=effect_id, source_id=source_ref, kind="place_counters", subject=ref,
+            prevented_amount=amount, requested_amount=amount, damage_event_ids=event_ids,
+            result_event_id=f"damage.prevention.aftermath:counter-recipient:{effect_id}:{index}",
+        )
+        request = CounterPlacementRequest(
+            subject_kind="permanent", subject_id=object_id, counter_name="+1/+1", amount=amount,
+            placing_player=placing_player, source_ref=source_ref,
+        )
+        yield application, instruction, request
+
+
+def _static_source_counter_requests(host, events, effects):
+    """Use only chosen prevention applications from the original damage source."""
+    sources = {
+        effect.effect_id: operation.source_incarnation_counter
+        for effect in effects
+        for operation in effect.operations
+        if isinstance(operation, PreventAmount) and operation.source_incarnation_counter is not None
+    }
+    if not sources:
+        return
+    groups = {}
+    for event in events:
+        prevented = event.payload.get("prevention_applied", {})
+        attempts = event.payload.get(UNPREVENTABLE_DAMAGE_ATTEMPTS, {})
+        for effect_id in event.applied_effects:
+            source = sources.get(effect_id)
+            if source is None:
+                continue
+            damage = prevented.get(effect_id, 0)
+            unpreventable = attempts.get(effect_id, 0)
+            if not (damage or unpreventable):
+                continue
+            damage_source = event.payload.get("source_identity_key")
+            if (type(damage_source) is not str or not damage_source
+                    or type(damage) is not int or damage < 0
+                    or type(unpreventable) is not int or unpreventable < 0):
+                raise PreventionAftermathError("Static prevention lost the original damage-source application")
+            groups.setdefault((effect_id, damage_source), []).append((event.event_id, damage, unpreventable))
+
+    for index, ((effect_id, _), applied) in enumerate(sorted(groups.items())):
+        source = sources[effect_id]
+        current = host.state.cards.get(source.object_id)
+        if (current is None or current.zone != "battlefield" or current.phased_out
+                or current.ref != source.ref or current.logical_object_id != source.logical_object_id):
+            continue
+        event_ids = tuple(sorted({event_id for event_id, _, _ in applied}))
+        prevented = sum(damage for _, damage, _ in applied)
+        application = PreventionApplication(
+            effect_id=effect_id, source_id=source.ref, prevented_amount=prevented,
+            damage_event_ids=event_ids, damage_source_controllers=(),
+            unpreventable_amount=sum(amount for _, _, amount in applied),
+        )
+        instruction = PreparedAftermathInstruction(
+            effect_id=effect_id, source_id=source.ref, kind="place_counters", subject=source.ref,
+            prevented_amount=prevented, requested_amount=1, damage_event_ids=event_ids,
+            result_event_id=f"damage.prevention.aftermath:source-counter:{effect_id}:{index}",
+        )
+        request = CounterPlacementRequest(
+            subject_kind="permanent", subject_id=source.object_id, counter_name="incarnation",
+            amount=1, placing_player=source.controller, source_ref=source.ref,
+        )
+        yield application, instruction, request
+
+
 def prevention_aftermath_requests(
     host: PreventionAftermathHost,
     events: Sequence[ReplaceableEvent],
@@ -395,8 +499,18 @@ def prevention_aftermath_requests(
                     result_event_id=result_event_id,
                 )
             )
+    recipient_applications = []
+    for application, instruction, request in _recipient_counter_prevention_requests(host, events, effects):
+        recipient_applications.append(application)
+        instructions.append(instruction)
+        counters.append(request)
+    source_applications = []
+    for application, instruction, request in _static_source_counter_requests(host, events, effects):
+        source_applications.append(application)
+        instructions.append(instruction)
+        counters.append(request)
     return PreventionAftermathRequests(
-        applications=applications,
+        applications=(*applications, *recipient_applications, *source_applications),
         instructions=tuple(instructions),
         life=tuple(life),
         counters=tuple(counters),
@@ -831,7 +945,7 @@ def commit_prevention_aftermath(
         )
     from .counter_placement_events import capture_counter_damage_occurrences
     counter_occurrences=() if prepared.counter_plan is None else capture_counter_damage_occurrences(
-        host,prepared.counter_plan.prepared.events,reason="damage prevention aftermath")
+        host,prepared.counter_plan.prepared.events,reason="damage prevention aftermath",results=counter_results)
     return PreventionAftermathResult(
         events=tuple(events),
         changed_players=tuple(

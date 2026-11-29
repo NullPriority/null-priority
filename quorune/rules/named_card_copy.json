@@ -1,0 +1,29 @@
+{
+  "schema_version": 1,
+  "choices": [
+    {
+      "name": "Disenchant",
+      "oracle_id": "a7e97fa9-4b72-4548-b854-5be5f18a6f1a"
+    },
+    {
+      "name": "Braingeyser",
+      "oracle_id": "9908e597-9470-4c13-8387-39431b380138"
+    },
+    {
+      "name": "Terror",
+      "oracle_id": "b81f041d-98db-4408-9472-c483e4a502bc"
+    },
+    {
+      "name": "Shivan Dragon",
+      "oracle_id": "711eea87-0fa3-46e0-a42b-fa5a86455f04"
+    },
+    {
+      "name": "Regrowth",
+      "oracle_id": "e6e4a8bd-5c40-4654-8de1-0da9afed90fd"
+    },
+    {
+      "name": "Black Lotus",
+      "oracle_id": "5089ec1a-f881-4d55-af14-5d996171203b"
+    }
+  ]
+}

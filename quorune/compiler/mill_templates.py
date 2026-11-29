@@ -154,6 +154,11 @@ def committed_mill_card_template(text):
 
         return ("mill-committed-creature-land-hand-choice-v1", (MillCreatureLandToHand().effect(),),
                 None, (MILL_MECHANIC_ID,))
+    if normalized == "mill three cards. you may put a land card from among them into your hand.":
+        from ..rules.milled_creature_land_to_hand import MILL_ATTACK_LAND_TEMPLATE, MillAttackLandToHand
+
+        return (MILL_ATTACK_LAND_TEMPLATE, (MillAttackLandToHand().effect(),),
+                None, (MILL_MECHANIC_ID,))
     if normalized == (
         "mill seven cards. then put all cards that have an adventure "
         "from among the milled cards into your hand."
@@ -283,3 +288,25 @@ def event_recipient_mill_result(binding,body,*,compile_fixed,source_name):
     if attacker_controller:
         mechanics += (ATTACKER_CONTROLLER_MILL_MECHANIC,)
     return ('fixed-event-recipient-mill-v1',({**effect,'player':player},),None,mechanics),False
+
+
+def entry_mill_land_reflexive_template(text):
+    from ..reflexive_trigger_model import REFLEXIVE_PAYMENT_MECHANIC
+    from ..rules.mill_land_return_reflexive import MILL_LAND_REFLEXIVE_TEMPLATE, mill_land_reflexive_effect
+
+    match = re.fullmatch(
+        r"(Mill [^.]+\.) When you do, return target land card from your graveyard to the battlefield tapped\.",
+        " ".join(text.split()), re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    parent = fixed_mill_effect_template(match[1])
+    if parent is None or parent.target_schema is not None:
+        return None
+    count = parent.effect.get("count")
+    if (set(parent.effect) != {"op", "player", "count"} or parent.effect["player"] != "$controller"
+            or type(count) is not int or not 1 <= count <= 20):
+        return None
+    return MILL_LAND_REFLEXIVE_TEMPLATE, (mill_land_reflexive_effect(count),), None, (
+        *parent.mechanic_ids, REFLEXIVE_PAYMENT_MECHANIC,
+    )

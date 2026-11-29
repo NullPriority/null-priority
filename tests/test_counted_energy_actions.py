@@ -410,8 +410,8 @@ class CombatDamageEnergyNativeTests(InheritedNativeFixture, unittest.TestCase):
         original = runtime.resolve_scalar_effect_amount
         observed = []
 
-        def ignore_prevention(host, value, item):
-            amount = original(host, value, item)
+        def ignore_prevention(host, value, item, **options):
+            amount = original(host, value, item, **options)
             if item.kind == "triggered_ability" and value.get("origin") == "committed_event_amount":
                 observed.append(amount)
                 return 2

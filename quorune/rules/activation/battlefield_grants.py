@@ -1,4 +1,4 @@
-"""Live Layer 6 grants over current controlled, differently named creatures."""
+"""Live Layer 6 grants from battlefield creatures and graveyard creature cards."""
 
 from dataclasses import dataclass
 
@@ -12,11 +12,25 @@ from ...replacement.face_status_copy import current_copy_history
 
 BATTLEFIELD_CREATURE_ACTIVATION_GRANT_CAPABILITY = 'continuous.ability.battlefield_creature_activation_grant'
 BATTLEFIELD_CREATURE_ACTIVATION_GRANT_HANDLER = 'ability.static.battlefield-creature-activation-grant.v1'
+GRAVEYARD_CREATURE_ACTIVATION_GRANT_CAPABILITY = "continuous.ability.graveyard_creature_activation_grant"
+GRAVEYARD_CREATURE_ACTIVATION_GRANT_HANDLER = "ability.static.graveyard-creature-activation-grant.v1"
+
+_CREATURE_GRANT_HANDLERS = {
+    BATTLEFIELD_CREATURE_ACTIVATION_GRANT_HANDLER: BATTLEFIELD_CREATURE_ACTIVATION_GRANT_CAPABILITY,
+    GRAVEYARD_CREATURE_ACTIVATION_GRANT_HANDLER: GRAVEYARD_CREATURE_ACTIVATION_GRANT_CAPABILITY,
+}
+
+
+def creature_activation_grant_descriptor(handler_id):
+    return {"handler_id": handler_id, "schema_version": 1, "event": "characteristics.evaluate"}
 
 
 def battlefield_activation_grant_descriptor():
-    return {'handler_id': BATTLEFIELD_CREATURE_ACTIVATION_GRANT_HANDLER,
-            'schema_version': 1, 'event': 'characteristics.evaluate'}
+    return creature_activation_grant_descriptor(BATTLEFIELD_CREATURE_ACTIVATION_GRANT_HANDLER)
+
+
+def graveyard_activation_grant_descriptor():
+    return creature_activation_grant_descriptor(GRAVEYARD_CREATURE_ACTIVATION_GRANT_HANDLER)
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,9 +45,9 @@ class BattlefieldCreatureActivationGrantHandler:
     def validate(self, descriptor):
         from ...semantic_runtime.context import SemanticNodeError
 
-        if (descriptor != battlefield_activation_grant_descriptor()
-                or type(descriptor.get('schema_version')) is not int):
-            raise SemanticNodeError('A battlefield creature activation grant requires its closed static descriptor')
+        if (descriptor != creature_activation_grant_descriptor(self.handler_id)
+                or type(descriptor.get("schema_version")) is not int):
+            raise SemanticNodeError("A creature activation grant requires its closed static descriptor")
 
     def lower(self, descriptor, _context):
         # The canonical compiled source already contributes its StaticComponentSpec.
@@ -42,29 +56,65 @@ class BattlefieldCreatureActivationGrantHandler:
         return ()
 
 
+@dataclass(frozen=True, slots=True)
+class GraveyardCreatureActivationGrantHandler(BattlefieldCreatureActivationGrantHandler):
+    handler_id: str = GRAVEYARD_CREATURE_ACTIVATION_GRANT_HANDLER
+    family: str = GRAVEYARD_CREATURE_ACTIVATION_GRANT_CAPABILITY
+    rule_references: tuple[str, ...] = ("113.6", "201.5b", "404.2", "602.1", "611.3b", "613.1f")
+    capability_dependencies: tuple[str, ...] = (GRAVEYARD_CREATURE_ACTIVATION_GRANT_CAPABILITY,)
+
+
 def battlefield_grant_runtime_dependencies(program):
-    declared = BATTLEFIELD_CREATURE_ACTIVATION_GRANT_CAPABILITY in program.capability_dependencies
-    marked = any(row.get('handler_id') == BATTLEFIELD_CREATURE_ACTIVATION_GRANT_HANDLER for row in program.handlers)
+    declared = set(_CREATURE_GRANT_HANDLERS.values()).intersection(program.capability_dependencies)
+    marked = tuple(row.get("handler_id") for row in program.handlers if row.get("handler_id") in _CREATURE_GRANT_HANDLERS)
     if not declared and not marked:
         return ()
-    if (program.event != 'characteristics.evaluate' or program.active_zone != 'battlefield'
+    if (len(marked) != 1 or program.event != "characteristics.evaluate" or program.active_zone != "battlefield"
             or program.effects or program.target_schema is not None or program.event_condition is not None
-            or program.cost_schema is not None or tuple(program.handlers) != (battlefield_activation_grant_descriptor(),)
-            or type(program.handlers[0].get('schema_version')) is not int
-            or not program.ability_id.startswith('static:')):
-        raise ValueError('A battlefield creature activation grant requires its exact battlefield static program')
-    return (BATTLEFIELD_CREATURE_ACTIVATION_GRANT_CAPABILITY,)
+            or program.cost_schema is not None or tuple(program.handlers) != (creature_activation_grant_descriptor(marked[0]),)
+            or type(program.handlers[0].get("schema_version")) is not int or not program.ability_id.startswith("static:")):
+        raise ValueError("A creature activation grant requires its exact battlefield static program")
+    capability = _CREATURE_GRANT_HANDLERS[marked[0]]
+    if declared - {capability}:
+        raise ValueError("A creature activation grant changed its donor domain")
+    return (capability,)
 
 
-def _has_current_battlefield_grant(host, data):
+def _has_current_creature_grant(host, fragments, handler_id):
     return any(
         isinstance(fragment, StaticComponentSpec)
         and (program := host.semantics.get(fragment.semantic_key)) is not None
-        and BATTLEFIELD_CREATURE_ACTIVATION_GRANT_CAPABILITY in program.capability_dependencies
-        and tuple(program.handlers) == (battlefield_activation_grant_descriptor(),)
+        and _CREATURE_GRANT_HANDLERS[handler_id] in program.capability_dependencies
+        and tuple(program.handlers) == (creature_activation_grant_descriptor(handler_id),)
         and host.semantic_program_is_current_trusted(program)
-        for fragment in canonical_ability_fragments(data.get('ability_fragments', ()))
+        for fragment in fragments
     )
+
+
+def _has_current_battlefield_grant(host, data):
+    return _has_current_creature_grant(
+        host, canonical_ability_fragments(data.get("ability_fragments", ())),
+        BATTLEFIELD_CREATURE_ACTIVATION_GRANT_HANDLER,
+    )
+
+
+def graveyard_creature_activated_abilities(host, recipient, fragments):
+    from .query import bind_creature_donor_activations
+
+    if (recipient.zone != "battlefield" or recipient.phased_out
+            or not _has_current_creature_grant(host, fragments, GRAVEYARD_CREATURE_ACTIVATION_GRANT_HANDLER)):
+        return ()
+    abilities = []
+    for seat in host.active_seats:
+        for object_id in host.state.players[seat].zones["graveyard"]:
+            donor = host.state.cards[object_id]
+            if donor.zone != "graveyard" or donor.object_kind != "card" or donor.face_down:
+                continue
+            abilities.extend(bind_creature_donor_activations(
+                host, donor, binding_identity=recipient.logical_object_id,
+                ability_prefix="graveyard-creature", first_line_index=37_500 + len(abilities),
+            ))
+    return tuple(abilities)
 
 
 @dataclass(frozen=True, slots=True)

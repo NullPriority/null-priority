@@ -12,6 +12,7 @@ from ..rules.library_surveillance import (
     SurveilError,
     SurveilObjectIdentity,
 )
+from ..rules.surveil_nonland_return import FIELD as RECOVERY_FIELD, is_recovery_surveil, validate_recovery_surveil
 from ..semantic_runtime.intents import (
     RevealLibraryCardsIntent,
     SurveilLibraryIntent,
@@ -50,6 +51,7 @@ class SurveilChoiceHandler:
         "_choice_actor",
         "_looked_objects",
         "_stack_label",
+        RECOVERY_FIELD,
     )
     private_data: tuple[str, ...] = (
         "actor library top",
@@ -73,7 +75,12 @@ class SurveilChoiceHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
-        if set(effect) != {"op", "player", "count"}:
+        if is_recovery_surveil(effect):
+            try:
+                validate_recovery_surveil(effect, context.actor)
+            except (TypeError, ValueError) as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+        elif set(effect) != {"op", "player", "count"}:
             raise SemanticChoiceError("Surveil effects have a closed field set")
         if (
             effect["player"] != context.actor

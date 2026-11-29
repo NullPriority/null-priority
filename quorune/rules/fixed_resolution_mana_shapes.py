@@ -73,7 +73,10 @@ def fixed_resolution_mana_runtime_dependencies(program):
 
     if declaration := declaration_dependencies(program):
         return declaration
+    from .public_quantity_mana_shapes import source_counter_mana_program_dependencies
+
     required = set(entry_shared_type_mana_runtime_dependencies(program))
+    required.update(source_counter_mana_program_dependencies(program))
     required.update(postcombat_mana_dependencies(program))
     required.update(source_power_firebending_dependencies(program))
     if ATTACK_CAPABILITY in getattr(program, "capability_dependencies", ()):

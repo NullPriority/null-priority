@@ -184,7 +184,10 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
 
         hideaway = hideaway_selection_effect()
         creature = random_revealed_creature_entry_effect(4)
-        self.assertEqual((29, 28), (hideaway["schema_version"], creature["schema_version"]))
+        self.assertEqual(
+            (HIDEAWAY_SELECTION_VERSION, RANDOM_REVEALED_CREATURE_ENTRY_VERSION),
+            (hideaway["schema_version"], creature["schema_version"]),
+        )
         self.assertTrue(dependencies(hideaway))
         self.assertTrue(dependencies(creature))
         self.assertFalse(dependencies({**hideaway, "schema_version": RANDOM_REVEALED_CREATURE_ENTRY_VERSION}))

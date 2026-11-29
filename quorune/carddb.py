@@ -25,6 +25,31 @@ def file_sha256(path: str | Path) -> str:
 
 
 @dataclass(frozen=True, slots=True)
+class PrintedCardFace:
+    """Canonical display values for comparing a presented face, outside game rules."""
+
+    name: str
+    mana_cost: str
+    type_line: str
+    rules: str
+    power: str | None
+    toughness: str | None
+    loyalty: str | None
+    defense: str | None
+    colors: tuple[str, ...]
+    index: int
+    count: int
+
+    @classmethod
+    def from_view(cls, fields: dict[str, Any]) -> PrintedCardFace:
+        return cls(
+            fields["name"], fields["mana_cost"], fields["type_line"], fields["oracle_text"],
+            fields["power"], fields["toughness"], fields["loyalty"], fields["defense"],
+            tuple(fields["colors"]), fields["index"], fields["count"],
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class Ruling:
     oracle_id: str
     published_at: str
@@ -137,6 +162,28 @@ class CardRecord:
     @property
     def has_vigilance(self) -> bool:
         return "Vigilance" in self.keywords
+
+    def presentation_face(self, index: int) -> dict[str, Any]:
+        """Return full printed fields for a single face in a card viewer."""
+        count = len(self.faces) or 1
+        if not 0 <= index < count:
+            raise IndexError("Card face is unavailable.")
+        shown = self.faces[index] if self.faces else self.compact()
+        raw_faces = self.raw.get("card_faces") or []
+        raw_face = raw_faces[index] if index < len(raw_faces) else {}
+        return {
+            "name": shown.get("name") or self.name,
+            "type_line": shown.get("type_line") or "",
+            "mana_cost": shown.get("mana_cost") or "",
+            "oracle_text": shown.get("oracle_text") or "",
+            "colors": list(shown.get("colors") or []),
+            "power": shown.get("power"),
+            "toughness": shown.get("toughness"),
+            "loyalty": shown.get("loyalty", raw_face.get("loyalty")),
+            "defense": shown.get("defense", raw_face.get("defense")),
+            "index": index,
+            "count": count,
+        }
 
     def compact(self, include_raw: bool = False) -> dict[str, Any]:
         result: dict[str, Any] = {
@@ -547,7 +594,7 @@ class CardDatabase:
             raw=dict(json.loads(row["raw_json"])),
         )
 
-    def by_oracle_id(self, oracle_id: str) -> CardRecord:
+    def _oracle_row(self, oracle_id: str) -> sqlite3.Row:
         connection = self.connection
         rows = characteristic_card_row_cache(self) if type(oracle_id) is str else None
         if rows is not None and (connection.in_transaction or connection.row_factory is not sqlite3.Row):
@@ -564,7 +611,14 @@ class CardDatabase:
                 raise KeyError(f"Unknown oracle_id: {oracle_id}")
             if rows is not None:
                 rows[key] = row
-        return self._row_to_card(row)
+        return row
+
+    def require_oracle_id(self, oracle_id: str) -> None:
+        """Raise KeyError if the pinned card row does not exist."""
+        self._oracle_row(oracle_id)
+
+    def by_oracle_id(self, oracle_id: str) -> CardRecord:
+        return self._row_to_card(self._oracle_row(oracle_id))
 
     def image_uris(self, oracle_id_or_prefix: str) -> tuple[dict[str, Any], ...]:
         """Return Scryfall CDN image references captured by the bulk import.
@@ -602,6 +656,38 @@ class CardDatabase:
             }
             for row in rows
         )
+
+    def default_token_image(self, name: str, size: str) -> dict[str, Any] | None:
+        """Find same-named token art from the pinned catalog without a provider lookup."""
+        normalized = normalize_card_name(name)
+        without_suffix = normalized.removesuffix(" token")
+        if not normalized or size not in {"small", "normal", "large", "png", "art_crop"}:
+            return None
+        try:
+            rows = self.connection.execute(
+                """
+                SELECT c.layout, c.faces_json, a.normalized_alias, i.*
+                FROM aliases a
+                JOIN cards c ON c.oracle_id = a.oracle_id
+                JOIN card_images i ON i.oracle_id = c.oracle_id
+                WHERE a.normalized_alias IN (?, ?) AND c.layout IN ('token', 'double_faced_token')
+                ORDER BY (a.normalized_alias = ?) DESC, c.released_at DESC, c.oracle_id, i.face_index
+                """,
+                (normalized, without_suffix, normalized),
+            )
+            for row in rows:
+                uri = row[f"{size}_uri"]
+                if not uri:
+                    continue
+                face = row["face_index"]
+                if row["layout"] == "double_faced_token":
+                    faces = json.loads(row["faces_json"])
+                    if face >= len(faces) or normalize_card_name(faces[face].get("name") or "") != row["normalized_alias"]:
+                        continue
+                return {"oracle_id": str(row["oracle_id"]), "face_index": face, size: uri}
+        except sqlite3.OperationalError:
+            return None
+        return None
 
     def iter_cards(
         self,
@@ -673,6 +759,32 @@ class CardDatabase:
                 candidates.setdefault(str(row["normalized_alias"]), str(row["alias"]))
         matches = difflib.get_close_matches(normalized, candidates.keys(), n=limit, cutoff=0.45)
         return [candidates[match] for match in matches]
+
+    def search_card_names(self, query: str, *, limit: int = 16) -> list[CardRecord]:
+        """Find distinct Oracle cards by canonical name or face alias."""
+        name = normalize_card_name(query)
+        if not name:
+            return []
+        rows = self.connection.execute(
+            """
+            WITH matching AS (
+                SELECT oracle_id, MIN(CASE
+                    WHEN normalized_alias = ? THEN 0
+                    WHEN instr(normalized_alias, ?) = 1 THEN 1
+                    ELSE 2 END) AS relevance
+                FROM aliases
+                WHERE instr(normalized_alias, ?) > 0
+                GROUP BY oracle_id
+            )
+            SELECT c.*
+            FROM matching m JOIN cards c ON c.oracle_id = m.oracle_id
+            WHERE c.layout NOT IN ('token', 'double_faced_token', 'emblem', 'art_series')
+            ORDER BY m.relevance, c.normalized_name, c.oracle_id
+            LIMIT ?
+            """,
+            (name, name, name, limit),
+        ).fetchall()
+        return [self._row_to_card(row) for row in rows]
 
     def rulings(self, card_or_oracle_id: str | CardRecord) -> list[Ruling]:
         oracle_id = (

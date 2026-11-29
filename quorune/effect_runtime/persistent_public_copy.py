@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from ..entry_results import record_persistent_copy
 from ..errors import GameRuleError
 from ..rules.persistent_public_copy import (
+    ARTIFACT_RETAINING_COPY_VERSION, CONTROLLED_ARTIFACT_COPY_VERSION,
     is_closed_controlled_artifact_copy_program, is_closed_persistent_public_copy_program,
     persistent_public_copy_values, validate_controlled_artifact_copy_effect,
     validate_persistent_public_copy_effect,
@@ -48,8 +49,12 @@ def apply_controlled_artifact_copy(host, effect, *, actor, reason):
         return None
     recipient = original_copy_permanent(host, item, recipient_ref)
     model = original_copy_permanent(host, item, model_ref)
-    values = persistent_public_copy_values(host, model, recipient=recipient,
-                                           exception=TokenCopyExceptionSpec(remove_legendary=True))
+    exception = (
+        TokenCopyExceptionSpec(add_card_types=("artifact",))
+        if effect[CONTROLLED_ARTIFACT_COPY_VERSION] == ARTIFACT_RETAINING_COPY_VERSION
+        else TokenCopyExceptionSpec(remove_legendary=True)
+    )
+    values = persistent_public_copy_values(host, model, recipient=recipient, exception=exception)
     result, = _commit_temporary_creature_copies(host, actor, model.ref, (recipient,), values, reason)
     return result
 

@@ -34,8 +34,14 @@ class VariableActualLifeTransferCompilerTests(unittest.TestCase):
 
     def test_unknown_correlations_other_player_quantities_and_unowned_coefficients_remain_residual(self):
         registry=load_default_capability_registry()
+        attacking = record(
+            "Each opponent loses life equal to the number of attacking creatures you control. "
+            "You gain life equal to the life lost this way.", "Sorcery",
+        )
+        supported = compile_oracle_card(attacking, capability_registry=registry)
+        self.assertEqual("exact", supported.status, supported.material_residuals)
+        self.assertIn("quantity_expression.public_query_effect_amount", supported.faces[0].nodes[0].capability_dependencies)
         for text in ('Each opponent loses X life, where X is that player\'s life total. You gain life equal to the life lost this way.',
-                'Each opponent loses life equal to the number of attacking creatures you control. You gain life equal to the life lost this way.',
                 'Each opponent loses life equal to the number of Vampires you control. You gain life equal to the damage dealt this way.',
                 'Each opponent loses life equal to the number of Vampires you control. You gain life equal to the life lost this way. Rewrite history.'):
             self.assertNotEqual('exact',compile_oracle_card(record(text,'Sorcery'),capability_registry=registry).status)

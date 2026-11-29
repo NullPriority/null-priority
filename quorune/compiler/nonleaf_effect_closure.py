@@ -36,6 +36,10 @@ def _is_closed_variable_library_selection_program(program):
 def direct_effect_program_is_closed(program):
     """Recognize direct effect owners before composing instructions."""
     from ..extra_combat_model import is_closed_main_combat_spell
+    from ..rules.event_damage_sources import is_closed_commander_combat_damage_program
+
+    if is_closed_commander_combat_damage_program(program):
+        return True
 
     if is_closed_main_combat_spell(program):
         return True
@@ -56,6 +60,7 @@ def direct_effect_program_is_closed(program):
         return True
     from ..rules.gift_card_spells import is_closed_gift_card_spell
     from ..rules.gift_fish_spells import is_closed_gift_fish_spell
+    from ..rules.paid_entrant_artifact_copy import is_closed_paid_entrant_artifact_copy_program
     from ..rules.paid_sacrifice_copy import is_closed_paid_sacrifice_copy_program
     from ..rules.ordered_source_owner_hand_entry import is_closed_ordered_source_owner_hand_entry
 
@@ -65,7 +70,12 @@ def direct_effect_program_is_closed(program):
 
     if is_closed_directional_control_program(program):
         return True
+    from ..rules.next_turn_attack_restrictions import is_closed_directional_attack_program
+
+    if is_closed_directional_attack_program(program):
+        return True
     if (is_closed_paid_sacrifice_copy_program(program)
+            or is_closed_paid_entrant_artifact_copy_program(program)
             or is_closed_gift_card_spell(program)
             or is_closed_creature_cohort_addendum_program(program)
             or is_closed_gift_fish_spell(program)
@@ -91,25 +101,34 @@ def direct_effect_program_is_closed(program):
     from ..rules.void_counter_play import is_closed_void_counter_play_program
     from ..rules.silver_exile_loyalty import is_closed_silver_loyalty_program
     from ..rules.target_graveyard_escape import is_closed_target_graveyard_escape_program
-    from ..rules.target_graveyard_flashback import is_closed_target_graveyard_flashback_program
+    from ..rules.target_graveyard_flashback import (
+        is_closed_graveyard_flashback_set_program, is_closed_target_graveyard_flashback_program,
+    )
     from ..rules.owned_graveyard_turn_play import is_closed_graveyard_turn_play_program
+    from ..rules.resolved_graveyard_creature_cast import is_closed_graveyard_creature_grant_program
     from ..rules.opponents_graveyards_exile_cast import is_closed_exile_pool_program
     from ..rules.paid_artifact_library_search import is_closed_paid_artifact_search_program
     from ..rules.loyalty_attachment import is_closed_loyalty_attachment_program
     from ..rules.enchantment_loyalty_results import is_closed_enchantment_loyalty_program
+    from ..rules.loyalty_stun import is_closed_announced_stun_program
+    from ..rules.surveil_nonland_return import is_closed_recovery_surveil_program
     from ..rules.paid_creature_library_search import is_closed_paid_creature_search_program
     from ..rules.qualified_library_cast import is_closed_qualified_library_cast_program
     if (is_closed_paid_artifact_search_program(program) or is_closed_paid_creature_search_program(program)
             or is_closed_x_zone_search_program(program) or is_closed_loyalty_attachment_program(program)
             or is_closed_qualified_library_cast_program(program)
-            or is_closed_enchantment_loyalty_program(program)):
+            or is_closed_enchantment_loyalty_program(program)
+            or is_closed_announced_stun_program(program) or is_closed_recovery_surveil_program(program)):
         return True
     if (is_closed_named_zone_search_program(program) or generated_commander_return_is_closed(program)
             or is_closed_silver_loyalty_program(program)
             or is_closed_void_counter_play_program(program) or is_closed_target_graveyard_escape_program(program)
             or is_closed_graveyard_turn_play_program(program)
+            or is_closed_graveyard_creature_grant_program(program)
             or is_closed_exile_pool_program(program)
-            or is_closed_owned_commander_amount_program(program) or is_closed_target_graveyard_flashback_program(program)):
+            or is_closed_owned_commander_amount_program(program)
+            or is_closed_target_graveyard_flashback_program(program)
+            or is_closed_graveyard_flashback_set_program(program)):
         return True
     from ..rules.attachment_action_capability_shapes import (
         is_closed_fixed_source_equipment_activation_program, is_closed_targeted_equipment_attachment_program,
@@ -312,7 +331,8 @@ def nonleaf_effect_program_is_closed(program,*,recognizers=()):
     from ..rules.event_outcome_shapes import event_outcome_program_is_closed
     if event_outcome_program_is_closed(program): return True
     from ..rules.announced_three_target_damage import is_closed_announced_target_damage_program
-    if is_closed_announced_target_damage_program(program):
+    from ..rules.multikicker_target_shapes import is_closed_program as is_closed_multikicker_target_program
+    if is_closed_announced_target_damage_program(program) or is_closed_multikicker_target_program(program):
         return True
     from ..rules.stack_spell_copy_shapes import fixed_stack_spell_copy_program_is_closed
     if fixed_stack_spell_copy_program_is_closed(program):return True
@@ -366,6 +386,7 @@ def source_and_selection_recognizers():
     from ..preparation import is_closed_activated_preparation_program
     from ..rules.loyalty_spell_results import is_closed_loyalty_spell_result_program
     from ..rules.noted_mana import is_closed_noted_mana_charge_program
+    from ..rules.controller_top_exile_activation import is_closed_paid_top_exile_counter_program
     from ..rules.extra_turn_shapes import is_closed_fixed_end_turn_program, is_closed_fixed_next_turn_control_program
     from ..rules.chosen_color_target_shapes import is_closed_chosen_color_target_program
     from ..rules.post_exchange_token import is_closed_post_exchange_token_program
@@ -382,6 +403,7 @@ def source_and_selection_recognizers():
     from ..rules.per_player_target_sets import is_closed_per_player_target_program
     from ..emblem_program_model import is_closed_compiled_emblem_program
     from ..rules.untargeted_untap_shapes import is_closed_fixed_land_untap_choice_program
+    from ..rules.delayed_land_untap import is_closed_delayed_land_untap_program
     from ..rules.graveyard_card_targets import is_closed_opposing_graveyard_return_program
     from ..rules.all_kind_counter_shapes import is_closed_all_kind_counter_program
     from ..rules.counter_target_set_shapes import is_closed_quantified_counter_target_program
@@ -389,7 +411,7 @@ def source_and_selection_recognizers():
     from ..public_zone_moves import is_closed_stack_spell_exile_program
     return (
         is_closed_activated_preparation_program, is_closed_loyalty_spell_result_program,
-        is_closed_noted_mana_charge_program,
+        is_closed_noted_mana_charge_program, is_closed_paid_top_exile_counter_program,
         is_closed_fixed_end_turn_program,
         is_closed_fixed_next_turn_control_program,
         is_closed_chosen_creature_type_target_program,
@@ -408,6 +430,7 @@ def source_and_selection_recognizers():
         is_closed_per_player_target_program,
         is_closed_compiled_emblem_program,
         is_closed_fixed_land_untap_choice_program,
+        is_closed_delayed_land_untap_program,
         is_closed_all_kind_counter_program,
         is_closed_quantified_counter_target_program,
         is_closed_any_number_target_program,

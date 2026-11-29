@@ -565,11 +565,14 @@ def clear_step_mana(
     preserve_combat = phase == "combat" and step != "end_combat"
     preserve_turn = (phase, step) != ("ending", "cleanup")
     retained_red = player.stats.get(TURN_POOL_COLOR_STAT)
-    if type(retained_red) is int and retained_red == turn_sequence and preserve_turn:
-        if "R" not in preserve_colors:
-            preserve_colors = (*preserve_colors, "R")
-    else:
+    current_retention = type(retained_red) is int and retained_red == turn_sequence
+    if not current_retention or not preserve_turn:
         player.stats.pop(TURN_POOL_COLOR_STAT, None)
+    # Earlier records use an unversioned flag cleared by the cleanup owner.
+    legacy_retention = player.stats.get(RETAIN_RED_MANA_UNTIL_CLEANUP)
+    keeps_red = current_retention or (type(legacy_retention) is int and legacy_retention == 1)
+    if preserve_turn and keeps_red and "R" not in preserve_colors:
+        preserve_colors = (*preserve_colors, "R")
     kept_lots = []
     for lot in mana_provenance_lots(player):
         if (preserve_combat and lot.retention == "end_of_combat") or (preserve_turn and lot.retention == "end_of_turn"):

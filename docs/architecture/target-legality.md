@@ -115,7 +115,7 @@ the existing copy object's owner when their targets are revalidated. Every other
 material ability still requires complete-card admission; metadata alone does not
 admit an otherwise partial original.
 
-Quorune uses one server-side target predicate for offer generation, submitted
+Null Priority uses one server-side target predicate for offer generation, submitted
 command validation, and resolution-time revalidation. A client receives only
 the legal public references in its current action schema and cannot substitute
 an authoritative object identifier or bypass the same predicate at commit.
@@ -183,6 +183,13 @@ the number of targets originally chosen. Resolution uses currently legal
 targets and phases them out together, including their indirect attachments.
 The next untap step of each recorded controller uses the ordinary phase-in
 plan.
+
+A spell can choose any number of distinct opponents and create tokens based
+on the creatures those opponents control. Strive charges for the original
+announced count, including additional mana on a free cast. Resolution sums
+current creatures across the surviving legal opponents once and submits one
+ordinary token batch for the spell controller. Copies retain the original
+number of target slots and do not pay Strive again.
 
 Any-number phasing uses that same simultaneous status change. An instant or
 sorcery can choose controlled nonland permanents. The defined self-entry

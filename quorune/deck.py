@@ -2,22 +2,25 @@ from __future__ import annotations
 
 import json
 import re
+import tempfile
 import time
 from datetime import date
 import urllib.error
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 from .carddb import CardDatabase, CardRecord
 from .card_printing import CardPrinting
+from .https_fetch import HttpsFetchPolicyError, open_public_https_get
 from .util import normalize_card_name, stable_json, unique_preserving_order
 from .version import __version__
 
 MOXFIELD_ID_RE = re.compile(r"[A-Za-z0-9_-]{10,64}")
 MOXFIELD_HOSTS = frozenset({"moxfield.com", "www.moxfield.com"})
+_MOXFIELD_API_HOSTS = frozenset({"api.moxfield.com", "api2.moxfield.com"})
+_MAX_DECK_EXPORT_BYTES = 8 * 1024 * 1024
 QUANTITY_RE = re.compile(r"^\s*(?P<qty>\d+)\s*[xX]?\s+(?P<rest>.+?)\s*$")
 SET_SUFFIX_RE = re.compile(
     r"\s+(?:\([A-Za-z0-9_]+\)|\[[A-Za-z0-9_]+\])(?:\s+[^#]+)?$"
@@ -95,6 +98,39 @@ class DeckParseError(ValueError):
 
 class MoxfieldFetchError(RuntimeError):
     pass
+
+
+class _DeckExportError(RuntimeError):
+    pass
+
+
+def _read_public_deck_export(
+    endpoint: str, *, headers: dict[str, str], allowed_hosts: frozenset[str], timeout: float,
+) -> tuple[str, str]:
+    try:
+        with open_public_https_get(
+            endpoint, headers=headers, allowed_hosts=allowed_hosts, timeout=timeout,
+            provider="The deck provider",
+        ) as response:
+            raw = response.read(_MAX_DECK_EXPORT_BYTES + 1)
+            if len(raw) > _MAX_DECK_EXPORT_BYTES:
+                raise _DeckExportError("The public deck export is too large")
+            return raw.decode("utf-8-sig"), response.headers.get("Content-Type", "")
+    except HttpsFetchPolicyError as exc:
+        raise _DeckExportError(str(exc)) from exc
+
+
+def _write_public_deck_cache(path: Path, payload: dict[str, Any]) -> None:
+    serialized = stable_json(payload)
+    pending: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
+            pending = Path(handle.name)
+            handle.write(serialized)
+        pending.replace(path)
+    finally:
+        if pending is not None:
+            pending.unlink(missing_ok=True)
 
 
 def _strip_line_annotations(value: str) -> tuple[str, list[str], CardPrinting | None]:
@@ -408,12 +444,11 @@ def fetch_moxfield_deck(
     }
     errors: list[str] = []
     for endpoint, expected in endpoint_candidates:
-        request = urllib.request.Request(endpoint, headers=headers)
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
-                raw = response.read().decode("utf-8-sig")
-                content_type = response.headers.get("Content-Type", "")
-        except (urllib.error.HTTPError, urllib.error.URLError, TimeoutError) as exc:
+            raw, content_type = _read_public_deck_export(
+                endpoint, headers=headers, allowed_hosts=_MOXFIELD_API_HOSTS, timeout=timeout,
+            )
+        except (urllib.error.URLError, TimeoutError, _DeckExportError) as exc:
             errors.append(f"{endpoint}: {exc}")
             continue
         try:
@@ -435,7 +470,7 @@ def fetch_moxfield_deck(
                             "fetched_at": time.time(),
                         }
                         if cache_path:
-                            cache_path.write_text(stable_json(cache_payload), encoding="utf-8")
+                            _write_public_deck_cache(cache_path, cache_payload)
                         deck.metadata["moxfield_endpoint"] = endpoint
                         return deck
                 except json.JSONDecodeError:
@@ -448,7 +483,7 @@ def fetch_moxfield_deck(
                     "fetched_at": time.time(),
                 }
             if cache_path:
-                cache_path.write_text(stable_json(cache_payload), encoding="utf-8")
+                _write_public_deck_cache(cache_path, cache_payload)
             deck.metadata["moxfield_endpoint"] = endpoint
             return deck
         except (DeckParseError, json.JSONDecodeError) as exc:

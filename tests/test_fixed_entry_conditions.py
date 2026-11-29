@@ -314,6 +314,25 @@ class FixedEntryConditionCompilerTests(unittest.TestCase):
             start=1,
         ):
             with self.subTest(name=name):
+                promoted = {
+                    "Minas Tirith": ("activation.condition.fixed_public_state",
+                                     "Draw cards equal to the number of Soldiers that attacked this turn"),
+                    "Fire Nation Palace": ("trigger.keyword.firebending.fixed", "firebending X"),
+                }
+                if name in promoted:
+                    capability, unsupported_fragment = promoted[name]
+                    original = self.compile(_record(text, name=name, suffix=210 + index))
+                    self.assertEqual((), original.residuals)
+                    self.assertTrue(original.trust_closure["strict_capability_ready"])
+                    dependencies = {cap for ability in original.abilities for cap in ability.capability_dependencies}
+                    self.assertTrue({capability, "zone.entry.tapped_state.fixed_condition"} <= dependencies)
+                    if name == "Minas Tirith":
+                        text = text.replace("Draw a card", unsupported_fragment)
+                    else:
+                        text = text.replace("firebending 4 until end of turn.",
+                                            "firebending X until end of turn, where X is the number of artifacts you control.")
+                        text = text.replace("add {R}{R}{R}{R}", "add X {R}")
+                    residual_fragment = unsupported_fragment
                 program = self.compile(
                     _record(text, name=name, suffix=200 + index),
                     trust_level="provisional",

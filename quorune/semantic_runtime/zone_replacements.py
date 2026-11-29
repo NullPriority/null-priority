@@ -125,7 +125,7 @@ from .zone_replacement_inputs import (
 
 
 from .graveyard_exile import GraveyardExileReplacementHandler, GraveyardExileTokenTriggerHandler
-from .linked_graveyard_exile import LinkedGraveyardExileReplacementHandler
+from .linked_graveyard_exile import LinkedDeathExileLifeHandler, LinkedGraveyardExileReplacementHandler
 from ..rules.zone_replacement_publication import log_applied_zone_replacements
 
 
@@ -531,6 +531,7 @@ def default_zone_change_replacement_registry(
             ZoneDestinationReplacementHandler(),
             GraveyardExileReplacementHandler(),
             LinkedGraveyardExileReplacementHandler(),
+            LinkedDeathExileLifeHandler(),
             GraveyardExileTokenTriggerHandler(),
         )
     )
@@ -654,10 +655,6 @@ def collect_zone_change_replacement_effects(
             for descriptor_index, descriptor in enumerate(program.handlers):
                 if descriptor.get('handler_id') in SELF_GRAVEYARD_REPLACEMENT_HANDLERS:
                     continue
-                elif descriptor.get('handler_id') == GraveyardExileTokenTriggerHandler().handler_id:
-                    from ..rules.zone_replacement_token_trigger import ReplacementTokenSource
-
-                    source_context = ReplacementTokenSource.from_card(source)
                 effects.extend(registry.source_replacement_effects(
                         descriptor,
                         source_ref=source.ref,
@@ -1076,10 +1073,23 @@ def capture_zone_change_replacement_snapshot(
         source_zones=source_zones,
     )
     from .counter_permissions import collect_counter_permissions, entry_counter_permissions
+    from .entry_admission import battlefield_entry_admission
     counter_permissions = collect_counter_permissions(host, sources=active_sources, source_zones=source_zones)
-    subjects = tuple(replace(subject, counter_permissions=entry_counter_permissions(host, subject,
-        prospective.get(subject.object_id) or host.state.cards[subject.object_id], counter_permissions))
-        for subject in subjects)
+    def with_entry_facts(subject):
+        current = host.state.cards.get(subject.object_id)
+        admission = None if current is None else battlefield_entry_admission(
+            host, current, subject.destination, face_down=subject.object_id in face_down,
+        )
+        if admission is not None and admission.prohibited:
+            return replace(subject, entry_admission=admission)
+        return replace(subject, entry_admission=admission, counter_permissions=entry_counter_permissions(
+            host, subject, prospective.get(subject.object_id) or host.state.cards[subject.object_id],
+            counter_permissions,
+        ))
+
+    subjects = tuple(with_entry_facts(subject) for subject in subjects)
+    admitted = tuple(subject for subject in subjects if subject.entry_admission is None
+                     or not subject.entry_admission.prohibited)
     try:
         snapshot=ZoneChangeReplacementSnapshot(
             revision=host.state.revision,
@@ -1087,9 +1097,7 @@ def capture_zone_change_replacement_snapshot(
             apnap_order=tuple(host.apnap_order()),
             source_refs=tuple(source.ref for source in active_sources),
             subjects=subjects,
-            effects=_zone_change_snapshot_effects(
-                host, subjects, active_sources, prospective
-            ),
+            effects=_zone_change_snapshot_effects(host, admitted, active_sources, prospective) if admitted else (),
         )
         return capture_devour_candidates(host,snapshot,error_type=error_type)
     except (SemanticNodeError, ZoneReplacementError) as exc:
@@ -1253,12 +1261,53 @@ def prepare_zone_change_replacement_snapshot(
     prospective_objects=None,
     prepare_entry_discards=True,
 ) -> dict[str, PreparedZoneChange]:
-    """Resolve a captured batch and its prepared entry-cost reads."""
+    """Resolve the captured zone choices and their staged life results."""
+    from .zone_life_followup import prepare_zone_life_followups, split_zone_life_selections
 
+    zone, life = split_zone_life_selections(selections)
+    prepared = _prepare_zone_change_snapshot(
+        snapshot, selections=zone, error_type=error_type, event_ids=event_ids, host=host,
+        prospective_objects=prospective_objects, prepare_entry_discards=prepare_entry_discards,
+    )
+    return prepare_zone_life_followups(host, prepared, life, error_type=error_type)
+
+
+def _prepare_zone_change_snapshot(
+    snapshot: ZoneChangeReplacementSnapshot, *, selections=(), error_type=ZoneReplacementError,
+    event_ids=None, host=None, prospective_objects=None, prepare_entry_discards=True,
+):
+    """Resolve only zone choices, including their nested entry costs."""
     if not isinstance(snapshot, ZoneChangeReplacementSnapshot):
         raise error_type(
             "Zone replacement preparation requires an immutable snapshot"
         )
+    denied = tuple(subject for subject in snapshot.subjects if subject.entry_admission is not None
+                   and subject.entry_admission.prohibited)
+    if denied:
+        from .zone_replacement_inputs import zone_change_snapshot_event
+
+        prepared = {}
+        for subject in denied:
+            event = zone_change_snapshot_event(snapshot, subject)
+            unchanged = replace(event, payload={**event.payload, "destination": subject.origin})
+            prepared[subject.object_id] = _prepared_from_event(
+                subject, unchanged, state_revision=snapshot.revision, event_sequence=snapshot.event_sequence,
+                effects=(), journal=(),
+            )
+        admitted = tuple(subject for subject in snapshot.subjects if subject not in denied)
+        if not admitted:
+            if selections:
+                raise error_type("A prohibited entry has no replacement choice")
+            return prepared
+        admitted_event_ids = None if event_ids is None else {
+            subject.object_ref: event_ids[subject.object_ref]
+            for subject in admitted if subject.object_ref in event_ids
+        }
+        return {**prepared, **prepare_zone_change_replacement_snapshot(
+            replace(snapshot, subjects=admitted), selections=selections, error_type=error_type,
+            event_ids=admitted_event_ids, host=host, prospective_objects=prospective_objects,
+            prepare_entry_discards=prepare_entry_discards,
+        )}
     from .entry_cost_preparation import prepare_special_entry_costs
     costs = prepare_special_entry_costs(snapshot, host=host, selections=selections,
         error_type=error_type, prospective_objects=prospective_objects, event_ids=event_ids,

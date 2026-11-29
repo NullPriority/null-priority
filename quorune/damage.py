@@ -240,6 +240,7 @@ class DamageEvent:
     split_origin: str | None = None
     source_had_any_counter: bool | None = None
     source_power_above_base: bool | None = None
+    source_is_creature_token: bool | None = None
 
     def __post_init__(self) -> None:
         validate_damage_event_source_state(self)
@@ -286,7 +287,8 @@ class DamageEvent:
 
         return {
             **damage_permanent_state_context(self.source_permanent_state, had_plus_one_counter=self.source_had_plus_one_counter,
-                had_any_counter=self.source_had_any_counter, power_above_base=self.source_power_above_base),
+                had_any_counter=self.source_had_any_counter, power_above_base=self.source_power_above_base,
+                is_creature_token=self.source_is_creature_token),
             **({'source_physical_commander_identities':self.source_physical_commander_identities.to_dict()}
                if self.source_physical_commander_identities is not None else {}),
             # ``card`` is the established self-event identity field used by

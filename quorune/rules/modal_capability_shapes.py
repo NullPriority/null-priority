@@ -273,9 +273,11 @@ def fixed_nonrepeating_modal_branches(
         )
     outer = set(mechanics) - represented
     wrappers = FIXED_MODAL_WRAPPER_MECHANICS
+    from .chosen_counter_removal import uses_bounded_counter_removal
     from .combat_damage_library_access import uses_combat_damage_recipient_modes
 
-    if minimum_modes == 0 or uses_combat_damage_recipient_modes(target_schema):
+    if (minimum_modes == 0 or uses_combat_damage_recipient_modes(target_schema)
+            or uses_bounded_counter_removal(target_schema)):
         wrappers = wrappers | {"trigger-event-normalized-damage"}
     if (
         not outer.issubset(wrappers)

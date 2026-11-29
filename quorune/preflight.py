@@ -7,15 +7,18 @@ from pathlib import Path
 import re
 from typing import Any
 
+from .card_programs.runtime_requirements import deck_requirement_snapshot
 from .carddb import CardDatabase, CardRecord
 from .compiler.chosen_basic_land_entry import basic_land_entry_choice_handler
 from .compiler.entry_state_templates import static_entry_state_handler
+from .compiler.ir_model import OracleCardIR
 from .compiler.preflight_keyword_coverage import static_lines_without_keyword_owners
 from .compiler.program_generation import rulings_source_hash
 from .card_programs.adapters import card_program_source_diagnostics
-from .card_programs.binding import bind_card_program_runtime
+from .card_programs.binding import bind_card_program_runtime, deck_component_binding_snapshot
 from .card_programs.trust import compute_match_trust_closure
 from .cycling_abilities import PRINTED_CYCLING_KEYWORD_PATTERN
+from .day_night_model import DAYBOUND_TEMPLATE_ID, DAY_NIGHT_CAPABILITY_ID, NIGHTBOUND_TEMPLATE_ID
 from .deck import DeckDefinition, DeckLoader
 from .mana import ManaPlanError, extract_mana_modes, parsed_cost
 from .oracle_ir import (
@@ -477,7 +480,125 @@ def _unique_bound_activation_lines(abilities, activation_lines):
     }
 
 
-def _trusted_generated_source_coverage(record, oracle_ir, programs, capability_registry, profile):
+def _repeated_face_activation_coverage(record, abilities, native_slots):
+    """Translate an exact face-local compiled activation back to its deck-report ID."""
+    if len(record.faces) < 2:
+        return set(), set()
+    repeated = Counter(ability.oracle_line for ability in abilities)
+    if not any(count > 1 for count in repeated.values()):
+        return set(), set()
+
+    # Preserve the legacy flattened IDs in reports. If reminder or grant
+    # removal can alter line indices, do not infer a source slot.
+    face_lines = {}
+    offset = 0
+    face_material = []
+    seen_faces = set()
+    for face in record.faces:
+        face_id = str(face.get("name") or "")
+        raw = str(face.get("oracle_text") or "")
+        material = _without_quoted_granted_text(_without_parenthetical_reminder(raw))
+        if (not face_id or face_id in seen_faces or not material.strip()
+                or material.count("\n") != raw.count("\n")):
+            return set(), set()
+        seen_faces.add(face_id)
+        face_material.append(material)
+        lines = material.split("\n")
+        for index, line in enumerate(lines):
+            face_lines[offset + index] = (face_id, index + 1, line.strip())
+        offset += len(lines) + 1  # Include the separator between faces.
+    flattened = "\n//\n".join(face_material)
+    if (flattened != _without_quoted_granted_text(_material_oracle_text(record))
+            or len(flattened.splitlines()) != len(flattened.rstrip("\n").split("\n"))):
+        return set(), set()
+
+    exact_ids = set()
+    bound_ids = set()
+    for ability in abilities:
+        slot = face_lines.get(ability.line_index)
+        if (repeated[ability.oracle_line] > 1 and not ability.mana_ability
+                and ability.ability_id == f"ab{ability.line_index + 1}"
+                and slot is not None and slot[2] == ability.oracle_line):
+            exact_ids.add(ability.ability_id)
+            if native_slots[slot] == 1:
+                bound_ids.add(ability.ability_id)
+    return exact_ids, bound_ids
+
+
+def _unresolved_printed_activations(
+    record, abilities, trusted_programs, trusted_coverage, activation_lines,
+    native_activation_slots, *, verified_sources,
+):
+    unresolved: list[str] = []
+    trusted_ids = {
+        program.ability_id
+        for program in trusted_programs
+        if program.ability_id.startswith("ability:")
+    }
+    bound_activation_lines = _unique_bound_activation_lines(abilities, activation_lines)
+    face_activation_ids, bound_face_activations = (
+        _repeated_face_activation_coverage(record, abilities, native_activation_slots)
+        if verified_sources else (set(), set())
+    )
+    reviewed_activation_ids = {
+        program.ability_id for program in trusted_programs
+        if program.ability_id in trusted_ids
+        and not str(program.provenance.get("authored_by", "")).startswith("oracle-ir-v")
+    } if face_activation_ids else set()
+    unresolved.extend(
+        "activated_ability"
+        for ability in abilities
+        if not ability.compiled_cost and not ability.mana_ability
+        and ability.oracle_line not in bound_activation_lines
+        and ability.ability_id not in bound_face_activations
+    )
+
+    for ability in abilities:
+        if ability.mana_ability:
+            if (
+                _mana_ability_requires_semantics(
+                    record,
+                    effect_text=ability.effect_text,
+                )
+                and f"ability:{ability.ability_id}"
+                not in trusted_ids
+                and "restricted_mana" not in trusted_coverage
+                and "mana_side_effect" not in trusted_coverage
+            ):
+                unresolved.append("mana_ability")
+            continue
+        builtin_fetch = bool(
+            re.search(
+                r"search your library for (?:an?|up to one) "
+                r"(?:basic land|plains|island|swamp|mountain|forest)"
+                r"(?: or (?:plains|island|swamp|mountain|forest))* card, "
+                r"put (?:it|that card) onto the battlefield",
+                ability.effect_text,
+                re.IGNORECASE,
+            )
+        )
+        # Generated abilities on split faces use face-local line indices.
+        ids = reviewed_activation_ids if ability.ability_id in face_activation_ids else trusted_ids
+        if (not builtin_fetch and ability.ability_id not in bound_face_activations
+                and not _trusted_activated_ability_is_covered(
+                    ability, trusted_programs, ids, bound_activation_lines,
+                )):
+            unresolved.append(f"activated_ability:{ability.ability_id}")
+    return unresolved
+
+
+def _has_bound_day_night_pair(record, bound_modes):
+    if record.layout != "transform" or len(record.faces) != 2 or len(bound_modes) != 2:
+        return False
+    front, back = (str(face.get("name") or "") for face in record.faces)
+    return bool(front and back and front != back and set(bound_modes) == {
+        (front, DAYBOUND_TEMPLATE_ID), (back, NIGHTBOUND_TEMPLATE_ID),
+    })
+
+
+def _trusted_generated_source_coverage(
+    record, oracle_ir, programs, capability_registry, profile, *, verified_sources,
+):
     """Recognize only exact current source spans with bound native execution."""
     from .card_programs.binding import bind_semantic_program_runtime
     from .card_programs.model import _ability_face_id
@@ -486,6 +607,9 @@ def _trusted_generated_source_coverage(record, oracle_ir, programs, capability_r
     covered_occurrences=set()
     all_occurrences=set()
     activation_lines=set()
+    native_activation_slots = Counter()
+    bound_day_night = []
+    verify_face_coverage = verified_sources and len(record.faces) >= 2
     for face in oracle_ir.faces:
         all_occurrences.update((face.face_id,line.strip()) for line in
             _without_parenthetical_reminder(face.oracle_text).splitlines() if line.strip())
@@ -506,6 +630,16 @@ def _trusted_generated_source_coverage(record, oracle_ir, programs, capability_r
             covered_occurrences.update((face.face_id,line) for line in source_lines)
             if node.kind == "activated_ability":
                 activation_lines.update(source_lines)
+                if verify_face_coverage and program.event == "activate" and len(source_lines) == 1:
+                    ability_id = f"ability:ab{node.span.line}"
+                    if program.ability_id in {ability_id, f"{ability_id}:face:{face.face_id}"}:
+                        line = _without_quoted_granted_text(next(iter(source_lines))).strip()
+                        native_activation_slots[face.face_id, node.span.line, line] += 1
+            elif (verify_face_coverage and node.kind == "keyword_ability"
+                    and node.template_id in {DAYBOUND_TEMPLATE_ID, NIGHTBOUND_TEMPLATE_ID}
+                    and program.event == "continuous" and program.active_zone == "battlefield"
+                    and DAY_NIGHT_CAPABILITY_ID in program.capability_dependencies):
+                bound_day_night.append((face.face_id, node.template_id))
     lines={line for _,line in all_occurrences if
         all((face,line) in covered_occurrences for face,value in all_occurrences if value==line)}
     keywords=set()
@@ -518,27 +652,38 @@ def _trusted_generated_source_coverage(record, oracle_ir, programs, capability_r
             pattern = re.compile(r"\btransform(?:s|ed)?\b", re.I)
         else:
             pattern = re.compile(r'\b'+re.escape(keyword)+r's?\b', re.I)
-        matches=[(face.face_id,match) for face in oracle_ir.faces
-            for match in pattern.finditer(face.oracle_text)]
+        # An Evoke reminder can mention the price outside the bound material span.
+        matches = [
+            (face.face_id, match) for face in oracle_ir.faces
+            for match in pattern.finditer(
+                material_text[face.face_id] if keyword.casefold() == "evoke" else face.oracle_text
+            )
+        ]
         if keyword.casefold() == "transform":
             material_matches = [(face.face_id, match) for face in oracle_ir.faces
                                 for match in pattern.finditer(material_text[face.face_id])]
             # A bound Disturb instruction can describe its back-face cast in reminder text.
             matches = material_matches or matches
+            if not matches and _has_bound_day_night_pair(record, bound_day_night):
+                keywords.add("transform")
         if matches and all(any(start<=match.start() and match.end()<=end
                 for start,end in ranges[face_id]) for face_id,match in matches):
             keywords.add(keyword.casefold())
-    return lines, keywords, lines & activation_lines
+    return lines, keywords, lines & activation_lines, native_activation_slots
 
 
-def _unresolved_source_materials(record, oracle_ir, trusted_programs, capability_registry, capability_profile):
+def _unresolved_source_materials(
+    record, oracle_ir, trusted_programs, capability_registry, capability_profile, *, verified_sources,
+):
     """Keep source-bound native and reviewed material coverage together."""
     unresolved=[]
     legacy_coverage={value for program in trusted_programs
         if not str(program.provenance.get('authored_by','')).startswith('oracle-ir-v')
         for value in program.coverage}
-    source_lines,source_keywords,activation_lines=_trusted_generated_source_coverage(record,oracle_ir,trusted_programs,
-        capability_registry or load_default_capability_registry(),capability_profile)
+    source_lines, source_keywords, activation_lines, native_activation_slots = _trusted_generated_source_coverage(
+        record, oracle_ir, trusted_programs, capability_registry or load_default_capability_registry(),
+        capability_profile, verified_sources=verified_sources,
+    )
     replacement_lines={line.strip() for line in _material_oracle_text(record).splitlines()
         if 'instead' in line.casefold()}
     if replacement_lines-source_lines and 'replacement_effect' not in legacy_coverage:
@@ -586,7 +731,7 @@ def _unresolved_source_materials(record, oracle_ir, trusted_programs, capability
                 'you may cast that card','you may play lands from','you may play it this turn')))
     ):
         unresolved.append("zone_permission")
-    return tuple(unresolved), frozenset(legacy_coverage), source_lines, activation_lines
+    return tuple(unresolved), frozenset(legacy_coverage), source_lines, activation_lines, native_activation_slots
 
 
 def _oracle_ir_report(oracle_ir, status: str, trusted_programs) -> dict[str, Any]:
@@ -624,8 +769,13 @@ def card_semantic_status(
     db: CardDatabase | None = None,
     capability_registry: CapabilityRegistry | None = None,
     capability_profile: str = "commander_review",
+    _compiled_oracle_ir: tuple[CardRecord, OracleCardIR] | None = None,
 ) -> dict[str, Any]:
-    oracle_ir = _status_oracle_ir(record, capability_registry, capability_profile)
+    oracle_ir = (
+        _compiled_oracle_ir[1]
+        if _compiled_oracle_ir is not None and _compiled_oracle_ir[0] == record
+        else _status_oracle_ir(record, capability_registry, capability_profile)
+    )
     programs = registry.programs_for_oracle(record.oracle_id)
     oracle_hash, rulings_hash = _status_source_hashes(db, record)
     program_rows: list[dict[str, Any]] = []
@@ -686,56 +836,19 @@ def card_semantic_status(
         for program in trusted_programs
         for value in program.coverage
     }
-    material_unresolved,legacy_coverage,source_lines,activation_lines=_unresolved_source_materials(
-        record,oracle_ir,trusted_programs,capability_registry,capability_profile)
+    material_unresolved, legacy_coverage, source_lines, activation_lines, native_activation_slots = (
+        _unresolved_source_materials(record, oracle_ir, trusted_programs, capability_registry,
+                                     capability_profile, verified_sources=db is not None)
+    )
     unresolved.extend(material_unresolved)
     generic_status = "none"
     if record.is_land:
         generic_status, generic_unresolved = _generic_land_status(record, trusted_programs, source_lines)
         unresolved.extend(generic_unresolved)
-    trusted_ids = {
-        program.ability_id
-        for program in trusted_programs
-        if program.ability_id.startswith("ability:")
-    }
-    bound_activation_lines = _unique_bound_activation_lines(abilities, activation_lines)
-    unresolved.extend(
-        "activated_ability"
-        for ability in abilities
-        if not ability.compiled_cost and not ability.mana_ability
-        and ability.oracle_line not in bound_activation_lines
-    )
-
-    for ability in abilities:
-        if ability.mana_ability:
-            if (
-                _mana_ability_requires_semantics(
-                    record,
-                    effect_text=ability.effect_text,
-                )
-                and f"ability:{ability.ability_id}"
-                not in trusted_ids
-                and "restricted_mana" not in trusted_coverage
-                and "mana_side_effect" not in trusted_coverage
-            ):
-                unresolved.append("mana_ability")
-            continue
-        builtin_fetch = bool(
-            re.search(
-                r"search your library for (?:an?|up to one) "
-                r"(?:basic land|plains|island|swamp|mountain|forest)"
-                r"(?: or (?:plains|island|swamp|mountain|forest))* card, "
-                r"put (?:it|that card) onto the battlefield",
-                ability.effect_text,
-                re.IGNORECASE,
-            )
-        )
-        # Generated abilities on split faces use face-local line indices.
-        if (
-            not builtin_fetch
-            and not _trusted_activated_ability_is_covered(ability, trusted_programs, trusted_ids, bound_activation_lines)
-        ):
-            unresolved.append(f"activated_ability:{ability.ability_id}")
+    unresolved.extend(_unresolved_printed_activations(
+        record, abilities, trusted_programs, trusted_coverage, activation_lines,
+        native_activation_slots, verified_sources=db is not None,
+    ))
     trusted_spell_program = any(
         program.ability_id.startswith("spell:")
         and "spell_resolution" in program.coverage
@@ -866,6 +979,7 @@ def _register_deck_programs(
     registry: SemanticRegistry,
     capability_registry: CapabilityRegistry,
     capability_profile: str,
+    compiled_oracle_irs: dict[str, tuple[CardRecord, OracleCardIR]],
 ) -> dict[str, Any]:
     return register_generated_programs(
         db,
@@ -882,6 +996,7 @@ def _register_deck_programs(
         promote_exact_trigger_programs=True,
         promote_exact_effect_programs=True,
         promote_exact_capability_declarations=True,
+        compiled_oracle_irs=compiled_oracle_irs,
     )
 
 
@@ -892,6 +1007,7 @@ def _deck_preflight_rows(
     capability_registry: CapabilityRegistry,
     capability_profile: str,
     source_diagnostics: dict[str, dict[str, Any]] | None,
+    compiled_oracle_irs: dict[str, tuple[CardRecord, OracleCardIR]],
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     cards: list[dict[str, Any]] = []
     card_programs: dict[str, Any] = {}
@@ -905,6 +1021,7 @@ def _deck_preflight_rows(
             db=db,
             capability_registry=capability_registry,
             capability_profile=capability_profile,
+            _compiled_oracle_ir=compiled_oracle_irs.get(record.oracle_id),
         )
         if source_diagnostics is not None:
             diagnostics = card_program_source_diagnostics(
@@ -960,6 +1077,8 @@ def _deck_strict_binding_blockers(
 
 
 @_capability_validation_snapshot()
+@deck_requirement_snapshot()
+@deck_component_binding_snapshot()
 def semantic_preflight(
     db: CardDatabase,
     deck_or_source: DeckDefinition | str | Path,
@@ -980,12 +1099,14 @@ def semantic_preflight(
             deck_or_source, force_refresh=force_refresh
         )
     )
+    compiled_oracle_irs: dict[str, tuple[CardRecord, OracleCardIR]] = {}
     generation = _register_deck_programs(
-        db, deck, registry, capability_registry, capability_profile
+        db, deck, registry, capability_registry, capability_profile, compiled_oracle_irs,
     )
     source_diagnostics: dict[str, dict[str, Any]] | None = {} if collect_source_diagnostics else None
     cards, card_programs = _deck_preflight_rows(
         db, deck, registry, capability_registry, capability_profile, source_diagnostics,
+        compiled_oracle_irs,
     )
     quantities = Counter()
     for row in cards:

@@ -18,11 +18,14 @@ from .replacement.immutable import thaw_value
 from .rules.casting.face_queries import offered_cast_methods, prospective_cast_card
 from .rules.casting.proposal import _static_cast_rule_state, build_cast_offer
 from .rules.resolving_cast_payments import commit_resolving_exile_cast
+from .rules.linked_exile_copy_cast import (
+    LINKED_EXILE_COPY_AUTHORITY, LINKED_EXILE_CAST_PRODUCER, require_linked_copy_cast, require_linked_copy_program,
+)
 
 
 def resolving_exile_library_refs(host, *, actor, effect):
     """Expose the bounded supplied identities solely to the server's scan snapshot."""
-    from .rules.elected_nonland_exile import ELECTED_NONLAND_EXILE_SCOPE
+    from .rules.elected_nonland_exile import NONLAND_BATCH_SCOPES
 
     operation = effect.get('op')
     if operation == FIXED_TOP_EXILE_OPERATION:
@@ -31,7 +34,7 @@ def resolving_exile_library_refs(host, *, actor, effect):
             raise StateInvariantError("The fixed top exile controller changed")
         supplied = {"cast_event_library", LAND_EXILE_RETURN_SCOPE, TARGETED_EXILE_LAND_ENTRY_SCOPE,
                     OPPONENT_CHOSEN_IMPULSE_SCOPE, ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE}
-        owners = host.active_seats if scope in {"each_library", ELECTED_NONLAND_EXILE_SCOPE} else (
+        owners = host.active_seats if scope in ("each_library", *NONLAND_BATCH_SCOPES) else (
             (effect["supplier"],) if scope in supplied else ())
         count = effect["count"] if scope in {
             TARGETED_EXILE_LAND_ENTRY_SCOPE, OPPONENT_CHOSEN_IMPULSE_SCOPE, ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE,
@@ -140,6 +143,10 @@ def require_discover_exile(host,progress,*,actor,include_candidate=True):
         if progress.copy_parent_ref is None:
             if not card.is_card_object:
                 raise GameRuleError('A Discover exile incarnation must remain a physical card')
+        elif LINKED_EXILE_COPY_AUTHORITY in card.annotations:
+            item = next((row for row in host.state.stack if row.ref == progress.copy_parent_ref), None)
+            receipt = require_linked_copy_cast(host, item, card, actor=actor)
+            require_linked_copy_program(host, item, receipt.resolution.pair)
         elif (owner != actor or not card.is_card_copy
                 or card.annotations.get(GRAVEYARD_COPY_PARENT_FIELD) != progress.copy_parent_ref):
             raise GameRuleError('The resolving copy lost its parent or exact incarnation')
@@ -201,7 +208,7 @@ def discover_cast_options(host,*,item,actor,effect):
 def fixed_top_exile_cast_options(host, *, item, actor, effect):
     if item is None:
         return ()
-    from .rules.elected_nonland_exile import ELECTION_FIELD, is_nonland_election_offer, validate_nonland_election_offer
+    from .rules.elected_nonland_exile import EACH_NONLAND_EXILE_CAST_SCOPE, ELECTION_FIELD, is_nonland_election_offer, validate_nonland_election_offer
 
     election = is_nonland_election_offer(effect)
     if election:
@@ -251,6 +258,9 @@ def fixed_top_exile_cast_options(host, *, item, actor, effect):
         if (card is None or card.zone != "exile" or card.logical_object_id != identity.logical_object_id
                 or card.ref != identity.ref or card.owner != owner or not card.is_card_object or card.face_down):
             continue
+        if scope == EACH_NONLAND_EXILE_CAST_SCOPE and "land" in host._type_parts(
+                str(host._effective_card_data(card).get("type_line") or ""))[0]:
+            continue
         if scope == "cast_event_library":
             record = host.card_record(card)
             if record is None:
@@ -277,10 +287,14 @@ def require_announced_opponent_resolution(host, item, *, supplier, count):
         raise GameRuleError("Announced opponent exile lost its original resolution")
 
 
+def copy_producer(card):
+    return LINKED_EXILE_CAST_PRODUCER if LINKED_EXILE_COPY_AUTHORITY in card.annotations else "graveyard-copy"
+
+
 def _fixed_top_cast_option_pairs(host, *, actor, card, progress, authorized_face_down=False):
     if card.face_down and not authorized_face_down:
         return ()
-    prefix = (f"graveyard-copy:{card.ref}:" if progress.copy_parent_ref is not None
+    prefix = (f"{copy_producer(card)}:{card.ref}:" if progress.copy_parent_ref is not None
               else f"fixed-top:{progress.fixed_top_payment}:{card.ref}:")
     pairs = []
     for method, face in offered_cast_methods(host, card):
@@ -328,7 +342,7 @@ def execute_discover_cast(host,intent):
             raise GameRuleError("The casting method changed from the selected option")
         if method is not None:
             response["cast_method"] = method
-        producer = "graveyard-copy" if intent.progress.copy_parent_ref is not None else "fixed-top-exile"
+        producer = copy_producer(card) if intent.progress.copy_parent_ref is not None else "fixed-top-exile"
     elif intent.progress.private_search_parent is not None:
         if response.get("cast_method") is not None:
             raise GameRuleError("The private search cast uses its offered free price and face")

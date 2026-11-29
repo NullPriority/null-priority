@@ -18,6 +18,12 @@ SHUFFLED_TOP_FREE_PLAY_VERSION = 9
 TOP_FREE_INSTANT_SORCERY_VERSION = 10
 SPAWN_SETTLEMENT_IMPULSE_VERSION = 13
 POWER_COUNTED_IMPULSE_VERSION = 14
+UPKEEP_EXILE_TYPE_TOKENS_VERSION = 15
+LOYALTY_REMOVAL_IMPULSE_VERSION = 16
+REPLACEMENT_RESUMABLE_IMPULSE_VERSIONS = frozenset({
+    UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION,
+})
+LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD = "loyalty_removed_impulse_exile_incarnation"
 POWER_COUNTED_IMPULSE_INCARNATION_FIELD = "power_counted_impulse_exile_incarnation"
 SPAWN_IMPULSE_INCARNATION_FIELD = "spawn_impulse_exile_incarnation"
 IMPULSE_ACCESS_DECLARED_COUNT_CAPABILITY = "zone.impulse_access.declared_count"
@@ -43,6 +49,10 @@ def impulse_access_count_is_legal(count, version) -> bool:
         return count == 8
     if version == SPAWN_SETTLEMENT_IMPULSE_VERSION:
         return count == 3
+    if version == UPKEEP_EXILE_TYPE_TOKENS_VERSION:
+        return count == 2
+    if version == LOYALTY_REMOVAL_IMPULSE_VERSION:
+        return count > 0
     return version == 1 and 1 <= count <= 10
 
 
@@ -71,6 +81,38 @@ def validate_spawn_settlement_impulse(effect, *, actor=None):
     if (not isinstance(effect, Mapping) or dict(effect) != expected
             or type(effect["schema_version"]) is not int or type(effect["count"]) is not int):
         raise ValueError("Spawn settlement requires the original controller's top three until end of turn")
+
+
+def loyalty_removal_impulse_effect(count, player="$controller"):
+    if not impulse_access_count_is_legal(count, LOYALTY_REMOVAL_IMPULSE_VERSION):
+        raise ValueError("Loyalty impulse access requires a positive committed removal count")
+    return {"op": "fixed_impulse_access", "schema_version": LOYALTY_REMOVAL_IMPULSE_VERSION,
+            "player": player, "count": count, "duration": ImpulseAccessDuration.END_OF_TURN.value}
+
+
+def is_loyalty_removal_impulse(effect):
+    return (isinstance(effect, Mapping) and effect.get("op") == "fixed_impulse_access"
+            and effect.get("schema_version") == LOYALTY_REMOVAL_IMPULSE_VERSION)
+
+
+def validate_loyalty_removal_impulse(effect, *, actor="$controller"):
+    expected = loyalty_removal_impulse_effect(effect.get("count"), actor)
+    if (dict(effect) != expected or type(effect["schema_version"]) is not int):
+        raise ValueError("Loyalty impulse access requires its original controller and ordinary turn access")
+
+
+def upkeep_exile_type_tokens_effect():
+    return {"op": "fixed_impulse_access", "schema_version": UPKEEP_EXILE_TYPE_TOKENS_VERSION,
+            "player": "$controller", "count": 2, "duration": ImpulseAccessDuration.END_OF_TURN.value}
+
+
+def validate_upkeep_exile_type_tokens(effect, *, actor=None):
+    expected = upkeep_exile_type_tokens_effect()
+    if actor is not None:
+        expected["player"] = actor
+    if (not isinstance(effect, Mapping) or dict(effect) != expected
+            or type(effect["schema_version"]) is not int or type(effect["count"]) is not int):
+        raise ValueError("Exile type tokens require the original controller's top two and ordinary turn access")
 
 
 def shuffled_top_free_play_effect() -> dict[str, Any]:
@@ -110,7 +152,8 @@ def validate_top_free_instant_sorcery(effect: Mapping[str, Any], *, actor: str |
 def impulse_access_play_policy_is_legal(actor, supplier, duration, version):
     if version == POWER_COUNTED_IMPULSE_VERSION:
         return actor == supplier and duration is ImpulseAccessDuration.NEXT_END_STEP
-    if version in {SHUFFLED_TOP_FREE_PLAY_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION, SPAWN_SETTLEMENT_IMPULSE_VERSION}:
+    if version in {SHUFFLED_TOP_FREE_PLAY_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION,
+                   SPAWN_SETTLEMENT_IMPULSE_VERSION, UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION}:
         return actor == supplier and duration is ImpulseAccessDuration.END_OF_TURN
     if version == OPPONENT_TOP_EXILE_VERSION:
         return actor != supplier and (duration is None or duration is ImpulseAccessDuration.END_OF_TURN)

@@ -107,10 +107,12 @@ def main() -> int:
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--write", action="store_true")
     options = parser.parse_args()
-    expected = json.dumps(build_room_pack(), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    expected = (
+        json.dumps(build_room_pack(), ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+    ).encode("utf-8")
     if options.write:
-        OUTPUT.write_text(expected, encoding="utf-8")
-    elif not OUTPUT.is_file() or OUTPUT.read_text(encoding="utf-8") != expected:
+        OUTPUT.write_bytes(expected)
+    elif not OUTPUT.is_file() or OUTPUT.read_bytes() != expected:
         print("The compiled dungeon room pack is stale.", file=sys.stderr)
         return 1
     return 0

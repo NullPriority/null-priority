@@ -184,7 +184,7 @@ def _source_counter_mill_plan(effect, context, *, handler_id):
 
 
 def _mill_followup(effect, count, context):
-    from ..rules.milled_creature_land_to_hand import MillCreatureLandToHand, uses_milled_creature_land_to_hand
+    from ..rules.milled_creature_land_to_hand import committed_mill_hand_followup, uses_milled_creature_land_to_hand
 
     if "followup" not in effect:
         return None
@@ -194,7 +194,11 @@ def _mill_followup(effect, count, context):
         MillAdventuresToHand,
         uses_committed_mill_result,
         MilledManaDamage,
+        MillOneCreatureToHand,
+        MillOneLandToHandWithTownLife,
+        uses_combat_creature_mill,
         uses_milled_mana_damage,
+        uses_town_land_mill,
     )
     from ..rules.mill_paid_hand_return import MillPaidHandReturn, uses_mill_paid_hand_return
     from ..rules.milled_creature_tokens import MilledCreatureTokens
@@ -205,6 +209,28 @@ def _mill_followup(effect, count, context):
 
     try:
         result = effect["followup"]
+        if uses_combat_creature_mill(effect):
+            if (set(effect) - {"_replacement_selections", "reason"} != {"op", "player", "count", "followup"}
+                    or effect["player"] != context.actor or type(count) is not int or count < 1
+                    or context.source is None or context.source.object_id is None):
+                raise ValueError("Combat Mill requires its controller and positive committed damage")
+            return MillOneCreatureToHand.from_dict(result)
+        from ..rules.mill_land_return_reflexive import (
+            MillLandReturnReflexive, uses_mill_land_reflexive, validate_mill_land_reflexive,
+        )
+        if uses_mill_land_reflexive(effect):
+            fields = {key: value for key, value in effect.items() if key not in {"_replacement_selections", "reason"}}
+            if effect.get("player") != context.actor or context.source is None or context.source.object_id is None:
+                raise ValueError("Reflexive land return requires its resolving controller and source")
+            selected_count = validate_mill_land_reflexive({**fields, "player": "$controller"})
+            return MillLandReturnReflexive(context.source.stack_ref, selected_count)
+        if uses_town_land_mill(effect):
+            committed = MillOneLandToHandWithTownLife.from_dict(result)
+            if (set(effect) - {"_replacement_selections", "reason"} != {"op", "player", "count", "followup"}
+                    or effect["player"] != context.actor or type(count) is not int or count != committed.effect()["count"]
+                    or context.source is None or context.source.object_id is None):
+                raise ValueError("Committed Town Mill requires its original controller Mill")
+            return committed
         if uses_milled_permanent_recovery(effect):
             validate_recovery_mill(effect, actor=context.actor)
             if context.source is None:
@@ -238,7 +264,7 @@ def _mill_followup(effect, count, context):
                 raise ValueError("The committed public result requires fixed controller Mill")
             return committed
         if uses_milled_creature_land_to_hand(effect):
-            committed = MillCreatureLandToHand.from_dict(result)
+            committed = committed_mill_hand_followup(result)
             if (set(effect) - {"_replacement_selections", "reason"} != {"op", "player", "count", "followup"}
                     or effect["player"] != context.actor or type(count) is not int or count != committed.effect()["count"]):
                 raise ValueError("Committed Mill hand selection requires its original controller Mill")

@@ -2,31 +2,26 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
-import hmac
 import json
 import os
 from pathlib import Path
-import random
 import re
 import secrets
 import sqlite3
 import time
-from typing import Any, AsyncIterator, Literal, Mapping
+from typing import Any, AsyncIterator, Callable, Literal, Mapping
 from urllib.parse import urlsplit
 import uuid
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import (
-    BaseModel,
-    ConfigDict,
     Field,
     field_validator,
-    model_validator,
 )
 
 from quorune import (
@@ -42,7 +37,6 @@ from quorune import (
     GameService,
     SqliteIdempotencyRepository,
     deck_list_fingerprint,
-    parse_deck_text,
 )
 from quorune.card_programs.adapters import CardProgramSourceMismatch
 from quorune.record import database_fingerprint, verify_record_integrity
@@ -58,11 +52,31 @@ from quorune.runtime import (
     GameLifecycleConflict,
     GamePersistence,
 )
-from quorune.deck import DeckDefinition, DeckEntry, MoxfieldFetchError, is_moxfield_source
-from quorune.deck_imports import DeckImportError, public_deck_source
+from quorune.deck import MoxfieldFetchError
+from quorune.deck_imports import DeckImportError
 from quorune.card_printing import CardPrinting
 from quorune.session import PreparedSessionRules
 
+from .account_routes import register_account_routes
+from .browser_deck_input import DeckRequest, _browser_deck_input
+from .codex_artwork_provider import CodexArtworkProvider, CodexArtworkSettings
+from .codex_lobby import CodexLobby, CodexLobbySettings, register_codex_lobby_routes
+from .community_routes import register_community_routes
+from .match_profile_metrics import PROFILE_METRIC_KEYS
+from .profile_metrics import ProfileMetrics
+from .profile_social import initialize_profile_social, register_profile_social_routes
+from .room_presence import initialize_room_presence, register_room_presence_routes
+from .deck_artwork_routes import CodexArtworkPairing, register_deck_artwork_routes
+from .match_artwork_routes import register_match_artwork_routes
+from .openai_artwork_provider import OpenAIArtworkProvider, OpenAIArtworkSettings
+from .discord_auth import DiscordOAuthSettings
+from .replay_clip_routes import register_replay_clip_routes
+from .request_body_limit import RequestBodyLimit
+from .request_auth import (
+    COOKIE_NAME, CSRF_COOKIE_NAME, PrivateResponseHeaders, StrictModel,
+    TAB_HEADER_NAME, TAB_ID_RE, TAB_PROTOCOL_PREFIX,
+    _csrf, _guest, _runtime, _tab_cookie_name, _translate_store_error,
+)
 from .store import (
     RoomStartSpec,
     ServerStore,
@@ -75,16 +89,19 @@ from .deck_readiness import compact_deck_preflight, has_integrity_blocker, revie
 from .room_rules import BROWSER_REVIEW_PROFILE, RoomRulesWarmup
 
 
-_COOKIE_PORT = os.environ.get("MTG_COOKIE_NAMESPACE", "")
-if _COOKIE_PORT and (not re.fullmatch(r"[1-9][0-9]{0,4}", _COOKIE_PORT) or int(_COOKIE_PORT) > 65535):
-    raise ValueError("MTG_COOKIE_NAMESPACE must be the public port from 1 through 65535")
-_COOKIE_SUFFIX = f"_{_COOKIE_PORT}" if _COOKIE_PORT else ""
-COOKIE_NAME = f"commander_guest{_COOKIE_SUFFIX}"
-CSRF_COOKIE_NAME = f"commander_csrf{_COOKIE_SUFFIX}"
-TAB_HEADER_NAME = "X-Commander-Tab"
-TAB_COOKIE_PREFIX = f"{COOKIE_NAME}_tab_"
-TAB_PROTOCOL_PREFIX = "commander.tab."
-TAB_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+def _codex_artwork_environment(environment: Mapping[str, str]) -> tuple[CodexArtworkSettings, CodexArtworkPairing] | None:
+    if environment.get("QUORUNE_ARTWORK_PROVIDER", "").strip().casefold() != "codex":
+        return None
+    binary = _local_file_setting(environment, "QUORUNE_ARTWORK_CODEX_BINARY")
+    pairing_file = _local_file_setting(environment, "QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE")
+    return CodexArtworkSettings(binary), CodexArtworkPairing.from_file(pairing_file)
+
+
+def _local_file_setting(environment: Mapping[str, str], name: str) -> Path:
+    path = Path(environment.get(name, ""))
+    if not path.is_absolute() or path.anchor.startswith(("//", "\\\\")) or not path.is_file():
+        raise ValueError(f"{name} must name an absolute local file.")
+    return path
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,6 +123,18 @@ class ServerSettings:
     build_id: str = __version__
     card_image_db: Path | None = None
     auto_pass_empty_priority: bool = False
+    discord_oauth: DiscordOAuthSettings | None = None
+    artwork_openai: OpenAIArtworkSettings | None = None
+    artwork_codex: tuple[CodexArtworkSettings, CodexArtworkPairing] | None = None
+    system_refresh_token: str | None = field(default=None, repr=False)
+    codex_pilots: CodexLobbySettings | None = None
+
+    def __post_init__(self) -> None:
+        token = self.system_refresh_token
+        if token is not None and not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
+            raise ValueError("MTG_SYSTEM_REFRESH_TOKEN must be 32 to 128 URL-safe characters")
+        if self.artwork_openai is not None and self.artwork_codex is not None:
+            raise ValueError("Choose one artwork generation provider.")
 
     @classmethod
     def from_environment(cls) -> "ServerSettings":
@@ -141,7 +170,26 @@ class ServerSettings:
             build_id=_source_build_id(),
             card_image_db=Path(card_image_db) if card_image_db else None,
             auto_pass_empty_priority=os.environ.get("MTG_AUTO_PASS_EMPTY_PRIORITY", "1") == "1",
+            discord_oauth=DiscordOAuthSettings.from_environment(os.environ),
+            artwork_openai=OpenAIArtworkSettings.from_environment(os.environ),
+            artwork_codex=_codex_artwork_environment(os.environ),
+            system_refresh_token=os.environ.get("MTG_SYSTEM_REFRESH_TOKEN") or None,
+            codex_pilots=CodexLobbySettings.from_environment(os.environ),
         )
+
+
+def _register_artwork_routes(app: FastAPI, settings: ServerSettings) -> None:
+    storage = settings.database.with_name("deck-artwork.sqlite3")
+    provider = None
+    pairing = None
+    if settings.artwork_codex is not None:
+        codex_settings, pairing = settings.artwork_codex
+        provider = CodexArtworkProvider(codex_settings)
+    elif settings.artwork_openai is not None:
+        provider = OpenAIArtworkProvider(settings.artwork_openai)
+    register_deck_artwork_routes(app, storage, provider=provider, codex_pairing=pairing,
+                                 secure_cookies=settings.secure_cookies)
+    register_match_artwork_routes(app, storage)
 
 
 def _source_build_id() -> str:
@@ -153,25 +201,10 @@ def _source_build_id() -> str:
     return value.lower() if re.fullmatch(r"[0-9a-fA-F]{40}", value) else __version__
 
 
-class StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class GuestRequest(StrictModel):
-    display_name: str = Field(min_length=1, max_length=40, pattern=r"^[^\x00-\x1f]+$")
-
-    @field_validator("display_name")
-    @classmethod
-    def normalize_display_name(cls, value: str) -> str:
-        normalized = value.strip()
-        if not normalized:
-            raise ValueError("Display name cannot be blank")
-        return normalized
-
-
 class RoomRequest(StrictModel):
     seed: int | None = Field(default=None, ge=0, le=2**63 - 1)
     player_count: Literal[2, 4] = 4
+    visibility: Literal["invite", "public"] = "invite"
 
 
 class RoomStartRequest(StrictModel):
@@ -192,42 +225,6 @@ class JoinRoomRequest(StrictModel):
 
 class WatchRoomRequest(StrictModel):
     invite_code: str = Field(min_length=20, max_length=64)
-
-
-class EditableDeckEntry(StrictModel):
-    name: str = Field(min_length=1, max_length=200)
-    quantity: int = Field(ge=1, le=2**31 - 1, strict=True)
-    board: Literal["commander", "mainboard", "sideboard", "companion", "maybeboard"]
-    tags: list[str] = Field(default_factory=list)
-    printing: dict[str, Any] | None = None
-
-
-class DeckRequest(StrictModel):
-    name: str = Field(min_length=1, max_length=100)
-    commander: str = Field(default="", max_length=200)
-    decklist: str = Field(default="", max_length=100_000)
-    source_url: str | None = Field(default=None, max_length=500)
-    saved_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
-    entries: list[EditableDeckEntry] | None = Field(default=None, min_length=1)
-    edited_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
-    legality_confirmation: str | None = Field(
-        default=None,
-        min_length=64,
-        max_length=64,
-        pattern=r"^[0-9a-f]{64}$",
-    )
-
-    @model_validator(mode="after")
-    def validate_source(self) -> "DeckRequest":
-        has_text = bool(self.decklist.strip())
-        has_url = bool((self.source_url or "").strip())
-        if sum((has_text, has_url, self.saved_deck_id is not None, self.entries is not None)) != 1:
-            raise ValueError("Choose one deck source: a pasted list, a public link, a saved deck, or editor entries")
-        if self.edited_deck_id is not None and self.entries is None:
-            raise ValueError("An edited saved deck requires editor entries")
-        if has_text and not self.commander.strip():
-            raise ValueError("Text deck imports require a commander")
-        return self
 
 
 class StopGameRequest(StrictModel):
@@ -322,21 +319,26 @@ class _BrowserGameService(GameService):
 
 class _StoreGamePersistence(GamePersistence):
     def __init__(
-        self, records: DirectoryGamePersistence, store: ServerStore
+        self, records: DirectoryGamePersistence, store: ServerStore,
+        notify_completed: Callable[[], None] | None = None,
     ) -> None:
         self.records = records
         self.store = store
+        self.notify_completed = notify_completed
 
     def save(self, service: GameService) -> dict[str, float]:
         started = time.perf_counter()
         _pause_browser_rules_boundary(service)
         timing = dict(self.records.save(service))
         store_started = time.perf_counter()
+        status = _server_game_status(service)
         self.store.update_game_state(
             service.session.state.game_id,
             service.session.state.revision,
-            _server_game_status(service),
+            status,
         )
+        if status == "complete" and self.notify_completed is not None:
+            self.notify_completed()
         timing["authoritative_seconds"] = (
             float(timing.get("authoritative_seconds") or 0.0)
             + time.perf_counter()
@@ -385,7 +387,12 @@ class GameRulesBuildRequired(HTTPException):
 class ServerRuntime:
     def __init__(self, settings: ServerSettings) -> None:
         self.settings = settings
+        self.replay_clip_lock = asyncio.Lock()
         self.store = ServerStore(settings.database)
+        with self.store._connection(write=True) as connection:
+            initialize_profile_social(connection)
+            initialize_room_presence(connection)
+        self.profile_metrics = ProfileMetrics(settings.database, settings.game_root)
         self.card_db = CardDatabase(settings.card_db)
         self.room_rules = RoomRulesWarmup(self.store, self.card_db)
         self._card_databases: dict[str, CardDatabase] = {
@@ -393,9 +400,10 @@ class ServerRuntime:
         }
         self.records = DirectoryGamePersistence(settings.game_root)
         self.idempotency = SqliteIdempotencyRepository(settings.database)
-        self.persistence = _StoreGamePersistence(self.records, self.store)
+        self.persistence = _StoreGamePersistence(self.records, self.store, self.profile_metrics.notify_completed)
         self.manager = GameManager()
         self.hub = ProjectionHub()
+        self.codex_lobby = CodexLobby(settings.codex_pilots, self.store, self.hub)
         self._load_lock = asyncio.Lock()
         self._invalid_recovery: set[str] = set()
         self._background: set[asyncio.Task[Any]] = set()
@@ -431,10 +439,13 @@ class ServerRuntime:
             raise
         # A room poll can discover the committed game before this worker returns.
         async with self._load_lock:
-            if self._game_actor(service.session.state.game_id) is None:
-                await self.manager.add(
+            game_id = service.session.state.game_id
+            actor = self._game_actor(game_id)
+            if actor is None:
+                actor = await self.manager.add(
                     service, persistence=self.persistence, publish_command_change=self.hub.notify,
                 )
+            self.codex_lobby.start(game_id, actor, spec.codex_seats)
         return service.session
 
     def _create_and_commit_game(
@@ -526,10 +537,17 @@ class ServerRuntime:
             holds = actor.priority_window_holds if actor is not None else priority_window_holds_from_record(
                 latest.get(PRIORITY_WINDOW_HOLDS_FIELD, {}), service.session.state.turn_order,
             )
-            return await self.manager.add(
+            codex_seats = await asyncio.to_thread(self.store.game_codex_seats, game_id)
+            actor = await self.manager.add(
                 service, persistence=self.persistence, publish_command_change=self.hub.notify,
                 priority_window_holds=holds,
             )
+            try:
+                await self.codex_lobby.restore(game_id, actor, codex_seats)
+            except Exception:
+                await self.manager.remove(game_id)
+                raise
+            return actor
 
     def _database_for_game(self, game_id: str) -> CardDatabase:
         manifest_path = self.records.game_directory(game_id) / "manifest.json"
@@ -600,9 +618,11 @@ class ServerRuntime:
 
     def describe_game(self, game_id: str, guest_id: str, lifecycle: Mapping[str, Any]) -> dict[str, Any]:
         control = self.store.game_summary(game_id, guest_id)
+        speeds = self.codex_lobby.speed_controls(game_id) if control["owner"] and lifecycle["status"] in {"active", "paused"} else []
         return {
             **control,
             **lifecycle,
+            **({"codex_seats": speeds} if speeds else {}),
             "can_stop": bool(
                 control["owner"] and lifecycle["status"] == "active"
             ),
@@ -615,6 +635,7 @@ class ServerRuntime:
         }
 
     async def close(self) -> None:
+        await self.codex_lobby.close()
         for task in self._background:
             task.cancel()
         if self._background:
@@ -623,17 +644,9 @@ class ServerRuntime:
         if self._starting_games:
             await asyncio.gather(*self._starting_games, return_exceptions=True)
         await self.manager.close()
+        await self.profile_metrics.close()
         for database in set(self._card_databases.values()):
             database.close()
-
-
-def _tab_cookie_name(tab_id: str) -> str:
-    return f"{TAB_COOKIE_PREFIX}{tab_id}"
-
-
-def _request_tab_id(request: Request) -> str | None:
-    value = request.headers.get(TAB_HEADER_NAME, "").lower()
-    return value if TAB_ID_RE.fullmatch(value) else None
 
 
 def _websocket_origin_allowed(
@@ -657,63 +670,6 @@ def _websocket_origin_allowed(
         and not parsed.query
         and not parsed.fragment
     )
-
-
-def _bearer(request: Request) -> str | None:
-    authorization = request.headers.get("authorization", "")
-    if authorization.startswith("Bearer "):
-        return authorization[7:]
-    tab_id = _request_tab_id(request)
-    if tab_id:
-        # A browser tab that presents a valid selector must never fall back to
-        # another tab's shared legacy cookie.
-        return request.cookies.get(_tab_cookie_name(tab_id))
-    return request.cookies.get(COOKIE_NAME)
-
-
-def _runtime(request: Request) -> ServerRuntime:
-    runtime: ServerRuntime | None = request.app.state.runtime
-    if runtime is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Card data is still being prepared; check /api/v1/system",
-        )
-    return runtime
-
-
-def _guest(
-    request: Request,
-    runtime: ServerRuntime = Depends(_runtime),
-) -> dict[str, Any]:
-    try:
-        return runtime.store.authenticate(_bearer(request) or "")
-    except StoreForbidden as exc:
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
-
-
-def _csrf(
-    request: Request,
-    x_csrf_token: str | None = Header(default=None),
-) -> None:
-    if request.headers.get("authorization", "").startswith("Bearer "):
-        return
-    cookie = request.cookies.get(CSRF_COOKIE_NAME)
-    if (
-        not cookie
-        or not x_csrf_token
-        or not hmac.compare_digest(cookie, x_csrf_token)
-    ):
-        raise HTTPException(status_code=403, detail="CSRF token mismatch")
-
-
-def _translate_store_error(exc: BaseException) -> HTTPException:
-    if isinstance(exc, StoreForbidden):
-        return HTTPException(status_code=403, detail=str(exc))
-    if isinstance(exc, StoreNotFound):
-        return HTTPException(status_code=404, detail=str(exc.args[0]))
-    if isinstance(exc, StoreConflict):
-        return HTTPException(status_code=409, detail=str(exc))
-    raise exc
 
 
 async def _inspect_game_payload(
@@ -803,9 +759,13 @@ def _register_catalog_routes(app: FastAPI, resolved: ServerSettings) -> None:
 
     @app.post("/api/v1/system/refresh", status_code=202)
     async def refresh_system(request: Request) -> dict[str, Any]:
-        client_host = request.client.host if request.client else ""
-        if client_host not in {"127.0.0.1", "::1", "testclient"}:
-            raise HTTPException(status_code=403, detail="Refresh is limited to the local machine")
+        token = resolved.system_refresh_token
+        authorization = request.headers.getlist("authorization")
+        scheme, _, credential = authorization[0].partition(" ") if len(authorization) == 1 else ("", "", "")
+        if token is None or scheme.lower() != "bearer" or not secrets.compare_digest(
+            credential.encode("utf-8"), token.encode("ascii"),
+        ):
+            raise HTTPException(status_code=403, detail="Operator authorization required")
         data: ManagedScryfallData = request.app.state.data
         if not data.enabled:
             raise HTTPException(status_code=409, detail="Automatic card-data updates are disabled")
@@ -822,32 +782,55 @@ def _register_catalog_routes(app: FastAPI, resolved: ServerSettings) -> None:
         edition: str | None = Query(default=None, max_length=16),
         collector: str | None = Query(default=None, max_length=25),
         language: str | None = Query(default=None, max_length=12),
+        token_name: str | None = Query(default=None, min_length=1, max_length=160),
+        fallback: bool = False,
     ) -> FileResponse:
-        if not re.fullmatch(r"[0-9a-fA-F-]{8,36}", oracle_prefix):
+        if not re.fullmatch(r"[0-9a-fA-F-]{8,36}", oracle_prefix) and not (oracle_prefix == "token" and token_name):
             raise HTTPException(status_code=404, detail="Unknown card image")
         if face < 0 or face > 9 or size not in IMAGE_SIZES:
             raise HTTPException(status_code=422, detail="Unsupported card image variant")
         images: CardImageCache = request.app.state.images
+        used_default = False
         try:
             printed = CardPrinting.from_dict({
                 "scryfall_id": printing, "set_code": edition, "collector_number": collector, "language": language,
             })
-            if printed is None:
+            if printed is not None and oracle_prefix == "token":
+                raise KeyError("A selected printing requires a card identifier")
+            if printed is None and token_name:
+                path, media_type = await images.get(oracle_prefix, face=face, size=size, token_name=token_name)
+            elif printed is None:
                 path, media_type = await images.get(oracle_prefix, face=face, size=size)
             else:
-                path, media_type = await images.get(oracle_prefix, face=face, size=size, printing=printed)
+                try:
+                    path, media_type = await images.get(oracle_prefix, face=face, size=size, printing=printed)
+                except (KeyError, OSError, ValueError):
+                    if not fallback:
+                        raise
+                    path, media_type = await images.get(oracle_prefix, face=face, size=size)
+                    used_default = True
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except (OSError, ValueError) as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
+        if used_default:
+            cache_control = "public, max-age=300"
+        elif token_name:
+            cache_control = "public, max-age=86400"
+        else:
+            cache_control = "public, max-age=31536000, immutable"
         return FileResponse(
             path,
             media_type=media_type,
-            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+            headers={"Cache-Control": cache_control},
         )
 
 
 def _register_library_routes(app: FastAPI) -> None:
+    from .deck_workspace import register_deck_workspace_routes
+
+    register_deck_workspace_routes(app, _editor_card_summary)
+
     @app.get("/api/v1/me/decks")
     def saved_decks(
         guest: dict[str, Any] = Depends(_guest),
@@ -865,19 +848,35 @@ def _register_library_routes(app: FastAPI) -> None:
             definition = runtime.store.saved_deck(guest["guest_id"], deck_id)
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
+        cards = {
+            name: _editor_card_summary(card)
+            for name in dict.fromkeys(entry.name for entry in definition.entries)
+            if (card := _editor_card(runtime.card_db, name)) is not None
+        }
         return {
             "deck": definition.to_dict(),
-            "card_refs": {
-                entry.name: card.oracle_id[:8] for entry in definition.entries
-                if (card := _editor_card(runtime.card_db, entry.name)) is not None
-            },
+            "card_refs": {name: summary["cid"] for name, summary in cards.items()},
+            "card_details": cards,
         }
+
+    @app.delete("/api/v1/me/decks/{deck_id}", dependencies=[Depends(_csrf)])
+    def delete_saved_deck(
+        deck_id: str,
+        guest: dict[str, Any] = Depends(_guest),
+        runtime: ServerRuntime = Depends(_runtime),
+    ) -> dict[str, bool]:
+        try:
+            runtime.store.delete_saved_deck(guest["guest_id"], deck_id)
+        except (StoreNotFound, StoreConflict) as exc:
+            raise _translate_store_error(exc) from exc
+        return {"deleted": True}
 
     @app.get("/api/v1/me/deck-editor/printings")
     async def deck_editor_printings(
         request: Request,
         name: str = Query(min_length=1, max_length=200),
         page: int = Query(default=1, ge=1),
+        include_other_languages: bool = Query(default=False),
         guest: dict[str, Any] = Depends(_guest),
         runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
@@ -887,10 +886,12 @@ def _register_library_routes(app: FastAPI) -> None:
             raise HTTPException(status_code=404, detail="This card name is unavailable in the current catalog")
         images: CardImageCache = request.app.state.images
         try:
-            options = await images.printing_options(card.oracle_id, page)
+            options = await images.printing_options(
+                card.oracle_id, page, include_other_languages=include_other_languages,
+            )
         except (OSError, ValueError) as exc:
             raise HTTPException(status_code=502, detail="The printing lookup is temporarily unavailable") from exc
-        return {"name": card.name, "cid": card.oracle_id[:8], **options}
+        return {"name": card.name, **_editor_card_summary(card), **options}
 
     @app.get("/api/v1/me/games")
     def recent_games(
@@ -912,46 +913,17 @@ def _register_library_routes(app: FastAPI) -> None:
         return {"room": room, "invite_code": invite}
 
 
+def _editor_card_summary(card) -> dict[str, Any]:
+    return {"cid": card.oracle_id[:8], "mana_cost": card.mana_cost,
+            "mana_value": card.mana_value, "type_line": card.type_line, "color_identity": list(card.color_identity),
+            "produced_mana": list(card.produced_mana)}
+
+
 def _editor_card(database: CardDatabase, name: str):
     try:
         return database.lookup(name, fuzzy=False)
     except KeyError:
         return None
-
-
-def _browser_deck_input(
-    loader: DeckLoader, store: ServerStore, guest_id: str, body: DeckRequest,
-) -> DeckDefinition:
-    if body.saved_deck_id:
-        deck = store.saved_deck(guest_id, body.saved_deck_id)
-        deck.name = body.name.strip()
-        deck.metadata.pop("format_legality", None)
-    elif body.entries is not None:
-        prior = store.saved_deck(guest_id, body.edited_deck_id) if body.edited_deck_id else None
-        entries = [DeckEntry.from_dict(entry.model_dump()) for entry in body.entries]
-        for entry in entries:
-            entry.name = entry.name.strip()
-            if not entry.name:
-                raise ValueError("Every editor card requires a name")
-            entry.tags = list(dict.fromkeys(tag.strip() for tag in entry.tags if tag.strip()))
-        metadata = dict(prior.metadata) if prior else {}
-        metadata.pop("format_legality", None)
-        deck = DeckDefinition(
-            body.name.strip(), entries, list(dict.fromkeys(entry.name for entry in entries if entry.board == "commander")),
-            source=prior.source if prior else "browser-editor", metadata=metadata,
-        )
-    elif body.source_url:
-        if not is_moxfield_source(body.source_url.strip()) and not public_deck_source(body.source_url):
-            raise ValueError("Enter a public Moxfield, Archidekt, or TappedOut deck link")
-        return loader.load(
-            body.source_url.strip(), commander=body.commander.strip() or None, deck_name=body.name.strip(),
-        )
-    else:
-        deck = parse_deck_text(
-            body.decklist, name=body.name.strip(), commander=body.commander.strip(), source="browser-upload",
-        )
-    loader.resolve_names(deck)
-    return deck
 
 
 def create_app(settings: ServerSettings | None = None) -> FastAPI:
@@ -966,6 +938,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
             async with runtime_lock:
                 if app.state.runtime is None:
                     app.state.runtime = ServerRuntime(resolved)
+                    app.state.runtime.profile_metrics.start()
 
         art = CardDatabase(resolved.card_image_db) if resolved.card_image_db is not None else None
 
@@ -997,10 +970,12 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
                 art.close()
 
     app = FastAPI(
-        title="Quorune Server",
+        title="Null Priority Server",
         version=__version__,
         lifespan=lifespan,
     )
+    app.add_middleware(PrivateResponseHeaders)
+    app.add_middleware(RequestBodyLimit)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(resolved.allowed_origins),
@@ -1019,55 +994,12 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
 
     _register_catalog_routes(app, resolved)
     _register_library_routes(app)
-
-    @app.post("/api/v1/guests", status_code=201)
-    async def create_guest(
-        body: GuestRequest,
-        request: Request,
-        response: Response,
-        runtime: ServerRuntime = Depends(_runtime),
-    ) -> dict[str, Any]:
-        guest, token = runtime.store.create_guest(body.display_name)
-        csrf = secrets.token_urlsafe(24)
-        response.set_cookie(
-            COOKIE_NAME,
-            token,
-            httponly=True,
-            secure=resolved.secure_cookies,
-            samesite="strict",
-            max_age=7 * 24 * 60 * 60,
-            path="/",
-        )
-        tab_id = _request_tab_id(request)
-        if tab_id:
-            response.set_cookie(
-                _tab_cookie_name(tab_id),
-                token,
-                httponly=True,
-                secure=resolved.secure_cookies,
-                samesite="strict",
-                max_age=7 * 24 * 60 * 60,
-                path="/",
-            )
-        response.set_cookie(
-            CSRF_COOKIE_NAME,
-            csrf,
-            httponly=False,
-            secure=resolved.secure_cookies,
-            samesite="strict",
-            max_age=7 * 24 * 60 * 60,
-            path="/",
-        )
-        payload: dict[str, Any] = {"guest": guest, "csrf_token": csrf}
-        # CLI/test clients without a browser-tab selector may explicitly use a
-        # bearer. Browser JavaScript receives only the HttpOnly cookie.
-        if tab_id is None:
-            payload["access_token"] = token
-        return payload
-
-    @app.get("/api/v1/me")
-    async def me(guest: dict[str, Any] = Depends(_guest)) -> dict[str, Any]:
-        return {"guest": guest}
+    _register_artwork_routes(app, resolved)
+    register_account_routes(app, resolved)
+    register_community_routes(app, resolved.game_root)
+    register_profile_social_routes(app, metric_keys=PROFILE_METRIC_KEYS)
+    register_room_presence_routes(app)
+    register_codex_lobby_routes(app)
 
     @app.post("/api/v1/rooms", status_code=201, dependencies=[Depends(_csrf)])
     async def create_room(
@@ -1080,6 +1012,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
             guest["guest_id"],
             seed=seed,
             player_count=body.player_count,
+            visibility=body.visibility,
         )
         return {"room": room, "invite_code": invite}
 
@@ -1254,6 +1187,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
                 }
             preflight, prepared = await asyncio.to_thread(
                 runtime.room_rules.review_deck, deck, retained_snapshots=runtime.retained_card_databases,
+                checked_revision=(guest["guest_id"], body.saved_deck_id) if body.saved_deck_id else None,
             )
             saved = runtime.store.save_deck(
                 guest["guest_id"],
@@ -1301,6 +1235,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     )
     async def start_game(
         room_id: str,
+        request: Request,
         body: RoomStartRequest | None = None,
         guest: dict[str, Any] = Depends(_guest),
         runtime: ServerRuntime = Depends(_runtime),
@@ -1312,12 +1247,14 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
                 guest["guest_id"],
                 use_reviewed_card_data=options.use_reviewed_card_data,
             )
+            if start_spec.codex_seats:
+                runtime.codex_lobby.require_connection(request, guest["guest_id"])
             profile = start_spec.profile
             if profile not in {"commander_duel", "commander_multiplayer"}:
                 raise StoreConflict("Room has an unsupported format profile")
             first_player: str = options.first_player
             if first_player == "random":
-                first_player = random.Random(f"quorune-first-player:{start_spec.seed}").choice(tuple(start_spec.decks))
+                first_player = secrets.choice(tuple(start_spec.decks))
             elif first_player not in start_spec.decks:
                 raise HTTPException(status_code=422, detail="Choose an occupied starting seat in this room")
             config = GameConfig(
@@ -1386,6 +1323,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
         )
 
     _register_game_progress_route(app)
+    register_replay_clip_routes(app)
 
     @app.get("/api/v1/games/{game_id}/events")
     async def public_game_events(
@@ -1442,10 +1380,14 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     ) -> dict[str, Any]:
         try:
             runtime.store.require_game_owner(game_id, guest["guest_id"])
+            codex_seats = await asyncio.to_thread(runtime.store.game_codex_seats, game_id)
+            if codex_seats:
+                runtime.codex_lobby.require_provider()
             actor = await runtime.actor(game_id)
             result = await actor.resume()
             if result["changed"]:
                 runtime.hub.notify(game_id)
+                runtime.codex_lobby.start(game_id, actor, codex_seats, after_current=True)
             return {
                 "game": await runtime.game_summary(
                     game_id, guest["guest_id"]
@@ -1579,6 +1521,10 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
         await websocket.accept(subprotocol=selected_protocol)
         version = runtime.hub.version(game_id)
 
+        def require_current_stream_credential() -> None:
+            if runtime.store.authenticate(token)["guest_id"] != guest["guest_id"]:
+                raise StoreForbidden("Game stream credential changed identity")
+
         async def send_projection(*, full: bool = False) -> dict[str, Any]:
             capture = await actor.observe(
                 principal, full=full, cursor_key=cursor_key, include_lifecycle=True,
@@ -1587,6 +1533,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
             if game["spectator"] != membership["spectator"] or game["seat"] != membership["seat"]:
                 raise StoreForbidden("Game membership changed during the connection")
             packet = capture["packet"]
+            require_current_stream_credential()
             await websocket.send_json(
                 {
                     "type": "projection",
@@ -1621,6 +1568,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
                     version = hub_task.result()
                     packet = await send_projection()
                 except TimeoutError:
+                    require_current_stream_credential()
                     await websocket.send_json(
                         {"type": "ping", "view_revision": packet["view_revision"]}
                     )

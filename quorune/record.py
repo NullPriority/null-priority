@@ -863,10 +863,7 @@ def replay_record(
             "expected_state_hash": expected,
         }
 
-    state = GameState.from_dict(initial["state"])
-    record_state_provenance.validate_state_versions(manifest, state)
-    engine = CommanderEngine(card_db, state, semantics)
-    engine.permissions.reissue_pending()
+    engine = _restore_replay_engine(card_db, initial["state"], semantics, manifest)
     applied, actual = _apply_replay_commands(
         engine,
         _read_jsonl(directory / "commands.jsonl"),
@@ -892,6 +889,27 @@ def replay_record(
         "expected_state_hash": expected,
     }
 
+
+def _restore_replay_engine(
+    card_db: CardDatabase,
+    initial_state: Mapping[str, Any],
+    semantics: SemanticRegistry,
+    manifest: Mapping[str, Any],
+) -> CommanderEngine:
+    return _prepare_replay_engine(card_db, GameState.from_dict(initial_state), semantics, manifest)
+
+
+def _prepare_replay_engine(
+    card_db: CardDatabase,
+    decoded_checkpoint: GameState,
+    semantics: SemanticRegistry,
+    manifest: Mapping[str, Any],
+) -> CommanderEngine:
+    """Validate the newly decoded checkpoint before binding the replay engine."""
+    record_state_provenance.validate_state_versions(manifest, decoded_checkpoint)
+    engine = CommanderEngine(card_db, decoded_checkpoint, semantics)
+    engine.permissions.reissue_pending()
+    return engine
 
 def _apply_replay_commands(
     engine: CommanderEngine,

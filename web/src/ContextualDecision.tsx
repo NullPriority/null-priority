@@ -24,7 +24,7 @@ export function contextualDecisionAction(view: ProjectedView): LegalAction | und
 }
 
 export function ContextualDecision({
-  action, view, disabled, submitting, labelFor, onSubmit, onInspect,
+  action, view, disabled, submitting, labelFor, onSubmit, onInspect, onBlockDraft,
 }: {
   action: LegalAction;
   view: ProjectedView;
@@ -33,6 +33,7 @@ export function ContextualDecision({
   labelFor: (ref: string) => string;
   onInspect?: (card: JsonValue) => void;
   onSubmit: (action: LegalAction, choices: ChoiceValues) => void;
+  onBlockDraft?: (decision: string, blocks: JsonValue | undefined) => void;
 }) {
   const decision = view.decision!;
   const form = action.form!;
@@ -115,7 +116,11 @@ export function ContextualDecision({
     automated.current = true;
     onSubmit(action, executableChoices(form, next));
   }, [action, disabled, field, form, minimized, onSubmit, optionalDraw, optionalPayment, optionalValues, preferenceKey]);
-  const save = (next: ChoiceValues) => { setValues(next); setErrors([]); };
+  const save = (next: ChoiceValues) => {
+    setValues(next);
+    setErrors([]);
+    if (decision.kind === "combat.blockers") onBlockDraft?.(decision.id, next.blocks);
+  };
   const option = singleScry && Array.isArray(field.options) ? asRecord(field.options[0]) : {};
   const scryRef = String(option.value ?? "");
   const scryCard = singleScry ? projectedChoiceCards(view).get(scryRef) : undefined;

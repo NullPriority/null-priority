@@ -1516,7 +1516,9 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
     from .block_as_though import source_owned_blocking_fragment_handlers
     from .commander_cast_copies import CommanderCastCopyHandler
     from .counter_permissions import CounterProhibitionAbilityFragmentHandler
-    from ..rules.activation.battlefield_grants import BattlefieldCreatureActivationGrantHandler
+    from ..rules.activation.battlefield_grants import (
+        BattlefieldCreatureActivationGrantHandler, GraveyardCreatureActivationGrantHandler,
+    )
     registry = AbilityFragmentRegistry(
         (
             AllCreatureTypesCharacteristicDefinitionAbilityFragmentHandler(),
@@ -1553,6 +1555,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
             BoundStaticDeclarationRulesHandler(),
             AttachedActivationRuleHandler(),
             BattlefieldCreatureActivationGrantHandler(),
+            GraveyardCreatureActivationGrantHandler(),
             DeclarationRequirementComponentHandler(),
             DeclarationRestrictionAbilityFragmentHandler(),
             DeclarationRestrictionComponentHandler(),

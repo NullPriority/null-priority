@@ -31,6 +31,20 @@ def _target_hand_count_mana_template(text):
     )
 
 
+def first_main_source_counter_mana_template(text, *, source_name):
+    from ..characteristic_fragments import CharacteristicQuantityScope
+    from ..counter_names import normalized_counter_name
+    from ..rules.public_quantity_mana_shapes import source_counter_mana_effect
+
+    output = public_quantity_mana_template(text, source_name=source_name)
+    if (output is None or output.selection != "fixed" or output.restriction is not None
+            or not isinstance(output.amount, CharacteristicQuantitySpec)
+            or output.amount.scope is not CharacteristicQuantityScope.SOURCE_COUNTER):
+        return None
+    effect = source_counter_mana_effect(output.colors[0], normalized_counter_name(output.amount.counter_name))
+    return "first-main-source-counter-mana-v1", (effect,), None, ("public-quantity-mana",)
+
+
 def public_quantity_mana_effect_template(text, *, source_name):
     output = public_quantity_mana_template(text, source_name=source_name)
     if output is None:

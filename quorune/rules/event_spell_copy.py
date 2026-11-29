@@ -224,6 +224,10 @@ def event_spell_copy_runtime_dependencies(program):
             elif SOURCE_CAST_COPY_FIELD in value:
                 fixed_source_target = True
             elif value.get("op") == "copy_stack_item" and "copy_source" in value:
+                from .nonmana_activation_copy import uses_attached_activation_copy
+
+                if uses_attached_activation_copy(value):
+                    return  # Independently checked by the activation observer.
                 if PERMANENT_SPELL_COPY_FIELD in value:
                     spec = PermanentSpellCopySpec.from_dict(value[PERMANENT_SPELL_COPY_FIELD])
                     if spec.kind not in {"artifact", "exile_cast_grant"} or dict(value) != spec.effects[0]:

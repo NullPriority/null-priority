@@ -60,8 +60,11 @@ class LocalPublicActivationCompilerTests(unittest.TestCase):
     def test_increases_precede_colored_reductions_and_both_minimum_orders_remain_legal(self):
         condition = FixedPublicStateConditionSpec(Kind.CONTROLLER_DRAW_COUNT_AT_LEAST, amount=3)
         adjustment = AbilityLocalPublicManaAdjustment(FrozenMap({'GENERIC':4,'B':1}), 'reduce', condition=condition)
-        ability = SimpleNamespace(mana={'GENERIC':4,'B':1}, announced_x_symbols=None,
-            generic_reduction_per_legendary_creature=0, ability_local_mana_reduction=adjustment)
+        ability = SimpleNamespace(
+            mana={'GENERIC': 4, 'B': 1}, announced_x_symbols=None, announced_x_minimum=None,
+            announced_energy_reanimation=None, loyalty_x=False,
+            generic_reduction_per_legendary_creature=0, ability_local_mana_reduction=adjustment,
+        )
         modifiers = (FixedActivationCostModifierSpec(2, subject_relation='any'),
             FixedActivationCostModifierSpec(-3, subject_relation='any', minimum_mana=1))
         with patch('quorune.rules.activation.public_state_conditions.current_activation_public_state_matches', return_value=True):

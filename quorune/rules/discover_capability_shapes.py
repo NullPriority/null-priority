@@ -8,7 +8,8 @@ from ..discover_model import (DISCOVER_OPERATION, DISCOVER_TREASURE_DIFFERENCE_C
     QUALIFIED_SCAN_MECHANIC, QUALIFIED_SCAN_OPERATION, QUALIFIED_SCAN_TARGET, discover_payload_dependencies)
 from ..replacement.immutable import FrozenMap
 from .elected_nonland_exile import (
-    ELECTED_NONLAND_EXILE_MECHANIC, ELECTED_NONLAND_EXILE_SCOPE, validate_elected_nonland_exile_program,
+    EACH_NONLAND_EXILE_CAST_SCOPE, ELECTED_NONLAND_EXILE_MECHANIC, ELECTED_NONLAND_EXILE_SCOPE,
+    validate_each_nonland_exile_cast_program, validate_elected_nonland_exile_program,
 )
 from ..land_exile_source_return_model import LAND_EXILE_RETURN_MECHANIC, LAND_EXILE_RETURN_SCOPE
 from ..mana_value_exile_model import TOTAL_MANA_EXILE_SCOPE, TOTAL_MANA_EXILE_MECHANIC
@@ -177,6 +178,9 @@ def validate_fixed_top_exile_program_scope(program, values):
     scope = validate_fixed_top_exile(legacy[0])
     if scope == ELECTED_NONLAND_EXILE_SCOPE:
         validate_elected_nonland_exile_program(program)
+        return
+    if scope == EACH_NONLAND_EXILE_CAST_SCOPE:
+        validate_each_nonland_exile_cast_program(program)
         return
     if scope == LAND_EXILE_RETURN_SCOPE:
         _validate_land_exile_return_program(program)

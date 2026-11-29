@@ -16,6 +16,11 @@ def granted_characteristic_handlers_are_closed(handlers):
     if len(handlers) != 1:
         return False
     descriptor = handlers[0]
+    from .granted_land_animation import HANDLER as LAND_COUNT_HANDLER, GrantedLandCountBaseHandler
+
+    if descriptor.get("handler_id") == LAND_COUNT_HANDLER:
+        GrantedLandCountBaseHandler().validate(descriptor)
+        return True
     if descriptor.get('handler_id') == MATCH_OUTCOME_RESTRICTION_HANDLER:
         MatchOutcomeRestrictionSpec.from_descriptor(descriptor)
         return True

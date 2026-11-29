@@ -13,6 +13,8 @@ BOUNDED_HAND_CAST_MECHANIC = 'fixed-bounded-hand-free-cast'
 LEGENDARY_WIZARD_HAND_CAST_VERSION = 3
 DAMAGED_PLAYER_HAND_CAST_VERSION = 4
 ANNOUNCED_X_HAND_CAST_VERSION = 5
+EQUIPPED_DAMAGE_HAND_CAST_VERSION = 6
+EQUIPPED_DAMAGE_HAND_CAST_CAPABILITY = "casting.resolution.equipped_combat_damage_hand_cast"
 ANNOUNCED_X_HAND_CAST_CAPABILITY = "casting.resolution.announced_x_hand_cast_after_damage"
 DAMAGED_PLAYER_HAND_CAST_CAPABILITY = "casting.resolution.inspected_damage_recipient_hand"
 DAMAGED_PLAYER_HAND_CAST_OWNER = "$context.target"
@@ -21,6 +23,11 @@ SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION = FrozenMap({"all": [
     {"field": "combat", "op": "truthy", "value": True},
     {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
 ]})
+EQUIPPED_DAMAGE_HAND_CAST_DEPENDENCIES = (
+    EQUIPPED_DAMAGE_HAND_CAST_CAPABILITY, BOUNDED_HAND_CAST_CAPABILITY, "zone.draw.library_to_hand",
+    "attachment.reference.current_or_lki", "trigger.event.normalized_damage",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
 DAMAGED_PLAYER_HAND_CAST_DEPENDENCIES = (
     DAMAGED_PLAYER_HAND_CAST_CAPABILITY, BOUNDED_HAND_CAST_CAPABILITY,
     "trigger.event.normalized_damage", "trigger.effect.fixed_event", "trigger.placement.apnap",
@@ -55,7 +62,8 @@ class BoundedHandCastSpec:
             return
         if self.hand_owner is not None:
             raise ValueError("Controller-hand casts cannot select a different hand owner")
-        if self.schema_version in (1, LEGENDARY_WIZARD_HAND_CAST_VERSION, ANNOUNCED_X_HAND_CAST_VERSION):
+        if self.schema_version in (1, LEGENDARY_WIZARD_HAND_CAST_VERSION, ANNOUNCED_X_HAND_CAST_VERSION,
+                                   EQUIPPED_DAMAGE_HAND_CAST_VERSION):
             if not isinstance(self.mana_value_limit, ManaValueLimitSpec) or self.shared_card_types != ():
                 raise ValueError('Hand free cast requires its closed fixed mana-value limit')
             return
@@ -83,7 +91,8 @@ class BoundedHandCastSpec:
                 and value["schema_version"] == DAMAGED_PLAYER_HAND_CAST_VERSION):
             return cls(None, value["schema_version"], hand_owner=value["hand_owner"])
         if (set(value) == {'schema_version', 'mana_value_limit'}
-                and value['schema_version'] in (1, LEGENDARY_WIZARD_HAND_CAST_VERSION, ANNOUNCED_X_HAND_CAST_VERSION)):
+                and value['schema_version'] in (1, LEGENDARY_WIZARD_HAND_CAST_VERSION, ANNOUNCED_X_HAND_CAST_VERSION,
+                                                EQUIPPED_DAMAGE_HAND_CAST_VERSION)):
             return cls(ManaValueLimitSpec.from_dict(value['mana_value_limit']), value['schema_version'])
         if (set(value) == {'schema_version', 'shared_card_types'} and value['schema_version'] == 2
                 and isinstance(value['shared_card_types'], (list, tuple))):
@@ -154,6 +163,19 @@ def is_announced_x_hand_cast_effect(effect) -> bool:
     return isinstance(permission, Mapping) and permission.get("schema_version") == ANNOUNCED_X_HAND_CAST_VERSION
 
 
+def equipped_damage_hand_cast_effect():
+    return {
+        "op": "choose_objects", "player": "$controller",
+        BOUNDED_HAND_CAST_FIELD: {"schema_version": EQUIPPED_DAMAGE_HAND_CAST_VERSION,
+                                 "mana_value_limit": {"schema_version": 1, "maximum": "$context.amount"}},
+    }
+
+
+def is_equipped_damage_hand_cast_effect(effect):
+    permission = effect.get(BOUNDED_HAND_CAST_FIELD) if isinstance(effect, Mapping) else None
+    return isinstance(permission, Mapping) and permission.get("schema_version") == EQUIPPED_DAMAGE_HAND_CAST_VERSION
+
+
 def bounded_hand_cast_amount_slot(operation, path):
     return operation == "choose_objects" and path == (BOUNDED_HAND_CAST_FIELD, "mana_value_limit", "maximum")
 
@@ -196,6 +218,16 @@ def _announced_x_hand_cast_dependencies(effect):
 def bounded_hand_cast_payload_dependencies(effect):
     if not isinstance(effect, Mapping) or BOUNDED_HAND_CAST_FIELD not in effect:
         return ()
+    if is_equipped_damage_hand_cast_effect(effect):
+        permission = effect[BOUNDED_HAND_CAST_FIELD]
+        limit = permission.get("mana_value_limit")
+        if (type(permission["schema_version"]) is not int
+                or not isinstance(limit, Mapping) or type(limit.get("schema_version")) is not int
+                or FrozenMap(effect) != FrozenMap(equipped_damage_hand_cast_effect())):
+            raise ValueError("An equipped hand cast requires the original committed damage")
+        return EQUIPPED_DAMAGE_HAND_CAST_DEPENDENCIES
+    if has_announced_x_hand_cast_amount(effect):
+        return _announced_x_hand_cast_dependencies(effect)
     if is_announced_x_hand_cast_effect(effect):
         from .query_effect_amount_model import DECLARED_AMOUNT_CAPABILITY
 
@@ -216,8 +248,6 @@ def bounded_hand_cast_payload_dependencies(effect):
         if spec.hand_owner != DAMAGED_PLAYER_HAND_CAST_OWNER:
             raise ValueError("The inspected hand cast requires the committed damage recipient")
         return DAMAGED_PLAYER_HAND_CAST_DEPENDENCIES
-    if has_announced_x_hand_cast_amount(effect):
-        return _announced_x_hand_cast_dependencies(effect)
     if BoundedHandCastSpec.from_effect(effect).schema_version != 1:
         raise ValueError("A scoped hand free cast requires its original bound stack instruction")
     return (BOUNDED_HAND_CAST_CAPABILITY,)

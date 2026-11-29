@@ -6,7 +6,7 @@ from ..discover_model import discover_options_fingerprint
 from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.ripple import decode_revealed_library_cast,decode_ripple_instruction
-from ..rules.revealed_library_cast import HandCastRevealSnapshot
+from ..rules.revealed_library_cast import ATTACK_POWER_LOOK_COUNT, AttackingPowerLibraryLook, HandCastRevealSnapshot
 from ..rules.ripple_resolution_model import (
     RIPPLE_STATE_FIELD,RippleResolutionState,ResolveRippleCastIntent,RippleBottomIntent,
 )
@@ -41,16 +41,20 @@ def _revealed_prefix(query, actor, count):
 
 def _prepare_mandatory_reveal(effect, context, source):
     actor = context.actor
-    looked = _revealed_prefix(context.query, actor, source.mana_value)
+    private = isinstance(source, AttackingPowerLibraryLook)
+    count = ATTACK_POWER_LOOK_COUNT if private else source.mana_value
+    looked = _revealed_prefix(context.query, actor, count)
     if not looked:
         return SemanticChoicePreparation(None, FrozenMap(effect),
-            auto_continue=AutoContinue("There are no cards to reveal."))
+            auto_continue=AutoContinue("The library is empty." if private else "There are no cards to reveal."))
     state = RippleResolutionState(None, source, context.stack_ref, looked, actor=actor)
     reveal = RevealLibraryCardsIntent(actor, actor, actor, tuple(i.ref for i in looked),
-                                      "Reveal the committed mana value", public=True,
-                                      announce_public_prefix=True, retain_public_top_visibility=True)
+                                      "Look at the top six cards" if private else "Reveal the committed mana value",
+                                      public=not private, announce_public_prefix=not private,
+                                      retain_public_top_visibility=not private)
     return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(reveal,),
-        auto_continue=AutoContinue("Reveal the original library prefix before offering a spell.",
+        auto_continue=AutoContinue("Inspect the original library prefix before offering a spell." if private else
+                                   "Reveal the original library prefix before offering a spell.",
                                    prepend_effects=(FrozenMap(state.effect()),)))
 
 
@@ -63,7 +67,7 @@ def prepare_ripple(effect,context):
     try:
         if RIPPLE_STATE_FIELD not in effect:
             spec, source = decode_revealed_library_cast(effect, actor=actor, allow_symbolic=False)
-            if isinstance(source, HandCastRevealSnapshot):
+            if isinstance(source, (HandCastRevealSnapshot, AttackingPowerLibraryLook)):
                 return _prepare_mandatory_reveal(effect, context, source)
             refs=context.query.library_refs(actor,top_first=True)
             if spec.count==0 or not refs:
@@ -80,6 +84,8 @@ def prepare_ripple(effect,context):
         options=tuple(context.query.authorized_cast_options())
         if any(row.get('card') not in legal for row in options):
             raise ValueError('A Ripple casting option is outside its original revealed set')
+        if state.private_look:
+            return _prepare_private_cast(state, context, options)
         if not options:
             reason = ("No revealed spell can currently be cast." if state.casts_once
                       else "No revealed same-name spell can currently be cast.")
@@ -94,6 +100,24 @@ def prepare_ripple(effect,context):
             public_context=FrozenMap({'stack':context.stack_ref,'operation':'choose_objects','cast_options':options})),
             continuation_effect=FrozenMap({**effect,_OPTIONS:discover_options_fingerprint(options)}))
     except (TypeError,ValueError,KeyError) as exc:raise SemanticChoiceError(str(exc)) from exc
+
+
+def _prepare_private_cast(state, context, options):
+    # Both paths acknowledge the private look, so hidden eligibility cannot affect public progress.
+    rows = tuple(context.query.object(identity.ref, zones=("library",)) for identity in state.looked)
+    if any(row is None or not row.known_to_actor for row in rows):
+        raise ValueError("The original privately inspected prefix is unavailable")
+    return SemanticChoicePreparation(
+        request=SemanticChoiceRequest(
+            prompt="Cast one looked-at spell without paying its mana cost, or continue?",
+            choice=CastOrDeclineChoice(options),
+            public_context=FrozenMap({
+                "stack":context.stack_ref, "operation":"choose_objects", "cast_options":options,
+                "objects":[{"id":row.ref, "name":row.printed_name} for row in rows],
+            }),
+        ),
+        continuation_effect=FrozenMap({**state.effect(), _OPTIONS:discover_options_fingerprint(options)}),
+    )
 
 
 def _prepare_bottom(state,context):

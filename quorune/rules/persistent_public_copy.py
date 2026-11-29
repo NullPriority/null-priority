@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..compiler.direct_target import DirectPermanentTargetSpec
-from ..replacement.immutable import thaw_value
+from ..replacement.immutable import immutable_fingerprint, thaw_value
 
 
 PERSISTENT_PUBLIC_COPY_VERSION = "persistent_public_copy_version"
@@ -15,6 +15,8 @@ PERSISTENT_PUBLIC_COPY_DEPENDENCIES = (PERSISTENT_PUBLIC_COPY_CAPABILITY, "targe
 CONTROLLED_ARTIFACT_COPY_VERSION = "controlled_artifact_copy_version"
 CONTROLLED_ARTIFACT_COPY_CAPABILITY = "continuous.resolution.controlled_artifact_temporary_copy"
 CONTROLLED_ARTIFACT_COPY_DEPENDENCIES = (CONTROLLED_ARTIFACT_COPY_CAPABILITY, "target.revalidate_resolution")
+ARTIFACT_RETAINING_COPY_VERSION = 2
+ARTIFACT_RETAINING_COPY_CAPABILITY = "continuous.resolution.controlled_permanent_copy_artifact_exception"
 
 
 def persistent_public_copy_target_schema() -> dict:
@@ -83,13 +85,17 @@ def is_closed_persistent_public_copy_program(program) -> bool:
     return bool(required) and set(required).issubset(program.capability_dependencies)
 
 
-def controlled_artifact_copy_target_schema() -> dict:
+def controlled_artifact_copy_target_schema(version=1) -> dict:
+    if version == ARTIFACT_RETAINING_COPY_VERSION:
+        recipient = DirectPermanentTargetSpec(types_any=("artifact",), controller_relation="you").to_target_schema()
+        model = DirectPermanentTargetSpec(types_any=("artifact", "creature"), controller_relation="you").to_target_schema()
+        return {"groups": [{"id": "copying", **recipient}, {"id": "copied", **model}], "globally_distinct": True}
     group = {"zones": ["battlefield"], "categories": ["permanent"], "controller": "you", "artifact": True, "count": 1}
     return {"groups": [{"id": "copying", **group}, {"id": "copied", **group}], "globally_distinct": True}
 
 
-def controlled_artifact_copy_effect() -> dict:
-    return {"op": "copy_until_end_of_turn", CONTROLLED_ARTIFACT_COPY_VERSION: 1,
+def controlled_artifact_copy_effect(version=1) -> dict:
+    return {"op": "copy_until_end_of_turn", CONTROLLED_ARTIFACT_COPY_VERSION: version,
             "recipient": "$target.0", "model": "$target.1"}
 
 
@@ -98,11 +104,11 @@ def is_controlled_artifact_copy_effect(effect) -> bool:
 
 
 def validate_controlled_artifact_copy_effect(effect, *, resolved=False) -> None:
-    expected = controlled_artifact_copy_effect()
     if (not is_controlled_artifact_copy_effect(effect)
             or type(effect[CONTROLLED_ARTIFACT_COPY_VERSION]) is not int
-            or effect[CONTROLLED_ARTIFACT_COPY_VERSION] != 1):
-        raise ValueError("Controlled artifact copy requires version one")
+            or effect[CONTROLLED_ARTIFACT_COPY_VERSION] not in (1, ARTIFACT_RETAINING_COPY_VERSION)):
+        raise ValueError("Controlled artifact copy requires a supported version")
+    expected = controlled_artifact_copy_effect(effect[CONTROLLED_ARTIFACT_COPY_VERSION])
     if not resolved:
         if dict(effect) != expected:
             raise ValueError("Controlled artifact copy requires its ordered target bindings")
@@ -114,7 +120,11 @@ def validate_controlled_artifact_copy_effect(effect, *, resolved=False) -> None:
         raise ValueError("Controlled artifact copy requires two different revalidated target roles")
 
 
-def controlled_artifact_copy_price_is_closed(cost) -> bool:
+def controlled_artifact_copy_price_is_closed(cost, *, version=1) -> bool:
+    if version == ARTIFACT_RETAINING_COPY_VERSION:
+        from .loyalty_spell_results import loyalty_result_cost_is_closed
+
+        return loyalty_result_cost_is_closed(cost, -2)
     from .owner_library_position_shapes import has_exact_tap_price
 
     value = thaw_value(cost)
@@ -128,14 +138,17 @@ def controlled_artifact_copy_price_is_closed(cost) -> bool:
 
 def controlled_artifact_copy_node_capabilities(*, effects, target_schema, mechanic_ids):
     schema = thaw_value(target_schema)
-    if (len(effects) != 1 or "cr-115-targets" not in mechanic_ids
-            or schema != controlled_artifact_copy_target_schema() or schema["globally_distinct"] is not True
-            or any(type(group["count"]) is not int or group["artifact"] is not True for group in schema["groups"])):
+    if len(effects) != 1 or "cr-115-targets" not in mechanic_ids:
         return ()
     try:
         validate_controlled_artifact_copy_effect(effects[0])
     except ValueError:
         return ()
+    version = effects[0][CONTROLLED_ARTIFACT_COPY_VERSION]
+    if immutable_fingerprint(schema) != immutable_fingerprint(controlled_artifact_copy_target_schema(version)):
+        return ()
+    if version == ARTIFACT_RETAINING_COPY_VERSION:
+        return (*CONTROLLED_ARTIFACT_COPY_DEPENDENCIES, ARTIFACT_RETAINING_COPY_CAPABILITY)
     return CONTROLLED_ARTIFACT_COPY_DEPENDENCIES
 
 
@@ -152,14 +165,16 @@ def controlled_artifact_copy_runtime_dependencies(program):
     )
     if (not required or (program.event, program.active_zone) != ("activate", "battlefield")
             or program.event_condition is not None or program.trigger_limit is not None
-            or program.destination is not None or not controlled_artifact_copy_price_is_closed(program.cost_schema)):
+            or program.destination is not None or not controlled_artifact_copy_price_is_closed(
+                program.cost_schema, version=program.effects[0][CONTROLLED_ARTIFACT_COPY_VERSION])):
         raise ValueError("Controlled artifact copy requires one original paid battlefield activation")
     abilities = activated_abilities_from_descriptors(program.handlers)
     if len(program.handlers) != 1 or len(abilities) != 1:
         raise ValueError("Controlled artifact copy requires the ordinary activation catalog")
     ability, = abilities
+    version = program.effects[0][CONTROLLED_ARTIFACT_COPY_VERSION]
     if (ability.builtin_semantic_key != program.key or ability.zones != ("battlefield",)
-            or not ability.sorcery_speed or ability.mana_ability or ability.activation_conditions
+            or ability.sorcery_speed is not (version == 1) or ability.mana_ability or ability.activation_conditions
             or ability.activation_limit is not None
             or thaw_value(ability.target_schema) != thaw_value(program.target_schema)
             or thaw_value(program.cost_schema) != activated_ability_cost(ability)):
@@ -181,6 +196,7 @@ def reviewed_controlled_artifact_copy_matches(current, old):
                          "target": "$target.1", "except_nonlegendary": True}]
             and previous[0]["except_nonlegendary"] is True
             and thaw_value(old.target_schema) == controlled_artifact_copy_target_schema()
+            and thaw_value(current.effects) == [controlled_artifact_copy_effect()]
             and is_closed_controlled_artifact_copy_program(current))
 
 

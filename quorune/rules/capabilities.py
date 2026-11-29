@@ -176,6 +176,17 @@ from ..compiler.impulse_access_templates import (
 )
 
 from ..util import stable_json
+from .capability_mechanic_gates import (
+    _CREW_MECHANIC,
+    _STATION_MECHANIC,
+    _ECHO_MECHANIC,
+    _EXILE_MECHANIC,
+    _FIXED_TARGET_SEQUENCE_MECHANIC,
+    _FIXED_SOURCE_SEQUENCE_MECHANIC,
+    _FIXED_CONTROLLER_SEQUENCE_MECHANIC,
+    _FIXED_COUNTER_CONTROLLER_SEQUENCE_MECHANIC,
+    _SHAPE_GATED_MECHANICS,
+)
 
 
 CAPABILITY_REGISTRY_SCHEMA_VERSION = 1
@@ -245,8 +256,6 @@ _RENOWN_MECHANIC = "renown"
 _MODULAR_MECHANIC = "modular"
 _EXHAUST_MECHANIC = "exhaust"
 _CYCLING_MECHANIC = "cycling"
-_CREW_MECHANIC = "crew"
-_STATION_MECHANIC = "station"
 _EVOLVE_MECHANIC = "evolve"
 _PROWESS_MECHANIC = "prowess"
 _STORM_MECHANIC = "storm"
@@ -257,20 +266,14 @@ _RIOT_MECHANIC = "riot"
 _READ_AHEAD_MECHANIC = "read ahead"
 _BLOODTHIRST_MECHANIC = "bloodthirst"
 _SUNBURST_MECHANIC = "sunburst"
-_ECHO_MECHANIC = "echo"
 _UNEARTH_MECHANIC = "unearth"
 _KICKER_MECHANIC = "kicker"
 _DEVOID_MECHANIC = "devoid"
 _FIRST_STRIKE_MECHANIC = "first strike"
 _DOUBLE_STRIKE_MECHANIC = "double strike"
-_EXILE_MECHANIC = "exile"
-_FIXED_TARGET_SEQUENCE_MECHANIC = "fixed-target-effect-sequence"
-_FIXED_SOURCE_SEQUENCE_MECHANIC = "fixed-source-effect-sequence"
-_FIXED_CONTROLLER_SEQUENCE_MECHANIC = "fixed-controller-effect-sequence"
-_FIXED_COUNTER_CONTROLLER_SEQUENCE_MECHANIC = (
-    "fixed-counter-controller-effect-sequence"
-)
 MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
+    "fixed-combat-then-main-after-attacked-set": ("turn.phase.combat_then_main_after_current",),
+    "linked-death-exile-entry": ("activation.resolution.linked_death_exile_return",),
     "trigger-event-normalized-phase-in": ("trigger.event.normalized_phase_in",),
     "fixed-phase-out-until-battlefield-departure": ("permanent.phasing.until_battlefield_departure",),
     "fixed-untap-and-counted-creature-phasing-hold": ("permanent.phasing.untap_creature_set_until_battlefield_departure",),
@@ -296,16 +299,19 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'own-graveyard-return-choice': ('zone.return.own_graveyard_choice',),
     'each-graveyard-return-after-mill': ('zone.reanimate.each_graveyard_choice',),
     'directional-nonland-control': ('continuous.control.directional_nonland_rotation',),
+    'directional-attack-restriction': ('combat.attack.restriction.directional_until_next_turn',),
     'owned-commander-entry-and-delayed-return': ('zone.move.owned_commander_entry_and_return',),
     **TERMINAL_SPELL_MOVE_CAPABILITIES,
     'mana-announced-target-set': ('target.cardinality.mana_announced_x',),
     'announced-x-destroy-or-life-modal': ('choice.modal.announced_x_destroy_or_life',),
     'any-number-target-set': ('target.cardinality.any_number',),
     'selected-player-result-set': ('resolution.target_set.selected_player_results',),
+    'emblem-then-tapped-land-type-search': ('activation.loyalty.emblem_then_land_search',),
     'quantified-counter-target-set': ('counter.producer.quantified_target_set',),
     'announced-three-counter-target-allocation': ('counter.producer.announced_three_target_allocation',),
     'next-eligible-spell-alternative-cost': ('casting.cost.next_eligible_spell_alternative',),
     'all-kind-counter-doubling': ('counter.producer.all_kind_doubling',),
+    'player-all-kind-counter-doubling': ('counter.producer.player_all_kind_doubling',),
     'paid-entry-copy-offspring': ('casting.additional.paid_entry_copy',),
     'paid-entry-copy-squad': ('casting.additional.squad_fixed_mana',),
     'mana-source-counter-depletion': ('mana.activated.counter_depletion_result',),
@@ -549,6 +555,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "entrant-announced-x-reflexive-counters": ("trigger.reflexive.entrant_announced_x_counters",),
     "subtype-tap-attack-result": ("choice.attack.subtype_tap_pump_and_damage",),
     "grouped-library-creature-arrival-return": ("trigger.event.owned_library_creature_arrival_group",),
+    "grouped-library-land-arrival-return": ("trigger.event.owned_library_land_arrival_group",),
     "fixed-extra-combat-main-after-untap": ("turn.phase.extra_combat_and_main_after_main",),
     "trigger-event-normalized-damage": (
         "trigger.event.normalized_damage",
@@ -569,6 +576,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
         "counter.producer.saga_lore",
     ),
     **SAGA_CHAPTER_GRANT_MECHANIC_DEPENDENCIES,
+    "first-end-step-linked-blink": ("turn.step.additional_end_after_current",),
     "fixed-counter-event-trigger": (
         "counter.producer.fixed_event_trigger",
     ),
@@ -615,117 +623,6 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     DELAYED_OBJECT_MECHANIC: (DELAYED_OBJECT_CAPABILITY,),
     FIXED_TARGET_COLOR_MECHANIC: (FIXED_TARGET_COLOR_CAPABILITY,),
 }
-_SHAPE_GATED_MECHANICS = frozenset(
-    {
-        "subtype-tap-attack-result",
-        "grouped-library-creature-arrival-return",
-        "controlled-subtype-combat-player-damage-batch",
-        "excess-damage-tapped-treasures",
-        'attachment-departure-source-return',
-        'attachment-death-return-and-transform',
-        'cast-x-library-graveyard-creature-search',
-        'entry-x-nonhuman-library-graveyard-search',
-        'entry-private-search-play',
-        'announced-x-mixed-apnap-payment',
-        'loyalty-fixed-discard-apnap-payment',
-        'announced-x-created-token-destruction',
-        'apnap-counter-payment-attack-truce',
-        *SELF_ZONE_MOVE_SHAPE_GATED_MECHANICS,
-        'fixed-bounded-hand-free-cast',
-        'fixed-event-player-optional-draw',
-        'all-named-target-counter-removal',
-        'optional-target-all-counter-removal',
-        'chosen-counter-removal',
-        'fixed-optional-target-characteristic-result',
-        'alternative-quality-discard',
-        'shared-target-set-result-sequence',
-        'fixed-target-entry-counter-reanimation',
-        REANIMATION_FOLLOWUP_MECHANIC,
-        *FIXED_TOP_EXILE_MECHANIC_CAPABILITIES,
-        DEPARTURE_X_MECHANIC,
-        RED_DEATH_MECHANIC,
-        DEPARTURE_X_MECHANIC,
-        NAME_STICKER_MECHANIC,
-        BUDGETED_CAST_MECHANIC,
-        FIXED_TARGET_COLOR_MECHANIC,
-        'fixed-per-player-target-set',
-        'fixed-controller-top-order',
-        'ordered-graveyard-library-targets',
-        'fixed-untargeted-land-untap',
-        'fixed-recipient-control',
-        'conditional-library-search-placement',
-        'sequential-public-conditions',
-        'public-player-unique-maximum',
-        'fixed-owner-control-restoration',
-        'fixed-controller-shuffle',
-        'fixed-public-state-trigger',
-        'created-token-counter-followup',
-        *DISCARD_FAMILY_SHAPE_GATED_MECHANICS,
-        'temporary-cast-prohibition',
-        'temporary-library-search-prohibition',
-        'random-own-graveyard-return',
-        'own-graveyard-return-choice',
-        'each-graveyard-return-after-mill',
-        'commander-learn',
-        'paid-entry-copy-offspring',
-        'paid-entry-copy-squad',
-        'half-current-player-life-loss',
-        'half-target-library-draw',
-        'third-current-player-life-loss',
-        'event-player-fixed-creature-stat-set',
-        'half-affected-player-domain-choice',
-        'fixed-token-typed-ability-definition',
-        'fixed-spree-mode-costs',
-        'fixed-tiered-mode-costs',
-        'fixed-entwine-mode-costs',
-        'sequential-reciprocal-power-damage',
-        'conditional-target-power-preparation',
-        'ordered-search-destination-allocation',
-        'fixed-public-event-set-counter',
-        ENTRY_PERMANENT_RESULT_MECHANIC,
-        *RESOLUTION_STAT_MECHANIC_CAPABILITIES,
-        'ascend',
-        "fixed-control-target-players-next-turn",
-        "fixed-extra-turn-after-current",
-        *FIXED_RULE_ACTION_CAPABILITIES,
-        "declared-effect-amount",
-        "cr-121-drawing-a-card",
-        "cr-119-life",
-        "scry",
-        "surveil",
-        FIXED_LIBRARY_SELECTION_MECHANIC,
-        "counter",
-        "optional-fixed-counter-event-trigger",
-        FIXED_OPTIONAL_EFFECT_MECHANIC,
-        FIXED_OPTIONAL_MANA_PAYMENT_MECHANIC,
-        "fixed-action-reflexive-trigger",
-        "destroy",
-        _EXILE_MECHANIC,
-        "return-to-owner-hand",
-        _FIXED_TARGET_SEQUENCE_MECHANIC,
-        _FIXED_SOURCE_SEQUENCE_MECHANIC,
-        FIXED_SOURCE_CHARACTERISTIC_MECHANIC, "fixed-temporary-defender-permission", "temporary-as-unblocked-assignment", "temporary-toughness-assignment", "fixed-temporary-block-capacity", REQUIRED_BLOCK_CAPACITY_MECHANIC, "fixed-temporary-keyword-removal",
-        _FIXED_CONTROLLER_SEQUENCE_MECHANIC,
-        _FIXED_COUNTER_CONTROLLER_SEQUENCE_MECHANIC,
-        FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC,
-        CLOSED_EFFECT_PROGRAM_MECHANIC, "bound-effect-program",
-        FIXED_CHOOSE_ONE_MODAL_MECHANIC,
-        FIXED_NONREPEATING_MODAL_MECHANIC,
-        FIXED_NEXT_TURN_DRAW_MECHANIC, DELAYED_OBJECT_MECHANIC, "temporary-target-interaction",
-        IMPULSE_ACCESS_MECHANIC_ID, PARTNER_WITH_SEARCH_MECHANIC_ID,
-        "adapt",
-        "monstrosity",
-        "bolster",
-        _ECHO_MECHANIC,
-        _CREW_MECHANIC,
-        _STATION_MECHANIC,
-        MONARCH_MECHANIC,
-        RING_MECHANIC,
-        CHAMPION_MECHANIC,
-        EVENT_PLAYER_CHOICE_MECHANIC,
-        FIXED_SELF_RETURN_MECHANIC,
-    }
-)
 _CAPABILITY_ID = re.compile(r"^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)+$")
 _EFFECTIVE_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 DEFAULT_CAPABILITY_REGISTRY = (
@@ -1202,6 +1099,13 @@ def capability_dependencies_for_node(
     if (shape_context := _query.public_query_amount_shape_context(effects, mechanics,target_schema=target_schema)) is None: return ()
     shape_effects, shape_mechanics = shape_context
     dependencies: set[str] = _query.declared_amount_dependencies(mechanics, effects=effects)
+    from .additional_end_step import ADDITIONAL_END_STEP_MECHANIC, end_step_blink_capabilities
+
+    if ADDITIONAL_END_STEP_MECHANIC in mechanics:
+        end_step = end_step_blink_capabilities(effects, target_schema)
+        if not end_step:
+            return ()
+        dependencies.update(end_step)
     from ..scalar_effect_amount_model import SCALAR_AMOUNT_MECHANIC, scalar_amount_specs
     if SCALAR_AMOUNT_MECHANIC in mechanics:
         for spec in scalar_amount_specs(effects):
@@ -1212,6 +1116,13 @@ def capability_dependencies_for_node(
     if WATERBEND_COMPOSITION_MECHANIC in mechanics:dependencies.add(WATERBEND_COMPOSITION_CAPABILITY)
     if PAYMENT_COMPOSITION_MECHANIC in mechanics:dependencies.add(PAYMENT_COMPOSITION_CAPABILITY)
     dependencies.update(fixed_additional_cost_node_capabilities(cost_schema=cost_schema))
+    from .linked_death_exile_life import DEATH_EXILE_RETURN_MECHANIC, death_exile_return_node_capabilities
+
+    if DEATH_EXILE_RETURN_MECHANIC in mechanics:
+        linked = death_exile_return_node_capabilities(effects, target_schema, cost_schema)
+        if not linked:
+            return ()
+        dependencies.update(linked)
     from ..waterbend import waterbend_node_capabilities
     dependencies.update(waterbend_node_capabilities(cost_schema=cost_schema))
     dependencies.update(
@@ -1365,6 +1276,7 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
         EVENT_PLAYER_CHOICE_CAPABILITY: EVENT_PLAYER_CHOICE_MECHANIC,
         "permanent.return.owner_hand": FIXED_SELF_RETURN_MECHANIC,
         "continuous.resolution.temporary_target_interactions": "temporary-target-interaction",
+        "continuous.resolution.chosen_color_target_grants": "chosen-color-temporary-target-grants",
         "continuous.resolution.source_keyword_choice": "temporary-source-keyword-choice",
         'damage.batch.fixed_target_and_controller': 'fixed-target-controller-damage',
         "continuous.resolution.source_protection_choice": "temporary-source-protection-choice",

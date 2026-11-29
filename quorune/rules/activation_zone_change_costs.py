@@ -9,9 +9,8 @@ from ..activated_ability_descriptor import SOURCE_LIBRARY_BOTTOM_OFFER
 from ..additional_cost_vocabulary import FIXED_ZONE_CHANGE_COST_CONTRACTS
 from .announced_hand_discard import ANNOUNCED_HAND_DISCARD_KIND, announced_hand_discard_predicate
 from .announced_subtype_sacrifice import (
-    ANNOUNCED_SUBTYPE_SACRIFICE_KIND, announced_subtype_sacrifice_predicate,
+    ANNOUNCED_SUBTYPE_SACRIFICE_KIND, require_announced_subtype_sacrifice_predicate,
 )
-from ..creature_subtypes import canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec
 
 
@@ -36,9 +35,11 @@ def announced_zone_cost_replay_refs(choice, response):
     if kind == ANNOUNCED_HAND_DISCARD_KIND:
         if query != announced_hand_discard_predicate():
             return None
-    elif (len(query.subtypes_all) != 1 or canonical_creature_subtype(query.subtypes_all[0]) is None
-            or query != announced_subtype_sacrifice_predicate(query.subtypes_all[0])):
-        return None
+    else:
+        try:
+            require_announced_subtype_sacrifice_predicate(query)
+        except ValueError:
+            return None
     legal = choice.get("legal_refs")
     return refs if isinstance(legal, (list, tuple)) and all(ref in legal for ref in refs) else None
 from .announced_energy_reanimation import FIELD as ENERGY_REANIMATION_FIELD, energy_reanimation_sacrifice_choice
@@ -156,13 +157,22 @@ def activation_zone_change_cost_reference(
             and origin == 'battlefield' and destination == 'graveyard'
             and not {'random_discard', 'choose_cost'}.intersection(cost_summary)
         ) else None
+    from ..activated_ability_descriptor import TOP_LIBRARY_EXILE_FIELD
+
+    if TOP_LIBRARY_EXILE_FIELD in cost_summary:
+        from .controller_top_exile_activation import library_top_exile_cost_reference
+
+        return library_top_exile_cost_reference(
+            response, origin=origin, destination=destination, object_ref=object_ref,
+        )
     if "mill_library" in cost_summary:
         refs = response.get("_mill_library_cost_refs")
         count = cost_summary["mill_library"]
         return object_ref if (
             origin == "library" and destination == "graveyard" and response.get("from") == "battlefield"
             and type(count) is int and count == 1
-            and isinstance(refs, (list, tuple)) and tuple(refs) == (object_ref,)
+            and isinstance(refs, (list, tuple)) and object_ref in refs
+            and all(type(ref) is str and ref for ref in refs) and len(set(refs)) == len(refs)
             and not {"random_discard", "choose_cost", "granting_attachment"}.intersection(cost_summary)
         ) else None
     if 'random_discard' in cost_summary:
@@ -277,6 +287,12 @@ def _source_activation_zone_cost_matches(response, cost_summary, source_flags, *
 
 def counted_activation_replacement_selections(response: Mapping[str, Any], object_refs: tuple[str, ...]) -> tuple[Any, ...]:
     """Read one chronological, server-authored counted-cost choice sequence."""
+    from ..semantic_runtime.zone_life_followup import zone_life_cost_selections
+
+    life_journal = response.get("_mana_replacement_selections") or {}
+    if not isinstance(life_journal, Mapping):
+        raise ReplacementEffectError("Activation life replacement journal is malformed")
+    life = tuple(value for ref in object_refs for value in zone_life_cost_selections(life_journal, ref))
     summary = response.get("cost_summary")
     if isinstance(summary, Mapping) and ENERGY_REANIMATION_FIELD in summary:
         journal = response.get("_mana_replacement_selections", {})
@@ -288,7 +304,7 @@ def counted_activation_replacement_selections(response: Mapping[str, Any], objec
         ))
         if object_refs != (refs[1],):
             raise ReplacementEffectError("Energy reanimation selects exactly one creature to sacrifice")
-        return tuple(scoped.get(refs[1], ("", ()))[1])
+        return (*scoped.get(refs[1], ("", ()))[1], *life)
     sequence = response.get('_counted_cost_replacement_sequence', ())
     if not isinstance(sequence, (list, tuple)):
         raise ReplacementEffectError('Counted activation replacement sequence is malformed')
@@ -311,7 +327,7 @@ def counted_activation_replacement_selections(response: Mapping[str, Any], objec
             if not event_id.endswith(':'+object_refs[0]) or not isinstance(values,(list,tuple)) or any(type(v) is not str or not v for v in values):
                 raise ReplacementEffectError('Singleton activation replacement identity is malformed')
             selections.extend(values)
-    return tuple(selections)
+    return (*selections, *life)
 
 
 __all__ = ["activation_zone_change_cost_reference"]

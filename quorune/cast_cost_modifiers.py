@@ -214,6 +214,7 @@ class PublicCastCostModifierSpec:
 
 
 ADVENTURE_PERMANENT_COST_CAPABILITY = "casting.cost.modifier.adventure_permanent"
+MINIMUM_SPELL_POWER_COST_CAPABILITY = "casting.cost.modifier.minimum_spell_power"
 ADVENTURE_PERMANENT_SPELL = "adventure_permanent"
 ADVENTURE_PERMANENT_TYPES = ("artifact", "battle", "creature", "enchantment", "planeswalker")
 
@@ -234,6 +235,7 @@ class PublicCastCostModifierV2Spec:
     ordinal: CastCostOrdinal = CastCostOrdinal.ANY
     schema_version: int = 2
     spell_qualification: str | None = None
+    minimum_spell_power: int | None = None
 
     @classmethod
     def from_fixed_modifier(cls, value: PublicCastCostModifierSpec) -> "PublicCastCostModifierV2Spec":
@@ -246,7 +248,7 @@ class PublicCastCostModifierV2Spec:
             turn_relation=value.turn_relation,ordinal=value.ordinal)
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {2, 3}:
+        if type(self.schema_version) is not int or self.schema_version not in {2, 3, 4}:
             raise CastCostModifierError(
                 "Unsupported public cast-cost modifier version"
             )
@@ -356,6 +358,11 @@ class PublicCastCostModifierV2Spec:
         return max(0, -self.generic_adjustment)
 
     def _validate_spell_qualification(self) -> None:
+        if self.schema_version == 4:
+            self._validate_minimum_spell_power()
+            return
+        if self.minimum_spell_power is not None:
+            raise CastCostModifierError("A spell-power modifier requires the exact numeric descriptor")
         if self.schema_version == 2 and self.spell_qualification is None:
             return
         if (
@@ -368,6 +375,20 @@ class PublicCastCostModifierV2Spec:
             or self.turn_relation is not CastCostTurnRelation.ANY or self.ordinal is not CastCostOrdinal.ANY
         ):
             raise CastCostModifierError("Unsupported prospective Adventure spell modifier")
+
+    def _validate_minimum_spell_power(self) -> None:
+        if (
+            type(self.minimum_spell_power) is not int or self.minimum_spell_power < 0
+            or self.spell_qualification is not None
+            or self.affected_controller is not CastCostAffectedController.SOURCE_CONTROLLER
+            or self.predicates_any != (ObjectQuerySpec(types_all=("creature",)),)
+            or len(self.mana_adjustment) != 1 or self.mana_adjustment[0][0] != "GENERIC"
+            or type(self.mana_adjustment[0][1]) is not int or self.mana_adjustment[0][1] >= 0
+            or self.multiplier is not None or self.minimum_mana_value is not None or self.maximum_mana_value is not None
+            or self.cast_origin_zones or self.excluded_cast_origin_zones
+            or self.turn_relation is not CastCostTurnRelation.ANY or self.ordinal is not CastCostOrdinal.ANY
+        ):
+            raise CastCostModifierError("Spell-power pricing requires a fixed generic reduction for the controller's creature spells")
 
     def to_dict(self) -> dict[str, Any]:
         data = {
@@ -387,6 +408,8 @@ class PublicCastCostModifierV2Spec:
         }
         if self.schema_version == 3:
             data["spell_qualification"] = self.spell_qualification
+        if self.schema_version == 4:
+            data["minimum_spell_power"] = self.minimum_spell_power
         return data
 
     @classmethod
@@ -406,6 +429,8 @@ class PublicCastCostModifierV2Spec:
         }
         if isinstance(value, Mapping) and value.get("schema_version") == 3:
             expected.add("spell_qualification")
+        if isinstance(value, Mapping) and value.get("schema_version") == 4:
+            expected.add("minimum_spell_power")
         if not isinstance(value, Mapping) or set(value) != expected:
             raise CastCostModifierError(
                 "Public cast-cost modifier v2 descriptors have a closed schema"
@@ -443,6 +468,7 @@ class PublicCastCostModifierV2Spec:
                 turn_relation=CastCostTurnRelation(value["turn_relation"]),
                 ordinal=CastCostOrdinal(value["ordinal"]),
                 spell_qualification=value.get("spell_qualification"),
+                minimum_spell_power=value.get("minimum_spell_power"),
             )
         except (
             TypeError,

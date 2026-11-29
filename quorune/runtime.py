@@ -9,6 +9,7 @@ import traceback
 from typing import Any, Callable, Literal, Mapping, Protocol
 
 from .characteristic_read_frames import characteristic_read_frame
+from .match_artwork_subject import MatchArtworkSubject, visible_match_artwork_subject
 from .service import CommandEnvelope, CommandReceipt, GameService
 from .turn_priority_model import PriorityWindowHolds
 
@@ -27,6 +28,8 @@ class GameActorUnavailable(RuntimeError):
 class GameLifecycleConflict(ValueError):
     """Raised when an administrative lifecycle transition is not allowed."""
 
+GamePauseKind = Literal["administrative_stop", "codex_call_budget"]
+
 
 class GamePersistence(Protocol):
     def save(self, service: GameService) -> Mapping[str, float] | None: ...
@@ -37,6 +40,7 @@ class _ActorMessage:
     kind: Literal[
         "observe",
         "public_events",
+        "artwork_subject",
         "drop_cursor",
         "command",
         "poll",
@@ -52,8 +56,11 @@ class _ActorMessage:
     include_lifecycle: bool = False
     envelope: CommandEnvelope | None = None
     reason: str | None = None
+    pause_kind: GamePauseKind = "administrative_stop"
     after_event: int = 0
     limit: int = 100
+    artwork_ref: str = ""
+    artwork_face: int = 0
     enqueued_at: float = field(default_factory=time.perf_counter)
 
 
@@ -157,6 +164,13 @@ class GameActor:
                 future=loop.create_future(),
                 cursor_key=cursor_key,
             )
+        )
+
+    async def artwork_subject(self, reference: str, face: int) -> MatchArtworkSubject | None:
+        loop = asyncio.get_running_loop()
+        return await self._request(
+            _ActorMessage(kind="artwork_subject", future=loop.create_future(),
+                          artwork_ref=reference, artwork_face=face)
         )
 
     async def public_events(
@@ -295,13 +309,14 @@ class GameActor:
             _ActorMessage(kind="inspect", future=loop.create_future())
         )
 
-    async def pause(self, reason: str) -> dict[str, Any]:
+    async def pause(self, reason: str, *, kind: GamePauseKind = "administrative_stop") -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         return await self._request(
             _ActorMessage(
                 kind="pause",
                 future=loop.create_future(),
                 reason=reason,
+                pause_kind=kind,
             )
         )
 
@@ -352,7 +367,7 @@ class GameActor:
             self._publish_command_change(self.game_id)
         return result
 
-    async def _pause_match(self, reason: str | None) -> dict[str, Any]:
+    async def _pause_match(self, reason: str | None, kind: GamePauseKind) -> dict[str, Any]:
         session = self.service.session
         if session.state.game_over or session.record_status not in {"created", "in_progress", "paused"}:
             raise GameLifecycleConflict(
@@ -366,7 +381,7 @@ class GameActor:
             return {**self._lifecycle_summary(), "changed": False}
         session.pause(
             {
-                "kind": "administrative_stop",
+                "kind": kind,
                 "label": str(reason or "Match stopped")[:500],
             }
         )
@@ -433,6 +448,10 @@ class GameActor:
                         after=message.after_event,
                         limit=message.limit,
                     )
+                elif message.kind == "artwork_subject":
+                    result = visible_match_artwork_subject(
+                        self.service.session, message.artwork_ref, message.artwork_face,
+                    )
                 elif message.kind == "drop_cursor":
                     if message.cursor_key is None:
                         raise RuntimeError("Projection cursor key is missing")
@@ -445,7 +464,7 @@ class GameActor:
                 elif message.kind == "inspect":
                     result = self._lifecycle_summary()
                 elif message.kind == "pause":
-                    result = await self._pause_match(message.reason)
+                    result = await self._pause_match(message.reason, message.pause_kind)
                 elif message.kind == "resume":
                     session = self.service.session
                     if session.state.game_over or session.record_status in {

@@ -152,6 +152,14 @@ def _zone_lifecycle_cast_timing_is_legal(
 
 
 def _resolve_cast_source(host: CastProposalHost, request: CastProposalRequest) -> Any:
+    if request.authorized_from_zone == "outside":
+        if (not request.during_resolution or not request.ignore_priority or not request.ignore_timing
+                or request.force_without_mana_cost or request.authorized_cost_option is not None
+                or request.zones != ("outside",)):
+            raise CastProposalError("An outside copy requires its ordinary resolving cast", reason="zone_permission")
+        from ..named_card_copy import require_outside_cast_copy
+
+        return require_outside_cast_copy(host, request.actor, request.card_ref)
     card = host._resolve_object(
         request.actor,
         request.card_ref,
@@ -449,11 +457,13 @@ def _combined_cast_timing_permissions(
     face: Mapping[str, Any] | None,
     face_name: str | None,
     face_down: bool,
+    face_down_method: str | None = None,
     include_classic: bool=True,
     include_surcharge: bool=True,
     include_offering: bool=True,
 ) -> tuple[Any, ...]:
     from ...cast_timing import CLASSIC_FLASH_HANDLER,SURCHARGE_FLASH_HANDLER
+    from ...compiled_cast_timing import owned_off_battlefield_flash_permissions
     from .offering_costs import offering_timing_permissions
     printed = (
         ()
@@ -469,6 +479,7 @@ def _combined_cast_timing_permissions(
     )
     return (
         *printed,
+        *owned_off_battlefield_flash_permissions(host, card, actor, face_down_method=face_down_method),
         *(
             ()
             if face_down
@@ -488,6 +499,7 @@ def _static_cast_rule_state(
     face: Mapping[str, Any] | None,
     face_name: str | None,
     face_down: bool,
+    face_down_method: str | None = None,
     x_value: int | None = None,
     x_unannounced: bool = False,
 ) -> tuple[str | None, tuple[Any, ...]]:
@@ -505,6 +517,7 @@ def _static_cast_rule_state(
             face=rule_face,
             face_name=face_name,
             face_down=face_down,
+            face_down_method=face_down_method,
         ),
     )
 
@@ -573,6 +586,7 @@ def _cast_program_and_cost(
         face=face,
         face_name=face_name,
         face_down=method_spec is not None,
+        face_down_method=request.cast_method if method_spec is not None else None,
         x_value=response.get("x"),
     )
     if response.get("protector") is not None:
@@ -650,7 +664,7 @@ def _cast_program_and_cost(
     resolving_library=(request.during_resolution and request.authorized_from_zone=='library'
         and request.force_without_mana_cost and request.ignore_timing)
     if resolving_library:cost_query['resolving_library_authority']=True
-    if (request.during_resolution and request.authorized_from_zone in {"exile", "graveyard"}
+    if (request.during_resolution and request.authorized_from_zone in {"exile", "graveyard", "outside"}
             and request.authorized_cost_option is None and not request.force_without_mana_cost):
         cost_query["resolving_paid_zone"] = request.authorized_from_zone
     if request.cost_option_id is None:
@@ -1054,6 +1068,27 @@ def _cast_offer_costs(host, seat, card, program, *, cast_method, face_down, type
     )
 
 
+def _cast_offer_window_rejection(host, seat, card, resolving_payment, resolving_origin) -> CastProposalResult | None:
+    """Check the resolving window and outside-copy authority before catalog lookup."""
+    if resolving_payment is not None and (
+        card.zone != resolving_origin
+        or resolving_payment not in ("free", "paid")
+        or resolving_origin not in {"exile", "graveyard", "hand", "library", "outside"}
+        or resolving_payment == "paid" and resolving_origin not in {"exile", "graveyard", "outside"}
+    ):
+        return CastProposalResult("unavailable", "zone_permission")
+    if card.zone == "outside":
+        if resolving_payment != "paid":
+            return CastProposalResult("unavailable", "zone_permission")
+        from ..named_card_copy import require_outside_cast_copy
+
+        try:
+            require_outside_cast_copy(host, seat, card.ref)
+        except GameRuleError:
+            return CastProposalResult("unavailable", "zone_permission")
+    return None
+
+
 def build_cast_offer(
     host: CastProposalHost,
     seat: str,
@@ -1063,17 +1098,13 @@ def build_cast_offer(
     face_name: str | None = None,
     splice_declaration: Mapping[str, Any] | None = None,
     resolving_payment: Literal["free", "paid"] | None = None,
-    resolving_origin: Literal["exile", "graveyard", "hand", "library"] = "exile",
+    resolving_origin: Literal["exile", "graveyard", "hand", "library", "outside"] = "exile",
 ) -> CastProposalResult:
     """Use the casting proposal queries to advertise one executable action."""
 
-    if resolving_payment is not None and (
-        card.zone != resolving_origin
-        or resolving_payment not in ("free", "paid")
-        or resolving_origin not in {"exile", "graveyard", "hand", "library"}
-        or resolving_payment == "paid" and resolving_origin not in {"exile", "graveyard"}
-    ):
-        return CastProposalResult("unavailable", "zone_permission")
+    rejection = _cast_offer_window_rejection(host, seat, card, resolving_payment, resolving_origin)
+    if rejection is not None:
+        return rejection
     record = host.card_record(card)
     if not record:
         return CastProposalResult("unavailable", "custom_token")
@@ -1118,6 +1149,7 @@ def build_cast_offer(
         face=front,
         face_name=face_name,
         face_down=method_spec is not None,
+        face_down_method=cast_method if method_spec is not None else None,
         x_unannounced=True,
     )
     if not legendary_spell_cast_is_legal(host, seat, type_line):

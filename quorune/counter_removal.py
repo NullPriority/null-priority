@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping, Protocol, Sequence
 
+from .continuous_effect_model import ContinuousObjectIdentity
 from .counter_state import (
     commit_counter_changes,
     CounterChange,
@@ -18,6 +19,20 @@ from .counter_state import (
 
 class CounterRemovalError(ValueError):
     """A mandatory counter-removal transaction is malformed or stale."""
+
+
+@dataclass(frozen=True, slots=True)
+class LoyaltyRemovalForImpulseIntent:
+    actor: str
+    selected: tuple[ContinuousObjectIdentity, ...]
+    source_ref: str
+
+    def __post_init__(self):
+        if (type(self.actor) is not str or not self.actor or type(self.source_ref) is not str or not self.source_ref
+                or not isinstance(self.selected, tuple) or not self.selected
+                or any(not isinstance(identity, ContinuousObjectIdentity) for identity in self.selected)
+                or len({identity.object_id for identity in self.selected}) != len(self.selected)):
+            raise CounterRemovalError("Loyalty removal needs a nonempty set of distinct original permanents")
 
 
 class CounterRemovalHost(CounterStateHost, Protocol):
@@ -53,6 +68,34 @@ class AllPermanentCountersThenTokenExileIntent:
     def __post_init__(self):
         if any(type(value) is not str or not value for value in (self.actor, self.source_ref, self.reason)):
             raise CounterRemovalError("The global counter and token result requires its actor and source")
+
+
+@dataclass(frozen=True, slots=True)
+class RemoveAllCountersIntent:
+    actor: str
+    object_ref: str
+    reason: str
+    source_ref: str | None = None
+    counter_name: str | None = None
+
+    def __post_init__(self) -> None:
+        if any(
+            type(value) is not str or not value
+            for value in (self.actor, self.object_ref, self.reason)
+        ):
+            raise ValueError(
+                "All-counter removal intents require actor, object, and reason"
+            )
+        if self.source_ref is not None and (
+            type(self.source_ref) is not str or not self.source_ref
+        ):
+            raise ValueError(
+                "All-counter removal intent source must be a nonempty reference"
+            )
+        if self.counter_name is not None:
+            from .counter_names import normalized_counter_name
+            if type(self.counter_name) is not str or normalized_counter_name(self.counter_name) != self.counter_name:
+                raise ValueError('Named-kind removal intent requires a canonical counter name')
 
 
 @dataclass(frozen=True, slots=True)
@@ -722,6 +765,7 @@ def commit_all_counter_removal_effect(
 
 
 __all__ = [
+    "RemoveAllCountersIntent",
     "AllCounterRemovalEffectPlan",
     "AllCounterRemovalResult",
     "commit_all_counter_removal_effect",

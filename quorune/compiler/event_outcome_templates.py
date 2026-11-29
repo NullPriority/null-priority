@@ -3,6 +3,15 @@ from . import regex_working_set as re
 from .event_player_results import _event_player
 
 
+def fixed_target_player_loss_template(text):
+    from ..rules.event_outcome_shapes import target_player_loss_effect, target_player_loss_schema
+
+    if re.fullmatch(r"Target player loses the game\.?", text.strip(), re.I) is None:
+        return None
+    return ("fixed-target-player-game-loss-v1", (target_player_loss_effect(),),
+            target_player_loss_schema(), ("cr-115-targets",))
+
+
 def fixed_event_outcome_template(binding, body, *, card_name, effect_template):
     from ..saga_lifecycle import (
         FINAL_SAGA_CHAPTER_RESOLVED_EVENT, FINAL_SAGA_LIFE_AMOUNT_MECHANIC, final_saga_life_drain_effect,

@@ -205,7 +205,7 @@ async function submitEmptyAttackDeclaration(
     const panel = page.locator(
       `[data-testid="decision-panel"][data-decision-id="${decisionId}"]`,
     );
-    const attack = panel.getByRole("button", { name: "Confirm attackers" });
+    const attack = panel.getByRole("button", { name: "No attacks", exact: true });
     if (!(await attack.isVisible().catch(() => false))) continue;
     if (!(await attack.isEnabled({ timeout: 250 }).catch(() => false))) continue;
 
@@ -1366,10 +1366,11 @@ test("@browser-rules @combat a duel declares an attacker in the browser and appl
     await advanceToDecision(
       [host, opponent], host, "combat.attackers", testInfo,
     );
-    const attackerChoice = host.locator('[data-testid^="combat-source-"]').first();
+    const attackerChoice = host.locator('[data-attack-source="true"]').first();
     await expect(attackerChoice).toBeVisible();
     await attackerChoice.click();
-    await host.getByTestId("combat-destination-B").click();
+    const defender = host.getByTestId("attack-target-B");
+    if (await defender.isEnabled()) await defender.click();
     await submitOpenChoice(host);
 
     // Declaring no blockers is followed by multiple independently persisted
@@ -1581,10 +1582,11 @@ test("@browser-soak @natural-winner @persistence a trusted browser duel reaches 
         [host, opponent], host, "combat.attackers", testInfo,
         durableTransitionTimeout,
       );
-      const attackerChoice = host.locator('[data-testid^="combat-source-"]').first();
+      const attackerChoice = host.locator('[data-attack-source="true"]').first();
       await expect(attackerChoice).toBeVisible();
       await attackerChoice.click();
-      await host.getByTestId("combat-destination-B").click();
+      const defender = host.getByTestId("attack-target-B");
+      if (await defender.isEnabled()) await defender.click();
       await submitOpenChoice(host);
     }
 

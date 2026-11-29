@@ -13,7 +13,8 @@ from .keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS, FIXED_CHARACTERIST
 from .live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
 from .object_predicate import ObjectQuerySpec
 from .query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
-from .replacement.immutable import thaw_value
+from .replacement.immutable import thaw_value, FrozenMap
+from .resolution_characteristic_wire import DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION, RECIPIENT_MANA_VALUE
 from .source_tap_effect import SOURCE_TAP_MODIFIER_VERSION, split_source_tap_effect
 from .source_block_defender_model import SOURCE_BLOCK_DEFENDER_VERSION, SourceBlockDefenderSpec
 from .type_subtype_vocabulary import CARD_TYPE_SUBTYPES
@@ -33,7 +34,6 @@ SUBTYPE_GRANT_INSTRUCTION_VERSION = 12
 FIXED_SUBTYPE_BASE_CAPABILITY = "continuous.resolution.fixed_base_with_added_creature_type"
 CHOSEN_SUBTYPE_SETTING_VERSION = 15
 CHOSEN_SUBTYPE_CHOICE_VERSION = 2
-DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION = 16
 INDEFINITE_SOURCE_ANIMATION_VERSION = 17
 INDEFINITE_SOURCE_ANIMATION_MECHANIC = "indefinite-source-animation"
 INDEFINITE_SOURCE_ANIMATION_CAPABILITY = "continuous.resolution.indefinite_source_animation"
@@ -44,6 +44,7 @@ TARGET_CARD_TYPE_ADDITION_VERSION = 20
 TARGET_CARD_TYPE_ADDITION_MECHANIC = "fixed-target-card-type-addition"
 TARGET_CARD_TYPE_ADDITION_CAPABILITY = "continuous.resolution.fixed_target_card_type_addition"
 INDEFINITE_TARGET_LAND_ANIMATION_VERSION = 21
+LOYALTY_TARGET_LAND_ANIMATION_VERSION = 38
 TARGET_PLAYER_CREATURE_OVERWRITE_VERSION = 31
 TARGET_CREATURE_ABILITY_LOSS_VERSION = 32
 NEXT_TURN_TARGET_LAND_ANIMATION_VERSION = 33
@@ -54,6 +55,8 @@ NEXT_TURN_TARGET_LAND_ANIMATION_MECHANICS = (
     NEXT_TURN_TARGET_LAND_ANIMATION_MECHANIC, "haste",
 )
 COUNTED_TARGET_LAND_ANIMATION_VERSION = 35
+INDEFINITE_TARGET_ARTIFACT_ANIMATION_VERSION = 36
+GRANTED_LAND_ANIMATION_VERSION = 37
 COUNTED_TARGET_LAND_ANIMATION_CAPABILITY = "continuous.resolution.enchantment_count_land_animation"
 INDEFINITE_TARGET_LAND_ANIMATION_MECHANIC = "indefinite-target-land-animation"
 INDEFINITE_TARGET_LAND_ANIMATION_CAPABILITY = "continuous.resolution.indefinite_target_land_animation"
@@ -61,14 +64,14 @@ INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS = frozenset({
     INDEFINITE_SOURCE_ANIMATION_VERSION, INDEFINITE_ENCHANTMENT_FORM_VERSION, SOURCE_BLOCK_DEFENDER_VERSION,
 })
 DERIVED_CHARACTERISTIC_CAPABILITY = "continuous.resolution.derived_base_power_toughness"
-RECIPIENT_MANA_VALUE = "recipient_mana_value"
 FIXED_CHARACTERISTIC_INSTRUCTION_VERSIONS = frozenset({
     2, SUBTYPE_GRANT_INSTRUCTION_VERSION, SOURCE_TAP_MODIFIER_VERSION, CHOSEN_SUBTYPE_SETTING_VERSION,
     DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION, TARGET_CARD_TYPE_ADDITION_VERSION,
     INDEFINITE_TARGET_LAND_ANIMATION_VERSION, FIXED_TARGET_LAND_TYPE_VERSION,
     TARGET_PLAYER_CREATURE_OVERWRITE_VERSION, TARGET_CREATURE_ABILITY_LOSS_VERSION,
-    NEXT_TURN_TARGET_LAND_ANIMATION_VERSION,
-    COUNTED_TARGET_LAND_ANIMATION_VERSION,
+    NEXT_TURN_TARGET_LAND_ANIMATION_VERSION, LOYALTY_TARGET_LAND_ANIMATION_VERSION,
+    COUNTED_TARGET_LAND_ANIMATION_VERSION, INDEFINITE_TARGET_ARTIFACT_ANIMATION_VERSION,
+    GRANTED_LAND_ANIMATION_VERSION,
     *INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS,
 })
 # CR 205.3g-k/q, pinned with the repository's 2026-08-07 rules index.
@@ -260,6 +263,25 @@ class IndefiniteSourceAnimationSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class IndefiniteTargetArtifactAnimationSpec:
+    """Add a retaining 0/0 Robot creature form to one current artifact."""
+
+    duration = ContinuousEffectDuration.ZONE_OBJECT
+
+    @classmethod
+    def from_dict(cls, value):
+        if not isinstance(value, Mapping) or value:
+            raise ValueError("Fixed artifact animation uses its complete retaining form")
+        return cls()
+
+    def layer_operations(self):
+        return FixedResolutionCharacteristicsSpec(
+            card_types=("Artifact", "Creature"), creature_subtypes=("Robot",),
+            retain_types=True, retain_creature_subtypes=True, base_power=0, base_toughness=0,
+        ).layer_operations()
+
+
+@dataclass(frozen=True, slots=True)
 class IndefiniteTargetLandAnimationSpec:
     """One resolution-bound land creature form that retains every prior type."""
 
@@ -287,6 +309,13 @@ class IndefiniteTargetLandAnimationSpec:
             *(cap for keyword in self.settings.keywords for cap in FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES[keyword])}))
 
     def layer_operations(self):return self.settings.layer_operations()
+
+
+def loyalty_target_land_animation_spec():
+    return IndefiniteTargetLandAnimationSpec(FixedResolutionCharacteristicsSpec(
+        card_types=("Creature",), creature_subtypes=("Elemental",), retain_types=True,
+        retain_creature_subtypes=True, keywords=("Haste", "Vigilance"), base_power=0, base_toughness=0,
+    ))
 
 
 def next_turn_target_land_animation_schema():
@@ -756,11 +785,21 @@ def decode_temporary_creature_type_choice(effect, *, resolved=False):
 
 def fixed_resolution_characteristic_instruction(
     value: Mapping[str, Any], *, resolved: bool = False,
-) -> tuple[FixedResolutionCharacteristicsSpec | IndefiniteSourceAnimationSpec | IndefiniteTargetLandAnimationSpec | IndefiniteEnchantmentFormSpec | DerivedResolutionCharacteristicsSpec | CountedTargetLandAnimationSpec | FixedResolutionSubtypeGrantSpec | FixedResolutionCardTypeAdditionSpec | FixedResolutionModifierSpec | FixedResolutionSubtypeSettingSpec | FixedTargetLandTypeSpec | SourceBlockDefenderSpec | TargetPlayerCreatureOverwriteSpec | TargetCreatureAbilityLossSpec, str | ObjectQuerySpec]:
+) -> tuple[FixedResolutionCharacteristicsSpec | IndefiniteSourceAnimationSpec | IndefiniteTargetArtifactAnimationSpec | IndefiniteTargetLandAnimationSpec | IndefiniteEnchantmentFormSpec | DerivedResolutionCharacteristicsSpec | CountedTargetLandAnimationSpec | FixedResolutionSubtypeGrantSpec | FixedResolutionCardTypeAdditionSpec | FixedResolutionModifierSpec | FixedResolutionSubtypeSettingSpec | FixedTargetLandTypeSpec | SourceBlockDefenderSpec | TargetPlayerCreatureOverwriteSpec | TargetCreatureAbilityLossSpec, str | ObjectQuerySpec]:
     expected = {"op","schema_version","characteristics"}
     if not isinstance(value, Mapping):
         raise ValueError("Fixed characteristic instruction fields are malformed")
     version = value.get("schema_version")
+    if type(version) is int and version == LOYALTY_TARGET_LAND_ANIMATION_VERSION:
+        spec = loyalty_target_land_animation_spec()
+        if (set(value) != expected | {"card"} or value.get("op") != CHARACTERISTIC_OPERATION
+                or not isinstance(value.get("characteristics"), Mapping)
+                or FrozenMap(value["characteristics"]) != FrozenMap(spec.to_dict())):
+            raise ValueError("Loyalty animation requires its exact retaining land form")
+        card = value["card"]
+        if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
+            raise ValueError("Loyalty land animation requires its original target")
+        return spec, card
     if type(version) is int and version == NEXT_TURN_TARGET_LAND_ANIMATION_VERSION:
         if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
             raise ValueError("Next-turn land animation needs one exact result")
@@ -770,6 +809,15 @@ def fixed_resolution_characteristic_instruction(
                 or settings != next_turn_target_land_animation_settings()):
             raise ValueError("Next-turn land animation requires the original target and retaining form")
         return settings, card
+    if type(version) is int and version == GRANTED_LAND_ANIMATION_VERSION:
+        from .rules.granted_land_animation import GrantedLandAnimation
+
+        if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
+            raise ValueError("Granted land animation needs one exact result")
+        card = value["card"]
+        if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
+            raise ValueError("Granted land animation must use the original targeted land")
+        return GrantedLandAnimation.from_dict(value["characteristics"]), card
     if type(version) is int and version == COUNTED_TARGET_LAND_ANIMATION_VERSION:
         spec = CountedTargetLandAnimationSpec()
         template = spec.effect()
@@ -806,6 +854,13 @@ def fixed_resolution_characteristic_instruction(
         if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
             raise ValueError("Fixed basic land type needs its one announced land")
         return FixedTargetLandTypeSpec.from_dict(value["characteristics"]), card
+    if type(version) is int and version == INDEFINITE_TARGET_ARTIFACT_ANIMATION_VERSION:
+        if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
+            raise ValueError("Artifact animation requires one complete typed instruction")
+        card = value["card"]
+        if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
+            raise ValueError("Artifact animation requires the original target")
+        return IndefiniteTargetArtifactAnimationSpec.from_dict(value["characteristics"]), card
     if type(version) is int and version == INDEFINITE_TARGET_LAND_ANIMATION_VERSION:
         if value.get('op')!=CHARACTERISTIC_OPERATION or set(value)!=expected|{'card'}:
             raise ValueError('Indefinite target land animation requires one closed instruction')

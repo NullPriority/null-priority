@@ -65,7 +65,8 @@ class ScalarHistoryQuantityCompilerTests(unittest.TestCase):
         from unittest.mock import patch
 
         from quorune.public_history_query_model import (
-            OWN_GRAVEYARD_CREATURE_DEATH_CAPABILITY, PublicHistoryQuerySpec,
+            OWN_GRAVEYARD_CREATURE_DEATH_CAPABILITY, OWN_GRAVEYARD_CREATURE_DEATH_QUERY_VERSION,
+            PublicHistoryQuerySpec,
         )
 
         registry = load_default_capability_registry()
@@ -82,7 +83,7 @@ class ScalarHistoryQuantityCompilerTests(unittest.TestCase):
             return amount.history_count.to_dict()
 
         raw = require_scoped_query()
-        self.assertEqual(9, raw["schema_version"])
+        self.assertEqual(OWN_GRAVEYARD_CREATURE_DEATH_QUERY_VERSION, raw["schema_version"])
         for changes in ({"relation": "controller"}, {"relation": "any_player"}, {"token": True},
                         {"types_all": []}, {"event": "creature_died"}, {"schema_version": 3}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):

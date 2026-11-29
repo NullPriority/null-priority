@@ -2857,3 +2857,237 @@ class FixedTopExileTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("battlefield", session.state.cards[prototype.object_id].zone)
         self.assertEqual("exile", session.state.cards[morph.object_id].zone)
         self.replay(session, load=True)
+
+
+ETALI = "Etali, Primal Conqueror"
+
+
+class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase):
+    options = FixedTopExileTests.options
+    cast_result = FixedTopExileTests.cast_result
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        selections = {
+            "discover-cards.json": {"Etali, Primal Conqueror // Etali, Primal Sickness", "Forest", "Grizzly Bears", "Lightning Bolt", "Twincast"},
+            "combat-defending-player-cards.json": {"Cloudshift", "Isamaru, Hound of Konda", "Plains", "Sol Ring"},
+            "activated-self-transform-cards.json": {"Bala Ged Recovery // Bala Ged Sanctuary"},
+            "activation-public-state-cards.json": {"Disfigure"},
+            "additional-conditional-modifier-cards.json": {"Swords to Plowshares"},
+        }
+        paths = []
+        for filename, names in selections.items():
+            payload = json.loads((fixtures / filename).read_bytes())
+            payload["cards"] = [card for card in payload["cards"] if card["name"] in names]
+            assert {card["name"] for card in payload["cards"]} == names
+            ids = {card["oracle_id"] for card in payload["cards"]}
+            payload["rulings"] = [row for row in payload.get("rulings", ()) if row["oracle_id"] in ids]
+            path = folder / filename
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            paths.append(path)
+        database = folder / "etali-typed-witness.sqlite3"
+        build_fixture_database(paths, database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Etali linked resolution", [DeckEntry(commander, 1, "commander"),
+                                                              DeckEntry("Plains", 30)], [commander])
+
+    def test_etali_binds_all_front_and_back_clauses_and_requires_both_capabilities(self):
+        import json
+        from dataclasses import replace
+        from unittest.mock import patch
+        from common import ROOT
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.elected_nonland_exile import EACH_NONLAND_EXILE_CAST_CAPABILITY
+        from quorune.rules.event_player_result_shapes import COMBAT_DAMAGE_POISON_CAPABILITY
+        from quorune.semantics import SemanticRegistry
+
+        record = self.db.lookup(ETALI, fuzzy=False)
+        profile = "commander_review"
+        inputs = {"capability_registry": self.registry, "capability_profile": profile}
+        ir = compile_oracle_card(record, **inputs)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        front, back = ir.faces
+        self.assertEqual((ETALI, "Etali, Primal Sickness"), (front.face_name, back.face_name))
+        self.assertTrue(any(EACH_NONLAND_EXILE_CAST_CAPABILITY in node.capability_dependencies for node in front.nodes))
+        self.assertTrue(any(COMBAT_DAMAGE_POISON_CAPABILITY in node.capability_dependencies for node in back.nodes))
+        self.assertTrue(any(node.event == "activate" for node in front.nodes))
+        for builtins in (True, False):
+            program = compile_best_available_card_program(
+                self.db, record, semantic_registry=SemanticRegistry(include_builtin_packs=builtins), **inputs,
+            )
+            bound = bind_card_program_runtime(program, capability_registry=self.registry, profile=profile)
+            self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+
+        for capability, face in ((EACH_NONLAND_EXILE_CAST_CAPABILITY, front), (COMBAT_DAMAGE_POISON_CAPABILITY, back)):
+            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            row = next(row for row in raw["capabilities"] if row["id"] == capability)
+            row.update(status="blocked", blockers=["Scoped Etali capability withdrawal"])
+            withdrawn = CapabilityRegistry(raw)
+            withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+            ir = compile_oracle_card(record, capability_registry=withdrawn, capability_profile=profile)
+            with self.subTest(capability=capability):
+                residual, = ir.material_residuals
+                self.assertIn(residual.text, [node.text for node in face.nodes])
+        for index, original, altered in ((0, "any number", "up to one"), (1, "deals combat damage", "deals damage")):
+            faces = list(record.faces)
+            faces[index] = {**faces[index], "oracle_text": faces[index]["oracle_text"].replace(original, altered)}
+            changed = replace(record, faces=tuple(faces), oracle_text=record.oracle_text.replace(original, altered))
+            self.assertTrue(compile_oracle_card(changed, **inputs).material_residuals)
+        mutations = (
+            ("quorune.compiler.discover_templates.each_nonland_exile_cast_entry_template", None, front),
+            ("quorune.rules.event_player_result_shapes.uses_combat_damage_poison", False, back),
+        )
+        for component, substitute, face in mutations:
+            with patch(component, return_value=substitute), self.subTest(component=component):
+                ir = compile_oracle_card(record, **inputs)
+                residual, = ir.material_residuals
+                self.assertIn(residual.text, [node.text for node in face.nodes])
+
+    def libraries(self, game, windows):
+        for seat in "ABCD":
+            for object_id in tuple(game.state.players[seat].zones["library"]):
+                game.engine.move_card(object_id, "outside", log=False)
+        return {seat: tuple(reversed([
+            self.add(game.engine, names[index], seat=seat, zone="library", ref=f"exile-window-{seat}-{index}")
+            for index in reversed(range(len(names)))
+        ])) for seat, names in windows.items()}
+
+    def return_front(self, game):
+        etali = self.add(game.engine, ETALI)
+        etali.active_face = ETALI
+        flicker = self.add(game.engine, "Cloudshift", zone="hand")
+        self.assert_closed(game, etali)
+        self.assert_closed(game, flicker)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, actor="A", active="B", mana={"W": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", flicker, [etali.ref])
+        self.resolve_top(game)
+        current = game.state.cards[etali.object_id]
+        self.assertEqual("battlefield", current.zone)
+        self.assertIn(current.active_face, (None, ETALI))
+        self.assertEqual("triggered_ability", game.state.stack[-1].kind)
+
+    def reject(self, game, seat, command):
+        from quorune.record import authoritative_state_hash
+
+        before = authoritative_state_hash(game.state)
+        count = len(game.commands)
+        self.assertFalse(game.act("pilot:" + seat, command).ok)
+        self.assertEqual((before, count), (authoritative_state_hash(game.state), len(game.commands)))
+
+    def test_etali_casts_three_linked_spells_in_order_and_leaves_uncast_cards(self):
+        import json
+
+        game = self.session(577_020_001)
+        windows = self.libraries(game, {
+            "A": ("Forest", "Lightning Bolt", "Grizzly Bears"),
+            "B": ("Twincast",), "C": ("Bala Ged Recovery",), "D": ("Sol Ring",),
+        })
+        land, bolt, unseen = windows["A"]
+        copy, = windows["B"]
+        recovery, = windows["C"]
+        leftover, = windows["D"]
+        recipient = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="recovery-result-target")
+        self.return_front(game)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        options = self.options(game)
+        self.assertEqual([recovery.ref, leftover.ref, bolt.ref], list(dict.fromkeys(row["card"] for row in options)))
+        self.assertNotIn(unseen.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.assertEqual("exile", game.state.cards[land.object_id].zone)
+        self.assertEqual("library", game.state.cards[unseen.object_id].zone)
+        offered = next(row for row in options if row["card"] == recovery.ref)
+        self.assertEqual("Bala Ged Recovery", offered["face"])
+        cmd = {"action_id": "choose", "choice": "cast",
+               "cast": {"cost_option": offered["id"], "face": "Bala Ged Sanctuary"}}
+        self.reject(game, "A", cmd)
+        self.reject(game, "B", {"action_id": "choose", "choice": "decline"})
+
+        self.cast_result(game, bolt, ("D",))
+        first, = [item for item in game.state.stack if item.card_object_id == bolt.object_id]
+        self.assertTrue(any(item.kind == "triggered_ability" for item in game.state.stack))
+        game = self.replay(game, load=True)
+        option, = [row for row in self.options(game) if row["card"] == copy.ref]
+        self.reject(game, "A", {"action_id": "choose", "choice": "cast",
+                               "cast": {"cost_option": option["id"], "targets": ["D"]}})
+        self.cast_result(game, copy, (first.ref,))
+        self.cast_result(game, recovery, (recipient.ref,))
+        self.assertEqual([leftover.ref], [row["card"] for row in self.options(game)])
+        result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual([bolt.object_id, copy.object_id, recovery.object_id], [item.card_object_id for item in game.state.stack])
+        self.assertEqual([first.ref], game.state.stack[1].targets)
+        self.assertEqual([recipient.ref], game.state.stack[2].targets)
+        self.assertEqual(40, game.state.players["D"].life)
+        self.assertEqual("exile", game.state.cards[leftover.object_id].zone)
+        self.assertEqual("C", game.state.cards[recovery.object_id].owner)
+        self.replay(game, load=True)
+
+    def test_etali_accepts_empty_and_all_land_libraries_without_a_spell_offer(self):
+        game = self.session(577_020_002)
+        windows = self.libraries(game, {"B": ("Plains", "Forest"), "D": ("Plains",)})
+        self.return_front(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.stack)
+        for cards in windows.values():
+            self.assertTrue(all(game.state.cards[card.object_id].zone == "exile" for card in cards))
+        self.assertTrue(all(not game.state.players[seat].zones["library"] for seat in "ABCD"))
+        self.replay(game, load=True)
+
+    def test_etali_transforms_and_uses_committed_combat_damage_after_the_source_leaves(self):
+        game = self.session(577_020_003)
+        etali = self.add(game.engine, ETALI)
+        etali.active_face = ETALI
+        etali.acquired_control_turn_count = -1
+        shrink = self.add(game.engine, "Disfigure", zone="hand")
+        exile = self.add(game.engine, "Swords to Plowshares", zone="hand")
+        self.add(game.engine, "Plains")
+        self.assert_closed(game, etali)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 9, "G": 1, "B": 1})
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ability, = [row for row in actions if row["id"].startswith("activate:" + etali.ref + ":")]
+        green, = [option for option in ability["cost_options"] if option["requirements"]["G"] == 1]
+        transformed = game.act("pilot:A", {"action_id": ability["id"], "cost_option": green["id"],
+                                           "pay": "auto", "reserve": {"B": 1}})
+        self.assertTrue(transformed.ok, transformed.summary)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[etali.object_id]
+        self.assertEqual("Etali, Primal Sickness", current.active_face)
+        self.assertTrue({"trample", "indestructible"} <= set(game.engine._combat_keywords(current)))
+        self.cast(game, "A", shrink, [etali.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(9, game.engine._numeric_stat(etali.object_id, "power"))
+
+        self.attack(game, [(etali, "B")])
+        self.until(game, lambda current: any(item.context.get("event") == "damage.dealt" for item in current.state.stack))
+        trigger, = [item for item in game.state.stack if item.context.get("event") == "damage.dealt"]
+        self.assertEqual(("B", 9), (trigger.context["target"], trigger.context["amount"]))
+        self.assertEqual(31, game.state.players["B"].life)
+        self.assertEqual(0, game.state.players["B"].poison)
+        self.cast(game, "A", exile, [etali.ref])
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[etali.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(9, game.state.players["B"].poison)
+        self.assertEqual(31, game.state.players["B"].life)
+        self.replay(game, load=True)

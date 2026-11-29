@@ -71,19 +71,23 @@ def current_activation_catalog(host, card, data, *, allow_historical=False):
             historical_game_record_v3_activated_abilities(card, data)
         )
     from ...linked_ability_exile_model import LINKED_EXILE_COPY_TARGET_PREDICATE
+    from ..linked_death_exile_life import current_linked_death_return_activation
     from ..linked_graveyard_entry import has_linked_graveyard_entry_source
 
+    fragments = canonical_ability_fragments(data.get("ability_fragments", ()))
     if not has_linked_graveyard_entry_source(card):
         abilities = [
             ability for ability in abilities
             if (ability.target_schema or {}).get("predicate") != LINKED_EXILE_COPY_TARGET_PREDICATE
+            or current_linked_death_return_activation(host, card, ability, fragments)
         ]
     abilities.sort(key=lambda ability: ability.line_index)
     from ..linked_exile_activations import linked_exile_activated_abilities
+    from .battlefield_grants import graveyard_creature_activated_abilities
 
-    fragments = canonical_ability_fragments(data.get("ability_fragments", ()))
     abilities.extend(_typed_granted_abilities(host, fragments))
     abilities.extend(linked_exile_activated_abilities(host, card, fragments))
+    abilities.extend(graveyard_creature_activated_abilities(host, card, fragments))
     return tuple(abilities)
 
 
@@ -266,6 +270,7 @@ def _typed_granted_abilities(
                 untap_source=spec.untap_source,
                 sacrifice_source=spec.sacrifice_source,
                 life_payment=spec.life_payment,
+                loyalty_delta=spec.loyalty_delta,
                 choices=tuple(
                     CostChoice.from_dict(choice) for choice in spec.choices
                 ),

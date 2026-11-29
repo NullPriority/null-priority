@@ -1,5 +1,5 @@
 ---
-title: "Quorune security policy"
+title: "Null Priority security policy"
 status: "current"
 authoritative_source: "implemented security controls and disclosure policy"
 verified: "2026-08-07"
@@ -7,7 +7,7 @@ audience: "users, contributors, and security reporters"
 maintenance: "hand-maintained"
 ---
 
-# Quorune security policy
+# Null Priority security policy
 
 ## Reporting
 
@@ -57,6 +57,15 @@ URLs. Unsafe cookie-authenticated requests also require a double-submit CSRF
 token. Browser WebSockets accept the request's exact HTTP(S) origin or an
 explicitly configured development/deployment origin; unrelated origins remain
 rejected.
+
+Guest credential issuance and HTTP responses guarded by guest authentication
+use `Cache-Control: no-store`. Public card image responses use an immutable
+cache policy.
+The built-in server launcher omits the Discord callback query and redacts
+the bearer token in shared-deck paths in its HTTP access log. Proxy or custom
+launcher access logs must omit the callback query before enabling Discord
+sign-in.
+
 SQLite stores SHA-256 hashes of guest tokens and room invite codes, never their
 raw values. The host browser retains its raw invite only in session storage so
 it survives readying and reload without becoming server-side plaintext; closing
@@ -90,9 +99,22 @@ directly to the public Internet.
 The browser never receives the bulk Scryfall export or an unrestricted card
 database query. Projected cards reference a short Oracle identifier, and the
 same-origin image endpoint resolves it against local SQLite metadata. Cache
-misses may fetch only HTTPS URLs on `cards.scryfall.io`; arbitrary image hosts,
-oversized responses, and non-image content are rejected. Manual bulk refresh
-is restricted to the local machine.
+misses may fetch image bytes only through HTTPS on `cards.scryfall.io`. Printing
+lookups use `api.scryfall.com` through HTTPS. Each redirect stays on the selected
+service. The image cache rejects oversized responses and non-image content.
+Manual bulk refresh
+requires the separately configured operator bearer credential. Browser guests,
+account sessions, and the proxy connection's address confer no refresh access.
+See [local operations](docs/operations/local-app.md) for operator setup.
+Public deck imports follow redirects only within the selected provider's
+allowlisted HTTPS hosts and read at most 8 MiB of export data before decoding.
+
+The application caps encoded HTTP request bodies at 16 MiB before decoding.
+It returns HTTP 413 for an oversized declared size or when consumed body bytes
+cross the cap. Deck and artwork routes also enforce their payload limits.
+
+The built-in launcher caps inbound WebSocket messages at 64 KiB. Game streams
+send server projections to the browser, and game commands use HTTP.
 
 Preview legality confirmation is bound to the exact deck-list fingerprint and
 structured warning set. Room members may see that a preview override exists

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 from ..errors import GameRuleError
@@ -12,6 +13,9 @@ from ..rules.library_search_rules import (
     controlled_own_library_search, library_search_constraint, library_search_object_ids,
 )
 from ..rules.library_selection import LibrarySelectionObjectIdentity
+from ..rules.opponent_library_search import (
+    committed_library_searches_enabled, committed_own_library_search_batch, own_library_search_scope,
+)
 from .model import SelectionContinuation, SelectionContract, SelectionModelError, decode_selection_continuation
 
 
@@ -20,6 +24,7 @@ SEARCH_ROLE = "_coordinated_land_search_role"
 _STATE = "coordinated_land_search"
 _PHASE = "_land_search_phase"
 _REPLACEMENTS = "_replacement_selections"
+_CONTROLLER_SEARCH_COMMITTED = "controller_search_committed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,14 +72,37 @@ def _expected_opponents(host, item):
 
 def _require_state(host, item, phase):
     state = item.context.get(_STATE)
-    if (not isinstance(state, dict) or set(state) != {
-            "phase", "opponents", "offers", "finds", "controller_view", "controller_searched", "bonus_issued", "searchers",
-        } or state["phase"] != phase or state["opponents"] != _expected_opponents(host, item)
+    expected = {
+        "phase", "opponents", "offers", "finds", "controller_view", "controller_searched", "bonus_issued", "searchers",
+    }
+    if committed_library_searches_enabled(host):
+        expected.add(_CONTROLLER_SEARCH_COMMITTED)
+    if (not isinstance(state, dict) or set(state) != expected
+            or type(state.get(_CONTROLLER_SEARCH_COMMITTED, False)) is not bool
+            or state["phase"] != phase or state["opponents"] != _expected_opponents(host, item)
             or not isinstance(state["offers"], list)
             or any(type(choice) is not bool for choice in state["offers"])
             or len(state["offers"]) > len(state["opponents"])):
         raise GameRuleError("Coordinated land search continuation changed")
     return state
+
+
+@contextmanager
+def coordinated_controller_search_scope(host, context):
+    """Publish only the first committed controller pick before the shared shuffle."""
+    player = context.seat
+    if not committed_library_searches_enabled(host):
+        with own_library_search_scope(host, searcher=player, owner=player):
+            yield
+        return
+    _search_window(host, context.effect, player)
+    state = context.item.context[_STATE]
+    if state[_CONTROLLER_SEARCH_COMMITTED]:
+        yield
+        return
+    with own_library_search_scope(host, searcher=player, owner=player):
+        yield
+        state[_CONTROLLER_SEARCH_COMMITTED] = True
 
 
 def _accepted(state):
@@ -316,12 +344,13 @@ def _commit_simultaneous_finds(host, item, state, effect, resume):
     changes = [(find.identity.object_id, "exile" if find.exile_recipient is not None else "battlefield") for find in finds]
     battlefield = [find for find in finds if find.exile_recipient is None]
     try:
-        moved = ZoneTransitionOwner(host).move_cards_simultaneously(
-            changes, reason=f"{item.label} opponent searches", log=False,
-            putting_players={find.identity.object_id: find.player for find in battlefield},
-            entry_pay_life={find.identity.object_id: True for find in battlefield if find.entry_pay_life},
-            replacement_selections=tuple(effect.get(_REPLACEMENTS, ())),
-        )
+        with committed_own_library_search_batch(host, searchers=_accepted(state)):
+            moved = ZoneTransitionOwner(host).move_cards_simultaneously(
+                changes, reason=f"{item.label} opponent searches", log=False,
+                putting_players={find.identity.object_id: find.player for find in battlefield},
+                entry_pay_life={find.identity.object_id: True for find in battlefield if find.entry_pay_life},
+                replacement_selections=tuple(effect.get(_REPLACEMENTS, ())),
+            )
     except ReplacementChoiceRequired as required:
         issue_replacement_order_choice(
             host, item=item, effect=effect, remaining=resume["effects"], destination=resume["destination"],
@@ -381,6 +410,8 @@ def begin_opponent_land_search(host, effect, resume):
             "phase": "offers", "opponents": _expected_opponents(host, item), "offers": [], "finds": [],
             "controller_view": None, "controller_searched": False, "bonus_issued": 0, "searchers": [],
         }
+        if committed_library_searches_enabled(host):
+            state[_CONTROLLER_SEARCH_COMMITTED] = False
         item.context[_STATE] = state
         _record_controller_view(host, item, state)
         _issue_search(host, item, resume, state, item.controller, "controller")

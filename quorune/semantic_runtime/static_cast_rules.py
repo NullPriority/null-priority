@@ -11,6 +11,7 @@ from typing import Any, Mapping, Protocol, Sequence
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..attachments import attached_player_seat, attached_object_identity
 from ..card_program_faces import program_matches_face
+from ..carddb import CardDatabase
 from ..cast_timing import CastTimingPermission
 from ..characteristic_read_frames import memoized_characteristic_read
 from ..errors import GameRuleError
@@ -23,6 +24,7 @@ from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..object_query import ObjectQueryResult, object_matches_query, object_query_result
 from ..rules.capabilities import load_default_capability_registry
 from ..static_player_restriction_model import StaticPlayerRestrictionSpec, StaticPlayerRestrictionKind
+from .battlefield_blitz import BattlefieldBlitzHandler, BattlefieldBlitzKind, BattlefieldBlitzSpec
 from .battlefield_cascade_grants import BattlefieldCascadeGrantHandler, BattlefieldCascadeGrantSpec
 from .battlefield_ripple_grants import BattlefieldRippleGrantHandler, BattlefieldRippleGrantSpec
 from .component_registry import RuntimeComponentRegistry, exact_fields
@@ -327,7 +329,7 @@ class SplitSecondHandler:
 
 
 class StaticCastRuleRegistry(
-    RuntimeComponentRegistry[StaticCastRuleSourceContext, StaticCastRule | BattlefieldCascadeGrantSpec | BattlefieldRippleGrantSpec]
+    RuntimeComponentRegistry[StaticCastRuleSourceContext, StaticCastRule | BattlefieldBlitzSpec | BattlefieldCascadeGrantSpec | BattlefieldRippleGrantSpec]
 ):
     pass
 
@@ -343,6 +345,8 @@ def default_static_cast_rule_registry() -> StaticCastRuleRegistry:
                 (SPLIT_SECOND_CAPABILITY, SPLIT_SECOND_GRANT_CAPABILITY),
                 rule_references=("611.3b", "613.1f", "702.61a", "702.61b", "702.61c"),
             ),
+            BattlefieldBlitzHandler(BattlefieldBlitzKind.PRINTED_COST_GRANT),
+            BattlefieldBlitzHandler(BattlefieldBlitzKind.COMMANDER_HISTORY_REDUCTION),
             BattlefieldCascadeGrantHandler(),
             BattlefieldRippleGrantHandler(),
             LinkedExileNameCastHandler(),
@@ -373,6 +377,7 @@ def default_static_cast_rule_registry() -> StaticCastRuleRegistry:
 
 
 class StaticCastRuleHost(Protocol):
+    card_db: CardDatabase
     state: Any
     active_seats: Sequence[str]
     semantics: Any
@@ -472,14 +477,21 @@ def _collect_static_cast_rules(
     for source in host._semantic_event_sources(zones={"battlefield"}):
         if source.zone != "battlefield" or source.phased_out:
             continue
+        oracle_id = copiable_oracle_id(source)
+        if oracle_id.startswith(("custom-token:", "custom-copy:", "custom-emblem:")):
+            continue
+        programs = host.semantics.runtime_handler_programs_for_oracle(
+            oracle_id,
+            active_zone="battlefield",
+            event=STATIC_CAST_RULE_EVENT,
+        )
+        if not programs:
+            host.card_db.require_oracle_id(oracle_id)
+            continue
         record = host.card_record(source)
         if record is None:
             continue
-        for program in host.semantics.runtime_handler_programs_for_oracle(
-            copiable_oracle_id(source),
-            active_zone="battlefield",
-            event=STATIC_CAST_RULE_EVENT,
-        ):
+        for program in programs:
             if (
                 (handler_id is not None and not any(row.get("handler_id") == handler_id for row in program.handlers))
                 or not host.semantic_program_is_current_trusted(program)

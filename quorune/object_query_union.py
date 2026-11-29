@@ -11,13 +11,14 @@ if TYPE_CHECKING:
 RECEIVER_UNION_CAPABILITY = 'state_query.permanent.receiver_union'
 
 
-def _historic_creature_branches() -> tuple[ObjectQuerySpec, ...]:
+def _historic_branches(*, creatures_only: bool) -> tuple[ObjectQuerySpec, ...]:
     from .object_predicate import ObjectQuerySpec
 
+    types = ("creature",) if creatures_only else ()
     return (
-        ObjectQuerySpec(zones=("battlefield",), types_all=("artifact", "creature")),
-        ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), supertypes_all=("legendary",)),
-        ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), subtypes_all=("saga",)),
+        ObjectQuerySpec(zones=("battlefield",), types_all=("artifact", *types)),
+        ObjectQuerySpec(zones=("battlefield",), types_all=types, supertypes_all=("legendary",)),
+        ObjectQuerySpec(zones=("battlefield",), types_all=types, subtypes_all=("saga",)),
     )
 
 
@@ -25,7 +26,13 @@ def historic_creature_receiver_query() -> ObjectQuerySpec:
     """Use the earlier-layer artifact, legendary, or Saga creature set."""
     from .object_predicate import ObjectQuerySpec
 
-    return ObjectQuerySpec(zones=("battlefield",), any_of=_historic_creature_branches())
+    return ObjectQuerySpec(zones=("battlefield",), any_of=_historic_branches(creatures_only=True))
+
+
+def historic_permanent_receiver_query() -> ObjectQuerySpec:
+    from .object_predicate import ObjectQuerySpec
+
+    return ObjectQuerySpec(zones=("battlefield",), any_of=_historic_branches(creatures_only=False))
 
 
 def validate_receiver_union_wire(value: Mapping) -> None:
@@ -64,15 +71,15 @@ def validate_receiver_union(query: ObjectQuerySpec) -> tuple[ObjectQuerySpec, ..
                 continue
             if getattr(value, item.name) != getattr(empty, item.name):
                 raise ObjectQueryError('Receiver unions only support fixed public characteristic leaves')
-    historic_creatures = (
+    historic_union = (
         any(part.supertypes_all == ("legendary",) for part in branches)
-        and set(branches) == set(_historic_creature_branches())
+        and set(branches) in (set(_historic_branches(creatures_only=True)), set(_historic_branches(creatures_only=False)))
     )
     for part in branches:
         if not any((part.types_all, part.subtypes_all, part.supertypes_all, part.colors_all)):
             raise ObjectQueryError('Receiver union branches must select a characteristic')
-        if part.supertypes_all not in {(), ('snow',)} and not historic_creatures:
-            raise ObjectQueryError("Receiver union supertypes require snow or the exact historic creature set")
+        if part.supertypes_all not in {(), ('snow',)} and not historic_union:
+            raise ObjectQueryError("Receiver union supertypes require snow or an exact historic set")
     if len(set(branches)) != len(branches):
         raise ObjectQueryError('Receiver unions require distinct branches')
     return tuple(branches)

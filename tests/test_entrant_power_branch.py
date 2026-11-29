@@ -316,3 +316,151 @@ class EntrantPowerBranchTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(
                 card, capability_registry=self.registry, capability_profile=PROFILE,
             ).status)
+
+
+class EntrantStatGapLifeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "entrant-stat-gap.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database(
+            [fixtures / "bound-effect-program-cards.json", fixtures / "entrant-stat-gap-life-cards.json"], path,
+        )
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Entrant stat difference",
+            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
+            ["Generic Bound Commander"],
+        )
+
+    def test_entrant_stat_gap_requires_the_original_opponent_and_creature_entry(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import generated_programs
+        from quorune.rules.entrant_power_branch import (
+            ENTRANT_STAT_GAP_LIFE_CAPABILITY, entrant_stat_gap_life_effect,
+        )
+
+        card = self.db.lookup("Jaws of Defeat")
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        program, = generated_programs(self.db, card, trust_level="trusted", **options)
+        self.assertEqual("creature.enter", program.event)
+        self.assertEqual([entrant_stat_gap_life_effect()], list(program.effects))
+        self.assertIn(ENTRANT_STAT_GAP_LIFE_CAPABILITY, program.capability_dependencies)
+        self.assertTrue(bind_semantic_program_runtime(
+            program, profile="commander_review", capability_registry=self.registry,
+        )["strict"])
+        wrong_target = replace(program, target_schema={**program.target_schema, "player_relation": "any"})
+        self.assertFalse(bind_semantic_program_runtime(
+            wrong_target, profile="commander_review", capability_registry=self.registry,
+        )["strict"])
+        wrong_result = replace(program, effects=[{**entrant_stat_gap_life_effect(), "target": "$controller"}])
+        self.assertFalse(bind_semantic_program_runtime(
+            wrong_result, profile="commander_review", capability_registry=self.registry,
+        )["strict"])
+        with patch("quorune.compiler.trigger_result_templates._entrant_power_branch_result", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
+
+    def enter(self, game, creature):
+        self.cast(game, "A", creature)
+        self.resolve_top(game)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+
+    def assert_rejected(self, game, actor, command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act(f"pilot:{actor}", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_actual_foreign_entry_and_each_live_stat_direction_and_equality_replay(self):
+        game = self.session(208031101)
+        jaws = self.add(game.engine, "Jaws of Defeat", zone="hand")
+        greater_power = self.add(game.engine, "Savannah Lions", zone="hand")
+        equal = self.add(game.engine, "Grizzly Bears", zone="hand")
+        greater_toughness = self.add(game.engine, "Wall of Wood", zone="hand")
+        shrink = self.add(game.engine, "Shrink", zone="hand")
+        foreign = self.add(game.engine, "Ambush Viper", seat="B", zone="hand")
+        self.assert_closed(game, jaws)
+        self.prepare(game, mana={"C": 4, "G": 8, "B": 5, "W": 8})
+        game.state.players["B"].mana_pool.update({"C": 1, "G": 1})
+        self.checkpoint(game)
+
+        self.cast(game, "A", jaws)
+        self.resolve_top(game)
+        self.cast(game, "B", foreign)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[foreign.object_id].zone)
+        self.assertFalse(game.state.stack)
+        b, c = (game.state.players[seat].life for seat in ("B", "C"))
+
+        self.enter(game, greater_power)
+        self.assert_rejected(game, "A", {"action_id": "choose", "targets": ["A"]})
+        self.assert_rejected(game, "A", {"action_id": "choose", "targets": []})
+        self.target(game, "A", ["B"])
+        self.resolve_top(game)
+        self.assertEqual(b - 1, game.state.players["B"].life)
+
+        self.enter(game, equal)
+        self.target(game, "A", ["B"])
+        self.resolve_top(game)
+        self.assertEqual(b - 1, game.state.players["B"].life)
+
+        self.enter(game, greater_toughness)
+        self.target(game, "A", ["C"])
+        self.cast(game, "A", shrink, [greater_toughness.ref])
+        self.resolve_top(game)
+        self.assertEqual(-5, game.engine._numeric_stat(greater_toughness.object_id, "power"))
+        self.resolve_top(game)
+        self.assertEqual(c - 8, game.state.players["C"].life)
+        self.assertEqual(b - 1, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_actual_source_departure_and_returned_creature_keep_negative_last_known_stat(self):
+        game = self.session(208031102)
+        jaws = self.add(game.engine, "Jaws of Defeat")
+        wall = self.add(game.engine, "Wall of Wood", zone="hand")
+        shrink = self.add(game.engine, "Shrink", zone="hand")
+        blink = self.add(game.engine, "Cloudshift", zone="hand")
+        remove = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        self.prepare(game, mana={"G": 4, "W": 3})
+        game.state.players["B"].mana_pool.update({"C": 1, "W": 1})
+        self.checkpoint(game)
+        before = game.state.players["B"].life
+
+        self.enter(game, wall)
+        self.target(game, "A", ["B"])
+        original = game.state.cards[wall.object_id].logical_object_id
+        self.cast(game, "A", shrink, [wall.ref])
+        self.resolve_top(game)
+        self.assertEqual(-5, game.engine._numeric_stat(wall.object_id, "power"))
+        self.cast(game, "B", remove, [jaws.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[jaws.object_id].zone)
+        self.cast(game, "A", blink, [wall.ref])
+        self.resolve_top(game)
+        self.assertNotEqual(original, game.state.cards[wall.object_id].logical_object_id)
+        self.assertEqual(0, game.engine._numeric_stat(wall.object_id, "power"))
+        self.assertEqual(1, len(game.state.stack))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(before - 8, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_actual_departed_player_target_prevents_life_loss(self):
+        game = self.session(208031103)
+        self.add(game.engine, "Jaws of Defeat")
+        lions = self.add(game.engine, "Savannah Lions", zone="hand")
+        self.prepare(game, mana={"W": 1})
+        self.checkpoint(game)
+        before = {seat: game.state.players[seat].life for seat in "ACD"}
+        self.enter(game, lions)
+        self.target(game, "A", ["B"])
+        self.priority(game, "B")
+        result = game.act("pilot:B", {"action_id": "concede", "choices": {"confirm_concede": True}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(game.state.players["B"].in_game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before, {seat: game.state.players[seat].life for seat in "ACD"})
+        self.replay(game, load=True)

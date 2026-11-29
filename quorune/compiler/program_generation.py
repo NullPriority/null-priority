@@ -10,10 +10,12 @@ from .fixed_instruction_program_closure import (
 from ..rules.control_capability_shapes import resolution_control_node_capabilities
 from ..rules.scheduled_player_shapes import is_closed_scheduled_player_program
 from ..rules.additional_beginning import is_closed_additional_beginning_program
+from ..rules.additional_end_step import is_closed_additional_end_step_program
 from ..rules.affected_player_discard_capability_shapes import is_closed_fixed_bound_discard_program,is_closed_fixed_affected_player_discard_program
 from ..rules.affected_player_discard_capability_shapes import is_closed_fixed_affected_player_hand_exile_program
 from ..rules.alternative_discard_shapes import is_closed_alternative_discard_program
 from ..rules.public_zone_move_capability_shapes import fixed_owner_zone_move_node_capabilities
+from ..rules.linked_death_exile_life import is_closed_death_exile_return_program
 from ..rules.target_characteristic_sets import is_closed_target_characteristic_set_program
 from ..rules.source_keyword_choice_shapes import is_closed_source_keyword_choice_program
 from ..rules.source_protection_choice_shapes import is_closed_source_protection_program
@@ -22,6 +24,7 @@ from ..rules.delayed_draw_capability_shapes import is_closed_turn_creature_cast_
 from ..rules.temporary_cast_timing import is_closed_temporary_cast_timing_program
 
 from collections import Counter
+from copy import deepcopy
 from dataclasses import asdict
 from functools import partial
 import hashlib
@@ -151,6 +154,7 @@ from .activated_ability_catalog import (
     with_compiled_activated_ability_catalog,
 )
 from .generated_program_identity import (
+    preserve_face_transform_programs,
     generated_ability_id as _generated_ability_id,
     generated_coverage as _generated_coverage,
     runtime_handler_footprint,
@@ -1193,6 +1197,7 @@ def _closed_effect_recognizers():
         is_closed_public_quantity_mana_program, is_closed_whole_hand_discard_program, _is_closed_fixed_control_program, is_closed_scheduled_player_program, is_closed_target_characteristic_set_program,
         is_closed_fixed_modal_program,
         is_closed_additional_beginning_program,
+        is_closed_additional_end_step_program,
         is_closed_fixed_effect_payment_program,
         is_closed_stack_controller_payment_program,
         is_closed_stack_counter_followup_program,
@@ -1259,6 +1264,7 @@ def _closed_effect_recognizers():
         _is_closed_targeted_graveyard_return_program,
         _is_closed_public_graveyard_card_exile_program,
         _is_closed_fixed_public_zone_move_set_program,
+        is_closed_death_exile_return_program,
         _is_closed_targeted_tap_state_program,
     )
 
@@ -1292,7 +1298,9 @@ def _is_closed_effect_program(program: SemanticProgram) -> bool:
 
     from ..rules.paired_token_creators import is_closed_paired_token_program
 
-    if is_closed_paired_token_program(program):
+    from ..rules.unpaid_creature_entry import is_closed_graveyard_copy_program
+
+    if is_closed_paired_token_program(program) or is_closed_graveyard_copy_program(program):
         return True
     try:
         exchange_dependencies = artifact_search_exchange_program_dependencies(program)
@@ -1381,7 +1389,8 @@ def _generated_programs_from_ir(
     )
     return list(
         with_compiled_activated_ability_catalog(
-            record, programs, ir=ir, rulings_hash=rulings_hash, authored_by=ORACLE_COMPILER_VERSION,
+            record, preserve_face_transform_programs(programs), ir=ir, rulings_hash=rulings_hash,
+            authored_by=ORACLE_COMPILER_VERSION,
             capability_registry=capability_registry, capability_profile=capability_profile,
         )
     )
@@ -1495,6 +1504,18 @@ def _augment_existing_activation_catalog(registry, record, existing_programs, pr
             registry.put(candidate)
 
 
+def _generated_registration_roster(
+    db: CardDatabase,
+    records: Iterable[CardRecord],
+    named_records: list[CardRecord],
+) -> Iterable[CardRecord]:
+    """Visit meld-expanded inputs before pending named-copy records."""
+    from itertools import chain
+    from ..meld_model import related_meld_records
+
+    return chain(related_meld_records(db, records), named_records)
+
+
 def register_generated_programs(
     db: CardDatabase,
     registry: SemanticRegistry,
@@ -1508,9 +1529,11 @@ def register_generated_programs(
     promote_exact_trigger_programs: bool = False,
     promote_exact_effect_programs: bool = False,
     promote_exact_capability_declarations: bool = False,
+    compiled_oracle_irs: dict[str, tuple[CardRecord, OracleCardIR]] | None = None,
 ) -> dict[str, Any]:
     from ..oracle_ir import ORACLE_COMPILER_VERSION, compile_oracle_card
-    from ..meld_model import related_meld_records
+    from ..rules.named_card_copy import catalog_records as named_copy_records, is_closed_named_copy_program
+
     generated = 0
     skipped_existing = 0
     promoted_runtime_handlers = 0
@@ -1522,7 +1545,8 @@ def register_generated_programs(
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
     cards_seen: set[str] = set()
-    for record in related_meld_records(db, records):
+    named_records = []
+    for record in _generated_registration_roster(db, records, named_records):
         if record.oracle_id in cards_seen:
             continue
         cards_seen.add(record.oracle_id)
@@ -1530,6 +1554,8 @@ def register_generated_programs(
         # Custom mechanic iterables retain their original consumption order.
         if type(trusted_mechanics) is tuple and not trusted_mechanics:
             ir = compile_oracle_card(record, **generation_parameters)
+            if compiled_oracle_irs is not None:
+                compiled_oracle_irs[record.oracle_id] = (record, deepcopy(ir))
             lower_programs = partial(
                 _generated_programs_from_ir, db, record, ir,
                 has_rules_derived_trust_carrier=False, **generation_parameters,
@@ -1540,6 +1566,8 @@ def register_generated_programs(
                 trusted_mechanics=trusted_mechanics, **generation_parameters,
             )
         provisional_programs = lower_programs(trust_level=trust_level)
+        if not named_records and any(is_closed_named_copy_program(program) for program in provisional_programs):
+            named_records.extend(named_copy_records(db))
         existing_programs = registry.programs_for_oracle(record.oracle_id)
         if (not provisional_programs and not existing_programs and ir is not None
                 and capability_registry is not None and promote_exact_capability_declarations):
@@ -1554,8 +1582,8 @@ def register_generated_programs(
             program.key
             for program in provisional_programs
             if program_key_counts[program.key] == 1
-            and _is_closed_effect_program(program)
             and program.ability_id.startswith(("spell:", "ability:"))
+            and _is_closed_effect_program(program)
         }
         trusted_programs = _trusted_generated_programs(
             lower_programs,

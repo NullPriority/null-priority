@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Current trusted printed face keywords, without runtime Oracle interpretation."""
+"""Current trusted face keywords, without runtime Oracle interpretation."""
 
 from ..card_program_faces import program_matches_face
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
@@ -24,12 +24,19 @@ def _trusted_printed_face_keywords(host, card, record, *, prospective_name=None)
 
 
 def library_card_keyword_abilities(host, card):
-    """Use the card's printed front-face ability declarations in a hidden library."""
+    """Read the front-face keyword facts inside the caller's authorized library query."""
+    from ..compiled_cast_timing import conditional_flash_authorship, has_owned_off_battlefield_flash
+    from .casting.face_queries import prospective_cast_card
+
     record = host.card_record(card)
     if record is None:
         return frozenset()
     front = str(record.faces[0]["name"]) if record.faces else None
-    return keyword_type_terms(_trusted_printed_face_keywords(host, card, record, prospective_name=front))
+    keywords = _trusted_printed_face_keywords(host, card, record, prospective_name=front)
+    _, printed_flash = conditional_flash_authorship(host, card, face_name=front)
+    if printed_flash or has_owned_off_battlefield_flash(host, prospective_cast_card(host, card, front)):
+        keywords.add("flash")
+    return keyword_type_terms(keywords)
 
 
 def current_printed_face_keywords(host,card,record,base):

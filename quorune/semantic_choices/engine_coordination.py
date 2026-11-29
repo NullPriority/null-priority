@@ -13,6 +13,8 @@ from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
 from ..errors import GameRuleError
+from ..hand_entry_move import private_hand_entry_characteristics
+from ..private_hand_entry_model import PRIVATE_HAND_COLLECTION_OPERATION
 from ..rules.hand_inspection import FIXED_HAND_INSPECTION_OPERATION
 from .optional_effect import optional_choice_uses_draw_permission
 from ..rules.target_library_inspection import scoped_target_library_inspection_libraries
@@ -125,6 +127,14 @@ class SemanticChoiceCoordinationMixin:
             )
         from ..rules.private_opponent_top_exile import has_private_top_exile_designation, private_top_exile_viewer
 
+        from ..rules.library_selection_capability_shapes import (
+            PINNED_DOUBLE_FACED_CARD_LAYOUTS, is_private_land_or_double_faced_selection,
+        )
+
+        layout_candidates = (
+            set(self.state.players[actor].zones["library"][-choice_effect["look_count"]:])
+            if is_private_land_or_double_faced_selection(choice_effect, player=actor) else set()
+        )
         rows: list[ChoiceObjectView] = []
         public_hands = public_hand_owners(self)
         for card in self.state.cards.values():
@@ -150,6 +160,8 @@ class SemanticChoiceCoordinationMixin:
                 effective = {}
             elif card.object_id == revealed_top_id:
                 effective = revealed_top_effective_data(self, card)
+            elif card.zone == "hand" and choice_effect.get("op") in {"put_card_from_hand", PRIVATE_HAND_COLLECTION_OPERATION}:
+                effective = private_hand_entry_characteristics(self, card)
             else:
                 effective = self._effective_card_data(card)
             types, subtypes, supertypes = self._type_parts(
@@ -181,6 +193,10 @@ class SemanticChoiceCoordinationMixin:
                     == self.state.turn_sequence
                 ),
             )
+            if card.object_id in layout_candidates and row.physical_card:
+                record = self.card_record(card)
+                if record is not None and record.layout in PINNED_DOUBLE_FACED_CARD_LAYOUTS:
+                    row = replace(row, double_faced_card=True)
             if private_exile_mask:
                 row = replace(row, printed_name="?")
             if card.zone == "stack":
@@ -360,13 +376,6 @@ class SemanticChoiceCoordinationMixin:
         if is_paired_graveyard_return(effect) or is_each_graveyard_return(effect):
             return tuple(sorted(card.ref for card in self.state.cards.values()
                                 if card.zone == "graveyard" and card.is_card_object))
-        from ..rules.milled_creature_land_to_hand import MILL_HAND_CHOICE, mill_hand_choice_candidates
-
-        if effect.get("op") == "choose_option" and MILL_HAND_CHOICE in effect:
-            try:
-                return tuple(row.ref for row in mill_hand_choice_candidates(effect, actor=actor))
-            except (TypeError, ValueError, KeyError) as exc:
-                raise SemanticChoiceError(str(exc)) from exc
         from .committed_mill_choices import committed_mill_choice_refs
 
         if (milled := committed_mill_choice_refs(effect, actor=actor)) is not None:
@@ -676,6 +685,12 @@ class SemanticChoiceCoordinationMixin:
     ) -> tuple[Mapping[str, Any], ...]:
         from ..discover_model import EXILE_CAST_CHOICE_OPERATIONS
         from ..resolving_cast_budget_model import OPERATION as BUDGETED_RESOLVING_CAST
+        from ..rules.named_card_copy import cast_options as named_copy_cast_options, uses_named_copy
+
+        if uses_named_copy(effect) and effect.get("stage") == "offer":
+            from .named_card_copy import offer_copy_ref
+
+            return named_copy_cast_options(self, item=stack_item, actor=actor, ref=offer_copy_ref(effect))
         if effect.get('op') == BUDGETED_RESOLVING_CAST:
             from ..rules.budgeted_resolving_cast import options
             return options(self,item=stack_item,actor=actor,effect=effect)
@@ -710,6 +725,11 @@ class SemanticChoiceCoordinationMixin:
         if CAPTURED_DRAW_CAST_FIELD in effect and "_captured" in effect:
             from ..drawing.captured_hand_casting import captured_draw_cast_options
             return captured_draw_cast_options(self, item=stack_item, actor=actor, effect=effect)
+
+        from ..rules.linked_hand_copy_cast import CAST_OFFER
+        if effect.get("op") == CAST_OFFER:
+            from .linked_exile_copy import linked_copy_cast_options
+            return linked_copy_cast_options(self, item=stack_item, actor=actor, effect=effect)
 
         if effect.get("op") == GRAVEYARD_COPY_OFFER:
             from .graveyard_copy_cast import graveyard_copy_cast_options
@@ -778,11 +798,14 @@ class SemanticChoiceCoordinationMixin:
         from ..rules.named_cast_win import uses_named_cast_win
 
         condition_facts = {}
-        from ..rules.combat_point_counters import uses_point_game_loss
+        from ..rules.combat_point_counters import uses_attack_counter_hand_win, uses_point_game_loss
 
         from ..rules.attack_trigger_copy import uses_quest_copy
 
-        if uses_point_game_loss(choice_effect) or uses_quest_copy(choice_effect):
+        from ..rules.conditional_artifact_results import uses_artifact_target_branch
+
+        if (uses_point_game_loss(choice_effect) or uses_quest_copy(choice_effect)
+                or uses_artifact_target_branch(choice_effect) or uses_attack_counter_hand_win(choice_effect)):
             return condition_facts
         if (uses_announced_x_draw_replacement(choice_effect)
                 or is_ability_resolution_ordinal(choice_effect) or is_other_spell_draw(choice_effect)
@@ -892,8 +915,16 @@ class SemanticChoiceCoordinationMixin:
 
         choice_effect = effect or {}
         from .optional_effect import require_cast_reveal_choice_source
+        from ..rules.event_player_result_shapes import require_opponent_creature_entry_loss_choice
 
         require_cast_reveal_choice_source(self, stack_item, actor, choice_effect)
+        from ..rules.named_card_copy import remaining_names, uses_named_copy
+
+        named_copy_choices = (
+            remaining_names(self, stack_item, actor)
+            if uses_named_copy(choice_effect) and choice_effect.get("stage") is None else ()
+        )
+        require_opponent_creature_entry_loss_choice(self, stack_item, actor, choice_effect)
         object_rows = (
             self._semantic_choice_object_rows(actor, choice_effect, stack_item=stack_item)
             if default_semantic_choice_registry().requires_object_rows(choice_effect)
@@ -913,8 +944,10 @@ class SemanticChoiceCoordinationMixin:
         from ..semantic_runtime.life_prohibitions import life_permissions_for_choice
         from ..semantic_runtime.explore import materialize_explore_source_types
         from ..rules.shared_type_library import materialize_shared_type_library_source
+        from .manifest import manifest_dread_entry_is_prohibited
         search_permissions, search_refs = self._semantic_choice_library_search_facts(actor, choice_effect)
         return SnapshotSemanticChoiceQuery(
+            manifest_dread_entry_prohibited=manifest_dread_entry_is_prohibited(self, actor, choice_effect),
             resolution_source_is_physical_card=(
                 (self.state.cards[stack_item.card_object_id].object_kind == 'card')
                 if stack_item is not None and stack_item.card_object_id in self.state.cards else False),
@@ -938,6 +971,7 @@ class SemanticChoiceCoordinationMixin:
             apnap_order=tuple(self.apnap_order()),
             discard_hand_inputs=discard_result_hand_snapshot(self, actor, choice_effect),
             object_rows=object_rows,
+            named_copy_choices=named_copy_choices,
             exile_offer_rule_names={**materialize_exile_offer_names(self, choice_effect, actor),
                                     **materialize_name_scan_exile_names(self, choice_effect, actor)},
             stack_rows=self._semantic_choice_stack_rows(choice_effect),
@@ -1064,13 +1098,22 @@ class SemanticChoiceCoordinationMixin:
             bind_event_player_payment_choice(item, effect)
             from ..rules.optional_source_damage import require_optional_source_damage_choice
             require_optional_source_damage_choice(self, item, effect)
+            from ..rules.entry_permanent_results import require_untapped_entry_tap_choice
+            require_untapped_entry_tap_choice(self, item, effect)
             from ..rules.collective_source_damage import bind_collective_source_damage
             from ..rules.combat_damage_entry_history import bind_entry_exempt_draw_discard
             effect = bind_collective_source_damage(self, item, effect)
             effect = bind_entry_exempt_draw_discard(self, item, effect)
+            from .linked_exile_copy import bind_linked_copy_choice
+            effect = bind_linked_copy_choice(self, item, effect)
+            from ..rules.unpaid_creature_entry import bind_graveyard_copy_choice
+
+            effect = bind_graveyard_copy_choice(self, item, effect)
             effect = bind_gravestorm_instruction(self,item,effect)
             effect = bind_connive_instruction(self, item, effect)
             effect = bind_endure_instruction(self, item, effect)
+            from ..rules.granted_attack_attachment_counters import bind_attachment_count_counter_instruction
+            effect = bind_attachment_count_counter_instruction(self, item, effect)
             from ..drawing.miracle_casting import bind_miracle_cast_instruction
             from ..drawing.captured_hand_casting import bind_captured_draw_offer
             from ..dungeon_runtime import check_dungeon_choice_instruction
@@ -1235,7 +1278,9 @@ class SemanticChoiceCoordinationMixin:
             from ..rules.optional_source_damage import require_optional_source_damage_choice
             require_optional_source_damage_choice(self, item, continuation.effect, resuming_actor=seat)
             from ..rules.opponent_event_mana_payment import bind_event_player_payment_choice
+            from ..rules.entry_permanent_results import require_untapped_entry_tap_choice
             try:
+                require_untapped_entry_tap_choice(self, item, continuation.effect, resuming_actor=seat)
                 bind_event_player_payment_choice(item, continuation.effect, resuming_actor=seat)
             except (ValueError, TypeError, KeyError) as exc:
                 raise GameRuleError(str(exc)) from exc

@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { castOffer, clickMove, driveTo, startPlaytestPod } from "./support/playtest";
+import { driveUntil } from "./support/progress";
 
-test("@browser-rules @playtest-yield Pass turn skips Lantern while another pilot holds an empty step", async ({ browser }, info) => {
-  test.setTimeout(240_000);
+test("@browser-rules @playtest-yield Pass turn honors a scoped stop, resumes, and returns on your next turn", async ({ browser }, info) => {
+  test.setTimeout(300_000);
   const { contexts, pages } = await startPlaytestPod(browser, [
     { commander: "Yargle and Multani", cards: "1 Soul-Guide Lantern\n98 Swamp" },
     { commander: "Yargle and Multani", cards: "99 Swamp" },
@@ -61,20 +62,44 @@ test("@browser-rules @playtest-yield Pass turn skips Lantern while another pilot
     await expect(host.getByText("Syncing priority stops…", { exact: true })).toHaveCount(0);
     await clickMove(opponent, opponent.getByTestId("action-pass"));
     await expect(hostDock.getByText("Priority held · Pass turn canceled", { exact: true })).toBeVisible();
-    await hostDock.getByRole("button", { name: "Pass turn", exact: true }).click();
-    await expect(host.getByTestId("active-turn-label")).toContainText("Seat B", { timeout: 60_000 });
-    await expect(hostDock.getByRole("button", { name: "Pass turn", exact: true })).toBeVisible();
 
-    await driveTo(pages, activation, info, "Offer Lantern on another pilot’s turn");
-    await hostDock.getByText("Priority stops", { exact: true }).click();
+    const hostStops = hostDock.locator(".priority-controls");
+    await hostStops.getByText("Priority stops", { exact: true }).click();
+    await hostStops.getByRole("combobox", { name: "Priority stop turn" }).selectOption("B");
+    await hostStops.getByRole("button", { name: "End of combat", exact: true }).click();
+    await hostStops.locator("summary").click();
+
     const autoPass = host.waitForResponse((reply) => reply.request().method() === "POST"
       && reply.url().endsWith("/commands") && reply.request().postDataJSON().choices?.pass_turn_sequence === 2);
-    await hostDock.getByRole("checkbox", { name: "Auto-pass through optional activations" }).check();
-    const automaticPass = await autoPass;
+    await hostDock.getByRole("button", { name: "Pass turn", exact: true }).click();
+    const heldInCombat = hostDock.getByText("Priority held · End of combat", { exact: true });
+    const returnToHost = hostDock.getByText("Priority held · Your turn", { exact: true });
+    const others = pages.filter((page) => page !== host);
+    const [automaticPass] = await Promise.all([autoPass, (async () => {
+      const land = opponent.getByTestId("decision-panel").locator('[data-testid^="action-play-land:"]').first();
+      await driveTo(others, land, info, "Give Seat B a normal land play while Seat A is yielding");
+      await clickMove(opponent, land);
+      await driveUntil(others, () => heldInCombat.isVisible(), info, {
+        label: "Pass through routine priority until Seat B’s selected end-of-combat stop", overallMs: 65_000,
+      });
+    })()]);
     expect((await automaticPass.json()).receipt.code).toBe("accepted");
     expect(automaticPass.request().postDataJSON().choices.ignored_activation_ids).toContain(activationId);
-    await host.getByTestId("auto-pass-toggle").click();
-    await expect(host.getByTestId("auto-pass-toggle")).toContainText("Full control");
+    await expect(host.getByTestId("active-turn-label")).toContainText("Seat B");
+    await expect(heldInCombat).toBeVisible();
+    await expect(hostDock.getByRole("button", { name: "Cancel pass turn", exact: true })).toHaveCount(0);
+
+    await hostDock.getByRole("button", { name: "Pass turn", exact: true }).click();
+    for (const next of others.slice(1)) {
+      const land = next.getByTestId("decision-panel").locator('[data-testid^="action-play-land:"]').first();
+      await driveTo(others, land, info, "A later opponent can play a land while Seat A is still yielding");
+      await clickMove(next, land);
+    }
+    await driveUntil(others, () => returnToHost.isVisible(), info, {
+      label: "Resume once and leave the next Seat A priority window open", overallMs: 85_000,
+    });
+    await expect(returnToHost).toBeVisible();
+    await expect(hostDock.getByRole("button", { name: "Pass turn", exact: true })).toBeVisible();
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
-from .characteristic_query_boundary_model import PUBLIC_ZONE_FRONT_FACE_VERSION
+from .characteristic_query_boundary_model import public_zone_front_faces_enabled
 from .continuous_effect_model import Layer, ContinuousObjectIdentity
 from .object_predicate import ObjectQuerySpec
 from .object_query import ObjectQueryResult,exact_numeric_characteristic,object_matches_query,object_query_result
@@ -79,7 +79,7 @@ def current_public_characteristic_aggregate(host,controller:str,spec:PublicChara
     if (spec.schema_version == 3) != isinstance(excluded_source, ContinuousObjectIdentity):
         raise ValueError("Other permanent mana value requires the captured source incarnation")
     graveyard = spec.query.zones == ('graveyard',)
-    if graveyard and getattr(host.state, 'characteristic_query_boundary_version', None) != PUBLIC_ZONE_FRONT_FACE_VERSION:
+    if graveyard and not public_zone_front_faces_enabled(getattr(host.state, 'characteristic_query_boundary_version', None)):
         raise ValueError('Distinct graveyard mana values require the current public face view')
     query=replace(spec.query,
         controller=controller if not graveyard and spec.controller_relation=='source_controller' else None,

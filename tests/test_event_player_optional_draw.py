@@ -148,7 +148,7 @@ class EventOptionalDrawModelTests(unittest.TestCase):
         effect = result[1][0]
         program = SimpleNamespace(effects=(effect,), event='creature.attacks', active_zone='battlefield',
             target_schema=None, event_condition={'field': 'card', 'op': 'eq', 'value': '$source.ref'},
-            coverage=(), handlers=())
+            coverage=(), handlers=(), capability_dependencies=(), cost_schema=None, trigger_limit=None)
         self.assertIn(CAPABILITY, event_optional_draw_runtime_dependencies(program))
         for changed in ({'event': 'spell.cast'}, {'event_condition': None}, {'active_zone': 'graveyard'},
                         {'target_schema': {'count': 1}}):

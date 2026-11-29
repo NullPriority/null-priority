@@ -3,14 +3,17 @@ from __future__ import annotations
 """Closed public occurrence grammar for fixed typed event-effect triggers."""
 
 from . import regex_working_set as re
-from .public_event_binding_spec import FixedPublicEventBindingSpec, public_event_binding as _spec
+from .public_event_binding_spec import (
+    FixedPublicEventBindingSpec, public_event_binding as _spec,
+    public_event_source_subject as _source_subject,
+)
+from .fixed_public_life_event_bindings import fixed_public_life_event_binding_spec
 from typing import Any, Callable, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
 from ..dungeon_progress import (
     DUNGEON_COMPLETED_EVENT, DUNGEON_COMPLETION_TRIGGER_VARIANT, DUNGEON_VENTURE_CAPABILITY,
 )
-from ..life_change import FIRST_LIFE_GAIN_CAPABILITY, FIRST_LIFE_GAIN_EVENT
 from ..face_up_effect_model import (
     FACE_DOWN_ENTRY_CAPABILITY, FACE_DOWN_ENTRY_FIELD,
     TURN_FACE_UP_ACTOR_CAPABILITY, TURN_FACE_UP_ACTOR_FIELD, TURN_FACE_UP_EVENT,
@@ -273,13 +276,6 @@ def _class_level_spec(
         "class-level-change-trigger-v1",
         CLASS_MECHANIC_ID,
         condition={"field": "level", "op": "eq", "value": level},
-    )
-
-
-def _source_subject(subject: str, *, card_name: str | None) -> bool:
-    normalized = " ".join(subject.casefold().split())
-    return normalized == "this creature" or bool(
-        card_name and SourceReferenceSpec(card_name).matches(subject)
     )
 
 
@@ -941,6 +937,21 @@ def _attachment_event_spec(
     ) or _attachment_death_spec(material_line)
 
 
+def _paid_artifact_entrant_copy_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
+    from ..rules.paid_entrant_artifact_copy import VARIANT, entry_condition
+
+    match = re.fullmatch(
+        r"Whenever another nontoken artifact you control enters, (?P<body>.+)", material_line, re.I,
+    )
+    if match is None:
+        return None
+    return _spec(
+        "artifact.enter", VARIANT, match["body"],
+        "fixed-counter-artifact-entry-trigger-v1", "trigger-event-normalized-zone-change",
+        condition=entry_condition(),
+    )
+
+
 def _other_nontoken_creature_entry_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
     from ..token_copy_recipient_model import OTHER_NONTOKEN_CREATURE_ENTRY, other_nontoken_creature_entry_condition
 
@@ -961,6 +972,7 @@ def _closed_public_zone_event_spec(
         _controlled_zone_departure_spec(material_line)
         or _controlled_entry_spec(material_line)
         or _other_nontoken_creature_entry_spec(material_line)
+        or _paid_artifact_entrant_copy_spec(material_line)
         or _graveyard_departure_spec(material_line)
     )
 
@@ -1035,8 +1047,21 @@ def _public_damage_spec(
     *,
     card_name: str | None,
 ) -> FixedPublicEventBindingSpec | None:
+    from ..rules.event_damage_sources import (
+        COMMANDER_COMBAT_DAMAGE_BINDING, COMMANDER_COMBAT_DAMAGE_RESULT, commander_combat_damage_condition,
+    )
     from .controlled_subtype_damage_batch import controlled_subtype_damage_binding_parts
 
+    if commander := re.fullmatch(
+        r"Whenever a commander you control deals combat damage to an opponent, "
+        r"(?P<body>it deals that much damage to each other opponent\.)",
+        material_line, re.I,
+    ):
+        return _spec(
+            "damage.dealt", COMMANDER_COMBAT_DAMAGE_RESULT, commander["body"],
+            COMMANDER_COMBAT_DAMAGE_BINDING, "trigger-event-normalized-damage",
+            condition=commander_combat_damage_condition(),
+        )
     if grouped := controlled_subtype_damage_binding_parts(material_line):
         event, variant, body, template, mechanic, condition = grouped
         return _spec(event, variant, body, template, mechanic, condition=condition)
@@ -1097,7 +1122,23 @@ def attack_food_stats_body_matches(body: str) -> bool:
     )
 
 
+_FIRST_ATTACK_EXTRA_COMBAT = re.compile(
+    r"Whenever (?P<source>.+?) attacks for the first time each turn, "
+    r"(?P<body>untap all creatures you control\. After this phase, there is an additional combat phase\.)", re.I,
+)
+
+
 def _public_attack_spec(material_line: str, *, card_name: str | None = None) -> FixedPublicEventBindingSpec | None:
+    first_attack = _FIRST_ATTACK_EXTRA_COMBAT.fullmatch(material_line)
+    if first_attack is not None and _source_subject(first_attack["source"], card_name=card_name):
+        from ..rules.qualified_attacks import (
+            FIRST_SOURCE_ATTACK_BINDING_TEMPLATE, FIRST_SOURCE_ATTACK_HISTORY_CAPABILITY,
+            FIRST_SOURCE_ATTACK_VARIANT, first_source_attack_condition,
+        )
+
+        return _spec("creature.attacks", FIRST_SOURCE_ATTACK_VARIANT, first_attack["body"],
+                     FIRST_SOURCE_ATTACK_BINDING_TEMPLATE, "trigger-event-normalized-public-action",
+                     condition=first_source_attack_condition(), capabilities=(FIRST_SOURCE_ATTACK_HISTORY_CAPABILITY,))
     from .affected_player_sacrifice_templates import attack_sacrifice_stat_binding_spec
 
     if sacrifice := attack_sacrifice_stat_binding_spec(material_line, card_name=card_name):
@@ -1380,6 +1421,11 @@ def _source_any_damage_spec(material_line, *, card_name):
         {'field':'target','op':'eq','value':'$source.ref'} if receiving else None,
         {'field':'combat','op':'eq','value':True} if match['combat'] else None)
     from ..received_damage_model import RECEIVED_DAMAGE_EVENT, RECEIVED_COMBAT_DAMAGE_EVENT, RECEIVED_DAMAGE_MECHANIC
+    from ..rules.event_damage_sources import targeted_receiving_damage_condition
+    from .creature_power_damage_templates import is_optional_opposing_source_fight
+
+    if receiving and not match['combat'] and is_optional_opposing_source_fight(match['body']):
+        condition = targeted_receiving_damage_condition(None)
     template = ('fixed-counter-source-received-combat-damage-trigger-v1' if match['combat'] else 'fixed-counter-source-received-damage-trigger-v1') if receiving else 'fixed-counter-public-damage-trigger-v1'
     return _spec((RECEIVED_COMBAT_DAMAGE_EVENT if match['combat'] else RECEIVED_DAMAGE_EVENT) if receiving else 'damage.dealt.self',
         ('source_received_combat_damage' if match['combat'] else 'source_dealt_damage') if receiving else 'source_any_combat_damage' if match['combat'] else 'source_any_damage',
@@ -1455,89 +1501,6 @@ def _transform_into_spec(material_line, *, card_name):
     )
 
 
-_FIRST_LIFE_GAIN = re.compile(
-    r'(?:When|Whenever) you gain life for the first time (each turn|during each of your turns), (?P<body>.+)', re.I,
-)
-
-
-def _first_life_gain_spec(material_line):
-    match = _FIRST_LIFE_GAIN.fullmatch(material_line)
-    if match is None:
-        return None
-    condition = {'field': 'player', 'op': 'eq', 'value': '$source.controller'}
-    if match[1].casefold() != 'each turn':
-        condition = {'all': [condition, {'field': 'active_player', 'op': 'eq', 'value': '$source.controller'}]}
-    return _spec(FIRST_LIFE_GAIN_EVENT, 'controller_first_life_gain', match['body'],
-        'fixed-counter-controller-first-life-gain-trigger-v1', 'trigger-event-normalized-life-gain',
-        condition=condition, capabilities=(FIRST_LIFE_GAIN_CAPABILITY,))
-
-
-def _opponent_life_gain_paid_graveyard_return_spec(material_line):
-    from ..rules.graveyard_self_return import (
-        GRAVEYARD_SELF_RETURN_CAPABILITY, graveyard_opponent_life_gain_condition,
-    )
-    match = re.fullmatch(
-        r"Whenever an opponent gains life, "
-        r"(?P<body>you may pay \{R\}\. If you do, return this card from your graveyard to your hand\.)",
-        material_line, re.I,
-    )
-    if match is None:
-        return None
-    return _spec(
-        "life.gained", "opponent_life_gain_paid_graveyard_return", match["body"],
-        "fixed-opponent-life-gain-paid-graveyard-return-v1", "trigger-event-normalized-life-gain",
-        condition=graveyard_opponent_life_gain_condition(),
-        capabilities=(GRAVEYARD_SELF_RETURN_CAPABILITY,), active_zone="graveyard",
-    )
-
-
-def _opponent_life_gain_self_counters_spec(material_line):
-    match = re.fullmatch(
-        r"Whenever an opponent gains life, "
-        r"(?P<body>put that many \+1/\+1 counters on this creature\.)",
-        material_line, re.I,
-    )
-    if match is None:
-        return None
-    return _spec(
-        "life.gained", "opponent_life_gain_self_counters", match["body"],
-        "fixed-counter-opponent-life-gain-self-counters-v1", "trigger-event-normalized-life-gain",
-        condition={"field": "player", "op": "ne", "value": "$source.controller"},
-    )
-
-
-def _opponent_first_own_turn_life_loss_spec(material_line, *, card_name):
-    from ..rules.first_own_turn_life_loss import CAPABILITY, EVENT, MECHANIC, TEMPLATE, VARIANT, first_own_turn_loss_condition
-
-    match = re.fullmatch(
-        r"Whenever an opponent loses life for the first time during each of their turns, "
-        r"(?P<body>put a \+1/\+1 counter on (?P<source>.+?) and draw a card\.)",
-        material_line, re.I,
-    )
-    if match is None or not _source_subject(match["source"], card_name=card_name):
-        return None
-    return _spec(
-        EVENT, VARIANT, match["body"], TEMPLATE, MECHANIC,
-        condition=first_own_turn_loss_condition(),
-        capabilities=(CAPABILITY, "counter.producer.fixed_effect", "zone.draw.library_to_hand"),
-    )
-
-
-def _opponent_life_loss_spec(material_line):
-    from ..life_change import LIFE_LOSS_CAPABILITY, LIFE_LOSS_EVENT
-    from ..rules.event_outcome_shapes import opponent_life_loss_condition
-
-    match = re.fullmatch(
-        r"(?:When|Whenever) an opponent loses life, "
-        r"(?P<body>you gain that much life|that player mills that many cards)\.?", material_line, re.I,
-    )
-    if match is None:
-        return None
-    return _spec(LIFE_LOSS_EVENT, "opponent_life_loss", match["body"],
-        "fixed-counter-opponent-life-loss-result-v1", "trigger-event-normalized-life-loss",
-        condition=opponent_life_loss_condition(), capabilities=(LIFE_LOSS_CAPABILITY,))
-
-
 def _opponent_library_exile_play_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
@@ -1598,11 +1561,7 @@ def fixed_public_event_binding_spec(
             'fixed-source-exploit-result-v1','fixed-exploit-result',capabilities=('trigger.keyword.exploit.creature_sacrifice',))
 
     return (
-        _opponent_first_own_turn_life_loss_spec(material_line, card_name=card_name)
-        or _first_life_gain_spec(material_line)
-        or _opponent_life_gain_paid_graveyard_return_spec(material_line)
-        or _opponent_life_gain_self_counters_spec(material_line)
-        or _opponent_life_loss_spec(material_line)
+        fixed_public_life_event_binding_spec(material_line, card_name=card_name)
         or _anywhere_graveyard_spec(material_line)
         or _source_any_damage_spec(material_line,card_name=card_name)
         or _transform_into_spec(material_line, card_name=card_name)

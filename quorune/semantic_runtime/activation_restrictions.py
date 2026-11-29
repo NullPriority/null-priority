@@ -13,8 +13,10 @@ from ..ability_fragments import (
 from ..abilities import ActivatedAbility
 from ..attachments import attached_player_seat
 from ..card_program_faces import program_matches_face
+from ..carddb import CardDatabase
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..declaration_rule_effects import ResolvedActivationProhibition
+from ..entry_copy import copiable_oracle_id
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..object_query import ObjectQueryResult, object_matches_query
 from ..rules.capabilities import load_default_capability_registry
@@ -388,6 +390,7 @@ def default_activation_restriction_registry() -> ActivationRestrictionRegistry:
 
 class ActivationRestrictionHost(Protocol):
     active_seats: Sequence[str]
+    card_db: CardDatabase
     state: Any
     semantics: Any
 
@@ -469,7 +472,19 @@ def current_activation_prohibitions(
             or restriction_source.controller not in host.active_seats
         ):
             continue
-        record = host.card_record(restriction_source)
+        copiable_oracle = copiable_oracle_id(restriction_source)
+        record = None
+        programs = ()
+        if not copiable_oracle.startswith(("custom-token:", "custom-copy:", "custom-emblem:")):
+            programs = host.semantics.runtime_handler_programs_for_oracle(
+                restriction_source.oracle_id,
+                active_zone="battlefield",
+                event=ACTIVATION_PERMISSION_EVENT,
+            )
+            if programs:
+                record = host.card_record(restriction_source)
+            else:
+                host.card_db.require_oracle_id(copiable_oracle)
         if source.zone=='battlefield' and getattr(restriction_source,'attached_to',None)==source.object_id:
             for specification in activation_prohibition_specs(host._effective_ability_fragments(restriction_source,error_type=RuntimeError)):
                 if specification.relation=='attached' and (specification.scope=='all' or not ability.mana_ability):
@@ -478,11 +493,6 @@ def current_activation_prohibitions(
                         reason='current_ability_fragment_prohibition'))
         if record is None:
             continue
-        programs = host.semantics.runtime_handler_programs_for_oracle(
-            restriction_source.oracle_id,
-            active_zone="battlefield",
-            event=ACTIVATION_PERMISSION_EVENT,
-        )
         for program in programs:
             if (
                 not host.semantic_program_is_current_trusted(program)

@@ -38,7 +38,8 @@ from ..rules.apnap_counter_attack_truce import FIELD as COUNTER_TRUCE, INCARNATI
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.counter_marked_keep import KEEP_COUNTER_COHORT, KEEP_COUNTER_FIELD, keep_counter_followups
 from ..rules.keep_three_sacrifice import (
-    KEEP_THREE_OFFERED_FIELD, KEEP_THREE_SACRIFICE_FIELD, unkept_permanents_in_apnap_order,
+    KEEP_THREE_OFFERED_FIELD, KEEP_THREE_SACRIFICE_FIELD, KEEP_UP_TO_TWO_OFFERED_FIELD,
+    KEEP_UP_TO_TWO_SACRIFICE_FIELD, unkept_permanents_in_apnap_order,
 )
 from ..semantic_choices.apnap_commit import APNAP_OBJECT_COMMIT_OPERATION
 from ..rules.opponent_blight import uses_opponent_blight
@@ -65,6 +66,16 @@ from .model import (
 
 
 APNAP_OPERATION_ID = "selection.nontarget.apnap.v1"
+
+
+def _retention_cohort_field(effect):
+    if KEEP_COUNTER_FIELD in effect:
+        return KEEP_COUNTER_COHORT
+    if KEEP_THREE_SACRIFICE_FIELD in effect:
+        return KEEP_THREE_OFFERED_FIELD
+    if KEEP_UP_TO_TWO_SACRIFICE_FIELD in effect:
+        return KEEP_UP_TO_TWO_OFFERED_FIELD
+    return None
 
 
 class ApnapChoiceHost(Protocol):
@@ -124,7 +135,8 @@ class ApnapChoiceOwnerMixin:
 
         if uses_opponent_blight(effect):
             return list(opponent_blight_candidates(self, seat))
-        sacrifice = effect.get("then") == "sacrifice" and KEEP_COUNTER_FIELD not in effect
+        sacrifice = (effect.get("then") == "sacrifice"
+                     and not {KEEP_COUNTER_FIELD, KEEP_UP_TO_TWO_SACRIFICE_FIELD} & effect.keys())
         zone = str(effect.get("zone") or "battlefield")
         raw_predicate = effect.get("predicate")
         predicate: ObjectQuerySpec | None = None
@@ -301,8 +313,7 @@ class ApnapChoiceOwnerMixin:
             "effect": dict(effect),
             "resume": dict(continuation),
         }
-        cohort = (KEEP_COUNTER_COHORT if KEEP_COUNTER_FIELD in effect else KEEP_THREE_OFFERED_FIELD
-                  if KEEP_THREE_SACRIFICE_FIELD in effect else None)
+        cohort = _retention_cohort_field(effect)
         if cohort:
             choice_state[cohort] = self._retention_candidates(effect, queue)
         seal_fractional_counts(self, choice_state)
@@ -354,7 +365,8 @@ class ApnapChoiceOwnerMixin:
                     "prompt": str(effect.get("prompt") or "Choose card(s)"),
                     "count": count,
                     "options": options,
-                    **({"minimum": 0} if COUNTER_TRUCE in effect or sacrifice_can_decline(effect)
+                    **({"minimum": 0} if COUNTER_TRUCE in effect or KEEP_UP_TO_TWO_SACRIFICE_FIELD in effect
+                       or sacrifice_can_decline(effect)
                        or any_number_sacrifice_count(effect.get("count")) else {}),
                     **({"order": HAND_TOP_FIRST} if is_affected_hand_top_choice(effect) else {}),
                     "prior_public_choices": dict(state["selected"]) if not effect.get("hidden") else {},
@@ -373,27 +385,33 @@ class ApnapChoiceOwnerMixin:
             },
         )
 
-    def _complete_apnap_choice(self, decision: Any) -> None:
-        seat = decision.actors[0]
-        raw_continuation = decision.continuation
+    def _complete_delegated_apnap_choice(self, decision: Any, operation_id: str | None) -> bool:
         from .apnap_library_reveals import OPERATION as library_reveal_operation, complete_library_reveal_choice
         from .repeated_apnap_payment import OPERATION as repeated_payment_operation, complete_payment_round_choice
 
-        if (raw_continuation.get("selection") or {}).get("operation_id") == library_reveal_operation:
+        if operation_id == library_reveal_operation:
             complete_library_reveal_choice(self, decision)
-            return
-        if (raw_continuation.get("selection") or {}).get("operation_id") == repeated_payment_operation:
+            return True
+        if operation_id == repeated_payment_operation:
             complete_payment_round_choice(self, decision)
-            return
+            return True
         from .fixed_opponent_land_search import OFFER_OPERATION, complete_opponent_land_search_offer
 
-        if (raw_continuation.get("selection") or {}).get("operation_id") == OFFER_OPERATION:
+        if operation_id == OFFER_OPERATION:
             complete_opponent_land_search_offer(self, decision)
-            return
+            return True
         from .created_token_fights import OPERATION, complete_created_token_fights
 
-        if (raw_continuation.get("selection") or {}).get("operation_id") == OPERATION:
+        if operation_id == OPERATION:
             complete_created_token_fights(self, decision)
+            return True
+        return False
+
+    def _complete_apnap_choice(self, decision: Any) -> None:
+        seat = decision.actors[0]
+        raw_continuation = decision.continuation
+        operation_id = (raw_continuation.get("selection") or {}).get("operation_id")
+        if self._complete_delegated_apnap_choice(decision, operation_id):
             return
         legacy_state = dict(raw_continuation.get("choice_state") or {})
         legacy = SelectionContinuation(
@@ -456,7 +474,7 @@ class ApnapChoiceOwnerMixin:
             ORDER_GRAVEYARD_ARRIVALS,
         ))
         if (is_typed_hand_exile(effect) or hand_top or DECLINED_LIFE_LOSS in effect or seal_sacrifice
-                or KEEP_THREE_SACRIFICE_FIELD in effect or KEEP_COUNTER_FIELD in effect
+                or _retention_cohort_field(effect) is not None
                 or COUNTER_TRUCE in effect
                 or 'scheduled_permanent_return_offered' in resume):
             validate_apnap_choice_effect(self, effect, resume)
@@ -486,7 +504,8 @@ class ApnapChoiceOwnerMixin:
         if "selection" in raw_continuation and tuple(options) != issued_options:
             raise GameRuleError("APNAP choice candidates changed")
         required = apnap_required_count(state, seat, options)
-        arbitrary = any_number_sacrifice_count(effect.get("count"))
+        up_to_two = KEEP_UP_TO_TWO_SACRIFICE_FIELD in effect
+        arbitrary = up_to_two or any_number_sacrifice_count(effect.get("count"))
         if DECLINED_LIFE_LOSS in effect:
             allowed_counts = object_payment_cardinalities(effect["count"])
         else:
@@ -495,8 +514,9 @@ class ApnapChoiceOwnerMixin:
         def count_is_allowed(count):
             return count <= required if arbitrary else count in allowed_counts
 
+        count_error = f"{seat} must choose {'up to' if up_to_two else 'exactly'} {required} option(s)"
         if not alternative_discard_count(effect.get('count')) and not count_is_allowed(len(values)):
-            raise GameRuleError(f"{seat} must choose exactly {required} option(s)")
+            raise GameRuleError(count_error)
         refs: list[str] = []
         selected_incarnations = {}
         for value in values:
@@ -515,7 +535,7 @@ class ApnapChoiceOwnerMixin:
                 selected_incarnations[card.ref] = card.logical_object_id
         if (not validate_alternative_discard_choice(self,effect,seat,options,refs,response.get('discard_mode'))
                 and not count_is_allowed(len(refs))):
-            raise GameRuleError(f"{seat} must choose exactly {required} option(s)")
+            raise GameRuleError(count_error)
         selected = dict(state["selected"])
         selected[seat] = refs
         if hand_top or seal_sacrifice or COUNTER_TRUCE in effect:
@@ -568,17 +588,19 @@ class ApnapChoiceOwnerMixin:
     def _resolve_apnap_retention(self, state, effect, player_order, selected_refs):
         """Revalidate retained objects before committing the complementary sacrifice set."""
         counter_keep = KEEP_COUNTER_FIELD in effect
-        cohort = (KEEP_COUNTER_COHORT if counter_keep else KEEP_THREE_OFFERED_FIELD
-                  if KEEP_THREE_SACRIFICE_FIELD in effect else None)
+        cohort = _retention_cohort_field(effect)
+        up_to_two = cohort == KEEP_UP_TO_TWO_OFFERED_FIELD
         kept_refs = tuple(selected_refs)
         if cohort:
             validate_apnap_choice_effect(self, effect, state["resume"])
-            if player_order != self.apnap_order():
+            expected_order = effect["players"] if up_to_two else self.apnap_order()
+            if player_order != expected_order:
                 raise GameRuleError("Retention choices lost their current APNAP player order")
             try:
                 selected_refs = list(unkept_permanents_in_apnap_order(
                     player_order, state.get(cohort), state["selected"],
-                    self._retention_candidates(effect, player_order), quota=1 if counter_keep else 3,
+                    self._retention_candidates(effect, player_order),
+                    quota=2 if up_to_two else 1 if counter_keep else 3, allow_fewer=up_to_two,
                 ))
             except (TypeError, ValueError, KeyError) as exc:
                 raise GameRuleError(str(exc)) from exc

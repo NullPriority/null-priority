@@ -159,6 +159,125 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
+    def prepare_linked_copy_witness(self, *, originals=("Lightning Bolt",)):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.linked_ability_exile_state import exile_for_linked_ability
+        from quorune.model import StackItem
+
+        game = self.session(70712004)
+        engine = game.engine
+        permanent = self.add(engine, "Generic Bound Mentor", ref="linked-copy-source")
+        source = ContinuousObjectIdentity(permanent.object_id, permanent.logical_object_id)
+        linked = []
+        for index, name in enumerate(originals):
+            original = self.add(engine, name, seat="B", zone="hand", ref=f"linked-copy-original-{index}")
+            exile_for_linked_ability(engine, card=original, source=source, ability_pair="fixture:imprint",
+                                     reason="Seed the original public link")
+            linked.append(original)
+        unrelated = self.add(engine, "Lightning Bolt", seat="C", zone="exile", ref="unrelated-exile")
+        engine.move_card(permanent.object_id, "graveyard", reason="Source departed", log=False)
+        engine.permissions.invalidate_current()
+        ref = engine._next_ref("S")
+        parent = StackItem(engine._stable_runtime_id("stack", ref), ref, "activated_ability", "A",
+                           "Linked copy witness", source_object_id=source.object_id,
+                           semantic_key="fixture:link-copy-result",
+                           context={"currently_resolving": True, "source_logical_object_id": source.logical_object_id})
+        engine.state.stack.append(parent)
+        return game, parent, linked, unrelated
+
+    def test_linked_exile_copy_retains_original_set_through_source_departure(self):
+        from quorune.errors import GameRuleError
+        from quorune.rules.linked_exile_copy_cast import (
+            begin_linked_copy_cast_offer, capture_linked_copy_choice, commit_linked_copies, require_linked_copy_cast,
+        )
+
+        game, parent, linked, unrelated = self.prepare_linked_copy_witness(originals=("Generic Bound Plains", "Lightning Bolt"))
+        engine = game.engine
+        resolution, originals = capture_linked_copy_choice(engine, parent, pair="fixture:imprint")
+        self.assertEqual({card.object_id for card in linked}, {link.exiled.object_id for link in originals})
+        self.assertNotIn(unrelated.object_id, {link.exiled.object_id for link in originals})
+        self.assertEqual((), capture_linked_copy_choice(engine, parent, pair="fixture:empty")[1])
+        before = authoritative_state_hash(game.state)
+        self.assertEqual((), commit_linked_copies(engine, parent, resolution, originals, accepted=False))
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        engine.move_card(linked[1].object_id, "graveyard", reason="Leave exile")
+        engine.move_card(linked[1].object_id, "exile", reason="Return to exile as a new incarnation")
+        before = authoritative_state_hash(game.state)
+        with self.assertRaisesRegex(GameRuleError, "changed"):
+            commit_linked_copies(engine, parent, resolution, originals, accepted=True)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        current, still_linked = capture_linked_copy_choice(engine, parent, pair="fixture:imprint")
+        copy, = commit_linked_copies(engine, parent, current, still_linked, accepted=True)
+        receipt = require_linked_copy_cast(engine, parent, copy, actor="A")
+        self.assertEqual(linked[0].object_id, receipt.original.exiled.object_id)
+        self.assertFalse(begin_linked_copy_cast_offer(engine, parent, copy))
+        self.assertEqual("exile", engine.state.cards[copy.object_id].zone)
+        from quorune.stack_resolution import complete_stack_resolution
+
+        complete_stack_resolution(engine, item=parent, destination=None, prepared_replacement=None)
+        engine._stabilize()
+        self.assertEqual("outside", engine.state.cards[copy.object_id].zone)
+
+    def test_linked_exile_copy_materializes_a_complete_set_once(self):
+        from quorune.errors import GameRuleError
+        from quorune.rules.linked_exile_copy_cast import capture_linked_copy_choice, commit_linked_copies, require_linked_copy_cast
+
+        game, parent, linked, _ = self.prepare_linked_copy_witness(originals=("Generic Bound Plains", "Lightning Bolt"))
+        engine = game.engine
+        resolution, originals = capture_linked_copy_choice(engine, parent, pair="fixture:imprint")
+        copies = commit_linked_copies(engine, parent, resolution, originals, accepted=True)
+        self.assertEqual(2, len({copy.object_id for copy in copies}))
+        self.assertEqual({card.object_id for card in linked}, {
+            require_linked_copy_cast(engine, parent, copy, actor="A").original.exiled.object_id for copy in copies
+        })
+        before = authoritative_state_hash(game.state)
+        with self.assertRaisesRegex(GameRuleError, "already created"):
+            commit_linked_copies(engine, parent, resolution, originals, accepted=True)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_linked_exile_copy_accepts_or_declines_an_exact_native_cast_and_replays(self):
+        from quorune.rules.linked_exile_copy_cast import (
+            begin_linked_copy_cast_offer, capture_linked_copy_choice, commit_linked_copies,
+        )
+
+        for cast in (False, True):
+            with self.subTest(cast=cast):
+                game, parent, [original], unrelated = self.prepare_linked_copy_witness()
+                self.assert_closed(game, original)
+                engine = game.engine
+                resolution, originals = capture_linked_copy_choice(engine, parent, pair="fixture:imprint")
+                copy, = commit_linked_copies(engine, parent, resolution, originals, accepted=True)
+                self.assertTrue(begin_linked_copy_cast_offer(engine, parent, copy))
+                self.checkpoint(game)
+                game = self.replay(game, load=True)
+                packet = game.packet("pilot:A", full=True)
+                self.assertEqual("selection.exile_cast", packet["decision"]["kind"])
+                self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+                before = authoritative_state_hash(game.state)
+                for actor, payload in (
+                    ("B", {"action_id": "decline"}),
+                    ("A", {"action_id": "cast", "card": unrelated.ref, "targets": ["B"]}),
+                    ("A", {"action_id": "cast", "x": 2, "targets": ["B"]}),
+                ):
+                    rejected = game.act("pilot:" + actor, payload)
+                    self.assertFalse(rejected.ok, rejected.summary)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                life = game.state.players["B"].life
+                result = game.act("pilot:A", {
+                    "action_id": "cast" if cast else "decline",
+                    **({"targets": ["B"]} if cast else {}),
+                })
+                self.assertTrue(result.ok, result.summary)
+                if cast:
+                    item = game.state.stack[-1]
+                    self.assertEqual(("spell", copy.object_id), (item.kind, item.card_object_id))
+                    self.resolve_top(game)
+                    self.assertEqual(life - 3, game.state.players["B"].life)
+                else:
+                    self.assertEqual("outside", game.state.cards[copy.object_id].zone)
+                self.assertEqual("exile", game.state.cards[original.object_id].zone)
+                self.replay(game, load=True)
+
     def _announce(self, session, source, targets, *, cost_option=None):
         offer = self.action(session, "A", source)
         command = {"action_id": offer["id"], "targets": targets, "pay": "auto"}

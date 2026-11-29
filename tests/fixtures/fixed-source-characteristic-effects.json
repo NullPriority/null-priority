@@ -4,6 +4,31 @@
   "source": "Constructed generic fixed source-characteristic fixtures",
   "cards": [
     {
+      "oracle_id": "126a5d0b-e7d6-458e-87af-47d845678014",
+      "name": "Cyberdrive Awakener",
+      "mana_cost": "{5}{U}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "Flying\nOther artifact creatures you control have flying.\nWhen this creature enters, each noncreature artifact you control becomes a 4/4 artifact creature until end of turn.",
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "produced_mana": [],
+      "keywords": [
+        "Flying"
+      ],
+      "layout": "normal",
+      "released_at": "2025-08-01",
+      "power": "4",
+      "toughness": "4",
+      "cmc": 6.0,
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
       "oracle_id": "19000000-0000-4000-8000-000000000101",
       "name": "Artifact Animation Fixture",
       "mana_cost": "{2}",

@@ -1,7 +1,11 @@
-"""Committed impulse incarnations and their once-only end-step settlement."""
+"""Committed impulse arrivals and their dependent token results."""
 from collections.abc import Mapping
 
-from ..impulse_access_model import POWER_COUNTED_IMPULSE_VERSION, SPAWN_SETTLEMENT_IMPULSE_VERSION, spawn_settlement_impulse_effect
+from ..impulse_access_model import (
+    LOYALTY_REMOVAL_IMPULSE_VERSION, POWER_COUNTED_IMPULSE_VERSION, SPAWN_SETTLEMENT_IMPULSE_VERSION,
+    UPKEEP_EXILE_TYPE_TOKENS_VERSION,
+    spawn_settlement_impulse_effect, upkeep_exile_type_tokens_effect,
+)
 from ..replacement.immutable import FrozenMap, thaw_value
 
 CAPABILITY = "trigger.delayed.linked_impulse_spawn_settlement"
@@ -12,6 +16,95 @@ DEPENDENCIES = (
 IF_ANY_FIELD = "next_end_step_remaining_impulse"
 RECEIPT_FIELD = "spawn_settlement_receipt"
 SETTLEMENT_FIELD = "linked_landfall_settlement"
+
+
+UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY = "zone.impulse_access.upkeep_exile_type_tokens"
+
+
+def upkeep_exile_type_tokens_condition():
+    return {"all": [
+        {"field": "player", "op": "eq", "value": "$source.controller"},
+        {"field": "step", "op": "eq", "value": "upkeep"},
+    ]}
+
+
+def _fixed_exile_type_token_effects():
+    from ..fixed_token_production import fixed_ordinary_token_name, treasure_token_effect
+
+    dinosaur = {
+        "op": "create_token", "controller": "$controller", "quantity": 1,
+        "name": fixed_ordinary_token_name("Dinosaur"),
+        "characteristics": {
+            "type_line": "Token Creature — Dinosaur", "colors": ["R"], "power": "3", "toughness": "1",
+            "literal_token_name_version": 1,
+        },
+    }
+    return dinosaur, treasure_token_effect(1)
+
+
+def upkeep_exile_type_tokens_dependencies():
+    from .committed_quantity_followups import fixed_followup_capabilities
+
+    followups = tuple(fixed_followup_capabilities(effect) for effect in _fixed_exile_type_token_effects())
+    if any(not required for required in followups):
+        raise ValueError("Exile type tokens require both ordinary token definitions")
+    return tuple(sorted({
+        UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY, "zone.impulse_access.fixed", "zone.change.destination_replacement",
+        "trigger.placement.apnap", *(cap for required in followups for cap in required),
+    }))
+
+
+def upkeep_exile_type_tokens_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .effect_shape_walkers import nested_effects
+
+    marked = any(effect.get("op") == "fixed_impulse_access" and effect.get("schema_version") == UPKEEP_EXILE_TYPE_TOKENS_VERSION
+                 for effect in nested_effects(program.effects))
+    if not marked and UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY not in program.capability_dependencies:
+        return ()
+    if ((program.event, program.active_zone) != ("step.begin", "battlefield")
+            or thaw_value(program.event_condition) != upkeep_exile_type_tokens_condition()
+            or tuple(thaw_value(program.effects)) != (upkeep_exile_type_tokens_effect(),)
+            or program.cost_schema is not None or program.handlers or program.target_schema is not None
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("Exile type tokens require one closed controller-upkeep impulse result")
+    return upkeep_exile_type_tokens_dependencies()
+
+
+def _upkeep_exile_type_tokens_followup(host, item, refs):
+    from .committed_quantity_followups import CommittedQuantityFollowup
+
+    exiled = {card.ref: card for card in host.state.cards.values() if card.zone == "exile"}
+    cards = tuple(exiled.get(ref) for ref in refs)
+    if any(card is None or not card.is_card_object or card.owner != item.controller for card in cards):
+        raise ValueError("Exile type tokens require the actual committed library cards")
+    lands = set()
+    for card in cards:
+        if not card.face_down:
+            lands.add("land" in host._public_object_query_result(card).types)
+    dinosaur, treasure = _fixed_exile_type_token_effects()
+    ordered = tuple(FrozenMap(effect) for is_land, effect in ((True, dinosaur), (False, treasure)) if is_land in lands)
+    return CommittedQuantityFollowup(ordered)
+
+
+def _resolve_upkeep_exile_type_tokens(host, intent):
+    from ..impulse_access import ImpulseAccessRequest, resolve_fixed_impulse_access
+
+    item = host.state.stack[-1] if host.state.stack else None
+    if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.context.get("currently_resolving") is not True
+            or item.context.get("event") != "step.begin" or item.context.get("step") != "upkeep"
+            or item.controller != intent.actor):
+        raise ValueError("Exile type tokens require the original resolving upkeep ability")
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY not in upkeep_exile_type_tokens_program_dependencies(program)):
+        raise ValueError("Exile type tokens lost their trusted original ability")
+    result = resolve_fixed_impulse_access(host, ImpulseAccessRequest(
+        actor=intent.actor, player=intent.player, count=intent.count, duration=intent.duration,
+        reason=intent.reason, schema_version=intent.schema_version,
+    ), replacement_selections=tuple(thaw_value(selection) for selection in intent.replacement_selections))
+    return intent.player, _upkeep_exile_type_tokens_followup(host, item, result.exiled_refs)
 
 
 def spawn_program_dependencies(program):
@@ -60,6 +153,15 @@ def resolve_impulse_intent_with_delayed_settlement(host, intent):
     from ..errors import GameRuleError
     from ..impulse_access import ImpulseAccessRequest, resolve_fixed_impulse_access
 
+    if intent.schema_version == UPKEEP_EXILE_TYPE_TOKENS_VERSION:
+        from ..replacement_effects import ReplacementChoiceRequired
+
+        try:
+            return _resolve_upkeep_exile_type_tokens(host, intent)
+        except ReplacementChoiceRequired:
+            raise
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
     if intent.schema_version == POWER_COUNTED_IMPULSE_VERSION:
         from .power_counted_impulse import resolve_impulse
 
@@ -80,7 +182,11 @@ def resolve_impulse_intent_with_delayed_settlement(host, intent):
     result = resolve_fixed_impulse_access(host, ImpulseAccessRequest(
         actor=intent.actor, player=intent.player, count=intent.count, duration=intent.duration,
         reason=intent.reason, schema_version=intent.schema_version,
-    ))
+    ), replacement_selections=intent.replacement_selections)
+    if intent.schema_version == LOYALTY_REMOVAL_IMPULSE_VERSION:
+        from .committed_quantity_followups import CommittedQuantityFollowup
+
+        return intent.player, CommittedQuantityFollowup(())
     if linked and result.exiled_refs:
         schedule_spawn_settlement(host, item, result.exiled_refs)
     return intent.player, result.exiled_refs

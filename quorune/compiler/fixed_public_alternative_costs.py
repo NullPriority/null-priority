@@ -434,6 +434,23 @@ def compile_fixed_public_alternative_cost(
     """Parse one closed fixed alternative-cost declaration."""
     from .conditional_free_casts import conditional_zero_mana_condition
 
+    if re.fullmatch(
+        r"You may pay \{W\} and tap four untapped creatures you control with flying "
+        r"rather than pay this spell['’]s mana cost\.", material_line.strip(), re.I,
+    ):
+        from ..public_alternative_costs import (
+            WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION, white_and_four_flying_tap_payments,
+        )
+
+        cost_text, mana = _mana("{W}")
+        return FixedPublicAlternativeCostSpec(
+            ability_id=f"ab{line_index + 1}", line_index=line_index, oracle_line=oracle_line,
+            kind=FixedPublicAlternativeCostKind.PLAIN,
+            condition=FixedPublicAlternativeCondition(FixedPublicAlternativeConditionKind.ALWAYS),
+            cost_text=cost_text, mana_requirements=mana,
+            additional_costs=white_and_four_flying_tap_payments(),
+            schema_version=WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION,
+        )
     if _LIFE_AND_BLUE_HAND_EXILE.fullmatch(material_line.strip()):
         return FixedPublicAlternativeCostSpec(
             ability_id=f"ab{line_index + 1}", line_index=line_index, oracle_line=oracle_line,

@@ -267,7 +267,8 @@ class FlyingCounterDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "repeat"):
             validate_death_battlefield_return({**resolved, DEATH_BATTLEFIELD_ARRIVALS: [one, one]})
         wrong_event = SimpleNamespace(active_zone="battlefield", event="permanent.enter", target_schema=None,
-                                      handlers=(), effects=(descriptor,), event_condition=controlled_nonflying_death_condition())
+                                      handlers=(), effects=(descriptor,), event_condition=controlled_nonflying_death_condition(),
+                                      capability_dependencies=(), coverage=(), cost_schema=None, provenance={})
         with self.assertRaisesRegex(ValueError, "controlled nonflying creature death"):
             death_battlefield_return_runtime_dependencies(wrong_event)
 

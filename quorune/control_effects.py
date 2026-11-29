@@ -864,7 +864,10 @@ def execute_control_set(host: Any, intent: Any) -> tuple[str, ...]:
         raise ControlEffectError("Control-set execution requires a typed retained intent")
     if intent.opponent is not None:
         return _execute_two_controller_creature_transfer(host, intent)
-    if intent.target_refs is None and not control_set_query_is_closed(intent.predicate, actor=intent.actor):
+    if intent.damaged_player is not None:
+        if intent.damaged_player not in host.active_seats:
+            return ()
+    elif intent.target_refs is None and not control_set_query_is_closed(intent.predicate, actor=intent.actor):
         raise ControlEffectError("Control-set query is outside the public closed family")
     cards = matching_battlefield_objects(host, intent.predicate)
     if intent.target_refs is not None:

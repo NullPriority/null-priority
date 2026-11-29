@@ -52,3 +52,21 @@ def turn_creature_combat_multiplier_template(text):
         match["removal"], source_name="this spell", source_is_permanent=False, source_card_types=(),
     )
     return "turn-creature-combat-multiplier-v1", (*removal, turn_multiplier_instruction()), targets, mechanics
+
+
+def loyalty_surveil_or_stun_template(ability, text, *, public_timing):
+    if (public_timing is not None or ability.zones != ("battlefield",) or ability.mana_ability
+            or ability.sorcery_speed or ability.activation_conditions):
+        return None
+    body = " ".join(text.casefold().split())
+    if ability.loyalty_delta == 1 and not ability.loyalty_x and body == (
+        "surveil 1. if you put a noncreature, nonland card into your graveyard this way, put that card into your hand."
+    ):
+        from ..rules.surveil_nonland_return import MECHANIC, TEMPLATE, recovery_surveil_effect
+
+        return TEMPLATE, (recovery_surveil_effect(),), None, (MECHANIC,)
+    if ability.loyalty_x and body == "tap target artifact or creature. put x stun counters on it.":
+        from ..rules.loyalty_stun import MECHANIC, TEMPLATE, announced_stun_effects, announced_stun_target
+
+        return TEMPLATE, announced_stun_effects(), announced_stun_target(), (MECHANIC,)
+    return None

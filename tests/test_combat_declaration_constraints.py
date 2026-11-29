@@ -7,10 +7,34 @@ from quorune.combat_constraints import (
     DeclarationRequirement,
     DeclarationRestriction,
     DeclarationSearchLimitError,
+    captured_allows_empty_declaration,
 )
 
 
 class CombatDeclarationConstraintTests(unittest.TestCase):
+    def test_captured_empty_declaration_preserves_restriction_authority(self):
+        required = DeclarationProblem(
+            domains={"A1": ("B",)},
+            restrictions=(DeclarationRestriction(
+                "at-least-one", "minimum_total_selections", count=1,
+            ),),
+        )
+        conditional = DeclarationProblem(
+            domains={"A1": ("B",)},
+            restrictions=(DeclarationRestriction(
+                "not-alone", "minimum_total_selections", count=2, trigger_variable="A1",
+            ),),
+        )
+        for problem in (required, conditional):
+            self.assertIs(
+                captured_allows_empty_declaration(problem.projection()),
+                problem.evaluate({}).legal,
+            )
+        self.assertFalse(captured_allows_empty_declaration({}))
+        self.assertFalse(captured_allows_empty_declaration({
+            "maximum_requirements": 0, "restrictions": [{"kind": "unrecognized"}],
+        }))
+
     def test_conflicting_requirements_accept_any_maximal_declaration(self):
         problem = DeclarationProblem(
             domains={"A1": ("B",), "A2": ("B",)},

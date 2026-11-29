@@ -607,3 +607,294 @@ class FirstPaidGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
                                         "targets": [target.ref], "pay": "auto"})
                 self.assertFalse(game.state.cards[source.object_id].tapped)
                 self.replay(game, load=True)
+
+
+class QuistisPaidGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "quistis-graveyard.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
+            "bound-effect-program-cards.json", "quistis-paid-graveyard-cast-cards.json", "assist-payment-cards.json",
+        )], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Paid graveyard cast", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    _accept = TargetedGraveyardCastRuntimeTests._accept
+    _choice = TargetedGraveyardCastRuntimeTests._choice
+
+    def launch(self, game, source, target, *, reserve=None):
+        self.assert_closed(game, source)
+        self.checkpoint(game)
+        self.cast_for(game, "A", source, reserve=reserve)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
+        self._accept(game, targets=[target.ref])
+
+    def test_exact_quistis_entry_cast_shape_and_independent_runtime_authority(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.targeted_graveyard_cast_model import (
+            ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY, ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD,
+        )
+        from test_controller_creature_keyword_absence import register_card
+
+        record = self.db.lookup("Quistis Trepe", fuzzy=False)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(("permanent.enter.self", "any"), (node.event, node.target_schema["owner_relation"]))
+        report, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = semantics.programs_for_oracle(record.oracle_id)
+        remaining = tuple(dep for dep in program.capability_dependencies
+                          if dep != ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY)
+        closure = self.registry.closure(remaining, profile="commander_review").to_dict()
+        without_permission = replace(
+            program, capability_dependencies=remaining, capability_closure=closure,
+            provenance={**program.provenance, "capability_closure_fingerprint": closure["fingerprint"]},
+        )
+        for changed in (replace(program, event="resolve"),
+                        replace(program, effects=[{**program.effects[0], ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD: True}]),
+                        without_permission):
+            self.assertFalse(bind_semantic_program_runtime(
+                changed, capability_registry=self.registry, profile="commander_review",
+            )["strict"])
+        with patch("quorune.compiler.targeted_graveyard_cast_templates.source_entry_paid_graveyard_cast_template",
+                   return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(
+                record, capability_registry=self.registry, capability_profile="commander_review",
+            ).status)
+
+    def test_actual_quistis_pays_colorless_with_colored_mana_and_counter_exiles_foreign_spell(self):
+        game = self.session(1408221)
+        source = self.add(game.engine, "Quistis Trepe", zone="hand")
+        borrowed = self.add(game.engine, "Spatial Contortion", seat="B", zone="graveyard")
+        counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        body = self.add(game.engine, "Grizzly Bears", seat="C")
+        self.assert_closed(game, borrowed)
+        self.prepare(game, mana={"U":1,"C":2,"B":2})
+        game.state.players["B"].mana_pool["U"] = 2
+        self.launch(game, source, borrowed, reserve={"B":2})
+        option, = self._choice(game)
+        self.assertEqual({"C":1,"GENERIC":1}, {key:amount for key,amount in option["requirements"].items() if amount})
+        before = authoritative_state_hash(game.state)
+        invalid = {"action_id":"choose","choice":"cast","cast":{"cost_option":option["id"],"targets":["D"]}}
+        self.assertFalse(game.act("pilot:A",invalid).ok)
+        self.assertFalse(game.act("pilot:B",invalid).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        self._accept(game, choice="cast", cast={"cost_option":option["id"],"targets":[body.ref]})
+        spell, = game.state.stack
+        current = game.state.cards[borrowed.object_id]
+        self.assertEqual(("A","B","stack"), (spell.controller,current.owner,current.zone))
+        rider = CastGrantRiderBinding.from_dict(current.annotations[CAST_GRANT_RIDER_FIELD])
+        self.assertEqual(("A","B",current.logical_object_id),(rider.caster,rider.owner,rider.logical_object_id))
+        self.assertEqual(0, game.state.players["A"].mana_pool.get("B",0))
+        cast, = [event for event in game.state.events if event.code == "stack.cast" and event.details.get("object") == borrowed.ref]
+        self.assertEqual(("graveyard",{"B":2}),(cast.details["from"],cast.details["payment"]))
+        self.cast_for(game, "B", counter, [spell.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertIn(borrowed.object_id, game.state.players["B"].zones["exile"])
+        self.assertEqual("battlefield", game.state.cards[body.object_id].zone)
+        self.assertNotIn(CAST_GRANT_RIDER_FIELD,game.state.cards[borrowed.object_id].annotations)
+        self.replay(game, load=True)
+
+    def test_actual_quistis_pays_mandatory_discard_and_resolves_after_source_leaves(self):
+        game = self.session(1408222)
+        source = self.add(game.engine, "Quistis Trepe", zone="hand")
+        borrowed = self.add(game.engine, "Tormenting Voice", seat="D", zone="graveyard")
+        cost = self.add(game.engine, "Shock", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.assert_closed(game, borrowed)
+        self.prepare(game, mana={"U":1,"C":2,"G":2})
+        game.state.players["B"].mana_pool["U"] = 1
+        self.launch(game, source, borrowed, reserve={"G":2})
+        self.cast_for(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand",game.state.cards[source.object_id].zone)
+        option, = self._choice(game)
+        self.assertIn(cost.ref, option["choice_schema"]["discard_cards"]["legal_refs"])
+        before = authoritative_state_hash(game.state)
+        rejected = game.act("pilot:A", {"action_id":"choose","choice":"cast","cast":{"cost_option":option["id"]}})
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        count = len(game.state.players["A"].zones["hand"])
+        self._accept(game, choice="cast", cast={"cost_option":option["id"],"discard_cards":[cost.ref]})
+        self.assertEqual("graveyard",game.state.cards[cost.object_id].zone)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(count+1,len(game.state.players["A"].zones["hand"]))
+        self.assertIn(borrowed.object_id,game.state.players["D"].zones["exile"])
+        self.replay(game, load=True)
+
+    def test_actual_quistis_uses_announced_x_and_does_not_waive_a_later_cast(self):
+        game = self.session(1408223)
+        source = self.add(game.engine, "Quistis Trepe", zone="hand")
+        borrowed = self.add(game.engine, "Blaze", zone="graveyard")
+        outside = self.add(game.engine, "Shock", zone="hand")
+        self.assert_closed(game, borrowed)
+        self.prepare(game, mana={"U":1,"C":2,"G":4})
+        self.launch(game, source, borrowed, reserve={"G":4})
+        option, = self._choice(game)
+        self._accept(game, choice="cast", cast={"cost_option":option["id"],"targets":["D"],"x":2})
+        spell, = game.state.stack
+        self.assertEqual(2,spell.x_value)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(38,game.state.players["D"].life)
+        self.assertEqual("exile",game.state.cards[borrowed.object_id].zone)
+        self.assertEqual(1,game.state.players["A"].mana_pool.get("G",0))
+        self.priority(game,"A")
+        actions = game.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertNotIn(f"cast:{outside.ref}",{row["id"] for row in actions})
+        self.replay(game, load=True)
+
+    def test_actual_quistis_decline_and_stale_graveyard_target_leave_no_cast_permission(self):
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                game = self.session(1408224+stale)
+                source = self.add(game.engine,"Quistis Trepe",zone="hand")
+                borrowed = self.add(game.engine,"Shock",seat="B",zone="graveyard")
+                crypt = self.add(game.engine,"Tormod's Crypt",seat="C")
+                self.prepare(game,mana={"U":1,"C":2,"G":1})
+                self.launch(game,source,borrowed,reserve={"G":1})
+                if stale:
+                    self.priority(game,"C")
+                    actions=game.packet("pilot:C",full=True)["decision"]["ctx"]["legal"]["actions"]
+                    offer,=[row for row in actions if row["id"].startswith(f"activate:{crypt.ref}:")]
+                    accepted=game.act("pilot:C",{"action_id":offer["id"],"targets":["B"],"pay":"auto"})
+                    self.assertTrue(accepted.ok,accepted.summary)
+                    self.assertIsNone(self.resolve(game))
+                else:
+                    self._choice(game)
+                    self._accept(game,choice="decline")
+                current=game.state.cards[borrowed.object_id]
+                self.assertEqual("exile" if stale else "graveyard",current.zone)
+                self.assertNotIn(CAST_GRANT_RIDER_FIELD,current.annotations)
+                self.assertFalse(game.state.stack)
+                self.assertEqual(1,game.state.players["A"].mana_pool.get("G",0))
+                self.replay(game,load=True)
+
+    def _assist_scene(self, seed):
+        game = self.session(seed)
+        source = self.add(game.engine, "Quistis Trepe", zone="hand")
+        spell = self.add(game.engine, "Bring Down", seat="D", zone="graveyard")
+        victim = self.add(game.engine, "Charging Binox", seat="C")
+        helper_land = self.add(game.engine, "Generic Bound Plains", seat="B", ref="assist-helper-land")
+        caster_land = self.add(game.engine, "Generic Bound Plains", seat="A", ref="assist-caster-land")
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"U":1,"C":2,"G":1})
+        game.state.players["B"].mana_pool["C"] = 2
+        self.launch(game, source, spell, reserve={"G":1})
+        option, = self._choice(game)
+        helper = option["choice_schema"]["assist_helper"]
+        self.assertTrue(helper["required"])
+        self.assertIn("B", helper["legal_values"])
+        return game, spell, victim, helper_land, caster_land, option
+
+    def _assist_command(self, game, actor, action_id, **fields):
+        result = game.act(f"pilot:{actor}", {"action_id":action_id, **fields})
+        self.assertTrue(result.ok, result.summary)
+
+    def _assist_plan(self, game, actor, land):
+        context = game.packet(f"pilot:{actor}", full=True)["decision"]["ctx"]
+        option, = [row for row in context["legal_actions"]
+                   if row.get("assist_step", {}).get("source") == land.ref]
+        self._assist_command(game, actor, option["id"])
+
+    def _assist_frame(self, game, stage):
+        from quorune.rules.casting.assist_frame import AssistCastFrame
+
+        decision = game.state.pending_decision
+        self.assertEqual("cast.assist", decision.kind)
+        frame = AssistCastFrame.from_dict(decision.continuation)
+        self.assertEqual((2, stage), (frame.schema_version, frame.stage))
+        self.assertEqual([frame.actor], decision.actors)
+        return frame
+
+    def test_quistis_resolving_assist_replays_both_mana_windows_and_preserves_real_payers(self):
+        from quorune.turn_history import current_turn_history_events
+
+        game, spell, victim, helper_land, caster_land, option = self._assist_scene(1469001)
+        cast = {"cost_option":option["id"], "targets":[victim.ref], "assist_helper":"B"}
+        before = authoritative_state_hash(game.state)
+        for changed in ({**cast, "assist_helper":"A"}, {**cast, "assist_helper":"B", "targets":["D"]}):
+            refused = game.act("pilot:A", {"action_id":"choose","choice":"cast","cast":changed})
+            self.assertFalse(refused.ok, refused.summary)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self._accept(game, choice="cast", cast=cast)
+        initial = self._assist_frame(game, "helper_mana")
+        from quorune.rules.casting.assist_frame import AssistCastFrame
+
+        stale = initial.to_dict()
+        stale["priority_frame"]["stack_refs"][-1] = "different-parent"
+        with self.assertRaisesRegex(GameRuleError, "exact original payment and parent"):
+            AssistCastFrame.from_dict(stale)
+        nested = initial.to_dict()
+        nested["resolving_choice"]["intents"][0]["fields"]["assist_payment"] = initial.to_dict()
+        with self.assertRaisesRegex(GameRuleError, "one unpaid original"):
+            AssistCastFrame.from_dict(nested)
+        game = self.replay(game, load=True)
+        self.assertEqual(initial, self._assist_frame(game, "helper_mana"))
+        self._assist_plan(game, "B", helper_land)
+        self._assist_command(game, "B", "assist:finish-mana")
+        second = self._assist_frame(game, "caster_mana")
+        game = self.replay(game, load=True)
+        self.assertEqual(second, self._assist_frame(game, "caster_mana"))
+        self._assist_plan(game, "A", caster_land)
+        self._assist_command(game, "A", "assist:finish-mana")
+        self._assist_frame(game, "helper_payment")
+        self.assertFalse(game.state.cards[helper_land.object_id].tapped)
+        self.assertFalse(game.state.cards[caster_land.object_id].tapped)
+        self._assist_command(game, "B", "assist:contribute", assist_amount=3, payment={"C":2,"W":1})
+        self._assist_frame(game, "caster_payment")
+        game = self.replay(game, load=True)
+        self._assist_command(game, "A", "assist:pay", payment={"G":1})
+        cast_spell, = game.state.stack
+        self.assertEqual(("A",spell.object_id,[victim.ref]), (cast_spell.controller,cast_spell.card_object_id,cast_spell.targets))
+        self.assertEqual("D", game.state.cards[spell.object_id].owner)
+        self.assertTrue(game.state.cards[helper_land.object_id].tapped)
+        self.assertTrue(game.state.cards[caster_land.object_id].tapped)
+        payments = current_turn_history_events(game.state.turn_history,
+            turn_sequence=game.state.turn_sequence, kind="spell_mana_spent")
+        self.assertEqual([("A",3),("B",3),("A",1)], [(event.actor,event.amount) for event in payments])
+        self.assertIsNone(self.resolve(game))
+        self.assertIn(spell.object_id,game.state.players["D"].zones["exile"])
+        self.assertIn(victim.object_id,game.state.players["C"].zones["graveyard"])
+        self.replay(game, load=True)
+
+    def test_quistis_insufficient_assist_returns_to_original_optional_choice(self):
+        game, spell, victim, helper_land, caster_land, option = self._assist_scene(1469002)
+        self._accept(game, choice="cast", cast={"cost_option":option["id"],"targets":[victim.ref],"assist_helper":"B"})
+        self._assist_command(game, "B", "assist:finish-mana")
+        self._assist_command(game, "A", "assist:finish-mana")
+        self._assist_frame(game, "helper_payment")
+        self._assist_command(game, "B", "assist:contribute", assist_amount=0)
+        self.assertEqual("semantic.choice", game.state.pending_decision.kind)
+        self.assertEqual(["A"], game.state.pending_decision.actors)
+        self.assertEqual("graveyard",game.state.cards[spell.object_id].zone)
+        self.assertFalse(game.state.cards[helper_land.object_id].tapped)
+        self.assertFalse(game.state.cards[caster_land.object_id].tapped)
+        self._accept(game, choice="decline")
+        self.assertFalse(game.state.stack)
+        self.assertEqual(1, game.state.players["A"].mana_pool["G"])
+        self.assertEqual(2, game.state.players["B"].mana_pool["C"])
+        self.replay(game, load=True)
+
+    def test_quistis_assist_quote_mutation_loses_only_the_nested_offer(self):
+        game = self.session(1469003)
+        source = self.add(game.engine, "Quistis Trepe", zone="hand")
+        spell = self.add(game.engine, "Bring Down", seat="D", zone="graveyard")
+        self.add(game.engine, "Charging Binox", seat="C")
+        self.add(game.engine, "Generic Bound Plains", seat="B", ref="mutation-assist-helper")
+        self.prepare(game, mana={"U":1,"C":2,"G":1})
+        game.state.players["B"].mana_pool["C"] = 2
+        self.launch(game, source, spell, reserve={"G":1})
+        with patch("quorune.rules.casting.resolving_assist.current_resolving_assist", return_value=None):
+            self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.stack)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual(1, game.state.players["A"].mana_pool["G"])
+        self.assertEqual(2, game.state.players["B"].mana_pool["C"])

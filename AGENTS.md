@@ -38,7 +38,8 @@ Useful status entry points:
 
 ## Authority and safety boundaries
 
-- Quorune is the first-party product and repository identity. Magic: The
+- Null Priority is the first-party product name. The repository slug is
+  `null-priority` and the Python import namespace is `quorune`. Magic: The
   Gathering, Commander, Oracle, Comprehensive Rules, Scryfall, and Moxfield are
   third-party rules, format, or data compatibility references; do not replace
   those terms when they are technically accurate.

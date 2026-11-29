@@ -7,10 +7,13 @@ from ..compiler.event_player_results import (EVENT_PLAYER_RESULT_CAPABILITY,EVEN
 from .mill_capability_shapes import fixed_mill_node_capabilities,mill_covered_mechanics
 from .received_damage_events import is_creature_receiving_event
 from ..event_player_result_values import (
+    DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY, DAMAGED_PLAYER_ARTIFACT_TREASURE_CONTEXT,
+    DamagedPlayerArtifactObservation, damaged_player_artifact_treasure_effect, uses_damaged_player_artifact_treasures,
     EquippedCombatHandCountSpec, SPELL_CAST_COUNT_HISTORY, SpellCastCountLifeSpec,
     event_result_value_capabilities, uses_equipped_combat_hand_count, uses_spell_cast_count_life,
 )
 from ..public_history_query_model import public_history_query_value
+from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
 from .death_controller_opponents import (
     death_opponent_node_capabilities, death_opponents_program_dependencies, uses_death_opponent_results,
@@ -36,6 +39,83 @@ from ..unblocked_attacker_model import (
     unblocked_defender_poison_effect, UNBLOCKED_PLAYER_ATTACK_EVENT, UNBLOCKED_ATTACKER_PLAYER,
     unblocked_player_attack_condition, unblocked_source_control_effects,
 )
+
+
+OPPONENT_CREATURE_ENTRY_LOSS_CAPABILITY = "resolution.event_player.optional_opponent_creature_entry_loss"
+OPPONENT_CREATURE_ENTRY_LOSS_VERSION = 11
+OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE = "opponent-creature-entry-optional-loss-v1"
+OPPONENT_CREATURE_ENTRY_CONDITION = {"field": "controller", "op": "ne", "value": "$source.controller"}
+
+
+def opponent_creature_entry_loss_effect(*, chooser="$controller", affected="$context.controller"):
+    return {"op": "offer_optional_effect", "schema_version": OPPONENT_CREATURE_ENTRY_LOSS_VERSION,
+            "player": chooser, "effects": [{"op": "lose_life", "player": affected, "amount": 1}]}
+
+
+def uses_opponent_creature_entry_loss(effect):
+    return (isinstance(effect, Mapping) and effect.get("op") == "offer_optional_effect"
+            and effect.get("schema_version") == OPPONENT_CREATURE_ENTRY_LOSS_VERSION)
+
+
+def opponent_creature_entry_loss_node_capabilities(effects, target_schema):
+    if target_schema is not None or len(effects) != 1:
+        return ()
+    effect, = effects
+    if (type(effect.get("schema_version")) is not int
+            or FrozenMap(effect) != FrozenMap(opponent_creature_entry_loss_effect())
+            or type(effect["effects"][0]["amount"]) is not int):
+        return ()
+    from ..compiler.optional_effect_templates import FIXED_OPTIONAL_EFFECT_CAPABILITY
+
+    life = fixed_event_player_result_node_capabilities(
+        effects=effect["effects"], target_schema=None, mechanic_ids=(EVENT_PLAYER_RESULT_MECHANIC,),
+    )
+    if not life:
+        return ()
+    return (OPPONENT_CREATURE_ENTRY_LOSS_CAPABILITY, FIXED_OPTIONAL_EFFECT_CAPABILITY,
+            "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.placement.apnap", *life)
+
+
+def opponent_creature_entry_loss_runtime_dependencies(program):
+    marked = tuple(effect for effect in nested_effects((program.effects, program.handlers))
+                   if uses_opponent_creature_entry_loss(effect))
+    if not marked and OPPONENT_CREATURE_ENTRY_LOSS_CAPABILITY not in program.capability_dependencies:
+        return ()
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    required = opponent_creature_entry_loss_node_capabilities(program.effects, program.target_schema)
+    if (not required or marked != tuple(program.effects) or program.handlers or program.cost_schema is not None
+            or program.trigger_limit is not None or not program.ability_id.startswith("trigger:")
+            or (program.event, program.active_zone) != ("creature.enter", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(OPPONENT_CREATURE_ENTRY_CONDITION)
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or {"intervening_condition", "one_or_more_event_batch"}.intersection(program.coverage)):
+        raise ValueError("Optional entry life loss requires its original singular opponent creature entry")
+    return required
+
+
+def require_opponent_creature_entry_loss_choice(host, item, actor, effect):
+    if not uses_opponent_creature_entry_loss(effect):
+        return
+    from ..semantic_choices.model import SemanticChoiceError
+
+    program = host.semantics.get(item.semantic_key) if item is not None else None
+    context = item.context if item is not None else {}
+    affected = context.get("controller")
+    try:
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or not opponent_creature_entry_loss_runtime_dependencies(program)
+                or item.kind != "triggered_ability" or item.controller != actor or item.targets
+                or context.get("currently_resolving") is not True
+                or (context.get("event"), context.get("to")) != ("creature.enter", "battlefield")
+                or "creature" not in context.get("types", ())
+                or type(context.get("card_object_identity")) is not str or not context["card_object_identity"]
+                or type(affected) is not str or affected not in host.state.players
+                or type(effect.get("schema_version")) is not int
+                or FrozenMap(effect) != FrozenMap(opponent_creature_entry_loss_effect(chooser=actor, affected=affected))):
+            raise ValueError("Optional entry life loss lost its resolving controller or original affected player")
+    except (KeyError, TypeError, ValueError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
 
 
 def unblocked_defender_poison_node_capabilities(effects, target_schema):
@@ -154,6 +234,125 @@ def _closed_draw_damage_has_recipient(item, effect):
             or item.context.get("intervening_condition") == {} and _is_drawing_player_one_damage(effect))
 
 
+def damaged_player_artifact_treasure_condition():
+    from ..compiler.fixed_public_event_trigger_bindings import source_damage_incarnation_condition
+
+    return {"all": [
+        {"field": "target_kind", "op": "eq", "value": "player"},
+        {"field": "combat", "op": "truthy", "value": True},
+        source_damage_incarnation_condition(),
+    ]}
+
+
+def _exact_artifact_treasure_effect(effect):
+    from ..replacement.immutable import thaw_value
+
+    return (uses_damaged_player_artifact_treasures(effect)
+            and type(effect["quantity"].get("schema_version")) is int
+            and thaw_value(effect) == damaged_player_artifact_treasure_effect())
+
+
+def _damaged_player_artifact_treasure_capabilities(effects, schema):
+    if schema is not None or len(effects) != 1 or not _exact_artifact_treasure_effect(effects[0]):
+        return ()
+    from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+    from ..fixed_token_production import treasure_token_effect
+
+    owned = fixed_token_creation_node_capabilities(
+        effects=(treasure_token_effect(1),), target_schema=None,
+        mechanic_ids={"cr-111-tokens"},
+    )
+    return (*owned, EVENT_PLAYER_RESULT_CAPABILITY, DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY) if owned else ()
+
+
+def damaged_player_artifact_treasure_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import thaw_value
+
+    if (not any(uses_damaged_player_artifact_treasures(effect) for effect in nested_effects(program.effects))
+            and DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY not in program.capability_dependencies):
+        return ()
+    owned = _damaged_player_artifact_treasure_capabilities(program.effects, program.target_schema)
+    if (not owned or (program.event, program.active_zone) != ("damage.dealt.self", "battlefield")
+            or thaw_value(program.event_condition) != damaged_player_artifact_treasure_condition()
+            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("Artifact Treasures require one exact self combat damage occurrence addressed to a player")
+    return (*owned, "trigger.event.normalized_damage", "trigger.placement.apnap")
+
+
+def _damaged_player_artifact_observation(event, context):
+    player = context.get("target")
+    if (event != "damage.dealt" or context.get("combat") is not True or context.get("target_kind") != "player"
+            or context.get("player") != player or type(context.get("amount")) is not int or context["amount"] <= 0):
+        raise ValueError("Artifact Treasures require actual positive combat damage to their original player")
+    return DamagedPlayerArtifactObservation(player, context.get("event_id"))
+
+
+def damaged_player_artifact_treasure_context(program, event, context):
+    if DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY not in program.capability_dependencies:
+        return {}
+    damaged_player_artifact_treasure_runtime_dependencies(program)
+    observation = _damaged_player_artifact_observation(event, context)
+    return {DAMAGED_PLAYER_ARTIFACT_TREASURE_CONTEXT: observation.to_dict()}
+
+
+def _read_damaged_player_artifact_observation(context):
+    observed = DamagedPlayerArtifactObservation.from_dict(context.get(DAMAGED_PLAYER_ARTIFACT_TREASURE_CONTEXT))
+    event = _damaged_player_artifact_observation(context.get("event"), context)
+    if observed.event_id != event.event_id or observed.player != event.player:
+        raise ValueError("Artifact Treasures lost their original damaged player")
+    return observed
+
+
+def _current_artifact_count(host, player):
+    from ..object_predicate import ObjectQuerySpec
+    from ..object_query import object_matches_query
+
+    query = ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",), controller=player)
+    return sum(
+        object_matches_query(host._public_object_query_result(card), query)
+        for card in host.state.cards.values()
+        if card.zone == "battlefield" and card.controller == player and not card.phased_out
+    )
+
+
+def pin_damaged_player_artifact_treasure_departures(host, departing):
+    from dataclasses import replace
+    from ..trigger_processing import pin_trigger_context_entry
+
+    counts = {}
+    def capture(context):
+        observation = _read_damaged_player_artifact_observation(context)
+        player = observation.player
+        if player not in departing:
+            return None
+        if player not in counts:
+            counts[player] = _current_artifact_count(host, player)
+        return replace(observation, last_known_count=counts[player]).to_dict()
+
+    pin_trigger_context_entry(host, DAMAGED_PLAYER_ARTIFACT_TREASURE_CONTEXT, capture)
+
+
+def bind_damaged_player_artifact_treasures(host, item, effect):
+    if not uses_damaged_player_artifact_treasures(effect):
+        return effect
+    if not _exact_artifact_treasure_effect(effect) or item.kind != "triggered_ability":
+        raise ValueError("Damaged-player artifact counting requires its closed Treasure trigger")
+    observation = _read_damaged_player_artifact_observation(item.context)
+    player = host.state.players.get(observation.player)
+    if player is None:
+        raise ValueError("Artifact Treasures lost their original player")
+    count = (_current_artifact_count(host, observation.player) if player.in_game else observation.last_known_count)
+    if count is None:
+        raise ValueError("Artifact Treasures lost their departure count")
+    if count == 0:
+        return None
+    from ..fixed_token_production import treasure_token_effect
+
+    return treasure_token_effect(count)
+
+
 def bind_event_player_count_effect(state, item, effect):
     from .artifact_mana_tap_control import bind_artifact_mana_tap_control, uses_artifact_mana_tap_control
 
@@ -163,6 +362,8 @@ def bind_event_player_count_effect(state, item, effect):
 
     if uses_opposing_owner_entry_life(effect):
         return bind_opposing_owner_entry_life(state, item, effect)
+    if uses_combat_damage_poison(effect):
+        return bind_combat_damage_poison(state, item, effect)
     if (item.context.get("event") == UNBLOCKED_PLAYER_ATTACK_EVENT
             and effect.get("op") == "draw" and effect.get("player") == UNBLOCKED_ATTACKER_PLAYER):
         attacker = item.context.get("attacking_player")
@@ -250,6 +451,8 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
         return unblocked_control
     if UNBLOCKED_DEFENDER_POISON_MECHANIC in mechanic_ids:
         return unblocked_defender_poison_node_capabilities(effects, target_schema)
+    if any(uses_damaged_player_artifact_treasures(effect) for effect in effects):
+        return _damaged_player_artifact_treasure_capabilities(effects, target_schema)
     if EVENT_PLAYER_DAMAGE_MECHANIC in set(mechanic_ids):
         return fixed_event_player_damage_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
     if EVENT_PLAYER_RESULT_MECHANIC not in set(mechanic_ids) or target_schema is not None or not 1<=len(effects)<=2:return ()
@@ -311,6 +514,11 @@ def is_closed_fixed_event_player_result_program(program):
     required=fixed_event_player_result_node_capabilities(effects=program.effects,
         target_schema=program.target_schema,mechanic_ids=program.coverage)
     if not required or not set(required).issubset(program.capability_dependencies):return False
+    if DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY in required:
+        try:
+            return set(damaged_player_artifact_treasure_runtime_dependencies(program)) <= set(program.capability_dependencies)
+        except (TypeError, ValueError):
+            return False
     if uses_death_opponent_results(program.effects):
         try:
             return set(death_opponents_program_dependencies(program)) <= set(program.capability_dependencies)
@@ -460,14 +668,14 @@ def event_player_damage_runtime_dependencies(program):
 
     if artifact_control := artifact_mana_tap_control_program_dependencies(program):
         return artifact_control
+    if (program.provenance.get("template_id") == SOURCE_MANA_TAP_TARGET_TOKEN_TEMPLATE
+            or SOURCE_MANA_TAP_TARGET_TOKEN_CAPABILITY in program.capability_dependencies):
+        return _source_mana_tap_target_token_dependencies(program)
     if SOURCE_MANA_TAP_TOKEN_CAPABILITY in program.capability_dependencies or (
         program.event == SOURCE_MANA_TAP_EVENT
         and any(effect.get("op") == "create_token" for effect in program.effects)
     ):
         return _source_mana_tap_token_dependencies(program)
-    if (program.provenance.get("template_id") == SOURCE_MANA_TAP_TARGET_TOKEN_TEMPLATE
-            or SOURCE_MANA_TAP_TARGET_TOKEN_CAPABILITY in program.capability_dependencies):
-        return _source_mana_tap_target_token_dependencies(program)
     if program.event == SOURCE_MANA_TAP_EVENT or SOURCE_MANA_TAP_DAMAGE_MECHANIC in program.coverage:
         return _source_mana_tap_damage_dependencies(program)
     if OTHER_LAND_ARRIVAL_COVERAGE in program.coverage or uses_other_land_arrival_condition(program.event_condition):
@@ -500,7 +708,7 @@ def event_player_damage_runtime_dependencies(program):
     if any(is_optional_drawing_player_damage(effect) for effect in nested_effects(program.effects)):
         required.update(_optional_drawing_player_damage_runtime_dependencies(program))
     if has_marker and not required:raise ValueError('Fixed event-player damage marker lacks a closed bound instruction')
-    if energy:
+    if energy or COMBAT_DAMAGE_POISON_CAPABILITY in program.capability_dependencies:
         required.update(combat_damage_energy_runtime_dependencies(program))
     return tuple(sorted(required))
 
@@ -685,6 +893,46 @@ def combat_damage_energy_effect():
     }
 
 
+COMBAT_DAMAGE_POISON_CAPABILITY = "counter.producer.combat_damage_recipient_poison"
+
+
+def combat_damage_poison_effect():
+    return {
+        **combat_damage_energy_effect(), "subjects": "target", "counter": "poison", "target": "$context.target",
+    }
+
+
+def uses_combat_damage_poison(effect):
+    return _is_scalar_player_counter(effect) and effect.get("counter") == "poison"
+
+
+def combat_damage_poison_node_capabilities(effects, target_schema):
+    if target_schema is not None or tuple(effects) != (combat_damage_poison_effect(),):
+        return ()
+    try:
+        if ScalarEffectAmountSpec.from_dict(effects[0]["amount"]) != ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT):
+            return ()
+    except (TypeError, ValueError):
+        return ()
+    return (COMBAT_DAMAGE_POISON_CAPABILITY, SCALAR_AMOUNT_CAPABILITY, "counter.producer.fixed_player_effect",
+            "counter.producer.fixed_event_trigger", "trigger.event.normalized_damage", "trigger.placement.apnap")
+
+
+def bind_combat_damage_poison(state, item, effect):
+    context = item.context
+    player_id = context.get("target")
+    player = state.players.get(player_id) if type(player_id) is str else None
+    amount = context.get("amount")
+    source = context.get("source_logical_object_id")
+    if (not combat_damage_poison_node_capabilities((effect,), None)
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"} or context.get("event") != "damage.dealt"
+            or context.get("combat") is not True or context.get("target_kind") != "player"
+            or player is None or type(amount) is not int or amount <= 0
+            or type(source) is not str or source.rpartition("@")[0] != item.source_object_id):
+        raise ValueError("Combat poison requires the original normalized player damage occurrence")
+    return effect if player.in_game else None
+
+
 def _is_scalar_player_counter(effect):
     amount = effect.get("amount")
     return (effect.get("op") == "place_player_counters" and isinstance(amount, Mapping)
@@ -711,10 +959,19 @@ def combat_damage_energy_fixed_projection(effect):
 
 def combat_damage_energy_runtime_dependencies(program):
     """Independently require the source incarnation and actual player damage event."""
-    if not _has_scalar_player_counter(program.effects):
+    poison = (COMBAT_DAMAGE_POISON_CAPABILITY in program.capability_dependencies
+              or any(uses_combat_damage_poison(effect) for effect in nested_effects(program.effects)))
+    if not poison and not _has_scalar_player_counter(program.effects):
         return ()
-    if len(program.effects) != 1 or not combat_damage_energy_fixed_projection(program.effects[0]):
-        raise ValueError("Combat damage energy must be the complete triggered result")
+    if poison:
+        required = combat_damage_poison_node_capabilities(program.effects, program.target_schema)
+    else:
+        required = (SCALAR_AMOUNT_CAPABILITY, "counter.producer.fixed_player_effect",
+                    "trigger.event.normalized_damage", "trigger.placement.apnap") if (
+            len(program.effects) == 1 and combat_damage_energy_fixed_projection(program.effects[0])
+        ) else ()
+    if not required:
+        raise ValueError("Combat damage counters require the complete triggered result")
     condition = program.event_condition
     expected = (
         {"field": "target_kind", "op": "eq", "value": "player"},
@@ -726,6 +983,5 @@ def combat_damage_energy_runtime_dependencies(program):
             or program.target_schema is not None or program.cost_schema is not None
             or not isinstance(predicates, (list, tuple)) or tuple(predicates) != expected
             or predicates[1]["value"] is not True):
-        raise ValueError("Combat damage energy requires the original creature's combat damage to a player")
-    return (SCALAR_AMOUNT_CAPABILITY, "counter.producer.fixed_player_effect",
-            "trigger.event.normalized_damage", "trigger.placement.apnap")
+        raise ValueError("Combat damage counters require the original creature's combat damage to a player")
+    return required

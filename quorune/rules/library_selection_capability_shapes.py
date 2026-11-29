@@ -36,6 +36,9 @@ RESOLVED_TOP_RANDOM_BOTTOM_VERSION = 26
 TOP_RANDOM_BOTTOM_VERSIONS = (FIXED_TOP_RANDOM_BOTTOM_VERSION, RESOLVED_TOP_RANDOM_BOTTOM_VERSION)
 FIXED_UP_TO_TWO_HAND_SELECTION_VERSION = 12
 REVEALED_TOP_HAND_LIFE_VERSION = 13
+REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION = 31
+REVEALED_TOP_HAND_OPPONENT_LIFE_CAPABILITY = "library.reveal.top_mana_value_opponent_life"
+REVEALED_TOP_HAND_OPPONENT_LIFE_RESULTS = frozenset({"lose_life_each_opponent", "drain_each_opponent"})
 PRIVATE_FIXED_TOP_TAKE_OR_GRAVEYARD_VERSION = 15
 PRIVATE_FIXED_TOP_TAKE_OR_GRAVEYARD_CAPABILITY = "library.top.private_fixed_take_or_graveyard"
 PRIVATE_ONE_HAND_ORDERED_BOTTOM_VERSION = 16
@@ -119,6 +122,26 @@ def validate_revealed_top_hand_life(effect, *, player="$controller"):
             or dict(effect) != revealed_top_hand_life_effect(player=player)):
         raise ValueError("Reveal the current top card, move it to hand, then lose its mana value")
 
+
+
+def revealed_top_hand_opponent_life_effect(result, *, player="$controller"):
+    if type(result) is not str or result not in REVEALED_TOP_HAND_OPPONENT_LIFE_RESULTS:
+        raise ValueError("The library reveal needs one exact opponent life result")
+    return {
+        "op": "fixed_library_selection",
+        "schema_version": REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION,
+        "player": player,
+        "life_result": result,
+    }
+
+
+def validate_revealed_top_hand_opponent_life(effect, *, player="$controller"):
+    if not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int:
+        raise ValueError("The library reveal needs its versioned opponent life result")
+    result = effect.get("life_result")
+    if dict(effect) != revealed_top_hand_opponent_life_effect(result, player=player):
+        raise ValueError("The library reveal needs its exact controller and opponent life result")
+    return result
 
 
 def fixed_up_to_two_hand_selection(look_count, *, player="$controller", remainder_destination):
@@ -301,6 +324,57 @@ def validate_chosen_type_top_selection(effect, *, actor: str | None = None) -> O
     return query
 
 
+DOUBLE_FACED_LIBRARY_CARD = "double_faced_card"
+# CR 712.1 in the pinned August 2026 rules includes meld.
+PINNED_DOUBLE_FACED_CARD_LAYOUTS = frozenset({"transform", "modal_dfc", "meld"})
+_LAND_LIBRARY_QUERY = ObjectQuerySpec(zones=("library",), types_any=("land",))
+
+
+def land_or_double_faced_library_predicates() -> tuple[dict, dict]:
+    return (_LAND_LIBRARY_QUERY.to_dict(), {DOUBLE_FACED_LIBRARY_CARD: True})
+
+
+def uses_double_faced_library_predicate(effect: Mapping[str, object]) -> bool:
+    groups = effect.get("predicate_groups")
+    return effect.get("op") == "fixed_library_selection" and isinstance(groups, (tuple, list)) and any(
+        isinstance(predicate, Mapping) and DOUBLE_FACED_LIBRARY_CARD in predicate
+        for group in groups if isinstance(group, (tuple, list))
+        for predicate in group
+    )
+
+
+def is_private_land_or_double_faced_selection(
+    effect: Mapping[str, object], *, player: str = "$controller",
+) -> bool:
+    if not uses_double_faced_library_predicate(effect) or set(effect) != _EFFECT_FIELDS:
+        return False
+    count = effect["look_count"]
+    groups = effect["predicate_groups"]
+    if not (
+        effect["player"] == player
+        and type(count) is int and count > 0
+        and effect["public_reveal"] is False and effect["selected_reveal"] is True
+        and effect["selection_policy"] == "up_to_matching"
+        and type(effect["minimum"]) is int and effect["minimum"] == 0
+        and type(effect["maximum"]) is int and effect["maximum"] == 1
+        and effect["remainder_destination"] == "library_bottom"
+        and effect["remainder_order"] == "random"
+        and len(groups) == 1 and isinstance(groups[0], (tuple, list))
+        and len(groups[0]) == 2
+    ):
+        return False
+    land, double_faced = groups[0]
+    if not (
+        isinstance(double_faced, Mapping) and set(double_faced) == {DOUBLE_FACED_LIBRARY_CARD}
+        and double_faced[DOUBLE_FACED_LIBRARY_CARD] is True
+    ):
+        return False
+    try:
+        return ObjectQuerySpec.from_dict(land) == _LAND_LIBRARY_QUERY
+    except (ObjectQueryError, TypeError, ValueError):
+        return False
+
+
 def _characteristic_predicate(value: object) -> bool:
     if not isinstance(value, Mapping):
         return False
@@ -425,6 +499,12 @@ def fixed_library_selection_node_capabilities(
 
     if effect.get("schema_version") == PRIVATE_LOOK_LAND_OR_HAND_VERSION:
         return private_land_hand_capabilities(effect)
+    if effect.get("schema_version") == REVEALED_TOP_HAND_OPPONENT_LIFE_VERSION:
+        try:
+            validate_revealed_top_hand_opponent_life(effect)
+        except (TypeError, ValueError):
+            return ()
+        return (FIXED_LIBRARY_SELECTION_CAPABILITY, REVEALED_TOP_HAND_OPPONENT_LIFE_CAPABILITY, "life.change.effect")
     if effect.get("schema_version") == REVEALED_TOP_HAND_LIFE_VERSION:
         try:
             validate_revealed_top_hand_life(effect)
@@ -456,16 +536,19 @@ def fixed_library_selection_node_capabilities(
             return ()
         return (FIXED_LIBRARY_SELECTION_CAPABILITY, CHOSEN_TYPE_TOP_SELECTION_CAPABILITY)
     from ..library_battlefield_model import (
-        LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, PRIVATE_TOP_LAND_VERSIONS, library_battlefield_payload_dependencies,
+        LAND_COUNT_CREATURE_ENTRY_VERSION, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION,
+        PRIVATE_TOP_LAND_VERSIONS, library_battlefield_payload_dependencies,
         RANDOM_REVEALED_CREATURE_ENTRY_VERSION,
     )
     if type(effect.get('schema_version')) is int and effect['schema_version'] in (
         3, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, *PRIVATE_TOP_LAND_VERSIONS,
-        RANDOM_REVEALED_CREATURE_ENTRY_VERSION,
+        RANDOM_REVEALED_CREATURE_ENTRY_VERSION, LAND_COUNT_CREATURE_ENTRY_VERSION,
     ):
         try:required=library_battlefield_payload_dependencies(effect)
         except (TypeError,ValueError,KeyError):return ()
         return required if effect.get('player')=='$controller' else ()
+    if uses_double_faced_library_predicate(effect):
+        return (FIXED_LIBRARY_SELECTION_CAPABILITY,) if is_private_land_or_double_faced_selection(effect) else ()
     return _ordinary_fixed_library_selection_capabilities(effect)
 
 

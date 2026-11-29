@@ -91,6 +91,8 @@ def _token_copy_batch_template(text: str) -> FixedTokenCreationTemplate | None:
             TokenCopyBatchKind.TARGET_PLAYER_CREATURES,
         "for each token you control, create a token that's a copy of that permanent.":
             TokenCopyBatchKind.CONTROLLER_TOKENS,
+        "for each token you control that entered this turn, create a token that's a copy of it.":
+            TokenCopyBatchKind.CONTROLLER_ENTERED_TOKENS,
         "for each nontoken creature you control, create a token that's a copy of that creature, except it isn't legendary.":
             TokenCopyBatchKind.CONTROLLER_NONTOKEN_CREATURES,
         ("choose each artifact creature you control. for each creature chosen this way, "
@@ -106,7 +108,8 @@ def _token_copy_batch_template(text: str) -> FixedTokenCreationTemplate | None:
     if kind is None:
         return None
     version = {TokenCopyBatchKind.ANNOUNCED_OPPONENT_CREATURES: 2,
-               TokenCopyBatchKind.ANNOUNCED_HASTY_COPIES: 3}.get(kind, 1)
+               TokenCopyBatchKind.ANNOUNCED_HASTY_COPIES: 3,
+               TokenCopyBatchKind.CONTROLLER_ENTERED_TOKENS: 5}.get(kind, 1)
     spec = TokenCopyBatchSpec(kind, schema_version=version)
     mechanics = (TOKEN_COPY_BATCH_MECHANIC, FIXED_TOKEN_PRODUCTION_MECHANIC_ID, "fixed-token-copy",
                  "cr-111-tokens", "cr-707-copying-objects")

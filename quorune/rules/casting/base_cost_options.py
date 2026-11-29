@@ -7,6 +7,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, TYPE_CHECKING
 from ...compiled_flashback import compiled_fixed_mana_flashback_spec, compiled_ordinary_zone_cast_permission
 from .lifecycle_costs import retrace_base_options, zone_lifecycle_base_options
+from .alternative_costs import alternative_cost_condition_met
 from ..self_graveyard_discard import self_graveyard_discard_base_options
 from ..graveyard_cast_costs import paid_graveyard_base_options
 
@@ -123,3 +124,28 @@ def _zone_cast_base_options(
         zone_lifecycle_base_options(host, seat, card, printed, **common)
     )
     return base
+
+
+def declared_alternative_base_options(host, seat, card, schema, *, commander_tax):
+    """Quote each applicable declared alternative with the caster's commander tax."""
+    result = []
+    for raw in schema.get("alternate_costs", []):
+        alternative = dict(raw)
+        if (
+            alternative.get("source_zone") is not None
+            and str(alternative["source_zone"]) != card.zone
+        ):
+            continue
+        if not alternative_cost_condition_met(host, seat, card, dict(alternative.get("condition") or {})):
+            continue
+        requirements = host._mana_vector(alternative.get("requirements"))
+        requirements["GENERIC"] += commander_tax
+        result.append(
+            {
+                **alternative,
+                "id": str(alternative["id"]),
+                "kind": str(alternative.get("kind") or "alternate"),
+                "requirements": requirements,
+            }
+        )
+    return result

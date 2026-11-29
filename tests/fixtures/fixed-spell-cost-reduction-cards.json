@@ -84,6 +84,238 @@
       "released_at": "2018-07-13",
       "legalities": {"commander": "legal"}
     }
-  ,{"cmc":3.0,"color_identity":["R"],"colors":["R"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"not_legal","predh":"legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{2}{R}","name":"Boggart Shenanigans","oracle_id":"997d2f38-5a50-451e-bd48-e36dcb24d967","oracle_text":"Whenever another Goblin you control is put into a graveyard from the battlefield, you may have this enchantment deal 1 damage to target player or planeswalker.","power":null,"produced_mana":[],"released_at":"2014-12-05","toughness":null,"type_line":"Kindred Enchantment — Goblin"},{"cmc":3.0,"color_identity":["R","W"],"colors":["R","W"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{R/W}{R/W}{R/W}","name":"Boros Reckoner","oracle_id":"5f079a75-899e-467d-b443-3b87ce2fb548","oracle_text":"Whenever this creature is dealt damage, it deals that much damage to any target.\n{R/W}: This creature gains first strike until end of turn.","power":"3","produced_mana":[],"released_at":"2024-02-09","toughness":"3","type_line":"Creature — Minotaur Wizard"},{"cmc":7.0,"color_identity":["B","G","R","U","W"],"colors":[],"defense":null,"keywords":["Changeling"],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"not_legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"not_legal","vintage":"legal"},"loyalty":null,"mana_cost":"{7}","name":"Morophon, the Boundless","oracle_id":"bf418a2f-e639-4e52-9cad-5a0713a1829b","oracle_text":"Changeling (This card is every creature type.)\nAs Morophon enters, choose a creature type.\nSpells of the chosen type you cast cost {W}{U}{B}{R}{G} less to cast. This effect reduces only the amount of colored mana you pay.\nOther creatures you control of the chosen type get +1/+1.","power":"6","produced_mana":[],"released_at":"2023-08-04","toughness":"6","type_line":"Legendary Creature — Shapeshifter"},{"cmc":5.0,"color_identity":["U"],"colors":["U"],"defense":null,"keywords":["Flying","Evoke"],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"legal","paupercommander":"legal","penny":"not_legal","pioneer":"not_legal","predh":"legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"not_legal","vintage":"legal"},"loyalty":null,"mana_cost":"{4}{U}","name":"Mulldrifter","oracle_id":"24d0f5e7-0d9e-4b76-900e-a7274e80312d","oracle_text":"Flying\nWhen this creature enters, draw two cards.\nEvoke {2}{U} (You may cast this spell for its evoke cost. If you do, it's sacrificed when it enters.)","power":"2","produced_mana":[],"released_at":"2026-01-23","toughness":"2","type_line":"Creature — Elemental"},{"cmc":1.0,"color_identity":["R"],"colors":["R"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"legal","paupercommander":"legal","penny":"legal","pioneer":"legal","predh":"legal","premodern":"legal","standard":"legal","standardbrawl":"legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{R}","name":"Shock","oracle_id":"a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d","oracle_text":"Shock deals 2 damage to any target.","power":null,"produced_mana":[],"released_at":"2026-06-26","toughness":null,"type_line":"Instant"},{"cmc":2.0,"color_identity":["R"],"colors":["R"],"defense":null,"keywords":["Morph"],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"not_legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"legal","paupercommander":"legal","penny":"legal","pioneer":"not_legal","predh":"legal","premodern":"legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{1}{R}","name":"Skirk Marauder","oracle_id":"8ba0e831-054a-4e01-92ed-2845bd2fa12f","oracle_text":"Morph {2}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, it deals 2 damage to any target.","power":"2","produced_mana":[],"released_at":"2010-06-18","toughness":"1","type_line":"Creature — Goblin"},{"cmc":1.0,"color_identity":["R"],"colors":["R"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"legal","paupercommander":"legal","penny":"not_legal","pioneer":"not_legal","predh":"legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{R}","name":"Tarfire","oracle_id":"f07b821c-bbc1-4def-b009-6c03689478d0","oracle_text":"Tarfire deals 2 damage to any target.","power":null,"produced_mana":[],"released_at":"2017-10-24","toughness":null,"type_line":"Kindred Instant — Goblin"},{"cmc":3.0,"color_identity":[],"colors":[],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"not_legal","predh":"legal","premodern":"legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{3}","name":"Urza's Incubator","oracle_id":"b380c04b-0bce-4328-8f0a-1425e48bee72","oracle_text":"As this artifact enters, choose a creature type.\nCreature spells of the chosen type cost {2} less to cast.","power":null,"produced_mana":[],"released_at":"2024-06-14","toughness":null,"type_line":"Artifact"}],
-  "rulings": [{"comment":"If you pay the evoke cost, you can have Mulldrifter's own triggered ability resolve before the evoke triggered ability. You can cast spells after that ability resolves but before you have to sacrifice Mulldrifter.","oracle_id":"24d0f5e7-0d9e-4b76-900e-a7274e80312d","published_at":"2021-03-19","source":"wotc"},{"comment":"To determine the total cost of a spell, start with the mana cost or alternative cost you're paying (such as an evoke cost), add any cost increases, then apply any cost reductions. The mana value of the spell is determined by only its mana cost, no matter what the total cost to cast that spell was.","oracle_id":"24d0f5e7-0d9e-4b76-900e-a7274e80312d","published_at":"2021-03-19","source":"wotc"},{"comment":"Boros Reckoner's first ability will trigger even if it is dealt lethal damage. For example, if it blocks a 7/7 creature, its ability will trigger and Boros Reckoner will deal 7 damage to the target.","oracle_id":"5f079a75-899e-467d-b443-3b87ce2fb548","published_at":"2017-03-14","source":"wotc"},{"comment":"Damage dealt by Boros Reckoner due to its first ability isn't combat damage, even if it was combat damage that caused that ability to trigger.","oracle_id":"5f079a75-899e-467d-b443-3b87ce2fb548","published_at":"2017-03-14","source":"wotc"},{"comment":"If Boros Reckoner is dealt damage by multiple sources at once, such as by two creatures blocking it, its ability triggers once and one target is dealt that much damage.","oracle_id":"5f079a75-899e-467d-b443-3b87ce2fb548","published_at":"2017-03-14","source":"wotc"},{"comment":"The trigger occurs when you use the Morph ability to turn the card face up, or when an effect turns it face up. It will not trigger on being revealed or on leaving the battlefield.","oracle_id":"8ba0e831-054a-4e01-92ed-2845bd2fa12f","published_at":"2004-10-04","source":"wotc"},{"comment":"Kindred is a card type that allows noncreature cards to have creature types. For example, Echoes of Eternity is an Eldrazi (although not a creature) while on the battlefield and an Eldrazi card (although not a creature card) in zones other than the battlefield.","oracle_id":"997d2f38-5a50-451e-bd48-e36dcb24d967","published_at":"2024-06-07","source":"wotc"},{"comment":"This cards was originally printed with the \"tribal\" card type. That card type has been replaced with \"kindred\". This change does not affect the gameplay function of this card.","oracle_id":"997d2f38-5a50-451e-bd48-e36dcb24d967","published_at":"2024-06-07","source":"wotc"},{"comment":"While it appears only on cards that already have other card types, kindred is a card type and will be counted by effects that refer to the number of card types among cards in a zone.","oracle_id":"997d2f38-5a50-451e-bd48-e36dcb24d967","published_at":"2024-06-07","source":"wotc"},{"comment":"Multiple Incubators are cumulative.","oracle_id":"b380c04b-0bce-4328-8f0a-1425e48bee72","published_at":"2004-10-04","source":"wotc"},{"comment":"You choose a creature type right as it enters, before any continuous effects are applied or trigged abilities trigger.","oracle_id":"b380c04b-0bce-4328-8f0a-1425e48bee72","published_at":"2004-10-04","source":"wotc"},{"comment":"Because damage remains marked on a creature until the damage is removed as the turn ends, nonlethal damage dealt to other creatures you control of the chosen type may become lethal if Morophon leaves the battlefield during that turn.","oracle_id":"bf418a2f-e639-4e52-9cad-5a0713a1829b","published_at":"2019-06-14","source":"wotc"},{"comment":"Cost reduction effects are applied after other cost modifiers, so Morophon can reduce additional costs or alternative costs of spells of the chosen type.","oracle_id":"bf418a2f-e639-4e52-9cad-5a0713a1829b","published_at":"2019-06-14","source":"wotc"},{"comment":"If a spell has hybrid mana symbols in its mana cost, you choose which half you will be paying before determining the total cost. For example, if a spell of the chosen type costs {2}{W/U}{W/U}, you may choose for the cost to be {2}{W}{U} and then reduce it to {2}.","oracle_id":"bf418a2f-e639-4e52-9cad-5a0713a1829b","published_at":"2019-06-14","source":"wotc"},{"comment":"Morophon's effect reduces the total cost by up to one mana of each color. For example, if a spell of the chosen type costs {4}{R}{W}{W}, it will cost {4}{W} after applying Morophon's effect.","oracle_id":"bf418a2f-e639-4e52-9cad-5a0713a1829b","published_at":"2019-06-14","source":"wotc"},{"comment":"You must choose an existing creature type, such as Sliver or Warrior. Card types such as artifact, and supertypes such as legendary or snow, can't be chosen.","oracle_id":"bf418a2f-e639-4e52-9cad-5a0713a1829b","published_at":"2019-06-14","source":"wotc"},{"comment":"Kindred is a card type that allows noncreature cards to have creature types. For example, Echoes of Eternity is an Eldrazi (although not a creature) while on the battlefield and an Eldrazi card (although not a creature card) in zones other than the battlefield.","oracle_id":"f07b821c-bbc1-4def-b009-6c03689478d0","published_at":"2024-06-07","source":"wotc"},{"comment":"This cards was originally printed with the \"tribal\" card type. That card type has been replaced with \"kindred\". This change does not affect the gameplay function of this card.","oracle_id":"f07b821c-bbc1-4def-b009-6c03689478d0","published_at":"2024-06-07","source":"wotc"},{"comment":"While it appears only on cards that already have other card types, kindred is a card type and will be counted by effects that refer to the number of card types among cards in a zone.","oracle_id":"f07b821c-bbc1-4def-b009-6c03689478d0","published_at":"2024-06-07","source":"wotc"}]
+  ,{"cmc":3.0,"color_identity":["R"],"colors":["R"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"not_legal","predh":"legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{2}{R}","name":"Boggart Shenanigans","oracle_id":"997d2f38-5a50-451e-bd48-e36dcb24d967","oracle_text":"Whenever another Goblin you control is put into a graveyard from the battlefield, you may have this enchantment deal 1 damage to target player or planeswalker.","power":null,"produced_mana":[],"released_at":"2014-12-05","toughness":null,"type_line":"Kindred Enchantment — Goblin"},{"cmc":3.0,"color_identity":["R","W"],"colors":["R","W"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{R/W}{R/W}{R/W}","name":"Boros Reckoner","oracle_id":"5f079a75-899e-467d-b443-3b87ce2fb548","oracle_text":"Whenever this creature is dealt damage, it deals that much damage to any target.\n{R/W}: This creature gains first strike until end of turn.","power":"3","produced_mana":[],"released_at":"2024-02-09","toughness":"3","type_line":"Creature — Minotaur Wizard"},{"cmc":7.0,"color_identity":["B","G","R","U","W"],"colors":[],"defense":null,"keywords":["Changeling"],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"not_legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"not_legal","vintage":"legal"},"loyalty":null,"mana_cost":"{7}","name":"Morophon, the Boundless","oracle_id":"bf418a2f-e639-4e52-9cad-5a0713a1829b","oracle_text":"Changeling (This card is every creature type.)\nAs Morophon enters, choose a creature type.\nSpells of the chosen type you cast cost {W}{U}{B}{R}{G} less to cast. This effect reduces only the amount of colored mana you pay.\nOther creatures you control of the chosen type get +1/+1.","power":"6","produced_mana":[],"released_at":"2023-08-04","toughness":"6","type_line":"Legendary Creature — Shapeshifter"},{"cmc":5.0,"color_identity":["U"],"colors":["U"],"defense":null,"keywords":["Flying","Evoke"],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"legal","paupercommander":"legal","penny":"not_legal","pioneer":"not_legal","predh":"legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"not_legal","vintage":"legal"},"loyalty":null,"mana_cost":"{4}{U}","name":"Mulldrifter","oracle_id":"24d0f5e7-0d9e-4b76-900e-a7274e80312d","oracle_text":"Flying\nWhen this creature enters, draw two cards.\nEvoke {2}{U} (You may cast this spell for its evoke cost. If you do, it's sacrificed when it enters.)","power":"2","produced_mana":[],"released_at":"2026-01-23","toughness":"2","type_line":"Creature — Elemental"},{"cmc":1.0,"color_identity":["R"],"colors":["R"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"legal","paupercommander":"legal","penny":"legal","pioneer":"legal","predh":"legal","premodern":"legal","standard":"legal","standardbrawl":"legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{R}","name":"Shock","oracle_id":"a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d","oracle_text":"Shock deals 2 damage to any target.","power":null,"produced_mana":[],"released_at":"2026-06-26","toughness":null,"type_line":"Instant"},{"cmc":2.0,"color_identity":["R"],"colors":["R"],"defense":null,"keywords":["Morph"],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"not_legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"legal","paupercommander":"legal","penny":"legal","pioneer":"not_legal","predh":"legal","premodern":"legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{1}{R}","name":"Skirk Marauder","oracle_id":"8ba0e831-054a-4e01-92ed-2845bd2fa12f","oracle_text":"Morph {2}{R} (You may cast this card face down as a 2/2 creature for {3}. Turn it face up any time for its morph cost.)\nWhen this creature is turned face up, it deals 2 damage to any target.","power":"2","produced_mana":[],"released_at":"2010-06-18","toughness":"1","type_line":"Creature — Goblin"},{"cmc":1.0,"color_identity":["R"],"colors":["R"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"legal","paupercommander":"legal","penny":"not_legal","pioneer":"not_legal","predh":"legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{R}","name":"Tarfire","oracle_id":"f07b821c-bbc1-4def-b009-6c03689478d0","oracle_text":"Tarfire deals 2 damage to any target.","power":null,"produced_mana":[],"released_at":"2017-10-24","toughness":null,"type_line":"Kindred Instant — Goblin"},{"cmc":3.0,"color_identity":[],"colors":[],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"not_legal","predh":"legal","premodern":"legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{3}","name":"Urza's Incubator","oracle_id":"b380c04b-0bce-4328-8f0a-1425e48bee72","oracle_text":"As this artifact enters, choose a creature type.\nCreature spells of the chosen type cost {2} less to cast.","power":null,"produced_mana":[],"released_at":"2024-06-14","toughness":null,"type_line":"Artifact"},
+    {
+      "oracle_id": "befb211f-37ca-4083-98d4-9ff1f28be3f2",
+      "name": "Goreclaw, Terror of Qal Sisma",
+      "cmc": 4.0,
+      "color_identity": [
+        "G"
+      ],
+      "colors": [
+        "G"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{3}{G}",
+      "oracle_text": "Creature spells you cast with power 4 or greater cost {2} less to cast.\nWhenever Goreclaw attacks, each creature you control with power 4 or greater gets +1/+1 and gains trample until end of turn.",
+      "power": "4",
+      "produced_mana": [],
+      "released_at": "2023-08-04",
+      "toughness": "3",
+      "type_line": "Legendary Creature — Bear"
+    },
+    {
+      "oracle_id": "82caf3e2-da42-4851-b4db-546e2403c4bf",
+      "name": "Boulderbranch Golem",
+      "cmc": 7.0,
+      "color_identity": [
+        "G"
+      ],
+      "colors": [],
+      "defense": null,
+      "keywords": [
+        "Prototype"
+      ],
+      "layout": "prototype",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{7}",
+      "oracle_text": "Prototype {3}{G} — 3/3 (You may cast this spell with different mana cost, color, and size. It keeps its abilities and types.)\nWhen this creature enters, you gain life equal to its power.",
+      "power": "6",
+      "produced_mana": [],
+      "released_at": "2022-11-18",
+      "toughness": "5",
+      "type_line": "Artifact Creature — Golem"
+    },
+    {
+      "oracle_id": "22c75ad5-237c-4dbd-bbc4-3058a3db408f",
+      "name": "Beanstalk Giant // Fertile Footsteps",
+      "cmc": 7.0,
+      "color_identity": [
+        "G"
+      ],
+      "colors": [
+        "G"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "adventure",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{6}{G} // {2}{G}",
+      "oracle_text": "Beanstalk Giant: Beanstalk Giant's power and toughness are each equal to the number of lands you control.\n//\nFertile Footsteps: Search your library for a basic land card, put it onto the battlefield, then shuffle. (Then exile this card. You may cast the creature later from exile.)",
+      "power": "*",
+      "produced_mana": [],
+      "released_at": "2024-09-27",
+      "toughness": "*",
+      "type_line": "Creature — Giant // Sorcery — Adventure",
+      "card_faces": [
+        {
+          "colors": [],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "{6}{G}",
+          "name": "Beanstalk Giant",
+          "oracle_text": "Beanstalk Giant's power and toughness are each equal to the number of lands you control.",
+          "power": "*",
+          "toughness": "*",
+          "type_line": "Creature — Giant"
+        },
+        {
+          "colors": [],
+          "defense": null,
+          "loyalty": null,
+          "mana_cost": "{2}{G}",
+          "name": "Fertile Footsteps",
+          "oracle_text": "Search your library for a basic land card, put it onto the battlefield, then shuffle. (Then exile this card. You may cast the creature later from exile.)",
+          "power": null,
+          "toughness": null,
+          "type_line": "Sorcery — Adventure"
+        }
+      ]
+    },
+    {
+      "oracle_id": "d1dde190-8124-4590-9507-801ea4c8cde3",
+      "name": "Hungering Hydra",
+      "cmc": 1.0,
+      "color_identity": [
+        "G"
+      ],
+      "colors": [
+        "G"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{X}{G}",
+      "oracle_text": "This creature enters with X +1/+1 counters on it.\nThis creature can't be blocked by more than one creature.\nWhenever this creature is dealt damage, put that many +1/+1 counters on it. (It must survive the damage to get the counters.)",
+      "power": "0",
+      "produced_mana": [],
+      "released_at": "2020-04-17",
+      "toughness": "0",
+      "type_line": "Creature — Hydra"
+    }
+  ],
+  "rulings": [{"comment":"If you pay the evoke cost, you can have Mulldrifter's own triggered ability resolve before the evoke triggered ability. You can cast spells after that ability resolves but before you have to sacrifice Mulldrifter.","oracle_id":"24d0f5e7-0d9e-4b76-900e-a7274e80312d","published_at":"2021-03-19","source":"wotc"},{"comment":"To determine the total cost of a spell, start with the mana cost or alternative cost you're paying (such as an evoke cost), add any cost increases, then apply any cost reductions. The mana value of the spell is determined by only its mana cost, no matter what the total cost to cast that spell was.","oracle_id":"24d0f5e7-0d9e-4b76-900e-a7274e80312d","published_at":"2021-03-19","source":"wotc"},{"comment":"Boros Reckoner's first ability will trigger even if it is dealt lethal damage. For example, if it blocks a 7/7 creature, its ability will trigger and Boros Reckoner will deal 7 damage to the target.","oracle_id":"5f079a75-899e-467d-b443-3b87ce2fb548","published_at":"2017-03-14","source":"wotc"},{"comment":"Damage dealt by Boros Reckoner due to its first ability isn't combat damage, even if it was combat damage that caused that ability to trigger.","oracle_id":"5f079a75-899e-467d-b443-3b87ce2fb548","published_at":"2017-03-14","source":"wotc"},{"comment":"If Boros Reckoner is dealt damage by multiple sources at once, such as by two creatures blocking it, its ability triggers once and one target is dealt that much damage.","oracle_id":"5f079a75-899e-467d-b443-3b87ce2fb548","published_at":"2017-03-14","source":"wotc"},{"comment":"The trigger occurs when you use the Morph ability to turn the card face up, or when an effect turns it face up. It will not trigger on being revealed or on leaving the battlefield.","oracle_id":"8ba0e831-054a-4e01-92ed-2845bd2fa12f","published_at":"2004-10-04","source":"wotc"},{"comment":"Kindred is a card type that allows noncreature cards to have creature types. For example, Echoes of Eternity is an Eldrazi (although not a creature) while on the battlefield and an Eldrazi card (although not a creature card) in zones other than the battlefield.","oracle_id":"997d2f38-5a50-451e-bd48-e36dcb24d967","published_at":"2024-06-07","source":"wotc"},{"comment":"This cards was originally printed with the \"tribal\" card type. That card type has been replaced with \"kindred\". This change does not affect the gameplay function of this card.","oracle_id":"997d2f38-5a50-451e-bd48-e36dcb24d967","published_at":"2024-06-07","source":"wotc"},{"comment":"While it appears only on cards that already have other card types, kindred is a card type and will be counted by effects that refer to the number of card types among cards in a zone.","oracle_id":"997d2f38-5a50-451e-bd48-e36dcb24d967","published_at":"2024-06-07","source":"wotc"},{"comment":"Multiple Incubators are cumulative.","oracle_id":"b380c04b-0bce-4328-8f0a-1425e48bee72","published_at":"2004-10-04","source":"wotc"},{"comment":"You choose a creature type right as it enters, before any continuous effects are applied or trigged abilities trigger.","oracle_id":"b380c04b-0bce-4328-8f0a-1425e48bee72","published_at":"2004-10-04","source":"wotc"},{"comment":"Because damage remains marked on a creature until the damage is removed as the turn ends, nonlethal damage dealt to other creatures you control of the chosen type may become lethal if Morophon leaves the battlefield during that turn.","oracle_id":"bf418a2f-e639-4e52-9cad-5a0713a1829b","published_at":"2019-06-14","source":"wotc"},{"comment":"Cost reduction effects are applied after other cost modifiers, so Morophon can reduce additional costs or alternative costs of spells of the chosen type.","oracle_id":"bf418a2f-e639-4e52-9cad-5a0713a1829b","published_at":"2019-06-14","source":"wotc"},{"comment":"If a spell has hybrid mana symbols in its mana cost, you choose which half you will be paying before determining the total cost. For example, if a spell of the chosen type costs {2}{W/U}{W/U}, you may choose for the cost to be {2}{W}{U} and then reduce it to {2}.","oracle_id":"bf418a2f-e639-4e52-9cad-5a0713a1829b","published_at":"2019-06-14","source":"wotc"},{"comment":"Morophon's effect reduces the total cost by up to one mana of each color. For example, if a spell of the chosen type costs {4}{R}{W}{W}, it will cost {4}{W} after applying Morophon's effect.","oracle_id":"bf418a2f-e639-4e52-9cad-5a0713a1829b","published_at":"2019-06-14","source":"wotc"},{"comment":"You must choose an existing creature type, such as Sliver or Warrior. Card types such as artifact, and supertypes such as legendary or snow, can't be chosen.","oracle_id":"bf418a2f-e639-4e52-9cad-5a0713a1829b","published_at":"2019-06-14","source":"wotc"},{"comment":"Kindred is a card type that allows noncreature cards to have creature types. For example, Echoes of Eternity is an Eldrazi (although not a creature) while on the battlefield and an Eldrazi card (although not a creature card) in zones other than the battlefield.","oracle_id":"f07b821c-bbc1-4def-b009-6c03689478d0","published_at":"2024-06-07","source":"wotc"},{"comment":"This cards was originally printed with the \"tribal\" card type. That card type has been replaced with \"kindred\". This change does not affect the gameplay function of this card.","oracle_id":"f07b821c-bbc1-4def-b009-6c03689478d0","published_at":"2024-06-07","source":"wotc"},{"comment":"While it appears only on cards that already have other card types, kindred is a card type and will be counted by effects that refer to the number of card types among cards in a zone.","oracle_id":"f07b821c-bbc1-4def-b009-6c03689478d0","published_at":"2024-06-07","source":"wotc"},
+    {
+      "comment": "Goreclaw's last ability affects only creatures you control with the appropriate power at the time it resolves. Creatures you begin to control later in the turn won't get either bonus, and a creature you control whose power decreases later in the turn won't lose either bonus.",
+      "oracle_id": "befb211f-37ca-4083-98d4-9ff1f28be3f2",
+      "published_at": "2018-07-13",
+      "source": "wotc"
+    },
+    {
+      "comment": "If you cast a creature spell that will enter the battlefield with a number of +1/+1 counters, such as Hungering Hydra, those counters aren't considered when determining whether Goreclaw reduces that spell's cost. Similarly, effects that will raise the creature's power once it has entered the battlefield won't apply.",
+      "oracle_id": "befb211f-37ca-4083-98d4-9ff1f28be3f2",
+      "published_at": "2018-07-13",
+      "source": "wotc"
+    },
+    {
+      "comment": "If another creature has an ability that changes its power when it attacks, such as Brawl-Bash Ogre, you may have that ability resolve before Goreclaw's last ability.",
+      "oracle_id": "befb211f-37ca-4083-98d4-9ff1f28be3f2",
+      "published_at": "2018-07-13",
+      "source": "wotc"
+    }
+  ]
 }

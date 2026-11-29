@@ -56,7 +56,11 @@ class PaidSacrificeCharacteristicTests(unittest.TestCase):
         self.assertEqual(PaidSacrificeCharacteristicCondition("creature", "legendary").reference(), effect["cast_fact"])
         self.assertEqual((3, 2), (effect["effects"][0]["count"], effect["otherwise_effects"][0]["count"]))
         self.assertIn(PAID_SACRIFICE_CONDITION_CAPABILITY, node.capability_dependencies)
-        valid = SimpleNamespace(effects=node.effects, target_schema=node.target_schema, cost_schema=node.cost, coverage=node.mechanics)
+        valid = SimpleNamespace(
+            effects=node.effects, target_schema=node.target_schema, cost_schema=node.cost, coverage=node.mechanics,
+            provenance={}, handlers=(), capability_dependencies=(),
+            event=node.event, active_zone=node.active_zone, event_condition=node.event_condition,
+        )
         self.assertIn(PAID_SACRIFICE_CONDITION_CAPABILITY, bound_resolution_condition_runtime_dependencies(valid))
         for cost, effects in ((None, node.effects), (node.cost, ({**effect, "cast_fact": True},))):
             forged = SimpleNamespace(**{**vars(valid), "cost_schema": cost, "effects": effects})

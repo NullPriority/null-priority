@@ -9,13 +9,16 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.card_programs.binding import bind_semantic_program_runtime
+from quorune.card_programs.adapters import compile_best_available_card_program
+from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.optional_counter_capability_shapes import OWNED_GRAVEYARD_QUEST_COUNTER_CAPABILITY as CAPABILITY
+from quorune.rules.opposing_owner_entry_life import OPPOSING_GRAVEYARD_LIFE_CAPABILITY, QUEST_SOURCE_OBSERVATION
+from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
@@ -23,6 +26,193 @@ from test_controller_creature_keyword_absence import register_card
 NAME = "Quest for Ancient Secrets"
 PROFILE = "commander_review"
 FIXTURES = ROOT / "tests/fixtures"
+BLOODCHIEF = "Bloodchief Ascension"
+
+
+class OpposingGraveyardQuestLifeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "opposing-graveyard-quest.sqlite3"
+        build_fixture_database([
+            FIXTURES / "controller-graveyard-arrival-optional-quest-counter-cards.json",
+            FIXTURES / "graveyard-exile-replacement-cards.json",
+            FIXTURES / "additional-conditional-modifier-cards.json",
+            FIXTURES / "activated-self-transform-cards.json",
+            FIXTURES / "attachment-death-transform-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Opposing graveyard arrivals", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def test_bloodchief_exact_optional_life_and_end_step_quest_abilities(self):
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        record = self.db.lookup(BLOODCHIEF, fuzzy=False)
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        face, = ir.faces
+        end_step, graveyard = face.nodes
+        self.assertEqual(("step.begin", "card.enter_graveyard"), (end_step.event, graveyard.event))
+        self.assertEqual("offer_optional_counter_placement", end_step.effects[0]["op"])
+        self.assertEqual(("lose_life", "life"), tuple(part["op"] for part in graveyard.effects[0]["effects"]))
+        self.assertIsNone(graveyard.target_schema)
+        for builtins in (False, True):
+            program = compile_best_available_card_program(
+                self.db, record, semantic_registry=SemanticRegistry(include_builtin_packs=builtins), **options,
+            )
+            bound = bind_card_program_runtime(program, capability_registry=self.registry, profile=PROFILE)
+            self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+        for text in (
+            record.oracle_text.replace("that player lose", "target player loses"),
+            record.oracle_text.replace("three or more", "three"),
+            record.oracle_text.replace("three or more quest", "three or more charge"),
+            record.oracle_text.replace("an opponent's graveyard", "your graveyard"),
+            record.oracle_text.replace("from anywhere", "from the battlefield"),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(compile_oracle_card(replace(record, oracle_text=text), **options).material_residuals)
+
+        _result, semantics = register_card(self.db, self.registry, BLOODCHIEF)
+        trigger, = [row for row in semantics.programs_for_oracle(record.oracle_id) if row.event == "card.enter_graveyard"]
+        deps = [cap for cap in trigger.capability_dependencies if cap != OPPOSING_GRAVEYARD_LIFE_CAPABILITY]
+        changed = replace(trigger, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict())
+        bound = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile=PROFILE)
+        self.assertFalse(bound["strict"], bound)
+        self.assertIn("capability:undeclared_runtime_dependency:" + OPPOSING_GRAVEYARD_LIFE_CAPABILITY,
+                      bound["blockers"])
+        with patch("quorune.compiler.optional_effect_templates.optional_opposing_graveyard_life_result", return_value=None):
+            missing = compile_oracle_card(record, **options)
+        self.assertEqual([graveyard.text], [residual.text for residual in missing.material_residuals])
+
+    def choose(self, game, choice):
+        pending = game.state.pending_decision
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, list(pending.actors)))
+        before = authoritative_state_hash(game.state)
+        journal_size = len(game.commands)
+        for seat, value in (("B", choice), ("A", "invent")):
+            result = game.act("pilot:" + seat, {"action_id": "choose", "choice": value})
+            self.assertFalse(result.ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            self.assertEqual(journal_size, len(game.commands))
+        result = game.act("pilot:A", {"action_id": "choose", "choice": choice})
+        self.assertTrue(result.ok, result.summary)
+
+    def source(self, game):
+        card = self.add(game.engine, BLOODCHIEF)
+        card.counters["quest"] = 3
+        self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        return card
+
+    def test_bloodchief_counts_each_arrival_and_uses_the_owner_after_source_departure(self):
+        game = self.session(577_012_001)
+        source = self.source(game)
+        creature = self.add(game.engine, "Grizzly Bears", seat="C")
+        steal = self.add(game.engine, "Act of Treason", zone="hand")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        disenchant = self.add(game.engine, "Disenchant", zone="hand")
+        mill = self.add(game.engine, "Thought Scour", seat="B", zone="hand")
+        game.state.players["B"].mana_pool["U"] = 1
+        self.prepare(game, mana={"C": 9, "B": 2, "R": 1, "W": 2})
+        self.checkpoint(game)
+
+        self.cast_for(game, "A", steal, [creature.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("A", game.state.cards[creature.object_id].controller)
+        self.cast_for(game, "A", kill, [creature.ref])
+        self.resolve_top(game)
+        self.assertIn(creature.object_id, game.state.players["C"].zones["graveyard"])
+        self.assertEqual("C", game.state.stack[-1].context["owner"])
+        self.assertEqual("A", game.state.stack[-1].context["previous_controller"])
+        lives = {seat: player.life for seat, player in game.state.players.items()}
+        self.resolve(game)
+        self.choose(game, "decline")
+        self.assertEqual(lives, {seat: player.life for seat, player in game.state.players.items()})
+
+        self.cast_for(game, "B", mill, ["C"])
+        pending = self.resolve(game)
+        self.assertEqual(("trigger.order", ["A"]), (pending.kind, list(pending.actors)))
+        ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        refs = [row["id"] for row in ctx["triggers"]]
+        self.assertEqual(3, len(refs))
+        ordered = game.act("pilot:A", {"action_id": "order", "triggers": refs})
+        self.assertTrue(ordered.ok, ordered.summary)
+        self.assertCountEqual([("library", "C"), ("library", "C"), ("stack", "B")],
+                              [(item.context["from"], item.context["owner"]) for item in game.state.stack])
+        self.cast_for(game, "A", disenchant, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual([3, 3, 3], [item.context[QUEST_SOURCE_OBSERVATION]["departure_count"]
+                                     for item in game.state.stack])
+        for index in range(3):
+            item = game.state.stack[-1]
+            owner = item.context["owner"]
+            self.resolve(game)
+            if not index:
+                game = self.replay(game, load=True)
+            self.choose(game, "apply")
+            lives[owner] -= 2
+            lives["A"] += 2
+            self.assertEqual(lives, {seat: player.life for seat, player in game.state.players.items()})
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_bloodchief_rechecks_live_counters_before_the_existing_end_step_choice(self):
+        game = self.session(577_012_002)
+        source = self.source(game)
+        first = self.add(game.engine, "Grizzly Bears", seat="B", ref="qualifying-creature")
+        second = self.add(game.engine, "Grizzly Bears", seat="C", ref="below-threshold-creature")
+        hexmage = self.add(game.engine, "Vampire Hexmage")
+        kill = self.add(game.engine, "Murder", zone="hand")
+        shock = self.add(game.engine, "Shock", zone="hand", ref="low-threshold-shock")
+        face = self.add(game.engine, "Shock", zone="hand", ref="end-step-shock")
+        self.prepare(game, mana={"C": 3, "B": 3, "R": 4})
+        self.checkpoint(game)
+
+        self.cast_for(game, "A", kill, [first.ref], reserve={"R": 2})
+        self.resolve_top(game)
+        self.assertEqual(1, len(game.state.stack))
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activation, = [row for row in actions if row["id"].startswith("activate:" + hexmage.ref + ":")]
+        result = game.act("pilot:A", {"action_id": activation["id"], "targets": [source.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        self.assertEqual(0, game.state.cards[source.object_id].counters.get("quest", 0))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((40, 40), tuple(game.state.players[seat].life for seat in "AB"))
+
+        self.cast_for(game, "A", shock, [second.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[second.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.cast_for(game, "A", face, ["D"])
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda current: current.state.step == "end_step" and bool(current.state.stack))
+        ControllerGraveyardArrivalQuestCounterTests.counter_choice(self, game, "put")
+        self.assertEqual(1, game.state.cards[source.object_id].counters["quest"])
+        self.replay(game, load=True)
+
+    def test_bloodchief_does_not_look_back_at_simultaneous_source_death(self):
+        game = self.session(577_012_003)
+        source = self.source(game)
+        victims = [self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"swept-{seat}") for seat in "BC"]
+        sweep = self.add(game.engine, "Planar Cleansing", zone="hand")
+        self.assert_closed(game, sweep)
+        self.prepare(game, mana={"C": 3, "W": 3})
+        self.checkpoint(game)
+        self.cast_for(game, "A", sweep)
+        self.assertIsNone(self.resolve(game))
+        for card in (source, *victims):
+            self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.assertFalse(game.state.pending_trigger_batches)
+        self.assertEqual((40, 40, 40, 40), tuple(game.state.players[seat].life for seat in "ABCD"))
+        self.replay(game, load=True)
 
 
 class ControllerGraveyardArrivalQuestCounterTests(InheritedNativeFixture, unittest.TestCase):

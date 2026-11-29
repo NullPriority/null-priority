@@ -408,13 +408,21 @@ class OrdinarySourceManaTapDamageTests(InheritedNativeFixture, unittest.TestCase
             self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=self.registry).status)
 
     def test_orchard_requires_original_mana_tap_and_exact_target_token_result(self):
+        from quorune.compiler.fixed_public_action_event_bindings import _source_mana_tap_target_token_spec
         from quorune.fixed_token_production import fixed_token_player_target_schema
-        from quorune.triggered_mana_model import SOURCE_MANA_TAP_TARGET_TOKEN_CAPABILITY, source_mana_tap_spirit_effect
+        from quorune.rules import event_player_result_shapes
+        from quorune.triggered_mana_model import (
+            SOURCE_MANA_TAP_TARGET_TOKEN_CAPABILITY, SOURCE_MANA_TAP_TARGET_TOKEN_TEMPLATE,
+            SOURCE_MANA_TAP_TOKEN_CAPABILITY, source_mana_tap_spirit_effect,
+        )
 
         name = "Forbidden Orchard"
         card = self.db.lookup(name, fuzzy=False)
         options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
-        ir = compile_oracle_card(card, **options)
+        with patch("quorune.compiler.fixed_public_action_event_bindings._source_mana_tap_token_spec",
+                   side_effect=_source_mana_tap_target_token_spec):
+            ir = compile_oracle_card(card, **options)
+            admitted, semantics = register_card(self.db, self.registry, name)
         self.assertEqual("exact", ir.status, ir.material_residuals)
         mana, trigger = ir.faces[0].nodes
         self.assertEqual(("mana_ability", "activate"), (mana.kind, mana.event))
@@ -423,9 +431,10 @@ class OrdinarySourceManaTapDamageTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual(source_mana_tap_condition(), trigger.event_condition)
         self.assertEqual(fixed_token_player_target_schema("opponent"), trigger.target_schema)
         self.assertEqual((source_mana_tap_spirit_effect(),), tuple(trigger.effects))
-        admitted, semantics = register_card(self.db, self.registry, name)
         self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
         runtime, = semantics.programs_for_oracle(card.oracle_id, event=SOURCE_MANA_TAP_EVENT)
+        self.assertEqual(SOURCE_MANA_TAP_TARGET_TOKEN_TEMPLATE, runtime.provenance["template_id"])
+        self.assertNotIn(SOURCE_MANA_TAP_TOKEN_CAPABILITY, runtime.capability_dependencies)
         invalid = replace(runtime, target_schema=fixed_token_player_target_schema("any"))
         self.assertFalse(bind_semantic_program_runtime(
             invalid, capability_registry=self.registry, profile="commander_review",
@@ -436,8 +445,14 @@ class OrdinarySourceManaTapDamageTests(InheritedNativeFixture, unittest.TestCase
             card.oracle_text.replace("a 1/1 colorless Spirit", "a 2/2 white Spirit"),
         ):
             self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=text), **options).status)
-        with patch("quorune.compiler.fixed_public_action_event_bindings._source_mana_tap_target_token_spec", return_value=None):
-            self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
+        with patch.object(event_player_result_shapes, "_source_mana_tap_target_token_dependencies",
+                          side_effect=event_player_result_shapes._source_mana_tap_token_dependencies):
+            mismatched = bind_semantic_program_runtime(
+                runtime, capability_registry=self.registry, profile="commander_review",
+            )
+        self.assertFalse(mismatched["strict"])
+        self.assertIn(f"capability:undeclared_runtime_dependency:{SOURCE_MANA_TAP_TOKEN_CAPABILITY}",
+                      mismatched["blockers"])
 
     def orchard(self, game):
         land = self.add(game.engine, "Forbidden Orchard")

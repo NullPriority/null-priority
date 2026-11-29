@@ -39,11 +39,16 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
     Synthetic token abilities use the record-free dispatcher below and cannot
     acquire a printed additional-cost instance from their creating card.
     """
-    if material_line.casefold().replace("’", "'") == "you don't lose unspent red mana as steps and phases end.":
+    retention = {
+        "you don't lose unspent red mana as steps and phases end.": ("red", "R"),
+        "you don't lose unspent green mana as steps and phases end.": ("green", "G"),
+    }.get(material_line.casefold().replace("’", "'"))
+    if retention is not None:
         from ..rules.step_mana_retention import RETENTION_CAPABILITY, RETENTION_EVENT, retention_descriptor
 
+        name, color = retention
         return runtime_handler_node(node_id=node_id,line=line,span=span,kind="static_ability",event=RETENTION_EVENT,
-            compiled=("static-step-red-retention-v1",retention_descriptor(),RETENTION_CAPABILITY),
+            compiled=(f"static-step-{name}-retention-v1",retention_descriptor(color),RETENTION_CAPABILITY),
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),dependency_reason="Static mana retention needs its current component",
             capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
     from .battlefield_activation_grant_nodes import battlefield_activation_grant_node
@@ -53,6 +58,21 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
         capability_profile=capability_profile, residuals=residuals)
     if grant is not None:
         return grant
+    if " ".join(material_line.casefold().split()) == (
+        "if a nontoken creature an opponent controls would die, instead exile it and you gain 2 life."
+    ):
+        from ..rules.linked_death_exile_life import (
+            DEATH_EXILE_LIFE_DEPENDENCIES, death_exile_life_descriptor, linked_death_exile_pair,
+        )
+
+        pair = linked_death_exile_pair(face_name or record.name)
+        return runtime_handler_node(
+            node_id=node_id, line=line, span=span, kind="replacement_effect", event="zone.change",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            compiled=("linked-opponent-death-exile-life-v1", death_exile_life_descriptor(pair), DEATH_EXILE_LIFE_DEPENDENCIES),
+            dependency_reason="Linked death exile needs selected life preparation and actual exile linkage.",
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
     from .boast_allowance_nodes import boast_allowance_node
     if allowance := boast_allowance_node(node_id=node_id, line=line, material_line=material_line, span=span,
             capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals):
@@ -86,6 +106,16 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
         capability_profile=capability_profile, residuals=residuals)
     if face_cast is not None:
         return face_cast
+    from ..rules.transform_opponent_designation import CAPABILITY, EVENT, TEMPLATE
+    from .transform_opponent_nodes import printed_transform_opponent_descriptor
+
+    designation = printed_transform_opponent_descriptor(record, face_name, material_line)
+    if designation is not None:
+        return runtime_handler_node(node_id=node_id, line=line, span=span, kind="static_ability", event=EVENT,
+            compiled=(TEMPLATE, designation, CAPABILITY),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Transform designation requires its prospective face and controller choice",
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
     from .opponent_discard_entry_nodes import opponent_discard_entry_node
     if discard_entry := opponent_discard_entry_node(type_line=type_line, node_id=node_id, line=line,
             material_line=material_line, span=span, capability_registry=capability_registry,

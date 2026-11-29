@@ -1688,7 +1688,7 @@ class FixedManaValueCounterRuntimeTests(unittest.TestCase):
     replay = _witnesses.BoundEffectProgramRuntimeTests.replay
 
     def test_stack_target_projection_preserves_cost_semantics_for_spell_copies(self):
-        from types import SimpleNamespace
+        from types import MethodType, SimpleNamespace
         from quorune.model import CardInstance, StackItem
         from quorune.selection.targeting import TargetSelectionOwnerMixin
         from quorune.targets import TargetGroup
@@ -1704,6 +1704,9 @@ class FixedManaValueCounterRuntimeTests(unittest.TestCase):
                     data = {"mana_cost": cost, "cmc": 1, "type_line": "Instant", "colors": ["U"], "keywords": []}
                     host = SimpleNamespace(state=SimpleNamespace(stack=[item], cards={card.object_id: card}),
                         active_seats=[], _effective_card_data=lambda card: data, _type_parts=type_parts)
+                    host._stack_ability_source_predicate_fields = MethodType(
+                        TargetSelectionOwnerMixin._stack_ability_source_predicate_fields, host,
+                    )
                     rows = TargetSelectionOwnerMixin._target_candidate_rows(host, "A", group)
                     self.assertEqual(expected, rows[0]["mana_value"])
 

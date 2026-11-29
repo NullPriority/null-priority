@@ -4,7 +4,6 @@ import { BuildIdentity } from "./GameMenu";
 
 export function SetupScreen({ initial, onReady }: { initial: SystemStatus; onReady: () => void }) {
   const [status, setStatus] = useState(initial);
-  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     let stopped = false;
@@ -25,18 +24,6 @@ export function SetupScreen({ initial, onReady }: { initial: SystemStatus; onRea
     };
   }, [onReady]);
 
-  async function retry() {
-    setRetrying(true);
-    try {
-      await api.refreshSystem();
-      setStatus(await api.system());
-    } catch {
-      // Polling keeps the last server-provided failure visible.
-    } finally {
-      setRetrying(false);
-    }
-  }
-
   const data = status.card_data;
   const stage: Record<string, string> = {
     starting: "Starting the card library",
@@ -52,8 +39,8 @@ export function SetupScreen({ initial, onReady }: { initial: SystemStatus; onRea
         <div>
           <h1>{stage[data.phase] ?? "Preparing the card library"}</h1>
           {data.phase === "error" && <p>{data.automatic_updates
-            ? "Check the server’s network connection and retry setup."
-            : "Ask the host to restore the local card database and restart Quorune."}</p>}
+            ? "Ask the host to check the server’s network connection and retry setup."
+            : "Ask the host to restore the local card database and restart Null Priority."}</p>}
         </div>
         <dl className="setup-facts">
           <div><dt>Server</dt><dd><span className="status-dot" /> Running</dd></div>
@@ -63,9 +50,6 @@ export function SetupScreen({ initial, onReady }: { initial: SystemStatus; onRea
           <p>{data.detail}</p>{data.last_error && data.last_error !== data.detail && <p>{data.last_error}</p>}
           <BuildIdentity system={status} />
         </details>
-        {data.phase === "error" && data.automatic_updates && (
-          <button type="button" onClick={retry} disabled={retrying}>{retrying ? "Retrying…" : "Retry setup"}</button>
-        )}
       </section>
     </main>
   );

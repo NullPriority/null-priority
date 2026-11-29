@@ -364,4 +364,140 @@ class CurrentLifeAmountNativeTests(InheritedNativeFixture,unittest.TestCase):
             self.assertEqual('exact',compile_oracle_card(record(text,'Sorcery'),capability_registry=registry,capability_profile='commander_review').status)
 
 
+class CurrentLifeMillTests(InheritedNativeFixture, unittest.TestCase):
+    original = "Space-Time Anomaly"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "current-life-mill.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/current-life-mill-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Live controller life Mill", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def cast_anomaly(self, game, spell, target):
+        option, = [row for row in self.action(game, "A", spell)["cost_options"] if row["id"] == "normal"]
+        self.assertEqual({"GENERIC": 2, "W": 1, "U": 1},
+                         {color: units for color, units in option["requirements"].items() if units})
+        self.cast_for(game, "A", spell, [target])
+
+    def truncate(self, game, seat, size):
+        library = game.state.players[seat].zones["library"]
+        for object_id in tuple(library[:-size]):
+            game.engine.move_card(object_id, "outside", log=False, semantic_events=False)
+
+    def test_actual_transferred_spell_uses_new_controllers_life_after_response_and_mill_order(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(60821740)
+        spell = self.add(game.engine, self.original, zone="hand")
+        takeover = self.add(game.engine, "Aethersnatch", seat="B", zone="hand")
+        bolt = self.add(game.engine, "Lightning Bolt", seat="C", zone="hand")
+        bruvac = self.add(game.engine, "Bruvac the Grandiloquent")
+        crystal = self.add(game.engine, "The Water Crystal", seat="C")
+        hidden = self.add(game.engine, "Generic Bound Plains", seat="D", zone="library", ref="anomaly-unknown-top")
+        for card in (spell, takeover, bolt, bruvac, crystal):
+            self.assert_closed(game, card)
+        self.truncate(game, "D", 16)
+        library = tuple(game.state.players["D"].zones["library"])
+        game.state.players["A"].life = 19
+        game.state.players["B"].life = 7
+        game.state.players["B"].mana_pool.update({"C": 4, "U": 2})
+        game.state.players["C"].mana_pool["R"] = 1
+        self.prepare(game, mana={"C": 2, "W": 1, "U": 1})
+        self.checkpoint(game)
+        self.cast_anomaly(game, spell, "D")
+        represented = game.state.stack[-1].ref
+        self.cast_for(game, "B", takeover, [represented])
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
+        result = game.act("pilot:B", {"action_id": "choose"})
+        self.assertTrue(result.ok, result.summary)
+        actual = game.state.stack[-1]
+        self.assertEqual((represented, "B", ["D"]), (actual.ref, actual.controller, actual.targets))
+        self.cast_for(game, "C", bolt, ["B"])
+        self.resolve_top(game)
+        self.assertEqual(4, game.state.players["B"].life)
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["D"]), (pending.kind, pending.actors))
+        event, = pending.continuation["replacement_batch"]["events"]
+        self.assertEqual(("mill.amount", "B", "D", 4),
+                         (event["kind"], event["payload"]["actor"], event["affected_player"],
+                          event["payload"]["requested_count"]))
+        self.assertEqual(library, tuple(game.state.players["D"].zones["library"]))
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:D", full=True)["decision"]))
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:D", full=True)["decision"]["ctx"]["options"]
+        doubling, = [entry["id"] for entry in options if f":{bruvac.ref}:" in entry["id"]]
+        command = {"action_id": "choose", "replacement": doubling}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        with patch("quorune.rules.current_life_effect_amounts.current_modifier_quantity",
+                   side_effect=AssertionError("The pending Mill cannot reread life")):
+            result = game.act("pilot:D", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(library[:-12], tuple(game.state.players["D"].zones["library"]))
+        self.assertEqual(12, len(game.state.players["D"].zones["graveyard"]))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual("A", game.state.cards[spell.object_id].owner)
+        self.replay(game, load=True)
+
+    def test_actual_self_target_includes_zero_and_short_library(self):
+        for offset, (life, size, milled) in enumerate(((0, 5, 0), (-2, 5, 0), (6, 2, 2))):
+            with self.subTest(life=life, size=size):
+                game = self.session(60821741 + offset)
+                spell = self.add(game.engine, self.original, zone="hand")
+                protection = self.add(game.engine, "Platinum Angel")
+                for card in (spell, protection):
+                    self.assert_closed(game, card)
+                game.state.players["A"].life = life
+                self.truncate(game, "A", size)
+                library = tuple(game.state.players["A"].zones["library"])
+                self.prepare(game, mana={"C": 2, "W": 1, "U": 1})
+                self.checkpoint(game)
+                self.cast_anomaly(game, spell, "A")
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(library[:size - milled], tuple(game.state.players["A"].zones["library"]))
+                self.assertEqual(milled + 1, len(game.state.players["A"].zones["graveyard"]))
+                self.assertTrue(game.state.players["A"].in_game)
+                self.replay(game, load=True)
+
+    def test_actual_player_target_revalidates_against_veil(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(60821744)
+        spell = self.add(game.engine, self.original, zone="hand")
+        veil = self.add(game.engine, "Veil of Summer", seat="B", zone="hand")
+        land = self.add(game.engine, "Generic Bound Plains")
+        for card in (spell, veil):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 2, "W": 1, "U": 1})
+        game.state.players["B"].mana_pool["G"] = 1
+        self.checkpoint(game)
+        offer = self.action(game, "A", spell)
+        before = authoritative_state_hash(game.state)
+        invalid = game.act("pilot:A", {"action_id": offer["id"], "targets": [land.ref], "pay": "auto"})
+        self.assertFalse(invalid.ok, invalid.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.cast_anomaly(game, spell, "B")
+        self.cast_for(game, "B", veil)
+        self.resolve_top(game)
+        game = self.replay(game, load=True)
+        library = tuple(game.state.players["B"].zones["library"])
+        graveyard = tuple(game.state.players["B"].zones["graveyard"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(library, tuple(game.state.players["B"].zones["library"]))
+        self.assertEqual(graveyard, tuple(game.state.players["B"].zones["graveyard"]))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.replay(game, load=True)
+
+
 if __name__=='__main__':unittest.main()

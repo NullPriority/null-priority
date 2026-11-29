@@ -192,6 +192,132 @@
         "vintage": "legal"
       },
       "cmc": 2.0
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "name": "Delay",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Counter target spell. If the spell is countered this way, exile it with three time counters on it instead of putting it into its owner's graveyard. If it doesn't have suspend, it gains suspend. (At the beginning of its owner's upkeep, they remove a time counter. When the last is removed, they may play it without paying its mana cost. If it's a creature, it has haste.)",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2021-03-19",
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "cmc": 2.0
+    },
+    {
+      "oracle_id": "8c411f4e-a091-447c-9450-d895b10b4985",
+      "name": "Carnage Tyrant",
+      "mana_cost": "{4}{G}{G}",
+      "cmc": 6.0,
+      "type_line": "Creature — Dinosaur",
+      "oracle_text": "This spell can't be countered.\nTrample, hexproof",
+      "power": "7",
+      "toughness": "6",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "G"
+      ],
+      "color_identity": [
+        "G"
+      ],
+      "keywords": [
+        "Hexproof",
+        "Trample"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2017-09-29",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "fa85c5a2-8e83-4624-a35a-a0bbf17ecbb4",
+      "name": "Think Twice",
+      "mana_cost": "{1}{U}",
+      "type_line": "Instant",
+      "oracle_text": "Draw a card.\nFlashback {2}{U} (You may cast this card from your graveyard for its flashback cost. Then exile it.)",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "layout": "normal",
+      "released_at": "2026-06-26",
+      "colors": [
+        "U"
+      ],
+      "color_identity": [
+        "U"
+      ],
+      "keywords": [
+        "Flashback"
+      ],
+      "produced_mana": [],
+      "legalities": {
+        "commander": "legal",
+        "duel": "legal"
+      },
+      "faces": [],
+      "cmc": 2.0
     }
   ],
   "rulings": [
@@ -278,6 +404,102 @@
       "published_at": "2025-04-04",
       "source": "wotc",
       "comment": "You can’t choose to pay any additional costs for the copy. However, effects based on any additional costs that were paid for the original spell are copied as though those same costs were paid for the copy too."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "If the target spell is face down, it'll be exiled face up. It can't be cast face down when casting it without paying its mana cost."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "If the target spell was cast with flashback, Delay's effect will exile it, not the flashback effect. The card will get time counters and gain suspend (if it didn't already have suspend)."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2021-03-19",
+      "source": "wotc",
+      "comment": "When the last time counter is removed from the exiled card, it's cast as a completely new spell. Modes and targets are chosen again. If the spell has any mandatory additional costs, they must be paid again. If they can't be, the spell can't be cast and stays exiled."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If the card has {X} in its mana cost, you must choose 0 as the value of X when casting it without paying its mana cost."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If the spell requires any targets, those targets are chosen when the spell is finally cast, not when it's exiled."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If an effect refers to a \"suspended card,\" that means a card that (1) has suspend, (2) is in exile, and (3) has one or more time counters on it."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "Due to a recent rules change to suspend, you are no longer required to cast the suspended card as the second triggered ability of suspend resolves. Instead, as the second triggered ability resolves, you may cast the card. Timing permissions based on the card's type are ignored. If you don't cast the card, it remains exiled with no time counters on it, and it's no longer suspended."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "Suspend is a keyword that represents three abilities. The first is a static ability that allows you to exile the card from your hand with the specified number of time counters (the number before the dash) on it by paying its suspend cost (listed after the dash). The second is a triggered ability that removes a time counter from the suspended card at the beginning of each of your upkeeps. The third is a triggered ability that gives you the option to cast the card when the last time counter is removed."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If the first triggered ability of suspend (the one that removes time counters) is countered, no time counter is removed. The ability will trigger again at the beginning of the card's owner's next upkeep."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If you cast a card \"without paying its mana cost,\" such as with suspend, you can't choose to cast it for any alternative costs. You can, however, pay additional costs. If the card has any mandatory additional costs, you must pay those if you want to cast the card."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "When the last time counter is removed, the second triggered ability of suspend (the one that lets you cast the card) triggers. It doesn't matter why the last time counter was removed or what effect removed it."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "If the second triggered ability is countered, the card can't be cast. It remains exiled with no time counters on it, and it's no longer suspended."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "Cards exiled with suspend are exiled face up."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "You can exile a card in your hand using suspend any time you could cast that card. Consider its card type, any effects that modify when you could cast it (such as flash) and any other effects that stop you from casting it (such as from Meddling Mage's ability) to determine if and when you can do this. Whether you could actually complete all steps in casting the card is irrelevant. For example, you can exile a card with suspend that has no mana cost or that requires a target even if no legal targets are available at that time."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "The mana value of a spell cast without paying its mana cost is determined by its mana cost, even though that cost wasn't paid."
+    },
+    {
+      "oracle_id": "983caa3f-7089-4e66-825d-4086a5adb9bb",
+      "published_at": "2024-02-02",
+      "source": "wotc",
+      "comment": "Exiling a card with suspend isn't casting that card. This action doesn't use the stack and can't be responded to."
     }
   ]
 }

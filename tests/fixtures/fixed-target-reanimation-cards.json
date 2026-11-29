@@ -604,6 +604,7 @@
     {
       "oracle_id": "a1f3da21-af6d-450e-bf0b-985d158418e6",
       "name": "Hardened Scales",
+      "card_faces": [],
       "mana_cost": "{G}",
       "cmc": 1.0,
       "type_line": "Enchantment",

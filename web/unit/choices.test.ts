@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   activeFields,
+  castsWithNoTargets,
   choiceCompatibilityErrors,
   choicesWithDefaults,
   executableChoices,
@@ -69,7 +70,7 @@ test("A target requirement uses the chosen count and the complete set of modes",
 
 test("required controls from newer forms block commitment with a version message", () => {
   const required = form([{ name: "future", label: "Choose a value", control: "future_control", required: true }]);
-  assert.match(validateChoices(required, {})[0], /Update Quorune.*required control/);
+  assert.match(validateChoices(required, {})[0], /Update Null Priority.*required control/);
   assert.deepEqual(choiceCompatibilityErrors(required, {}), validateChoices(required, {}));
   assert.match(validateChoices({ ...required, v: 2 }, {})[0], /version of the action form/);
   assert.deepEqual(choiceCompatibilityErrors({ ...required, v: 2 }, {}), validateChoices({ ...required, v: 2 }, {}));
@@ -195,6 +196,18 @@ test("declining a resolving cast ignores its targets and additional payments", (
   const accepted = { choice: "cast", cost_option: "miracle+squad", squad_count: 1, targets: { target: ["B"] } };
   assert.deepEqual(validateChoices(cast, accepted), []);
   assert.deepEqual(executableChoices(cast, accepted), accepted);
+});
+
+test("An up-to-three-target cast shows when it will be cast with no targets", () => {
+  const target = { name: "targets", control: "targets", required: true, schema: { groups: [
+    { id: "target", min: 0, max: 3, legal_refs: ["BEAR", "RING"] },
+  ] } };
+  const form = { v: 1, fields: [], variants: { field: "cost_option", default: "ordinary", options: [
+    { value: "ordinary", fields: [target] },
+  ] } };
+  assert.equal(castsWithNoTargets(form, { targets: { target: [] } }), true);
+  assert.equal(castsWithNoTargets(form, { targets: { target: ["BEAR"] } }), false);
+  assert.equal(castsWithNoTargets({ v: 1, fields: [] }, {}), false);
 });
 
 test("Per-extra-target prices match the chosen count as well as static target taxes", () => {
@@ -908,4 +921,23 @@ test("A nontarget allocation accepts any legal positive shares within the availa
   ]) {
     assert.match(validateChoices(action, { counter_allocation }).join(), /allows up to 4/);
   }
+});
+
+test("A private discard selector follows its chosen spell target", () => {
+  const choices = form([
+    { name: "targets", control: "targets", schema: {
+      groups: [{ id: "spell", min: 1, max: 1, legal_refs: ["one", "three"] }],
+    } },
+    { name: "cost_cards", label: "Discard", control: "refs", minimum: 1, maximum: 1, required: true,
+      options: [{ value: "cheap" }, { value: "matching" }],
+      legal_refs_by_target: { one: ["cheap"], three: ["matching"] } },
+  ]);
+  assert.deepEqual(activeFields(choices, { targets: {} })[1].legal_refs, []);
+  const first = { targets: { spell: ["one"] }, cost_cards: ["cheap"] };
+  assert.deepEqual(activeFields(choices, first)[1].legal_refs, ["cheap"]);
+  assert.deepEqual(validateChoices(choices, first), []);
+  const changed = { ...first, targets: { spell: ["three"] } };
+  assert.deepEqual(activeFields(choices, changed)[1].options,
+    [{ value: "cheap", available: false }, { value: "matching", available: true }]);
+  assert.ok(validateChoices(choices, changed).some((error) => error.includes("no longer available")));
 });

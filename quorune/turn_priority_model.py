@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 PRIORITY_CONCESSION_STABILIZATION_VERSION_FIELD = "priority_concession_stabilization_version"
 PRIORITY_CONCESSION_RESUME_FIELD = "priority_concession_resume_from"
+ELIMINATION_EVENT_VERSION_FIELD = "elimination_event_publication_version"
 POST_RESOLUTION_PRIORITY_VERSION_FIELD = "post_resolution_priority_version"
 POST_RESOLUTION_PRIORITY_SEAT_FIELD = "post_resolution_priority_seat"
 PRIORITY_WINDOW_HOLDS_FIELD = "priority_window_holds"
@@ -45,6 +46,15 @@ def read_priority_concession_stabilization_version(value: Mapping[str, Any]) -> 
     version = value[PRIORITY_CONCESSION_STABILIZATION_VERSION_FIELD]
     if type(version) is not int or version != 1:
         raise ValueError("Unsupported priority concession stabilization version")
+    return version
+
+
+def read_elimination_event_version(value: Mapping[str, Any]) -> int | None:
+    if ELIMINATION_EVENT_VERSION_FIELD not in value:
+        return None
+    version = value[ELIMINATION_EVENT_VERSION_FIELD]
+    if type(version) is not int or version != 1:
+        raise ValueError("Unsupported elimination event publication version")
     return version
 
 

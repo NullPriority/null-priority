@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import (
     CharacteristicFragmentError, CharacteristicQuantityScope as Scope,
@@ -445,3 +446,154 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
                 side_effect=lambda host, card, record, base: base['keywords']):
             with self.assertRaises(AssertionError):
                 getattr(type(self)(method), method)()
+
+
+
+class CidDualZoneAnthemTests(InheritedNativeFixture, unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "cid-dual-zone.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
+            "bound-effect-program-cards.json", "cid-dual-zone-anthem-cards.json",
+        )], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Cid dual-zone subtype anthem", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, key) for key in ("power", "toughness"))
+
+    def test_cid_exact_dual_scope_and_missing_anthem_authority_rejection(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.semantic_runtime.quantified_anthems import DUAL_ZONE_SUBTYPE_ANTHEM_CAPABILITY
+        from test_controller_creature_keyword_absence import register_card
+
+        record = self.db.lookup("Cid, Timeless Artificer", fuzzy=False)
+        profile = "commander_review"
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = [node for node in ir.faces[0].nodes if DUAL_ZONE_SUBTYPE_ANTHEM_CAPABILITY in node.capability_dependencies]
+        handler, = node.handlers
+        quantity = CharacteristicQuantitySpec.from_dict(handler["modifier"]["quantity"])
+        self.assertEqual((("battlefield",), ("graveyard",)), tuple(term.query.zones for term in quantity.terms))
+        self.assertEqual(((), ()), tuple(term.query.types_all for term in quantity.terms))
+        self.assertEqual((None, False), tuple(term.query.token for term in quantity.terms))
+        query = ObjectQuerySpec.from_dict(handler["condition"]["predicate"])
+        self.assertEqual(2, len(query.any_of))
+        self.assertTrue(any(branch.subtypes_all == ("hero",) for branch in query.any_of))
+        report, semantics = register_card(self.db,self.registry,record.name)
+        self.assertTrue(report["strict_capability_ready"],report["blockers"])
+        program, = [row for row in semantics.programs_for_oracle(record.oracle_id)
+                    if DUAL_ZONE_SUBTYPE_ANTHEM_CAPABILITY in row.capability_dependencies]
+        remaining = tuple(cap for cap in program.capability_dependencies if cap != DUAL_ZONE_SUBTYPE_ANTHEM_CAPABILITY)
+        closure = self.registry.closure(remaining, profile=profile).to_dict()
+        changed = replace(program,capability_dependencies=remaining,capability_closure=closure,
+                          provenance={**program.provenance,"capability_closure_fingerprint":closure["fingerprint"]})
+        self.assertFalse(bind_semantic_program_runtime(changed,capability_registry=self.registry,profile=profile)["strict"])
+        for text in (record.oracle_text.replace("Artificer card in your graveyard","Hero card in your graveyard"),
+                     record.oracle_text.replace("and Heroes you control","you control"),
+                     record.oracle_text.replace("+1/+1","+2/+1")):
+            self.assertNotEqual("exact",compile_oracle_card(
+                replace(record,oracle_text=text),capability_registry=self.registry,capability_profile=profile,
+            ).status)
+        with patch("quorune.compiler.receiver_union_queries.fixed_receiver_union_subject", return_value=None):
+            self.assertNotEqual("exact",compile_oracle_card(
+                record,capability_registry=self.registry,capability_profile=profile).status)
+
+    def test_actual_cid_counts_kindred_in_both_zones_and_cycles_a_second_copy(self):
+        game = self.session(15041701)
+        cid = self.add(game.engine,"Cid, Timeless Artificer",zone="hand",ref="cid-main")
+        cycling = self.add(game.engine,"Cid, Timeless Artificer",zone="hand",ref="cid-cycle")
+        both = self.add(game.engine,"Universal Automaton",ref="cid-both-recipient-qualities")
+        hero = self.add(game.engine,"Changeling Outcast")
+        artifact = self.add(game.engine,"Memnite")
+        regular = self.add(game.engine,"Grizzly Bears")
+        core = self.add(game.engine,"Firdoch Core")
+        grave = self.add(game.engine,"Nameless Inversion",zone="graveyard",ref="cid-kindred-grave")
+        self.add(game.engine,"Crib Swap",seat="B",zone="graveyard",ref="cid-foreign-kindred-grave")
+        swap = self.add(game.engine,"Crib Swap",zone="hand",ref="cid-own-swap")
+        foreign = self.add(game.engine,"Universal Automaton",seat="B",ref="cid-foreign-artificer")
+        self.assert_closed(game,cid)
+        self.assert_closed(game,swap)
+        self.prepare(game,mana={"W":3,"U":2,"C":4})
+        self.checkpoint(game)
+        before = game.engine._effective_card_data(core)
+        self.assertIn("artificer",game.engine._type_parts(before["type_line"])[1])
+        self.assertNotIn("creature",game.engine._type_parts(before["type_line"])[0])
+        self.assertIn("kindred",game.engine._type_parts(game.engine._effective_card_data(grave)["type_line"])[0])
+        self.cast_for(game,"A",cid,reserve={"W":2,"U":1,"C":2})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([(6,6),(6,6),(6,6),(2,2),(1,1)],
+                         [self.stats(game,row) for row in (both,hero,artifact,regular,foreign)])
+        self.assertIsNone(game.engine._effective_card_data(core)["power"])
+        self.priority(game,"A")
+        actions = game.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"].startswith(f"activate:{cycling.ref}:")]
+        before_draws = len(game.state.players["A"].draw_history)
+        result = game.act("pilot:A",{"action_id":offer["id"],"pay":"auto"})
+        self.assertTrue(result.ok,result.summary)
+        self.assertEqual("graveyard",game.state.cards[cycling.object_id].zone)
+        self.assertEqual((7,7),self.stats(game,both))
+        game = self.replay(game,load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before_draws+1,len(game.state.players["A"].draw_history))
+        self.assertEqual((7,7),self.stats(game,hero))
+        self.assertEqual((7,7),self.stats(game,artifact))
+        self.cast_for(game,"A",swap,[regular.ref])
+        self.assertIsNone(self.resolve(game))
+        token, = [row for row in game.state.cards.values() if row.is_token and row.zone == "battlefield"
+                  and row.controller == "A"]
+        self.assertEqual("graveyard",game.state.cards[swap.object_id].zone)
+        self.assertEqual(((9,9),(9,9)),(self.stats(game,token),self.stats(game,both)))
+        self.replay(game,load=True)
+
+    def test_actual_cid_tracks_current_controller_and_ability_loss_before_layer_seven(self):
+        game = self.session(15041702)
+        for player in game.state.players.values():
+            for object_id in tuple(player.zones["hand"][3:]):
+                game.engine.move_card(object_id,"library",log=False)
+        cid = self.add(game.engine,"Cid, Timeless Artificer")
+        a = self.add(game.engine,"Memnite",ref="cid-former-controller-artifact")
+        b = self.add(game.engine,"Memnite",seat="B",ref="cid-current-controller-artifact")
+        self.add(game.engine,"Firdoch Core",seat="B")
+        self.add(game.engine,"Crib Swap",zone="graveyard")
+        self.add(game.engine,"Nameless Inversion",seat="B",zone="graveyard")
+        theft = self.add(game.engine,"Control Magic",seat="B",zone="hand")
+        humility = self.add(game.engine,"Humble",seat="D",zone="hand")
+        for card in (cid,theft,humility):
+            self.assert_closed(game,card)
+        self.prepare(game,actor="B",active="B",mana={"C":2,"U":2})
+        game.state.players["D"].mana_pool.update({"W":1,"C":1})
+        self.checkpoint(game)
+        self.assertEqual(((3,3),(1,1)),(self.stats(game,a),self.stats(game,b)))
+        incarnation = cid.logical_object_id
+        self.cast_for(game,"B",theft,[cid.ref])
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[cid.object_id]
+        self.assertEqual(("A","B",incarnation),(current.owner,current.controller,current.logical_object_id))
+        self.assertEqual(((1,1),(4,4)),(self.stats(game,a),self.stats(game,b)))
+        self.cast_for(game,"D",humility,[cid.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(((1,1),(1,1)),(self.stats(game,a),self.stats(game,b)))
+        game = self.replay(game,load=True)
+        self.until(game,lambda scene: scene.state.active_player == "C" and scene.state.step == "upkeep")
+        self.assertEqual((4,4),self.stats(game,b))
+        self.replay(game,load=True)
+
+    def test_cid_native_deck_validation_allows_two_submitted_copies(self):
+        from quorune.deck import DeckLoader
+
+        commander = "Brago, King Eternal"
+        deck = DeckDefinition("Two Cid copies",[
+            DeckEntry(commander,1,"commander"),DeckEntry("Cid, Timeless Artificer",2),
+            DeckEntry("Plains",97),
+        ],[commander])
+        loader = DeckLoader(self.db)
+        loader.resolve_names(deck)
+        self.assertEqual([],loader.validate_commander_deck(deck))
+        self.assertEqual(100,deck.total_cards())

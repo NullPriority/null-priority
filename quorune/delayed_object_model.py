@@ -29,6 +29,15 @@ SOURCE_DEATH_HAND_ACTION = "return_source_death_to_owner_hand"
 SOURCE_DEATH_HAND_TEMPLATE = "source-death-return-owner-hand-next-end-step-v1"
 SOURCE_DEATH_HAND_CAPABILITY = "trigger.delayed.source_death_owner_hand"
 SOURCE_DEATH_HAND_EVENT = "permanent.graveyard.self"
+CONTROLLED_DEATH_DELAYED_RETURN_VERSION = 14
+CONTROLLED_DEATH_DELAYED_RETURN_ACTION = "return_source_or_controlled_death_under_controller"
+CONTROLLED_DEATH_DELAYED_RETURN_EVENT = "permanent.graveyard"
+CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY = "trigger.delayed.source_or_controlled_death_return"
+CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES = (
+    CONTROLLED_DEATH_DELAYED_RETURN_CAPABILITY, DELAYED_OBJECT_CAPABILITY, "trigger.effect.fixed_event",
+    "trigger.event.normalized_zone_change", "trigger.event.qualified_zone_change", "trigger.placement.apnap",
+    "attachment.aura.typed_restriction", "zone.change.destination_replacement",
+)
 SOURCE_DEATH_HAND_DEPENDENCIES = (
     SOURCE_DEATH_HAND_CAPABILITY, DELAYED_OBJECT_CAPABILITY, "trigger.effect.fixed_event",
     "trigger.event.normalized_zone_change", "trigger.placement.apnap",
@@ -126,6 +135,34 @@ def source_death_hand_return_effect():
     }
 
 
+def controlled_death_delayed_return_condition():
+    return {"any": [
+        {"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"},
+        {"all": [
+            {"field": "types", "op": "contains_any", "value": ["creature"]},
+            {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+            {"field": "token", "op": "eq", "value": False},
+        ]},
+    ]}
+
+
+def controlled_death_delayed_return_effect():
+    return {
+        **source_death_hand_return_effect(), "schema_version": CONTROLLED_DEATH_DELAYED_RETURN_VERSION,
+        "action": CONTROLLED_DEATH_DELAYED_RETURN_ACTION,
+    }
+
+
+def uses_controlled_death_delayed_return(effect):
+    return (effect.get("op") in {SCHEDULE_OBJECT_ACTION, RESOLVE_OBJECT_ACTION}
+            and (effect.get("schema_version") == CONTROLLED_DEATH_DELAYED_RETURN_VERSION
+                 or effect.get("action") == CONTROLLED_DEATH_DELAYED_RETURN_ACTION))
+
+
+def uses_sealed_death_delayed_return(effect):
+    return uses_source_death_hand_return(effect) or uses_controlled_death_delayed_return(effect)
+
+
 def uses_source_death_hand_return(effect):
     return (effect.get("op") in {SCHEDULE_OBJECT_ACTION, RESOLVE_OBJECT_ACTION}
             and (effect.get("schema_version") == SOURCE_DEATH_HAND_VERSION
@@ -133,12 +170,19 @@ def uses_source_death_hand_return(effect):
 
 
 def validate_source_death_hand_return(effect, *, compiled=False):
+    _validate_sealed_death_instruction(effect, source_death_hand_return_effect(), compiled=compiled)
+
+
+def validate_controlled_death_delayed_return(effect, *, compiled=False):
+    _validate_sealed_death_instruction(effect, controlled_death_delayed_return_effect(), compiled=compiled)
+
+
+def _validate_sealed_death_instruction(effect, expected, *, compiled):
     if not isinstance(effect, Mapping) or type(effect.get("schema_version")) is not int:
-        raise ValueError("Delayed owner-hand return requires its exact instruction version")
-    expected = source_death_hand_return_effect()
+        raise ValueError("Delayed death return requires its exact instruction version")
     if compiled:
         if dict(effect) != expected:
-            raise ValueError("Delayed owner-hand return requires the original self-death instruction")
+            raise ValueError("Delayed death return requires its original untargeted death instruction")
         return
     values = dict(effect)
     if values.get("op") == RESOLVE_OBJECT_ACTION:
@@ -146,16 +190,24 @@ def validate_source_death_hand_return(effect, *, compiled=False):
         expected.pop("timing")
         selections = values.pop("_replacement_selections", ())
         if not isinstance(selections, (tuple, list)):
-            raise ValueError("Delayed owner-hand replacement selections require a sequence")
+            raise ValueError("Delayed death return replacement selections require a sequence")
+        if uses_controlled_death_delayed_return(effect):
+            auras = values.pop("_aura_target_refs", {})
+            if (not isinstance(auras, Mapping)
+                    or any(type(key) is not str or type(ref) is not str or not ref for key, ref in auras.items())):
+                raise ValueError("Delayed battlefield return requires its original Aura choices")
     if (not isinstance(values.get("object"), (tuple, list))
             or {**values, "object": expected["object"]} != expected):
-        raise ValueError("The materialized owner-hand instruction changed")
+        raise ValueError("The materialized delayed death instruction changed")
 
 
 def validate_delayed_object_instruction(effect,*,compiled=False):
     if not isinstance(effect,Mapping):raise ValueError('Delayed object instruction must be a mapping')
     if uses_source_death_hand_return(effect):
         validate_source_death_hand_return(effect, compiled=compiled)
+        return effect
+    if uses_controlled_death_delayed_return(effect):
+        validate_controlled_death_delayed_return(effect, compiled=compiled)
         return effect
     if is_artifact_graveyard_return(effect):
         return validate_artifact_graveyard_return(effect, compiled=compiled)
@@ -311,6 +363,8 @@ def delayed_object_node_capabilities(*,effects,target_schema,mechanic_ids):
     except (ValueError,TypeError,KeyError):return ()
     if uses_source_death_hand_return(effect):
         return SOURCE_DEATH_HAND_DEPENDENCIES
+    if uses_controlled_death_delayed_return(effect):
+        return CONTROLLED_DEATH_DELAYED_RETURN_DEPENDENCIES
     if is_artifact_graveyard_return(effect):
         return ARTIFACT_GRAVEYARD_RETURN_DEPENDENCIES
     if effect["schema_version"] == CONTROLLED_ATTACKER_PHASE_OUT_VERSION:

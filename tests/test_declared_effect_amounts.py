@@ -27,6 +27,7 @@ from quorune.query_effect_amount_model import (
 )
 from quorune.semantic_runtime.query_effect_amounts import resolve_public_query_amount, resolve_cast_x_amount
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 import test_bound_effect_programs as helpers
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -601,6 +602,130 @@ class DeclaredEffectAmountActionTests(unittest.TestCase):
         self.assertEqual(0,engine.state.cards[target.object_id].marked_damage)
         self.replay(session,load=True)
 
+class HydroidKrasisCastAmountTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "hydroid-krasis.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database(
+            [fixtures / "bound-effect-program-cards.json", fixtures / "hydroid-krasis-cards.json"], path,
+        )
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Sealed cast X",
+            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
+            ["Generic Bound Commander"],
+        )
+
+    def test_rounded_cast_amount_requires_the_exact_original_trigger_and_ordered_leaves(self):
+        from quorune.query_effect_amount_model import CAST_X_HALF_LIFE_DRAW_CAPABILITY
+        from quorune.rules.cast_x_half_life_draw import (
+            cast_x_half_life_draw_effects, validate_cast_x_half_life_draw_program,
+        )
+
+        record = self.db.lookup("Hydroid Krasis")
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        face, = ir.faces
+        trigger, = (node for node in face.nodes if node.span.line == 1)
+        self.assertEqual(("spell.cast", "stack", cast_x_half_life_draw_effects()),
+                         (trigger.event, trigger.active_zone, trigger.effects))
+        self.assertIn(CAST_X_HALF_LIFE_DRAW_CAPABILITY, trigger.capability_dependencies)
+        self.assertTrue({"flying", "trample"}.issubset({mechanic for node in face.nodes for mechanic in node.mechanics}))
+        self.assertTrue(any(node.span.line == 3 for node in face.nodes))
+        with mock.patch("quorune.oracle_ir.cast_x_half_life_draw_trigger_compiler",
+                        side_effect=lambda _record, fallback: fallback):
+            self.assertTrue(compile_oracle_card(record, **options).material_residuals)
+
+        for altered in (
+            replace(record, mana_cost="{G}{U}"),
+            replace(record, oracle_text=record.oracle_text.replace("Round down", "Round up")),
+            replace(record, oracle_text=record.oracle_text.replace("When you cast this spell", "When this creature enters")),
+        ):
+            with self.subTest(text=altered.oracle_text, cost=altered.mana_cost):
+                self.assertNotEqual("exact", compile_oracle_card(altered, **options).status)
+
+        fields = dict(event=trigger.event, active_zone=trigger.active_zone, ability_id="trigger:front:1",
+                      event_condition=trigger.event_condition, target_schema=None, cost_schema=None,
+                      destination=None, trigger_limit=None, handlers=(), effects=trigger.effects)
+        validate_cast_x_half_life_draw_program(SimpleNamespace(**fields))
+        for changed in ({"event_condition": {}}, {"effects": trigger.effects[::-1]},
+                        {"effects": trigger.effects[:1]}, {"active_zone": "battlefield"}):
+            with self.subTest(changed=changed), self.assertRaises(PublicQueryAmountError):
+                validate_cast_x_half_life_draw_program(SimpleNamespace(**{**fields, **changed}))
+
+    def cast_with_x(self, game, card, amount):
+        self.priority(game, "A")
+        available = sum(game.state.players["A"].mana_pool.values())
+        result = game.act("pilot:A", {"action_id": f"cast:{card.ref}", "x": amount, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        spell, trigger = game.state.stack
+        self.assertEqual(("spell", card.object_id, amount), (spell.kind, spell.card_object_id, spell.x_value))
+        self.assertEqual(("triggered_ability", card.object_id, amount),
+                         (trigger.kind, trigger.source_object_id, trigger.x_value))
+        self.assertEqual(available - (max(0, amount - 1) + 2), sum(game.state.players["A"].mana_pool.values()))
+        return spell
+
+    def test_actual_zero_even_and_odd_cast_x_retains_price_copy_and_counter_replay(self):
+        game = self.session(107360090)
+        krasis = {amount: self.add(game.engine, "Hydroid Krasis", zone="hand", ref=f"krasis-x{amount}")
+                  for amount in (0, 4, 5)}
+        medallion = self.add(game.engine, "Emerald Medallion")
+        copier = self.add(game.engine, "Double Major", zone="hand")
+        counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        for card in (krasis[0], medallion, copier, counter):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 10, "G": 10, "U": 10})
+        game.state.players["B"].mana_pool["U"] = 2
+        self.checkpoint(game)
+
+        for amount, card in krasis.items():
+            with self.subTest(amount=amount):
+                before_life = game.state.players["A"].life
+                before_library = len(game.state.players["A"].zones["library"])
+                spell = self.cast_with_x(game, card, amount)
+                if amount == 4:
+                    self.cast(game, "A", copier, [spell.ref])
+                    self.resolve_top(game)
+                    self.assertEqual(["spell", "triggered_ability", "spell_copy"],
+                                     [item.kind for item in game.state.stack])
+                    copy = game.state.stack[-1]
+                    self.assertEqual(amount, copy.x_value)
+                    self.resolve_top(game)
+                    token = game.state.cards[copy.card_object_id]
+                    self.assertTrue(token.is_token)
+                    self.assertEqual(amount, token.counters["+1/+1"])
+                    self.assertEqual(before_life, game.state.players["A"].life)
+                    self.assertEqual(before_library, len(game.state.players["A"].zones["library"]))
+                if amount == 5:
+                    self.cast(game, "B", counter, [spell.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+                    pending, = game.state.stack
+                    self.assertEqual(amount, pending.x_value)
+                    game = self.replay(game, load=True)
+
+                events_start = len(game.state.events)
+                self.resolve_top(game)
+                self.assertEqual(before_life + amount // 2, game.state.players["A"].life)
+                self.assertEqual(before_library - amount // 2, len(game.state.players["A"].zones["library"]))
+                if amount > 0:
+                    codes = [event.code for event in game.state.events[events_start:]]
+                    self.assertLess(codes.index("effect.life"), codes.index("card.draw"))
+                if amount != 5:
+                    self.assertEqual("stack", game.state.cards[card.object_id].zone)
+                    self.resolve_top(game)
+                    current = game.state.cards[card.object_id]
+                    if amount:
+                        self.assertEqual(("battlefield", amount), (current.zone, current.counters["+1/+1"]))
+                    else:
+                        self.assertEqual("graveyard", current.zone)
+                self.assertFalse(game.state.stack)
+
+        self.replay(game, load=True)
 
 if __name__ == "__main__":
     unittest.main()

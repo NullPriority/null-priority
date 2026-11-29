@@ -182,11 +182,12 @@ def is_closed_versioned_copy_program(program):
     from .announced_artifact_copy import is_closed_announced_artifact_copy_program
     from .announced_graveyard_copy import is_closed_announced_graveyard_copy_program
     from .graveyard_exile_copy import is_closed_graveyard_exile_copy_program
+    from .land_self_copy import is_closed_land_self_copy_program
     from .persistent_public_copy import is_closed_controlled_artifact_copy_program, is_closed_persistent_public_copy_program
 
     return (is_closed_temporary_self_copy_program(program) or is_closed_linked_exile_copy_program(program)
             or is_closed_announced_artifact_copy_program(program) or is_closed_announced_graveyard_copy_program(program)
-            or is_closed_graveyard_exile_copy_program(program)
+            or is_closed_graveyard_exile_copy_program(program) or is_closed_land_self_copy_program(program)
             or is_closed_persistent_public_copy_program(program) or is_closed_controlled_artifact_copy_program(program))
 
 

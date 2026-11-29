@@ -397,8 +397,10 @@ def _targeted_greatest_power_sacrifice_life_template(normalized: str) -> FixedAf
     return None
 
 
-def keep_by_type_template(text):
-    from ..rules.keep_permanents_by_type import KEEP_PERMANENTS_BY_TYPE_TEMPLATE, KeepPermanentsByType
+def keep_by_type_template(text, *, opponent_loyalty=False):
+    from ..rules.keep_permanents_by_type import (
+        KEEP_PERMANENTS_BY_TYPE_TEMPLATE, OPPONENT_KEEP_TYPES_MODE, KeepPermanentsByType,
+    )
 
     material = " ".join(text.split()).casefold()
     variants = {
@@ -409,9 +411,11 @@ def keep_by_type_template(text):
             "nonland_controller_choice",
         ("each player chooses from among the permanents they control an artifact, a creature, an enchantment, "
          "and a land, then sacrifices the rest."): "land_self_choice",
+        "each opponent chooses a permanent they control of each permanent type and sacrifices the rest.":
+            OPPONENT_KEEP_TYPES_MODE,
     }
     mode = variants.get(material)
-    if mode is None:
+    if mode is None or (mode == OPPONENT_KEEP_TYPES_MODE) != opponent_loyalty:
         return None
     return (
         KEEP_PERMANENTS_BY_TYPE_TEMPLATE, (KeepPermanentsByType(mode).effect(),), None,

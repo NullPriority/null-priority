@@ -6,13 +6,14 @@ from dataclasses import replace
 from . import regex_working_set as re
 
 from ..activation_x import (
-    CONTROLLED_LAND_RETURN_X_COST, activation_x_symbols, activation_x_origin_is_supported,
+    CONTROLLED_LAND_RETURN_X_COST, activation_x_hybrid_sacrifice_options,
+    activation_x_symbols, activation_x_origin_is_supported,
     has_controlled_land_return_x_price, validate_activation_x_selected_cost,
 )
 from ..activation_x_discard import activation_x_discard_count, validate_activation_x_discard
 from ..rules.announced_subtype_sacrifice import (
-    ANNOUNCED_SUBTYPE_SACRIFICE_KIND, ANNOUNCED_SUBTYPE_STATS_TEXT, announced_subtype_sacrifice_choice,
-    announced_subtype_sacrifice_predicate, printed_announced_subtype_price,
+    ANNOUNCED_SUBTYPE_SACRIFICE_KIND, announced_subtype_sacrifice_choice,
+    announced_subtype_sacrifice_predicate, announced_subtype_stats_match, printed_announced_subtype_price,
 )
 from ..rules.announced_hand_discard import (
     ANNOUNCED_HAND_DISCARD_KIND, announced_hand_discard_choice, announced_hand_discard_predicate,
@@ -47,11 +48,10 @@ def _announced_hand_discard_cost(ability):
 
 
 def _announced_subtype_cost(ability):
-    if (" ".join(ability.effect_text.split()).casefold() != ANNOUNCED_SUBTYPE_STATS_TEXT
-            or len(ability.uncompiled_costs) != 1 or ability.choices):
+    if len(ability.uncompiled_costs) != 1 or ability.choices:
         return None
     printed = printed_announced_subtype_price(ability.cost_text)
-    if printed is None:
+    if printed is None or not announced_subtype_stats_match(ability, printed[1]):
         return None
     from ..activation_cost_choice import CostChoice
     from ..replacement.immutable import FrozenMap
@@ -67,7 +67,26 @@ def _announced_subtype_cost(ability):
         return None
 
 
+def _announced_x_hybrid_sacrifice_cost(ability):
+    options = activation_x_hybrid_sacrifice_options(ability.cost_text, ability.mana)
+    if not options or not ability.sorcery_speed:
+        return None
+    body = ability.effect_text.casefold()
+    if body != ("search your library for a creature card with mana value x or less, "
+                "put it onto the battlefield, then shuffle. activate only as a sorcery."):
+        return None
+    from .activated_zone_change_costs import fixed_activated_zone_change_cost
+
+    typed = fixed_activated_zone_change_cost(ability)
+    try:
+        return replace(typed, complex_symbols=(), mana_cost_options=options, announced_x_symbols=1)
+    except ValueError:
+        return None
+
+
 def announced_x_activation_cost(ability):
+    if hybrid := _announced_x_hybrid_sacrifice_cost(ability):
+        return hybrid
     if subtype_choice := _announced_subtype_cost(ability):
         return subtype_choice
     if "Sacrifice X artifacts" in ability.cost_text:
@@ -121,7 +140,7 @@ def announced_x_activation_effect(ability, *, source_name, compile_fixed, text):
         return artifact_return
     if announced_subtype_sacrifice_choice(ability) is not None:
         from .temporary_target_interactions import temporary_target_interaction_effect_template
-        interaction = temporary_target_interaction_effect_template(text)
+        interaction = temporary_target_interaction_effect_template(text.replace("−", "-"))
         return interaction.compiled() if interaction is not None else None
     if announced_hand_discard_choice(ability) is not None:
         from ..discover_model import QUALIFIED_SCAN_TARGET

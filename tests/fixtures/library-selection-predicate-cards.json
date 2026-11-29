@@ -2,6 +2,55 @@
   "schema_version": 1,
   "cards": [
     {
+      "cmc": 2.0,
+      "color_identity": [
+        "B"
+      ],
+      "colors": [
+        "B"
+      ],
+      "defense": null,
+      "keywords": [
+        "Meld"
+      ],
+      "layout": "meld",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{B}",
+      "name": "Graf Rats",
+      "oracle_id": "852edc00-9d98-427c-9869-7d0c8c121118",
+      "oracle_text": "At the beginning of combat on your turn, if you both own and control this creature and a creature named Midnight Scavengers, exile them, then meld them into Chittering Host.",
+      "power": "2",
+      "produced_mana": [],
+      "released_at": "2025-01-24",
+      "toughness": "1",
+      "type_line": "Creature — Rat"
+    },
+    {
       "oracle_id": "d39c378b-f0a2-400f-af40-a632e24b6d72",
       "name": "Relentless Pursuit",
       "mana_cost": "{2}{G}",
@@ -390,6 +439,18 @@
     }
   ],
   "rulings": [
+    {
+        "comment": "For more information on meld cards, see the Eldritch Moon mechanics article (https://magic.wizards.com/en/articles/archive/feature/eldritch-moon-mechanics-2016-06-27).",
+        "oracle_id": "852edc00-9d98-427c-9869-7d0c8c121118",
+        "published_at": "2016-07-13",
+        "source": "wotc"
+    },
+    {
+        "comment": "The set of creatures affected by Chittering Host’s triggered ability is determined as the ability resolves. Creatures you begin to control later in the turn won’t get +1/+0 or gain menace.",
+        "oracle_id": "852edc00-9d98-427c-9869-7d0c8c121118",
+        "published_at": "2016-07-13",
+        "source": "wotc"
+    },
       {
         "published_at": "2026-03-20",
         "source": "wotc",

@@ -101,9 +101,23 @@ class FixedControlSetHandler:
     capability_dependencies: tuple[str, ...] = ("continuous.control.fixed_resolution",)
 
     def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
+        from ..rules import emblem_cast_target_control as cast_control
+
+        if cast_control.FIELD in effect:
+            try:
+                refs = cast_control.bound_emblem_cast_target_control_refs(effect, context.actor)
+                intent = GainControlSetIntent(
+                    actor=context.actor, predicate=cast_control.RECEIVERS, controller=context.actor,
+                    duration=cast_control.DURATION, source=_source(context),
+                    steps=("gain_control",), reason=context.default_reason, target_refs=refs,
+                )
+            except (TypeError, ValueError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            return IntentPlan(self.operation, self.handler_id, (intent,))
         from ..recipient_control_model import (
-            TWO_CONTROLLER_CREATURE_TRANSFER_FIELD, two_controller_creature_transfer_query,
-            validate_two_controller_creature_transfer,
+            DAMAGED_PLAYER_ARTIFACT_CONTROL_VERSION, TWO_CONTROLLER_CREATURE_TRANSFER_FIELD,
+            damaged_player_artifact_query, two_controller_creature_transfer_query,
+            validate_damaged_player_artifact_control, validate_two_controller_creature_transfer,
         )
         from ..rules.directional_control import FIELD as DIRECTIONAL_CONTROL_FIELD, validate_directional_control_result
 
@@ -149,6 +163,20 @@ class FixedControlSetHandler:
                     duration=ContinuousEffectDuration.UNTIL_END_OF_TURN, source=_source(context),
                     steps=TARGETED_CONTROL_SET_STEPS, reason=effect.get("reason", context.default_reason),
                     target_refs=selected,
+                )
+            except (TypeError, ValueError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            return IntentPlan(self.operation, self.handler_id, (intent,))
+        if DAMAGED_PLAYER_ARTIFACT_CONTROL_VERSION in effect:
+            try:
+                source = _source(context)
+                player = validate_damaged_player_artifact_control(effect, resolved_source=source.card_ref or source.stack_ref)
+                if player not in context.query.active_seats:
+                    return IntentPlan(self.operation, self.handler_id, ())
+                intent = GainControlSetIntent(
+                    actor=context.actor, predicate=damaged_player_artifact_query(player), controller=context.actor,
+                    duration=ContinuousEffectDuration.ZONE_OBJECT, source=source, steps=("gain_control",),
+                    reason=context.default_reason, damaged_player=player,
                 )
             except (TypeError, ValueError) as exc:
                 raise SemanticNodeError(str(exc)) from exc

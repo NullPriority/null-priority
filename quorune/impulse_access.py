@@ -14,6 +14,7 @@ from .fractional_quantity_model import HalfQuantitySpec
 from .impulse_access_model import (
     SPAWN_SETTLEMENT_IMPULSE_VERSION, SPAWN_IMPULSE_INCARNATION_FIELD,
     POWER_COUNTED_IMPULSE_VERSION, POWER_COUNTED_IMPULSE_INCARNATION_FIELD,
+    LOYALTY_REMOVAL_IMPULSE_VERSION, LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD,
     ImpulseAccessDuration,
     SHUFFLED_TOP_FREE_PLAY_VERSION,
     TOP_FREE_INSTANT_SORCERY_VERSION,
@@ -233,15 +234,20 @@ def _play_permission(
 def commit_fixed_impulse_access(
     host: ImpulseAccessHost,
     plan: ImpulseAccessPlan,
+    *,
+    replacement_selections: Sequence[str | Mapping[str, Any]] = (),
 ) -> ImpulseAccessResult:
     """Move one validated top set and grant only actual exiled objects access."""
 
     object_ids = _validate_plan(host, plan)
+    if replacement_selections and not object_ids:
+        raise GameRuleError("Impulse replacement selections have no original library cards")
     moved: Sequence[CardInstance] = (
         ZoneTransitionOwner(host).move_cards_simultaneously(
             [(object_id, "exile") for object_id in object_ids],
             reason=plan.request.reason,
             log=False,
+            replacement_selections=replacement_selections,
         )
         if object_ids
         else ()
@@ -255,6 +261,7 @@ def commit_fixed_impulse_access(
         incarnation_field = {
             SPAWN_SETTLEMENT_IMPULSE_VERSION: SPAWN_IMPULSE_INCARNATION_FIELD,
             POWER_COUNTED_IMPULSE_VERSION: POWER_COUNTED_IMPULSE_INCARNATION_FIELD,
+            LOYALTY_REMOVAL_IMPULSE_VERSION: LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD,
         }.get(plan.request.schema_version)
         needs_visible_incarnation = color_cast or incarnation_field is not None
         if permission is not None and (not needs_visible_incarnation or not card.face_down):
@@ -307,10 +314,13 @@ def link_power_counted_play_permissions(cards, trigger):
 def resolve_fixed_impulse_access(
     host: ImpulseAccessHost,
     request: ImpulseAccessRequest,
+    *,
+    replacement_selections: Sequence[str | Mapping[str, Any]] = (),
 ) -> ImpulseAccessResult:
     return commit_fixed_impulse_access(
         host,
         prepare_fixed_impulse_access(host, request),
+        replacement_selections=replacement_selections,
     )
 
 
@@ -357,6 +367,7 @@ def grant_linked_normal_play(host, *, card, actor):
 
 
 OWNED_NEXT_TURN_EXILE_INCARNATION = "owned_next_turn_exile_incarnation"
+FREE_CAST_EXILE_INCARNATION = "free_cast_exile_incarnation"
 
 
 def grant_owned_next_turn_exile_play(host, *, card, actor):
@@ -375,6 +386,7 @@ def grant_temporary_cast_permission(
     grant: TemporaryCastPermissionGrant,
     reason: str,
     exclusive_free_cast: bool = False,
+    exile_incarnation: str | None = None,
 ) -> str:
     """Commit one typed zone-pinned spell-cast permission."""
 
@@ -394,6 +406,13 @@ def grant_temporary_cast_permission(
     }
     if exclusive_free_cast:
         permission["allows_other_spell_costs"] = False
+    if exile_incarnation is not None:
+        if (type(exile_incarnation) is not str or exile_incarnation != card.logical_object_id
+                or card.zone != "exile" or card.face_down or not card.is_card_object
+                or not exclusive_free_cast or grant.duration is not ImpulseAccessDuration.END_OF_TURN):
+            raise GameRuleError("The free cast grant requires its exact public exile incarnation")
+        permission[FREE_CAST_EXILE_INCARNATION] = exile_incarnation
+        permission["duration"] = ImpulseAccessDuration.END_OF_TURN.value
     if grant.duration is ImpulseAccessDuration.UNTIL_USED:
         if grant.not_before_turn_sequence <= host.state.turn_sequence:
             raise GameRuleError(
@@ -599,13 +618,14 @@ def temporary_play_permission_is_current(
         or str(permission.get("zone") or "") != card.zone
     ):
         return False
-    if SPAWN_IMPULSE_INCARNATION_FIELD in permission and (
-        permission[SPAWN_IMPULSE_INCARNATION_FIELD] != card.logical_object_id
+    exact_exile_fields = (SPAWN_IMPULSE_INCARNATION_FIELD, LOYALTY_REMOVAL_IMPULSE_INCARNATION_FIELD)
+    if any(field in permission and (
+        permission[field] != card.logical_object_id
         or card.zone != "exile" or card.face_down or not card.is_card_object
         or permission.get("allow_land") is not True or permission.get("allow_spell") is not True
         or permission.get("without_mana_cost") is not False
         or permission.get("duration") != ImpulseAccessDuration.END_OF_TURN.value
-    ):
+    ) for field in exact_exile_fields):
         return False
     if POWER_COUNTED_IMPULSE_INCARNATION_FIELD in permission:
         end_step_ref = permission.get("power_counted_impulse_event")
@@ -633,6 +653,14 @@ def temporary_play_permission_is_current(
         or card.zone != "exile" or card.face_down or permission.get("allow_land") is not False
         or permission.get("allow_spell") is not True or permission.get("without_mana_cost") is not True
         or permission.get("allows_other_spell_costs") is not False
+        or permission.get("duration") != ImpulseAccessDuration.END_OF_TURN.value
+    ):
+        return False
+    if FREE_CAST_EXILE_INCARNATION in permission and (
+        permission[FREE_CAST_EXILE_INCARNATION] != card.logical_object_id
+        or card.zone != "exile" or card.face_down or not card.is_card_object
+        or permission.get("allow_land") is not False or permission.get("allow_spell") is not True
+        or permission.get("without_mana_cost") is not True or permission.get("allows_other_spell_costs") is not False
         or permission.get("duration") != ImpulseAccessDuration.END_OF_TURN.value
     ):
         return False

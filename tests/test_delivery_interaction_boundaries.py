@@ -116,14 +116,51 @@ class DeliveryInteractionBoundaryTests(unittest.TestCase):
         self.replay(s)
 
     def test_partial_reconfigure_companions_cannot_admit_or_attach(self):
-        s,c,ir=self.partial_source('Cloudsteel Kirin',764112)
-        target=self.add(s.engine,'Generic Bound Body')
-        self.assertTrue(any('attachment.reconfigure.fixed_mana' in n.capability_dependencies for f in ir.faces for n in f.nodes))
-        self.prepare(s,mana={'C':8,'U':2,'W':2});self.checkpoint(s)
-        self.assertFalse(any(a.reconfigure for a in s.engine._activated_abilities(c)))
-        self.assertFalse(any(r['id'].startswith('activate:'+c.ref+':') for r in self.actions(s)))
-        self.reject(s,{'action_id':'activate:'+c.ref+':ab3-reconfigure-attach','targets':[target.ref],'pay':'auto'})
+        import json
+        from unittest.mock import patch
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        card_name = 'Cloudsteel Kirin'
+        companion = 'rule.player.static_match_outcome_restriction'
+        s = self.session(764112)
+        s.state.config.semantic_policy = 'trusted_only'
+        c = self.add(s.engine, card_name)
+        target = self.add(s.engine, 'Generic Bound Body')
+        self.assertTrue(self.binding(s, c)['strict_capability_ready'])
+        ir = compile_oracle_card(self.db.lookup(card_name), capability_registry=self.registry,
+                                 capability_profile='commander_review')
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        self.assertIn(companion, {cap for face in ir.faces for node in face.nodes
+                                  for cap in node.capability_dependencies})
+        self.prepare(s, mana={'C': 8, 'U': 2, 'W': 2})
+        self.checkpoint(s)
+        offer, = (r for r in self.actions(s) if r['id'].startswith('activate:' + c.ref + ':'))
+        command = {'action_id': offer['id'], 'targets': [target.ref], 'pay': 'auto'}
+        self.reject(s, command, principal='pilot:D')
+        result = s.act('pilot:A', command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(s))
+        self.assertEqual(target.object_id, s.state.cards[c.object_id].attached_to)
         self.replay(s)
+
+        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        next(row for row in raw['capabilities'] if row['id'] == companion).update(
+            status='blocked', blockers=['Withdraw the attached outcome restriction'],
+        )
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        with patch.object(self, 'registry', withdrawn):
+            s, c, ir = self.partial_source(card_name, 764113)
+            target = self.add(s.engine, 'Generic Bound Body')
+            self.assertTrue(any('attachment.reconfigure.fixed_mana' in node.capability_dependencies
+                                for face in ir.faces for node in face.nodes))
+            self.prepare(s, mana={'C': 8, 'U': 2, 'W': 2})
+            self.checkpoint(s)
+            self.assertFalse(any(a.reconfigure for a in s.engine._activated_abilities(c)))
+            self.assertFalse(any(r['id'].startswith('activate:' + c.ref + ':') for r in self.actions(s)))
+            self.reject(s, {'action_id': 'activate:' + c.ref + ':ab3-reconfigure-attach',
+                            'targets': [target.ref], 'pay': 'auto'})
+            self.replay(s)
 
 
     def test_kami_war_all_colors_preserves_its_original_scope(self):

@@ -217,12 +217,15 @@ class GraveyardExileLifeResultIntegrationTests(unittest.TestCase):
         old, handler, prepared, continuation = self.prepared()
         completion = handler.complete(continuation, {'objects': ['one']}, old.query()); intent, = completion.intents
         result = CommittedQuantityFollowup((FrozenMap({'op': 'life', 'player': '$controller', 'delta': 2}),))
-        changed = _with_committed_quantity_followup(completion, intent, 0, result)
+        effect = prepared.continuation_effect
+        changed = _with_committed_quantity_followup(old, completion, intent, 0, result, effect=effect)
         self.assertEqual(result.effects, changed.prepend_effects)
-        self.assertEqual(completion, _with_committed_quantity_followup(completion, intent, 0, ('one',)))
+        self.assertEqual(completion, _with_committed_quantity_followup(old, completion, intent, 0, ('one',), effect=effect))
         base = MoveObjectsSimultaneouslyIntent(actor='B', object_refs=('one',), expected_zones=('graveyard',), destination='exile', reason='Old movement', owned_only=True)
-        with self.assertRaises(SemanticChoiceError):_with_committed_quantity_followup(completion, base, 0, result)
-        with self.assertRaises(SemanticChoiceError):_with_committed_quantity_followup(replace(completion, intents=(intent, intent)), intent, 0, result)
+        with self.assertRaises(SemanticChoiceError):
+            _with_committed_quantity_followup(old, completion, base, 0, result, effect=effect)
+        with self.assertRaises(SemanticChoiceError):
+            _with_committed_quantity_followup(old, replace(completion, intents=(intent, intent)), intent, 0, result, effect=effect)
 
 
 from pathlib import Path

@@ -3,6 +3,7 @@ from __future__ import annotations
 """A target-pinned cast-or-decline choice during the original resolution."""
 
 from collections.abc import Mapping
+from contextlib import nullcontext
 from dataclasses import dataclass
 
 from ..cast_timing import type_line_has_card_type
@@ -14,6 +15,9 @@ from ..temporary_cast_rule_model import TemporaryCastRestrictionSpec
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.casting.face_queries import offered_cast_methods, prospective_cast_card
 from ..rules.casting.proposal import build_cast_offer
+from ..rules.casting.spell_mana_payments import resolving_graveyard_mana_permission
+from ..rules.casting.assist_frame import AssistCastFrame
+from ..rules.casting.resolving_assist import decode_resolving_assist_choice, resolving_assist_scope
 from ..rules.graveyard_card_targets import targeted_graveyard_cast_runtime_dependencies
 from ..rules.resolving_cast_payments import commit_resolving_cast
 from ..selection.target_query import target_identity_matches_snapshot
@@ -22,6 +26,7 @@ from ..targeted_graveyard_cast_model import (
     GRAVEYARD_CAST_MAXIMUM, GraveyardCastIntent, graveyard_cast_options_fingerprint,
     is_bounded_graveyard_cast, validate_graveyard_cast_effect,
     FIRST_PAID_GRAVEYARD_CAST_FIELD, first_paid_graveyard_cast,
+    ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, any_type_paid_graveyard_cast,
 )
 from .model import (
     AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
@@ -64,8 +69,10 @@ def _instant_or_sorcery(type_line):
     return any(type_line_has_card_type(type_line, card_type) for card_type in ("instant", "sorcery"))
 
 
-def _option_pairs(host, *, actor, card, paid=False):
-    if paid and public_history_query_value(host.state, actor, PublicHistoryQuerySpec("spell_cast")) != 0:
+def _option_pairs(host, *, actor, card, effect):
+    first_paid = first_paid_graveyard_cast(effect)
+    any_type = any_type_paid_graveyard_cast(effect)
+    if first_paid and public_history_query_value(host.state, actor, PublicHistoryQuerySpec("spell_cast")) != 0:
         return ()
     record = host.card_record(card)
     if record is None:
@@ -73,14 +80,21 @@ def _option_pairs(host, *, actor, card, paid=False):
     options = []
     for face in host._cast_faces(record, required_face=None):
         face_name = face.get("name") if face else None
-        if not paid and not _instant_or_sorcery(face.get("type_line", "") if face else record.type_line):
+        if not first_paid and not _instant_or_sorcery(face.get("type_line", "") if face else record.type_line):
             continue
-        result = build_cast_offer(host, actor, card, face_name=face_name,
-                                  resolving_payment="paid" if paid else "free", resolving_origin="graveyard")
+        with (resolving_assist_scope(host, actor, card) if any_type else nullcontext()), (
+            resolving_graveyard_mana_permission(host, actor, card) if any_type else nullcontext()
+        ):
+            result = build_cast_offer(host, actor, card, face_name=face_name,
+                                      resolving_payment="paid" if first_paid or any_type else "free",
+                                      resolving_origin="graveyard")
         if result.offer is None:
             continue
         offered = result.offer.to_dict(include_fingerprint=False)
         for price in offered["cost_options"]:
+            if any_type and card.owner != actor and price.get("source_zone") == "graveyard":
+                # A cast permission does not let another player use costs restricted to their own graveyard.
+                continue
             canonical = {**price, "face": offered.get("face")}
             public_id = "graveyard-cast:" + graveyard_cast_options_fingerprint((canonical,))
             options.append(({**canonical, "id": public_id}, canonical))
@@ -141,7 +155,7 @@ def targeted_graveyard_cast_options(host, *, item, actor, effect):
     if is_bounded_graveyard_cast(effect):
         return tuple(public for public, _, _ in _bounded_options(host, item=item, actor=actor, effect=effect))
     card = _live_target(host, item=item, actor=actor, effect=effect)
-    return tuple(public for public, _ in _option_pairs(host, actor=actor, card=card, paid=first_paid_graveyard_cast(effect)))
+    return tuple(public for public, _ in _option_pairs(host, actor=actor, card=card, effect=effect))
 
 
 def _bounded_cast_after_choice(host, *, item, actor, effect, intent):
@@ -154,16 +168,18 @@ def _bounded_cast_after_choice(host, *, item, actor, effect, intent):
     return selected[0][2], tuple((public, option) for public, option, _ in selected)
 
 
-def execute_targeted_graveyard_cast(host, intent):
+def execute_targeted_graveyard_cast(host, intent, *, assist_choice=None, assist_frame=None, assist_preview=False):
     actor = intent.effect["player"]
     item = next((row for row in host.state.stack if row.ref == intent.stack_ref), None)
     effect = thaw_value(intent.effect)
-    paid = first_paid_graveyard_cast(effect)
+    first_paid = first_paid_graveyard_cast(effect)
+    any_type = any_type_paid_graveyard_cast(effect)
+    paid = first_paid or any_type
     if is_bounded_graveyard_cast(effect):
         card, pairs = _bounded_cast_after_choice(host, item=item, actor=actor, effect=effect, intent=intent)
     else:
         card = _live_target(host, item=item, actor=actor, effect=effect)
-        pairs = _option_pairs(host, actor=actor, card=card, paid=paid)
+        pairs = _option_pairs(host, actor=actor, card=card, effect=effect)
         if graveyard_cast_options_fingerprint(public for public, _ in pairs) != intent.options_fingerprint:
             raise GameRuleError("The current graveyard cast options changed")
     if card.logical_object_id != intent.logical_object_id:
@@ -182,14 +198,29 @@ def execute_targeted_graveyard_cast(host, intent):
     response["from"] = "graveyard"
     if option["face"] is not None:
         response["face"] = option["face"]
-    commit_resolving_cast(host, actor=actor, response=response, origin="graveyard",
-                          payment_id=f"{item.ref}:targeted-graveyard:{intent.logical_object_id}",
-                          replacement_selections=intent.replacement_selections, force_without_mana_cost=not paid)
+    assist_caster_payment = None
+    if intent.assist_payment is not None:
+        assist_frame = AssistCastFrame.from_dict(intent.assist_payment["frame"])
+        assist_caster_payment = intent.assist_payment["caster_payment"]
+    if assist_frame is not None:
+        assist_choice = assist_frame.resolving_choice
+        *_, saved_intent = decode_resolving_assist_choice(host, assist_choice, actor, card.ref)
+        if (saved_intent.logical_object_id != intent.logical_object_id or saved_intent.effect != intent.effect
+                or saved_intent.options_fingerprint != intent.options_fingerprint or saved_intent.response != intent.response):
+            raise GameRuleError("Resolving Assist changed the selected cast")
+    with (resolving_assist_scope(host, actor, card, choice=assist_choice) if any_type else nullcontext()), (
+        resolving_graveyard_mana_permission(host, actor, card) if any_type else nullcontext()
+    ):
+        commit_resolving_cast(host, actor=actor, response=response, origin="graveyard",
+                              payment_id=f"{item.ref}:targeted-graveyard:{intent.logical_object_id}",
+                              replacement_selections=intent.replacement_selections, force_without_mana_cost=not paid,
+                              assist_frame=assist_frame, assist_preview=assist_preview,
+                              assist_caster_payment=assist_caster_payment)
     spell = host.state.cards[card.object_id]
     if (spell.zone != "stack" or spell.controller != actor or spell.logical_object_id == intent.logical_object_id
             or not any(row.kind == "spell" and row.card_object_id == spell.object_id for row in host.state.stack)):
         raise StateInvariantError("The graveyard cast created no spell")
-    if paid:
+    if first_paid:
         apply_temporary_cast_restriction(host, actor=actor, restriction=TemporaryCastRestrictionSpec("target"),
                                          target_player=actor, source_id=item.ref)
     elif intent.effect["exile_on_graveyard"]:
@@ -242,7 +273,8 @@ class TargetedGraveyardCastChoiceHandler:
     rule_references: tuple[str, ...] = ("CR 400.7", "CR 601.2", "CR 608.2b", "CR 608.2g")
     capability_dependencies: tuple[str, ...] = (GRAVEYARD_CAST_CAPABILITY,)
     continuation_fields: tuple[str, ...] = ("player", "card", "owner_relation", "exile_on_graveyard",
-                                            GRAVEYARD_CAST_MAXIMUM, FIRST_PAID_GRAVEYARD_CAST_FIELD, *_CONTINUATION_FIELDS)
+                                            GRAVEYARD_CAST_MAXIMUM, FIRST_PAID_GRAVEYARD_CAST_FIELD,
+                                            ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD, *_CONTINUATION_FIELDS)
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ("prompt", "card", "cast_options", "legal_actions.choice_schema")
     mutation_path: tuple[str, ...] = ("GraveyardCastIntent", "commit_resolving_cast")
@@ -265,7 +297,8 @@ class TargetedGraveyardCastChoiceHandler:
             raise SemanticChoiceError("The graveyard choice lost its target")
         return SemanticChoicePreparation(
             request=SemanticChoiceRequest(
-                prompt=("Cast the targeted card and pay its costs?" if first_paid_graveyard_cast(effect)
+                prompt=("Cast the targeted card and pay its costs?" if (
+                    first_paid_graveyard_cast(effect) or any_type_paid_graveyard_cast(effect))
                         else "Cast the targeted card without paying its mana cost?"),
                 choice=CastOrDeclineChoice(options), public_context=FrozenMap({
                     "stack": context.stack_ref, "operation": self.operation, "card": card.ref, "cast_options": options,
@@ -282,7 +315,9 @@ class TargetedGraveyardCastChoiceHandler:
             GRAVEYARD_CAST_FIELDS | set(_CONTINUATION_FIELDS)
         )
         if not bounded and first_paid_graveyard_cast(effect):
-            expected.add(FIRST_PAID_GRAVEYARD_CAST_FIELD)
+            expected = expected | {FIRST_PAID_GRAVEYARD_CAST_FIELD}
+        if not bounded and any_type_paid_graveyard_cast(effect):
+            expected = expected | {ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD}
         if set(effect) != expected:
             raise SemanticChoiceError("The graveyard cast continuation fields changed")
         try:

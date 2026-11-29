@@ -41,6 +41,7 @@ class CharacteristicQuantityScope(str, Enum):
     SOURCE_COUNTER = "source_counter"
     CONTROLLER_OPPONENT_COUNT = "controller_opponent_count"
     CONTROLLER_LIFE_TOTAL = "controller_life_total"
+    CONTROLLER_GREEN_MANA = "controller_green_mana"
     CONTROLLER_TURN_LIFE_LOSS = "controller_turn_life_loss"
     DEFINING_LIFE_TOTAL = "defining_life_total"
     DEFINING_HALF_MAXIMUM_OPPONENT_LIFE = "defining_half_maximum_opponent_life"
@@ -75,6 +76,7 @@ DEFINING_LIFE_SCOPES = frozenset({
     CharacteristicQuantityScope.DEFINING_LIFE_TOTAL,
     CharacteristicQuantityScope.DEFINING_HALF_MAXIMUM_OPPONENT_LIFE,
 })
+CONTROLLER_GREEN_MANA_CAPABILITY = "quantity_expression.controller_unspent_green_mana"
 CONTROLLER_TURN_LIFE_LOSS_MODIFIER_TEMPLATE = "continuous-self-controller-turn-life-loss-v1"
 SOURCE_LINKED_EXILE_QUANTITY_VERSION = 13
 SOURCE_LINKED_EXILE_MODIFIER_TEMPLATE = "continuous-source-linked-exile-count-v1"
@@ -177,6 +179,7 @@ class CharacteristicQuantitySpec:
             return
         if self.scope in {CharacteristicQuantityScope.CONTROLLER_LIFE_TOTAL,
                 CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS,
+                CharacteristicQuantityScope.CONTROLLER_GREEN_MANA,
                 CharacteristicQuantityScope.OPPONENT_POISON_COUNTERS, CharacteristicQuantityScope.ATTACHED_OBJECT,
                 CharacteristicQuantityScope.OPPONENTS_BELOW_HALF_STARTING_LIFE,
                 CharacteristicQuantityScope.PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE}:
@@ -320,6 +323,7 @@ class CharacteristicQuantitySpec:
             raise CharacteristicFragmentError('Current values require one unscaled closed public reference')
         if self.scope in {CharacteristicQuantityScope.CONTROLLER_LIFE_TOTAL,
                 CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS,
+                CharacteristicQuantityScope.CONTROLLER_GREEN_MANA,
                 CharacteristicQuantityScope.OPPONENT_POISON_COUNTERS,
                 CharacteristicQuantityScope.OPPONENTS_BELOW_HALF_STARTING_LIFE,
                 CharacteristicQuantityScope.PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE}:
@@ -702,6 +706,12 @@ class QueryCharacteristicModifierSpec:
             or self.power != 1 or self.toughness != 0 or abilities
         ):
             raise CharacteristicFragmentError("Transformed permanents supply one additive source power per object")
+        if self.quantity.scope is CharacteristicQuantityScope.CONTROLLER_GREEN_MANA and (
+            self.calculation is not PowerToughnessCalculation.PER_MATCHING_OBJECT
+            or (self.power, self.toughness) != (1, 1)
+            or self.minimum_count or abilities or self.controller_turn_only
+        ):
+            raise CharacteristicFragmentError("Unspent green mana supplies exactly one additive power and toughness")
         if self.quantity.scope is CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS and (
             self.calculation is not PowerToughnessCalculation.PER_MATCHING_OBJECT
             or (self.power, self.toughness) != (1, 0)
@@ -1131,6 +1141,13 @@ def characteristic_quantity_capabilities(value: Any) -> tuple[str, ...]:
         devotion = value.get('reduction') == 'devotion' or (value.get('kind') == 'devotion' and 'color' in value)
         own = (*zone_capabilities, *nonowner_control_quantity_capabilities(value),
                *(('state_query.devotion.current',) if devotion else ()))
+        from .live_battlefield_quantity_model import (
+            LIVE_BATTLEFIELD_QUANTITY_KIND, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION, LiveBattlefieldQuantitySpec,
+        )
+
+        if (value.get("kind") == LIVE_BATTLEFIELD_QUANTITY_KIND
+                and value.get("schema_version") == OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION):
+            own = (*own, *LiveBattlefieldQuantitySpec.from_dict(value).capability_dependencies)
         if value.get('schema_version')==6 and {'scope','query','counter_name','exclude_source'}<=set(value):
             CharacteristicQuantitySpec.from_dict(value)
             own=(*own,'quantity_expression.keyword_layer_count')
@@ -1214,6 +1231,11 @@ def characteristic_quantity_capabilities(value: Any) -> tuple[str, ...]:
 
                     own = (*own, COUNTER_TOTAL_CAPABILITY)
         scope = value.get("scope")
+        if scope == CharacteristicQuantityScope.CONTROLLER_GREEN_MANA.value and {
+            "query", "counter_name", "exclude_source",
+        } <= set(value):
+            CharacteristicQuantitySpec.from_dict(value)
+            own = (*own, CONTROLLER_GREEN_MANA_CAPABILITY)
         if type(scope) is str and scope in {"opponents_below_half_starting_life", "players_at_or_below_half_starting_life"} and {
             "query", "counter_name", "exclude_source",
         } <= set(value):

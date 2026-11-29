@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from ..affected_permanents import AffectedPermanentSetSpec, select_affected_permanents
+from ..affected_permanents import (
+    AffectedPermanentSetSpec, PermanentControllerRelation, select_affected_permanents,
+)
 from ..continuous_effect_state import ResolutionEffectSource
 from ..errors import GameRuleError
 from .main_phase_combat_model import (
@@ -17,7 +19,9 @@ _EVENT = "step.begin"
 _CONDITION = {"phase": "combat", "step": "beginning_combat"}
 _SPELL_REF = "turn_attacker_untap_spell_ref"
 _LABEL = "Untap all creatures that attacked this turn"
-_CREATURES = AffectedPermanentSetSpec(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)))
+_CREATURE_QUERY = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+_CREATURES = AffectedPermanentSetSpec(_CREATURE_QUERY)
+_CONTROLLED_CREATURES = AffectedPermanentSetSpec(_CREATURE_QUERY, controller_relation=PermanentControllerRelation.ACTOR)
 
 
 def _attack_history(state):
@@ -48,9 +52,14 @@ def schedule_main_phase_combats_and_untap(host, effect, *, actor):
         raise GameRuleError("Main-phase combats require their original resolving untargeted spell")
     _attack_history(host.state)
     source_ref = source.card_ref or source.stack_ref
-    if instruction is MainPhaseCombatInstruction.COMBAT_THEN_MAIN_IMMEDIATE_UNTAP:
-        _untap_current_declared_attackers(host, actor=actor, reason=effect.get("reason") or "untap turn attackers")
-        host.turn_steps.schedule_fixed_combats_after_main(actor, source=source_ref, instruction=instruction)
+    if instruction is not MainPhaseCombatInstruction.TWO_COMBATS_DELAYED_UNTAP:
+        controlled_only = instruction is MainPhaseCombatInstruction.COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS
+        _untap_current_declared_attackers(
+            host, actor=actor, reason=effect.get("reason") or "untap turn attackers",
+            scope=_CONTROLLED_CREATURES if controlled_only else _CREATURES,
+        )
+        if not controlled_only or host.state.active_player == actor:
+            host.turn_steps.schedule_fixed_combats_after_main(actor, source=source_ref, instruction=instruction)
         return None
     host.turn_steps.schedule_fixed_combats_after_main(actor, source=source_ref, instruction=instruction)
     return schedule_delayed_trigger(
@@ -90,13 +99,13 @@ def resolve_untap_turn_attackers(host, intent):
     return _untap_current_declared_attackers(host, actor=intent.actor, reason=intent.reason)
 
 
-def _untap_current_declared_attackers(host, *, actor, reason):
+def _untap_current_declared_attackers(host, *, actor, reason, scope=_CREATURES):
     state = host.state
     attacks = current_turn_history_events(_attack_history(state), turn_sequence=state.turn_sequence, kind="creature_attacked")
     identities = {event.object_incarnation for event in attacks}
     rows = select_affected_permanents(
         (row for row in host.affected_permanent_object_rows(actor) if row.logical_object_id in identities),
-        _CREATURES, actor=actor, active_seats=host.affected_permanent_active_seats(),
+        scope, actor=actor, active_seats=host.affected_permanent_active_seats(),
         apnap_order=host.affected_permanent_apnap_order(),
     )
     return commit_public_tap_state_snapshot(

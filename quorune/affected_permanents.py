@@ -117,6 +117,12 @@ class AffectedPermanentSetSpec:
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "AffectedPermanentSetSpec":
         if isinstance(value, Mapping) and 'selection_kind' in value:
+            from .rules.qualified_destruction import (
+                CombatDamagedControllerDestructionSpec, is_combat_damaged_controller_destruction_set,
+            )
+
+            if is_combat_damaged_controller_destruction_set(value):
+                return CombatDamagedControllerDestructionSpec.from_dict(value)
             from .attachment_destruction_model import AttachmentDestructionSetSpec
             return AttachmentDestructionSetSpec.from_dict(value)
         if not isinstance(value, Mapping) or frozenset(value) != _SET_FIELDS | ({'mana_value_filter'} if 'mana_value_filter' in value else set()):
@@ -422,6 +428,12 @@ def select_affected_permanents(
         selected = select_attachment_destruction_rows(selected, spec, actor=actor)
     if spec.mana_value_filter is not None:
         selected=tuple(row for row in selected if spec.mana_value_filter.matches(row.mana_value))
+    from .rules.qualified_destruction import CombatDamagedControllerDestructionSpec
+
+    if isinstance(spec, CombatDamagedControllerDestructionSpec):
+        if spec.controllers is None or not set(spec.controllers) <= set(active):
+            raise AffectedPermanentSetError("Combat damage destruction requires its bound current player set")
+        selected = tuple(row for row in selected if row.controller in spec.controllers)
     if spec.controller_relation is PermanentControllerRelation.ACTOR:
         selected = tuple(row for row in selected if row.controller == actor)
     elif spec.controller_relation is PermanentControllerRelation.OPPONENTS:

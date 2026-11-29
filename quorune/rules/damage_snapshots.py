@@ -10,6 +10,7 @@ from ..damage_prevention_permission import UNPREVENTABLE_SOURCE_FACT
 from .permanent_event_state import captured_permanent_event_state
 from ..permanent_event_state_model import (
     ABOVE_BASE_POWER_CAPABILITY, COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY, COUNTERED_DAMAGE_SOURCE_CAPABILITY,
+    CREATURE_TOKEN_DAMAGE_CAPABILITY,
 )
 
 
@@ -53,6 +54,12 @@ def _source_any_counter_presence(host, source, card_types):
     from ..counter_snapshot import permanent_counter_total
 
     return permanent_counter_total(source.counters) > 0
+
+
+def _source_creature_token(host, source, card_types):
+    if _subscribes_to_creature_damage_fact(host, source, card_types, CREATURE_TOKEN_DAMAGE_CAPABILITY):
+        return source.is_token
+    return None
 
 
 def source_snapshot(
@@ -120,6 +127,7 @@ def source_snapshot(
         had_plus_one_counter=_source_counter_presence(host, source, card_types) if combat else None,
         had_any_counter=_source_any_counter_presence(host, source, card_types) if combat else None,
         power_above_base=_source_power_above_base(host, source, card_types) if combat else None,
+        is_creature_token=_source_creature_token(host, source, card_types) if combat else None,
         permanent_state=captured_permanent_event_state(host,source,data),
         physical_commander_identities=physical_commander_damage_identities(source),
         ref=source.ref,

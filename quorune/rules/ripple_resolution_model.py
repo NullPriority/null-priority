@@ -5,7 +5,10 @@ from ..replacement.immutable import FrozenMap,thaw_value
 from ..ripple_model import RippleSpec,RippleCastSnapshot
 from .library_selection import LibrarySelectionObjectIdentity
 from .ripple import RIPPLE_FIELD,decode_revealed_library_cast,ripple_instruction
-from .revealed_library_cast import MANA_VALUE_CAST_FIELD, HandCastRevealSnapshot, mana_value_cast_instruction
+from .revealed_library_cast import (
+    ATTACK_POWER_LOOK_COUNT, MANA_VALUE_CAST_FIELD, AttackingPowerLibraryLook, HandCastRevealSnapshot,
+    attacking_power_look_instruction, mana_value_cast_instruction, uses_attacking_power_library_look,
+)
 
 RIPPLE_STATE_FIELD='ripple_state'
 _BASE_FIELDS={'op','player',RIPPLE_FIELD,'cast_snapshot'}
@@ -14,7 +17,7 @@ _BASE_FIELDS={'op','player',RIPPLE_FIELD,'cast_snapshot'}
 @dataclass(frozen=True,slots=True)
 class RippleResolutionState:
     spec: RippleSpec | None
-    source: RippleCastSnapshot | HandCastRevealSnapshot
+    source: RippleCastSnapshot | HandCastRevealSnapshot | AttackingPowerLibraryLook
     stack_ref: str
     looked: tuple[LibrarySelectionObjectIdentity,...]
     stage: str='cast'
@@ -23,7 +26,7 @@ class RippleResolutionState:
 
     def __post_init__(self):
         ripple = isinstance(self.spec, RippleSpec) and isinstance(self.source, RippleCastSnapshot)
-        mana_value = self.spec is None and isinstance(self.source, HandCastRevealSnapshot)
+        mana_value = self.spec is None and isinstance(self.source, (HandCastRevealSnapshot, AttackingPowerLibraryLook))
         if (type(self.schema_version) is not int or self.schema_version!=1
                 or not (ripple or mana_value)
                 or type(self.stack_ref) is not str or not self.stack_ref or self.stage not in ('cast','bottom')
@@ -37,14 +40,22 @@ class RippleResolutionState:
 
     @property
     def casts_once(self):
-        return isinstance(self.source, HandCastRevealSnapshot)
+        return self.spec is None
+
+    @property
+    def private_look(self):
+        return isinstance(self.source, AttackingPowerLibraryLook)
 
     @property
     def reveal_count(self):
+        if self.private_look:
+            return ATTACK_POWER_LOOK_COUNT
         return self.source.mana_value if self.casts_once else self.spec.count
 
     def effect(self):
-        if self.casts_once:
+        if self.private_look:
+            instruction = attacking_power_look_instruction(actor=self.actor)
+        elif self.casts_once:
             instruction = mana_value_cast_instruction(actor=self.actor, snapshot=self.source)
         else:
             instruction = {**ripple_instruction(self.spec), 'player':self.actor, 'cast_snapshot':self.source.to_dict()}
@@ -56,7 +67,9 @@ class RippleResolutionState:
         if not isinstance(effect, Mapping):
             raise ValueError('Revealed-library resolution requires its exact fields')
         fields = _BASE_FIELDS
-        if MANA_VALUE_CAST_FIELD in effect:
+        if uses_attacking_power_library_look(effect):
+            fields = {"op", "player", MANA_VALUE_CAST_FIELD}
+        elif MANA_VALUE_CAST_FIELD in effect:
             fields = (_BASE_FIELDS - {RIPPLE_FIELD}) | {MANA_VALUE_CAST_FIELD}
         if set(effect) != fields | {RIPPLE_STATE_FIELD}:
             raise ValueError('Revealed-library resolution requires its exact fields')

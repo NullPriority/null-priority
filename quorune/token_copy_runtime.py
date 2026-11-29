@@ -17,12 +17,22 @@ COPY_AFTERCARE = "token_copy_aftercare_v1"
 
 
 def apply_copy_recipe(host: Any, effect: Mapping[str, Any], *, actor: str, reason: str, bound_reference=None) -> list[str]:
+    from .rules.paid_entrant_artifact_copy import FIELD
+
+    if FIELD in effect:
+        return _apply_paid_entrant_artifact_copy(host, effect, actor=actor, reason=reason)
     recipe = TokenCopyRecipeSpec.from_dict(effect["copy_spec"])
     source = effect.get("_runtime_source")
     stack_ref = source.get("stack_ref") if isinstance(source, Mapping) else None
     item = next((item for item in host.state.stack if item.ref == stack_ref), None)
     if item is None or item.controller != actor:
         raise TokenCopyRecipeError("Copy recipe requires its authoritative resolving stack item")
+    from .rules.unpaid_creature_entry import GRAVEYARD_COPY_COMMIT, selected_graveyard_copy_reference
+
+    if GRAVEYARD_COPY_COMMIT in effect:
+        if bound_reference is not None or recipe != TokenCopyRecipeSpec("event_object"):
+            raise TokenCopyRecipeError("Grouped entry copying requires its original single copy recipe")
+        bound_reference = selected_graveyard_copy_reference(host, item, effect, actor)
     recipient = actor
     occurrence_copy = has_occurrence_copy_recipient(effect)
     if occurrence_copy:
@@ -106,6 +116,60 @@ def apply_copy_recipe(host: Any, effect: Mapping[str, Any], *, actor: str, reaso
         copied_aura_selections=copied_aura_token_selections(item), token_cleanup=cleanup_plan,
         post_entry_haste_source=haste_source, post_entry_triggered_grant=recipe.post_entry_grant)
     clear_copied_aura_token_selections(item)
+    return created
+
+
+def _apply_paid_entrant_artifact_copy(host, effect, *, actor, reason):
+    from .continuous_effect_state import (
+        ResolutionContinuousComponent, create_resolution_continuous_effect_components,
+        resolution_effect_source,
+    )
+    from .continuous_effects import ContinuousEffectDuration
+    from .replacement.immutable import FrozenMap
+    from .resolution_characteristic_model import FixedResolutionCharacteristicsSpec
+    from .rules.paid_entrant_artifact_copy import (
+        FIELD, copy_effect, is_closed_paid_entrant_artifact_copy_program,
+    )
+    from .token_copy_references import COPY_REFERENCE_CONTEXT
+
+    fields = {key: value for key, value in effect.items()
+              if key not in {"_runtime_source", "_replacement_selections"}}
+    if (fields.get("controller") != actor or type(fields.get(FIELD)) is not int
+            or type(fields.get("quantity")) is not int
+            or FrozenMap(fields) != FrozenMap({**copy_effect(), "controller": actor})):
+        raise TokenCopyRecipeError("Artifact copy animation requires its exact paid instruction")
+    source = resolution_effect_source(host, effect)
+    item = host.state.stack[-1] if host.state.stack else None
+    program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
+    if (item is None or item.ref != source.stack_ref or item.controller != actor
+            or item.context.get("currently_resolving") is not True or program is None
+            or not is_closed_paid_entrant_artifact_copy_program(program)
+            or not host.semantic_program_is_current_trusted(program)):
+        raise TokenCopyRecipeError("Artifact copy animation requires its trusted resolving trigger")
+    event = item.context.get("event_context", item.context)
+    receipt = item.context.get(COPY_REFERENCE_CONTEXT, {}).get("event_object", {})
+    if (item.context.get("event") != "artifact.enter" or not receipt
+            or receipt.get("logical_object_id") != event.get("card_object_identity")
+            or receipt.get("ref") != event.get("card")):
+        raise TokenCopyRecipeError("Artifact copy animation lost the original entering incarnation")
+
+    recipe = TokenCopyRecipeSpec.from_dict(effect["copy_spec"])
+    reference = copy_reference_snapshot(host, item, recipe, use_phased_lki=True)
+    created = apply_copy_recipe(host, {key: val for key, val in effect.items() if key != FIELD},
+                                actor=actor, reason=reason, bound_reference=reference)
+    tokens = [host._resolve_object(actor, ref, zones={"battlefield"}) for ref in created]
+    targets = tuple(token for token in tokens if "creature" not in host._type_parts(
+        host._effective_card_data(token)["type_line"],
+    )[0])
+    if targets:
+        settings = FixedResolutionCharacteristicsSpec(
+            card_types=("Creature",), creature_subtypes=("Robot", "Villain"), retain_types=True,
+            retain_creature_subtypes=True, base_power=2, base_toughness=2,
+        )
+        create_resolution_continuous_effect_components(
+            host, source=source, targets=targets, duration=ContinuousEffectDuration.ZONE_OBJECT,
+            components=tuple(ResolutionContinuousComponent(*row) for row in settings.layer_operations()),
+        )
     return created
 
 

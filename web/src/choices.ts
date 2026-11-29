@@ -182,6 +182,20 @@ function resolveDependentField(field: ChoiceField, values: ChoiceValues): Choice
     });
     field = { ...field, schema: { ...schema, groups } };
   }
+  if (field.legal_refs_by_target !== undefined) {
+    const targets = Object.values(record(values.targets)).flatMap(list);
+    const choices = record(field.legal_refs_by_target);
+    const refs = targets.length === 1 ? list(choices[stringValue(targets[0])]) : [];
+    const eligible = new Set(refs);
+    const selected = new Set(list(values[stringValue(field.name)]));
+    field = {
+      ...field,
+      legal_refs: refs,
+      options: list(field.options).map(record).filter((option) =>
+        eligible.has(option.value) || selected.has(option.value),
+      ).map((option) => ({ ...option, available: eligible.has(option.value) })),
+    };
+  }
   const countFrom = stringValue(field.count_from);
   if (countFrom) {
     const count = Number(values[countFrom] ?? 0);
@@ -720,7 +734,7 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
       }
     }
   } else if (required) {
-    const message = `Update Quorune to complete ${stringValue(field.label || "this choice")}. A required control uses a newer format.`;
+    const message = `Update Null Priority to complete ${stringValue(field.label || "this choice")}. A required control uses a newer format.`;
     errors.push(message);
     compatibility.push(message);
   }
@@ -729,7 +743,7 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
 
 function inspectChoices(form: ChoiceForm, values: ChoiceValues): { errors: string[]; compatibility: string[] } {
   if (form.v !== 1) {
-    const compatibility = ["Update Quorune to use this version of the action form."];
+    const compatibility = ["Update Null Priority to use this version of the action form."];
     return { errors: compatibility, compatibility };
   }
   const compatibility: string[] = [];
@@ -772,16 +786,15 @@ export function targetGroups(field: ChoiceField, values: ChoiceValues): ChoiceFi
   return selectedTargetGroups(field, values);
 }
 
-export function castsWithNoXTargets(form: ChoiceForm, values: ChoiceValues): boolean {
+export function castsWithNoTargets(form: ChoiceForm, values: ChoiceValues): boolean {
   const groups = activeFields(form, values).filter((field) => field.control === "targets").flatMap((field) => {
     const selected = record(values[stringValue(field.name)]);
     return targetGroups(field, values).map((group) => ({
       optional: group.min === 0,
-      usesX: group.maximum_from === "x",
       count: list(selected[stringValue(group.id ?? "target")]).length,
     }));
   });
-  return groups.some((group) => group.usesX) && groups.every((group) => group.optional && group.count === 0);
+  return groups.length > 0 && groups.every((group) => group.optional && group.count === 0);
 }
 
 export function targetGroupModes(field: ChoiceField): Map<string, string> {

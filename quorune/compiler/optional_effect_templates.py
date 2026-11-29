@@ -156,6 +156,33 @@ def optional_landfall_life_loss_counter_result(binding, body, *, card_name):
             target_player_schema(), MECHANICS), False
 
 
+_GRAVEYARD_QUEST_LIFE_RESULT = "you may have that player lose 2 life. if you do, you gain 2 life."
+
+
+def is_opposing_graveyard_quest_text(match, condition):
+    from ..rules.opposing_owner_entry_life import graveyard_quest_condition
+
+    return (match["prefix"].casefold() == "whenever a card is put into an opponent's graveyard from anywhere"
+            and re.fullmatch(r"this (?:artifact|creature|enchantment|permanent) has (?:3|three) or more quest counters on it",
+                             match["condition"], re.I) is not None
+            and condition == graveyard_quest_condition()
+            and match["body"].casefold() == _GRAVEYARD_QUEST_LIFE_RESULT)
+
+
+def optional_opposing_graveyard_life_result(binding, body):
+    from ..rules.opposing_owner_entry_life import (
+        GRAVEYARD_EVENT, OPPOSING_GRAVEYARD_LIFE_TEMPLATE,
+        opposing_graveyard_quest_event_condition, optional_opposing_graveyard_life,
+    )
+
+    if ((binding.event.value, binding.active_zone) != (GRAVEYARD_EVENT, "battlefield")
+            or body != binding.body or body.casefold() != _GRAVEYARD_QUEST_LIFE_RESULT
+            or binding.event_condition != opposing_graveyard_quest_event_condition()):
+        return None
+    return (OPPOSING_GRAVEYARD_LIFE_TEMPLATE, (optional_opposing_graveyard_life(),), None,
+            (FIXED_OPTIONAL_EFFECT_MECHANIC, "cr-119-life")), True
+
+
 def optional_targeted_control_trigger_result(binding, body):
     from ..rules.optional_targeted_control import (
         OPTIONAL_TARGETED_CONTROL_MECHANICS, optional_targeted_control_condition_matches,

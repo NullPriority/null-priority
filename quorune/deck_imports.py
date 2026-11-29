@@ -4,15 +4,16 @@ import csv
 import io
 import json
 import re
-import tempfile
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .card_printing import CardPrinting
-from .deck import DeckDefinition, DeckEntry, DeckParseError, parse_deck_text
-from .util import stable_json, unique_preserving_order
+from .deck import (
+    DeckDefinition, DeckEntry, DeckParseError, _DeckExportError, _read_public_deck_export,
+    _write_public_deck_cache, parse_deck_text,
+)
+from .util import unique_preserving_order
 from .version import __version__
 
 
@@ -158,29 +159,20 @@ def parse_tappedout_csv(raw: str, *, source: str, name: str) -> DeckDefinition:
     return _make_deck(name, entries, source, "tappedout")
 
 
-class _ProviderRedirects(HTTPRedirectHandler):
-    def __init__(self, host: str):
-        self.hosts = {host, f"www.{host}"}
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        parsed = urlsplit(newurl)
-        if parsed.scheme != "https" or parsed.hostname not in self.hosts or parsed.username or parsed.password or parsed.port is not None:
-            raise DeckImportError("The deck provider redirected outside its public HTTPS site")
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-
 def _download(host: str, endpoint: str, timeout: float) -> str:
-    opener = build_opener(_ProviderRedirects(host))
-    request = Request(endpoint, headers={
-        "Accept": "application/json,text/csv,text/plain;q=0.9,*/*;q=0.1",
-        "User-Agent": f"Quorune/{__version__} public deck import",
-    })
-    with opener.open(request, timeout=timeout) as response:
-        limit = 8 * 1024 * 1024
-        raw = response.read(limit + 1)
-        if len(raw) > limit:
-            raise DeckImportError("The public deck export is too large")
-        return raw.decode("utf-8-sig")
+    try:
+        text, _ = _read_public_deck_export(
+            endpoint,
+            headers={
+                "Accept": "application/json,text/csv,text/plain;q=0.9,*/*;q=0.1",
+                "User-Agent": f"Quorune/{__version__} public deck import",
+            },
+            allowed_hosts=frozenset({host, f"www.{host}"}),
+            timeout=timeout,
+        )
+    except _DeckExportError as exc:
+        raise DeckImportError(str(exc)) from exc
+    return text
 
 
 def fetch_public_deck(
@@ -214,11 +206,5 @@ def fetch_public_deck(
         raise DeckImportError(f"Could not import this public {label} deck. Export a text list and paste it instead.") from exc
     if cache is not None:
         cache.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=cache.parent, delete=False) as handle:
-            handle.write(stable_json(deck.to_dict()))
-            pending = Path(handle.name)
-        try:
-            pending.replace(cache)
-        finally:
-            pending.unlink(missing_ok=True)
+        _write_public_deck_cache(cache, deck.to_dict())
     return deck

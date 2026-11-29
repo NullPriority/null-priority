@@ -103,7 +103,7 @@ class CreatedEntryAuraAttachmentHandler:
         ):
             raise SemanticChoiceError("Aura attachment has a closed resolving ability and chooser")
         aura = _live_aura(effect, context.query)
-        offered = _attachment_offer(effect, context.query) if aura is not None else ()
+        offered = _attachment_offer(effect, context.query, token_result=True) if aura is not None else ()
         if not offered:
             return SemanticChoicePreparation(
                 request=None, continuation_effect=FrozenMap(effect),
@@ -143,7 +143,7 @@ class CreatedEntryAuraAttachmentHandler:
         ):
             raise SemanticChoiceError("Aura attachment has a closed continuation")
         aura = _live_aura(effect, query)
-        if aura is None or _attachment_offer(effect, query) != effect["_offered"]:
+        if aura is None or _attachment_offer(effect, query, token_result=True) != effect["_offered"]:
             raise SemanticChoiceError("Aura or created token incarnation changed")
         optional = self.operation == OFFER_ENTRY_AURA_ATTACHMENT
         if optional:

@@ -1,8 +1,6 @@
 import {
   KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
-  useCallback,
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -12,7 +10,11 @@ import { createPortal } from "react-dom";
 
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
+import type { AttackDropHandlers, AttackSourceDrag } from "./BattlefieldAttacks";
 import { ManaText, spokenMana } from "./ManaText";
+import { CardConditions } from "./CardConditions";
+import { ArtworkCardFace } from "./ArtworkCardFace";
+import { useMatchArtwork, useMatchArtworkCrop } from "./MatchArtwork";
 import { actionTitle, cardActionCost } from "./tablePresentation";
 
 
@@ -53,14 +55,16 @@ export function printingLabel(value: JsonValue): string {
   ].filter(Boolean).join(" · ");
 }
 
-const treasureTokenArt = "3c549374";
-
-export function cardImageUrl(value: JsonValue, size: string, face = Number(asRecord(value).face ?? 0)): string | undefined {
+export function cardImageUrl(value: JsonValue, size: string, face = Number(asRecord(value).face ?? 0),
+    { allowDefault = true }: { allowDefault?: boolean } = {}): string | undefined {
   const card = asRecord(value);
-  const defaultTreasure = card.tok === 1 && !card.printing && (card.n === "Treasure" || card.n === "Treasure Token");
-  const cid = defaultTreasure ? treasureTokenArt : typeof card.cid === "string" ? card.cid : "";
+  const tokenName = card.tok === 1 && !card.fd && !card.printing && typeof card.n === "string" && card.n !== "?"
+    ? card.n : undefined;
+  const existingCid = typeof card.cid === "string" ? card.cid : "";
+  const cid = tokenName && !/^[0-9a-fA-F-]{8,36}$/.test(existingCid) ? "token" : existingCid;
   if (!cid || card.n === "?") return undefined;
   const query = new URLSearchParams({ size, face: String(face) });
+  if (tokenName) query.set("token_name", tokenName);
   const printing = asRecord(card.printing);
   // Use the same coordinates as the displayed printing when the import
   // supplies both coordinates and a potentially stale provider UUID.
@@ -69,6 +73,7 @@ export function cardImageUrl(value: JsonValue, size: string, face = Number(asRec
     query.set("collector", printing.collector_number);
     if (typeof printing.language === "string") query.set("language", printing.language);
   } else if (typeof printing.scryfall_id === "string") query.set("printing", printing.scryfall_id);
+  if (allowDefault && (query.has("edition") || query.has("printing"))) query.set("fallback", "true");
   return `/api/v1/cards/${cid}/image?${query}`;
 }
 
@@ -78,29 +83,63 @@ function currentStats(card: Record<string, JsonValue>, definition: Record<string
   return power != null && toughness != null ? `${power}/${toughness}` : "";
 }
 
-export function CombatCardFace({ value, view, statsId }: {
+export function CombatCardFace({ value, view, statsId, assigned = 0 }: {
   value: JsonValue;
   view: ProjectedView;
   statsId: string;
+  assigned?: number;
 }) {
   const card = asRecord(value);
   const definition = typeof card.cid === "string" && card.n !== "?" ? view.definitions[card.cid] : undefined;
   const stats = currentStats(card, definition);
-  const image = cardImageUrl(value, "art_crop");
+  const artwork = useMatchArtworkCrop(value, Number(card.face ?? 0));
+  const [loadedImage, setLoadedImage] = useState<string>();
   const [failedImage, setFailedImage] = useState<string>();
+  const image = artwork && artwork !== failedImage ? artwork : cardImageUrl(value, "art_crop");
   const name = cardName(value);
+  const hasArt = Boolean(image && image === loadedImage && image !== failedImage);
   return <span className="combat-card-face">
-    <span className="combat-card-art" aria-hidden="true">{image && image !== failedImage && <img src={image} alt="" loading="lazy"
-      onError={() => setFailedImage(image)} />}</span>
-    <span className="combat-card-details">
-      <strong title={name}>{name}</strong>
-      {stats && <span id={statsId} className="combat-card-stats" data-testid="combat-card-stats"
-        aria-label={"Current power and toughness " + stats}>{stats}</span>}
+    <span className="combat-card-art" aria-hidden="true">
+      {image && image !== failedImage && <img src={image} alt="" loading="lazy" draggable={false}
+        onLoad={() => setLoadedImage(image)} onError={() => setFailedImage(image)} />}
+      {!hasArt && <strong className="combat-fallback">{name}</strong>}
     </span>
+    <span id={statsId} className="combat-assignment-description">{stats ? "Current power and toughness " + stats : ""}</span>
+    {(stats || assigned > 0) && <span className="combat-card-footer" aria-hidden="true">
+      {assigned > 0 && <span className="combat-source-status">{assigned === 1 ? "✓" : assigned}</span>}
+      {stats && <span className="combat-card-stats" data-testid="combat-card-stats">{stats}</span>}
+    </span>}
   </span>;
 }
 
-let dismissActivePreview: (() => void) | null = null;
+const floatingCardPreviewOwners = new WeakMap<Document, (anchor: HTMLElement | null) => void>();
+
+function useFloatingCardPreview() {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const ownerDocument = useRef<Document | null>(null);
+  function release() {
+    const current = ownerDocument.current;
+    if (current && floatingCardPreviewOwners.get(current) === setAnchor) {
+      floatingCardPreviewOwners.delete(current);
+    }
+    ownerDocument.current = null;
+  }
+  useLayoutEffect(() => () => release(), []);
+
+  function show(next: HTMLElement) {
+    const document = next.ownerDocument;
+    const previous = floatingCardPreviewOwners.get(document);
+    if (previous !== setAnchor) previous?.(null);
+    floatingCardPreviewOwners.set(document, setAnchor);
+    ownerDocument.current = document;
+    setAnchor(next);
+  }
+  function hide() {
+    release();
+    setAnchor(null);
+  }
+  return { anchor, show, hide };
+}
 
 export function CardTile({
   value,
@@ -124,9 +163,12 @@ export function CardTile({
   origin,
   attachment,
   showPrintedCost = true,
+  reserveManaCost = false,
   commandZone = false,
   showFaceStatus = false,
   choice,
+  attackSource,
+  attackDrop,
 }: {
   value: JsonValue;
   view: ProjectedView;
@@ -149,9 +191,12 @@ export function CardTile({
   origin?: string;
   attachment?: string;
   showPrintedCost?: boolean;
+  reserveManaCost?: boolean;
   commandZone?: boolean;
   showFaceStatus?: boolean;
-  choice?: { selected: boolean; select: () => void; label?: string };
+  choice?: { selected: boolean; select: (keyboard?: boolean) => void; label?: string; verb?: string };
+  attackSource?: AttackSourceDrag;
+  attackDrop?: AttackDropHandlers;
 }) {
   const card = asRecord(value);
   const targetRefs = asList(card.targets);
@@ -165,29 +210,24 @@ export function CardTile({
   const cid = typeof card.cid === "string" && card.n !== "?" ? card.cid : "";
   const definition = cid ? view.definitions[cid] : undefined;
   const [failedImages, setFailedImages] = useState<string[]>([]);
-  const [previewAnchor, setPreviewAnchor] = useState<HTMLElement | null>(null);
-  const dismissPreview = useCallback(() => {
-    if (dismissActivePreview === dismissPreview) dismissActivePreview = null;
-    setPreviewAnchor(null);
-  }, []);
-
-  function showPreview(anchor: HTMLElement) {
-    if (dismissActivePreview !== dismissPreview) dismissActivePreview?.();
-    dismissActivePreview = dismissPreview;
-    setPreviewAnchor(anchor);
-  }
+  const [loadedImage, setLoadedImage] = useState<string>();
+  const { anchor: previewAnchor, show: showPreview, hide: hidePreview } = useFloatingCardPreview();
   const costDescription = useId();
   const loyaltyDescription = useId();
   const attachmentDescription = useId();
   const tappedDescription = useId();
+  const attackDescription = useId();
   const interactive = Boolean(choice) || Boolean(onIntent) && (actions.length > 0 || explainUnavailable);
   const actionable = Boolean(choice) || Boolean(onIntent) && actions.length > 0;
   const inspectable = Boolean(onInspect || onOpenInspector);
   const ref = String(card.id ?? "");
   const face = Number(card.face ?? 0);
-  const imageSizes = artCrop ? ["art_crop", "normal"] : [compact || table ? "small" : "normal"];
-  const image = imageSizes.map((size) => cardImageUrl(value, size, face))
-    .find((source) => source !== undefined && !failedImages.includes(source));
+  const artwork = useMatchArtworkCrop(value, face);
+  const imageSizes = artCrop ? ["art_crop", "normal"] : compact || table ? ["small", "normal"] : ["normal"];
+  const imageSource = artwork && !failedImages.includes(artwork) ? { size: "art_crop", url: artwork }
+    : imageSizes.map((size) => ({ size, url: cardImageUrl(value, size, face) }))
+      .find(({ url }) => url !== undefined && !failedImages.includes(url));
+  const image = imageSource?.url;
   const battlefield = table === "battlefield";
   const printedImage = image && (
     <img
@@ -195,6 +235,8 @@ export function CardTile({
       src={image}
       alt=""
       loading="lazy"
+      data-image-size={imageSource?.size}
+      onLoad={(event) => { if (event.currentTarget.naturalWidth > 0) setLoadedImage(image); }}
       onError={() => setFailedImages((failed) => failed.includes(image) ? failed : [...failed, image])}
     />
   );
@@ -204,8 +246,26 @@ export function CardTile({
   const otherCounters = Object.entries(counters).filter(([key]) => key !== "loyalty" && key !== "+1/+1");
   const plusCounters = Number(counters["+1/+1"] ?? 0);
   const counterDescription = useId();
-  const otherCounterDescription = useId();
+  const statDescription = useId();
+  const centerCounter = battlefield && (otherCounters.find(([name]) => name === "lore")
+    ?? otherCounters.find(([name]) => name === "wish"));
+  const remainingCounters = otherCounters.filter((counter) => counter !== centerCounter);
+  const battlefieldCounters = [
+    ...(plusCounters > 0 ? [["+1/+1", plusCounters] as const] : []),
+    ...remainingCounters,
+  ];
+  const describedBattlefieldCounters = centerCounter ? [centerCounter, ...battlefieldCounters] : battlefieldCounters;
+  const describeCounter = ([name, amount]: readonly [string, JsonValue]) =>
+    `${amount} ${name} ${Number(amount) === 1 ? "counter" : "counters"}`;
   const damage = Number(card.dmg ?? 0);
+  const [power, toughness] = stats.split("/");
+  const { p: temporaryPower, q: temporaryToughness } = asRecord(card.temp_pt);
+  const temporaryDescription = [["power", temporaryPower], ["toughness", temporaryToughness]]
+    .flatMap(([stat, delta]) => typeof delta === "number" && delta !== 0
+      ? [`Temporary ${stat} ${delta > 0 ? "+" : ""}${delta}`] : []);
+  const statsDescription = stats ? ["Current power and toughness " + stats, ...temporaryDescription].join(", ") : "";
+  const statusDescription = [statsDescription, damage > 0 ? `${damage} damage marked` : ""]
+    .filter(Boolean).join(", ");
   const canDrag = interactive && !choice && actions.some((action) => ["play_land", "cast"].includes(action.action));
   const actionKinds = new Set(actions.map((action) => action.action));
   const offerCost = !choice && actionable ? cardActionCost(actions) : "";
@@ -223,71 +283,83 @@ export function CardTile({
         : "Play";
   const plusBadge = plusCounters > 0 && <span id={counterDescription} className="plus-counters" data-testid="plus-counters"
     aria-label={plusCounters + " +1/+1 counters"}>{plusCounters} × +1/+1</span>;
-  const statsBadge = (stats || loyalty !== undefined || damage > 0) && <div className="card-stats">
+  const loyaltyBadge = loyalty !== undefined
+    && <strong id={loyaltyDescription} data-testid="card-current-loyalty">{loyalty} loyalty</strong>;
+  const statNumber = (value: string, name: string, delta: JsonValue | undefined) =>
+    <span className="battlefield-stat-number" data-stat={name}
+      data-direction={typeof delta !== "number" || delta === 0 ? undefined : delta > 0 ? "increase" : "decrease"}
+      style={value.length > 3 ? { fontSize: `${3 / value.length}em` } : undefined}>{value}</span>;
+  const statsBadge = !battlefield && (stats || loyalty !== undefined || damage > 0) && <div className="card-stats">
     {stats && <strong data-testid="card-current-stats" aria-label={"Current power and toughness " + stats}>{stats}</strong>}
-    {loyalty !== undefined && <strong id={loyaltyDescription} data-testid="card-current-loyalty">{loyalty} loyalty</strong>}
-    {damage > 0 && <span data-testid="card-marked-damage" aria-label={damage + " damage marked"}>{damage} dmg</span>}
+    {loyaltyBadge}
+    {damage > 0 && <span className="card-marked-damage" data-testid="card-marked-damage"
+      aria-label={damage + " damage marked"} title={damage + " damage marked"}>{damage} <small>dmg</small></span>}
   </div>;
-  function activate() {
+  function activate(keyboard = false) {
     onInspect?.(value);
-    dismissPreview();
-    if (choice) choice.select();
+    hidePreview();
+    if (choice) choice.select(keyboard);
     else if (interactive) onIntent?.(actions, value);
     else if (inspectOnActivate) onOpenInspector?.(value);
   }
   function keydown(event: ReactKeyboardEvent<HTMLElement>) {
     if (onOpenInspector && event.key.toLowerCase() === "i" && !event.altKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
-      dismissPreview();
+      hidePreview();
       onOpenInspector(value);
       return;
     }
     if ((!interactive && !inspectable) || !["Enter", " "].includes(event.key)) return;
     event.preventDefault();
-    activate();
+    activate(true);
   }
   return (
     <article
-      className={`card-tile${compact ? " compact" : table ? " table-card" : " hand-card"}${battlefield ? " battlefield-card" : ""}${image ? " has-image" : ""}${card.tap ? " tapped" : ""}${actionable ? " actionable" : ""}${inspectable ? " inspectable" : ""}${manualMana ? " mana-source" : ""}${selected ? " selected-card" : ""}${highlight ? " target-highlight" : ""}${offerCost ? " has-offered-cost" : ""}`}
+      className={`card-tile${compact ? " compact" : table ? " table-card" : " hand-card"}${battlefield ? " battlefield-card" : ""}${image ? " has-image" : ""}${image && image === loadedImage ? " has-loaded-art" : ""}${card.tap ? " tapped" : ""}${actionable ? " actionable" : ""}${inspectable ? " inspectable" : ""}${manualMana ? " mana-source" : ""}${selected ? " selected-card" : ""}${highlight ? " target-highlight" : ""}${offerCost ? " has-offered-cost" : ""}`}
       role={interactive || inspectable ? "button" : undefined}
       tabIndex={interactive || inspectable ? 0 : undefined}
-      aria-label={choice ? `Select ${choice.label ?? cardName(value)}` : actionable
+      aria-label={choice ? `${choice.verb ?? "Select"} ${choice.label ?? cardName(value)}` : actionable
         ? [actions.map((action) => spokenMana(action.label ? actionTitle(action) : `${actionHint} ${cardName(value)}`)).join(" or "), origin].filter(Boolean).join(" · ")
         : interactive || inspectable ? `Inspect ${cardName(value)}` : undefined}
       aria-describedby={[
-        visibleCost || commandZone && showPrintedCost ? costDescription : "", plusCounters > 0 ? counterDescription : "", loyalty === undefined ? "" : loyaltyDescription,
-        battlefield && otherCounters.length > 0 ? otherCounterDescription : "",
+        visibleCost || commandZone && showPrintedCost ? costDescription : "",
+        (battlefield ? describedBattlefieldCounters.length > 0 : plusCounters > 0) ? counterDescription : "",
+        loyalty === undefined ? "" : loyaltyDescription, battlefield && statusDescription ? statDescription : "",
         attachment ? attachmentDescription : "", card.tap && table ? tappedDescription : "",
+        attackSource?.description ? attackDescription : "",
       ].filter(Boolean).join(" ") || undefined}
       aria-pressed={choice?.selected}
       aria-keyshortcuts={onOpenInspector ? "I" : undefined}
-      draggable={canDrag}
+      draggable={canDrag || Boolean(attackSource?.enabled)}
       data-card-ref={ref}
       data-zone-offer={origin ? "true" : undefined}
       data-choice-candidate={choice ? "true" : undefined}
       data-tapped={card.tap ? "true" : "false"}
+      data-attack-source={attackSource ? "true" : undefined}
+      data-staged-attack={attackSource?.staged ? "true" : undefined}
       data-concealed={showFaceStatus && card.n === "?" ? "true" : undefined}
-      onClick={activate}
+      onClick={() => activate()}
       onKeyDown={keydown}
       onContextMenu={onOpenInspector ? (event) => {
         event.preventDefault();
-        dismissPreview();
+        hidePreview();
         onOpenInspector(value);
       } : undefined}
       onMouseEnter={(event) => {
         onInspect?.(value);
         if (inspectable && previewOnHover && !choice) showPreview(event.currentTarget);
       }}
-      onMouseLeave={dismissPreview}
+      onMouseLeave={() => hidePreview()}
       onFocus={(event) => {
         onInspect?.(value);
         if (inspectable && previewOnHover && !choice) showPreview(event.currentTarget);
       }}
-      onBlur={dismissPreview}
+      onBlur={() => hidePreview()}
       onPointerDown={(event) => {
         if (canDrag && event.button === 0) onDragCard?.(ref);
       }}
       onDragStart={(event) => {
+        if (attackSource) { attackSource.onDragStart(event); return; }
         if (!canDrag) return;
         onDragCard?.(ref);
         event.dataTransfer.effectAllowed = "move";
@@ -295,6 +367,7 @@ export function CardTile({
         event.dataTransfer.setData("text/plain", ref);
       }}
       onDragEnd={(event) => {
+        if (attackSource) { attackSource.onDragEnd(); return; }
         const battlefield = document.querySelector<HTMLElement>("[data-own-battlefield='true']");
         const bounds = battlefield?.getBoundingClientRect();
         if (
@@ -310,13 +383,23 @@ export function CardTile({
         }
         window.setTimeout(() => onDragCard?.(null), 0);
       }}
+      onDragOver={attackDrop?.onDragOver}
+      onDrop={attackDrop?.onDrop}
     >
       {battlefield ? <div className="battlefield-card-art">
         <div className="battlefield-printed-face" aria-hidden="true">{printedImage}</div>
-        {otherCounters.length > 0 && <span id={otherCounterDescription} className="battlefield-card-counters">
-          {otherCounters.map(([name, amount]) => <span key={name}>{String(amount)} {name}</span>)}
-        </span>}
+        {centerCounter && <div className="battlefield-art-counter-area" aria-hidden="true">
+          <span className="battlefield-art-counter-marker" data-counter-type={centerCounter[0]} title={describeCounter(centerCounter)}>
+            <span className="battlefield-art-counter-name">{centerCounter[0]}</span>
+            <span className="battlefield-art-counter-initial">{centerCounter[0] === "lore" ? "L" : "W"}</span>
+            <strong>{String(centerCounter[1])}</strong>
+          </span>
+        </div>}
       </div> : printedImage}
+      {battlefield && describedBattlefieldCounters.length > 0 && <span hidden id={counterDescription}>
+        {describedBattlefieldCounters.map(describeCounter).join(", ")}
+      </span>}
+      {attackSource?.description && <span hidden id={attackDescription}>{attackSource.description}</span>}
       <div className="card-copy">
         <strong>{cardName(value)}</strong>
         {showFaceStatus && card.fd && card.n !== "?" && <small className="zone-face-status">Face down</small>}
@@ -328,9 +411,18 @@ export function CardTile({
         {!battlefield && otherCounters.length > 0 && <span>{otherCounters.map(([key, amount]) => `${key} ${amount}`).join(" · ")}</span>}
         {Boolean(card.prepared) && <span>PREPARED</span>}
       </div>
-      {battlefield ? (plusBadge || statsBadge) && <div className="battlefield-card-footer">
-        {plusBadge}{statsBadge}
-      </div> : <>{plusBadge}{statsBadge}</>}
+      {battlefield ? <>
+        {(stats || loyaltyBadge) && <div className="battlefield-card-footer">
+          {stats ? <strong className="battlefield-current-stats" data-testid="card-current-stats"
+            aria-label={statsDescription} title={statsDescription}>
+            {statNumber(power, "power", temporaryPower)}
+            <span>/</span>
+            {statNumber(toughness, "toughness", temporaryToughness)}
+          </strong> : loyaltyBadge}
+        </div>}
+        {stats && loyalty !== undefined && <span hidden id={loyaltyDescription}>{loyalty} loyalty</span>}
+        {statusDescription && <span hidden id={statDescription}>{statusDescription}</span>}
+      </> : <>{plusBadge}{statsBadge}</>}
       {card.tap && table && <span hidden id={tappedDescription}>Tapped</span>}
       {origin ? <span className="card-origin" title={origin}>{origin}</span> : actionHint && !battlefield && <span className="card-action-hint">{actionHint}</span>}
       {(visibleCost || commandZone && showPrintedCost) && <span id={costDescription} hidden>
@@ -338,9 +430,9 @@ export function CardTile({
           {commanderTax > 0 && ` · Commander tax ${commanderTax}`}
         </> : spokenMana(visibleCost)}
       </span>}
-      {visibleCost && <span className="card-cost-overlay"
+      {(visibleCost || reserveManaCost) && <span className="card-cost-overlay"
         data-testid={offerCost ? "card-offer-cost" : undefined} aria-hidden="true">
-        <ManaText text={visibleCost} className="mana-cost" />
+        {visibleCost && <ManaText text={visibleCost} className="mana-cost" />}
       </span>}
       {commandZone && showPrintedCost && <div className="command-price" aria-hidden="true">
         <span className="command-card-cost" title="Base commander cost">
@@ -348,7 +440,7 @@ export function CardTile({
         </span>
         {commanderTax > 0 && <span className="commander-tax" title={`Commander tax +${commanderTax}`}>Tax +{commanderTax}</span>}
       </div>}
-      {previewAnchor && <FloatingCardPreview anchor={previewAnchor} value={value} view={view} dismiss={dismissPreview} />}
+      {previewAnchor && <FloatingCardPreview anchor={previewAnchor} value={value} view={view} />}
     </article>
   );
 }
@@ -375,6 +467,8 @@ export function CardInspector({
   const [faceChoice, setFaceChoice] = useState<{ identity: string; index: number } | null>(null);
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const faceIndex = faceChoice?.identity === identity ? faceChoice.index : projectedFace;
+  const artwork = useMatchArtwork(value, faceIndex);
+  const themed = artwork && artwork.src !== failedImage ? artwork : undefined;
   const image = value == null ? undefined : cardImageUrl(value, "large", faceIndex);
 
   if (!value || !Object.keys(card).length) {
@@ -398,7 +492,6 @@ export function CardInspector({
   const oracle = card.n === "?" ? "This card’s identity is hidden." :
     String((isCurrentFace ? card.o : face.o) ?? definition?.o ?? "No rules text available.");
   const stats = isCurrentFace ? currentStats(card, definition) : "";
-  const counters = Object.entries(asRecord(card.ctr));
   return (
     <section className={`card-inspector-panel${expanded ? " expanded" : ""}`} data-testid={previewOnly ? "hover-card-preview" : expanded ? "card-inspector-expanded" : "card-inspector"}>
       <header>
@@ -406,7 +499,9 @@ export function CardInspector({
         {onExpand && <button type="button" className="link-button" onClick={onExpand}>Enlarge</button>}
       </header>
       <div className="inspector-art">
-        {image && image !== failedImage ? (
+        {themed ? (
+          <ArtworkCardFace face={themed.card} src={themed.src} onError={() => setFailedImage(themed.src)} />
+        ) : image && image !== failedImage ? (
           <img
             key={image}
             src={image}
@@ -436,12 +531,8 @@ export function CardInspector({
         {typeLine && <small>{typeLine}</small>}
         {commanderTax > 0 && <small>Commander tax +{commanderTax}</small>}
         {printingLabel(value) && <small className="printing-label">{printingLabel(value)}</small>}
-        {isCurrentFace && (stats || card.dmg || card.tap || counters.length > 0) && <div className="inspector-condition">
-          {stats && <strong>Current {stats}</strong>}
-          {card.dmg ? <span>{String(card.dmg)} damage marked</span> : null}
-          {card.tap ? <span>Tapped</span> : null}
-          {counters.map(([key, count]) => <span key={key}>{String(count)} × {key} {Number(count) === 1 ? "counter" : "counters"}</span>)}
-        </div>}
+        {isCurrentFace && <CardConditions stats={stats} damage={card.dmg} tapped={Boolean(card.tap)}
+          counters={asRecord(card.ctr)} temporaryStats={asRecord(card.temp_pt)} compact={previewOnly} />}
         <p><ManaText text={oracle} /></p>
       </div>
     </section>
@@ -494,18 +585,11 @@ export function FloatingTablePreview({
   </div>, anchor.closest(".game-shell") ?? anchor.ownerDocument.body);
 }
 
-function FloatingCardPreview({ anchor, value, view, dismiss }: {
+function FloatingCardPreview({ anchor, value, view }: {
   anchor: HTMLElement;
   value: JsonValue;
   view: ProjectedView;
-  dismiss: () => void;
 }) {
-  useEffect(() => {
-    dismissActivePreview ??= dismiss;
-    return () => {
-      if (dismissActivePreview === dismiss) dismissActivePreview = null;
-    };
-  }, [dismiss]);
   return <FloatingTablePreview anchor={anchor}>
     <CardInspector value={value} view={view} previewOnly />
   </FloatingTablePreview>;

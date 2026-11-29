@@ -15,10 +15,13 @@ from ..fractional_quantity_model import HalfQuantitySpec
 from ..query_effect_amount_model import OpponentHandMillCount
 from ..selected_graveyard_mill_count import SelectedGraveyardMillCount
 from ..rules.milled_creature_tokens import MilledCreatureTokens
-from ..rules.committed_mill_cards import MillAdventuresToHand, MilledManaDamage
+from ..rules.committed_mill_cards import (
+    MillAdventuresToHand, MilledManaDamage, MillOneCreatureToHand, MillOneLandToHandWithTownLife,
+)
 from ..rules.milled_permanent_battlefield import MillOnePermanentToBattlefield
 from ..rules.mill_paid_hand_return import MillPaidHandReturn
 from ..rules.milled_creature_land_to_hand import MillCreatureLandToHand
+from ..rules.mill_land_return_reflexive import MillLandReturnReflexive
 from ..rules.milled_permanent_recovery import MilledPermanentRecovery
 from ..rad_counters import RadMillFollowup
 
@@ -132,6 +135,22 @@ class MoveObjectsSimultaneouslyIntent:
                 family="Simultaneous object move",
             ),
         )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class GroupedLibraryLandReturnIntent(MoveObjectsSimultaneouslyIntent):
+    """Return the surviving members of one original library arrival group."""
+
+    graveyard_owner: str
+
+    def __post_init__(self) -> None:
+        MoveObjectsSimultaneouslyIntent.__post_init__(self)
+        if (not self.object_refs or self.expected_zones != ("graveyard",)
+                or self.destination != "battlefield" or self.owned_only or self.controlled_only
+                or type(self.graveyard_owner) is not str or not self.graveyard_owner
+                or self.battlefield_controller is not PublicBattlefieldController.ACTOR or not self.battlefield_tapped
+                or self.transition_kind is not ZoneTransitionKind.ORDINARY or self.entry_life_payment_refs):
+            raise ValueError("Grouped library land return requires one original graveyard and a tapped battlefield entry batch")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -382,7 +401,8 @@ class MillCardsIntent:
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     followup: (
         MilledCreatureTokens | RadMillFollowup | MillAdventuresToHand | MillOnePermanentToBattlefield
-        | MillPaidHandReturn | MillCreatureLandToHand | MilledPermanentRecovery | MilledManaDamage | None
+        | MillPaidHandReturn | MillCreatureLandToHand | MillOneCreatureToHand | MillOneLandToHandWithTownLife
+        | MilledPermanentRecovery | MilledManaDamage | MillLandReturnReflexive | None
     ) = None
 
     def __post_init__(self) -> None:
@@ -415,10 +435,17 @@ class MillCardsIntent:
         elif isinstance(self.followup, MilledManaDamage):
             if players or self.actor != self.player or type(self.count) is not int or self.count <= 0:
                 raise ValueError("Milled mana-value damage requires fixed single-player Mill on its controller")
-        elif isinstance(self.followup, (MillAdventuresToHand, MillOnePermanentToBattlefield, MillPaidHandReturn, MillCreatureLandToHand)):
+        elif isinstance(self.followup, MillOneCreatureToHand):
+            if players or self.actor != self.player or type(self.count) is not int or self.count <= 0:
+                raise ValueError("Combat Mill requires its controller and positive committed damage")
+        elif isinstance(self.followup, (MillAdventuresToHand, MillOnePermanentToBattlefield, MillPaidHandReturn,
+                                       MillCreatureLandToHand, MillOneLandToHandWithTownLife)):
             if (players or self.actor != self.player or type(self.count) is not int
                     or self.count != self.followup.effect()["count"]):
                 raise ValueError("Committed public card selection requires the fixed controller Mill")
+        elif isinstance(self.followup, MillLandReturnReflexive):
+            if players or self.actor != self.player or type(self.count) is not int or self.count != self.followup.count:
+                raise ValueError("Reflexive land return requires its controller's fixed Mill")
         elif isinstance(self.followup, MilledPermanentRecovery):
             if players or self.actor != self.player or type(self.count) is not int or self.count != 3:
                 raise ValueError("Permanent recovery requires its controller's fixed three-card Mill")

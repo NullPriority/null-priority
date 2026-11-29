@@ -21,6 +21,56 @@ QUANTIFIED_ANTHEM_CAPABILITY='continuous.power_toughness.live_quantity'
 RECIPIENT_ATTACK_HISTORY_FIELD = "recipient_attack_history"
 RECIPIENT_ATTACK_ANTHEM_CAPABILITY = "continuous.power_toughness.recipient_attack_history"
 _RECIPIENT_ATTACK_HISTORY = {"schema_version": 1, "kind": "creature_attacked"}
+DUAL_ZONE_SUBTYPE_ANTHEM_CAPABILITY = "continuous.power_toughness.dual_zone_subtype_anthem"
+
+
+def controlled_dual_zone_subtype_quantity(subtype):
+    return CharacteristicQuantitySpec(
+        Scope.CONTROLLER_ZONE,
+        schema_version=3, reduction=CharacteristicQuantityReduction.SUM_QUANTITIES,
+        terms=(
+            CharacteristicQuantitySpec(Scope.CONTROLLER_ZONE, schema_version=2,
+                query=ObjectQuerySpec(zones=("battlefield",), subtypes_all=(subtype,))),
+            CharacteristicQuantitySpec(Scope.CONTROLLER_ZONE, schema_version=2,
+                query=ObjectQuerySpec(zones=("graveyard",), subtypes_all=(subtype,), token=False)),
+        ),
+    )
+
+
+def _validate_dual_zone_subtype_anthem(base, quantity, exclude_recipient):
+    from ..creature_subtypes import canonical_creature_subtype
+
+    recipient = base.predicate
+    artifact_creature = ObjectQuerySpec(zones=("battlefield",), types_all=("artifact", "creature"))
+    branches = recipient.any_of
+    count_query = quantity.terms[0].query
+    subtype = count_query.subtypes_all[0] if count_query and len(count_query.subtypes_all) == 1 else None
+    if (
+        subtype is None or canonical_creature_subtype(subtype) != subtype
+        or quantity != controlled_dual_zone_subtype_quantity(subtype)
+        or base.target_controller != "source_controller" or base.exclude_source or exclude_recipient
+        or (base.power, base.toughness) != (1, 1)
+        or len(branches) != 2 or artifact_creature not in branches
+        or recipient != ObjectQuerySpec(zones=("battlefield",), any_of=branches)
+    ):
+        raise SemanticNodeError("Dual-zone anthems require the closed subtype sum and artifact-creature recipient union")
+    other, = (branch for branch in branches if branch != artifact_creature)
+    if (len(other.subtypes_all) != 1 or canonical_creature_subtype(other.subtypes_all[0]) != other.subtypes_all[0]
+            or other != ObjectQuerySpec(zones=("battlefield",), subtypes_all=other.subtypes_all)):
+        raise SemanticNodeError("Dual-zone anthems require one ordinary subtype recipient branch")
+
+
+def dual_zone_subtype_anthem_dependencies(descriptor):
+    modifier = descriptor.get("modifier")
+    quantity = modifier.get("quantity") if isinstance(modifier, Mapping) else None
+    if (descriptor.get("handler_id") != QUANTIFIED_ANTHEM_HANDLER or not isinstance(quantity, Mapping)
+            or quantity.get("schema_version") != 3):
+        return ()
+    from ..object_query_union import RECEIVER_UNION_CAPABILITY
+
+    QuantifiedAnthemHandler().validate(descriptor)
+    return (DUAL_ZONE_SUBTYPE_ANTHEM_CAPABILITY, RECEIVER_UNION_CAPABILITY)
+
 
 
 def recipient_attack_anthem_descriptor():
@@ -141,6 +191,9 @@ class QuantifiedAnthemHandler:
         try:quantity=CharacteristicQuantitySpec.from_dict(modifier['quantity'])
         except (TypeError,ValueError) as exc:raise SemanticNodeError(str(exc)) from exc
         query=quantity.query
+        if quantity.schema_version == 3:
+            _validate_dual_zone_subtype_anthem(base, quantity, modifier["exclude_recipient"])
+            return base, quantity, False
         if quantity.schema_version == 8:
             if modifier['exclude_recipient'] or base.target_controller == 'source_owner':
                 raise SemanticNodeError('Commander cast anthems require an ordinary current subject')

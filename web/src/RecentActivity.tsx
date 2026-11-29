@@ -3,6 +3,8 @@ import { SeatLabel, tableSeat } from "./SeatLabel";
 import { asRecord, cardName } from "./CardSurface";
 import type { JsonValue } from "./generated/protocol";
 import { useMemo, useState } from "react";
+import { activityAction, activityActions, activityRowSummary, activityTurns } from "./activityPresentation";
+import "./recent-activity.css";
 
 const lowDetailEvents = new Set(["priority.pass", "combat.remove", "combat.damage.assigned"]);
 
@@ -18,16 +20,21 @@ function showActivity(event: PublicGameEvent, events: PublicGameEvent[]): boolea
   return !event.cards.every((card) => destroyed.includes(asRecord(card).id));
 }
 
-export function RecentActivity({ events, cards, describeEvent, onInspect, onOpenLog, collapsed, onToggle }: {
+export function RecentActivity({ events, cards, describeEvent, seatTurns, latestTurn, onInspect, onOpenLog, collapsed, onToggle }: {
   events: PublicGameEvent[];
   cards: ReadonlyMap<string, JsonValue>;
   describeEvent: (event: PublicGameEvent) => string;
+  seatTurns?: Record<string, JsonValue>;
+  latestTurn?: number;
   onInspect: (card: JsonValue, wasPubliclyReferenced: boolean) => void;
   onOpenLog: () => void;
   collapsed: boolean;
   onToggle: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(true);
+  const [turnFilter, setTurnFilter] = useState("");
+  const [seatFilter, setSeatFilter] = useState("");
+  const [actionFilter, setActionFilter] = useState("");
   const [byName, names] = useMemo(() => {
     const found = new Map<string, JsonValue>();
     for (const card of cards.values()) {
@@ -37,11 +44,20 @@ export function RecentActivity({ events, cards, describeEvent, onInspect, onOpen
     return [found, [...found.keys()].sort((a, b) => b.length - a.length)] as const;
   }, [cards]);
   const visibleEvents = useMemo(() => events.filter((event) => showActivity(event, events)), [events]);
+  const turns = useMemo(() => activityTurns(events, seatTurns ?? {}, latestTurn ?? 0), [events, seatTurns, latestTurn]);
+  const turnOptions = [...new Set(turns.byEvent.values())];
+  const seatOptions = [...new Set<string>(visibleEvents.map((event) => tableSeat(event.actor) ?? "game"))].sort();
+  const shownTurn = turnOptions.includes(Number(turnFilter)) ? turnFilter : "";
+  const shownSeat = seatOptions.includes(seatFilter) ? seatFilter : "";
+  const filtered = visibleEvents.filter((event) =>
+    (!shownTurn || turns.byEvent.get(event.id) === Number(shownTurn))
+    && (!shownSeat || (tableSeat(event.actor) ?? "game") === shownSeat)
+    && (!actionFilter || activityAction(event.code) === actionFilter));
   function describe(event: PublicGameEvent) {
-    const summary = describeEvent(event);
-    const actor = tableSeat(event.actor);
-    const speaker = actor ? `Seat ${actor} ` : "";
-    const text = speaker && summary.startsWith(speaker) ? summary.slice(speaker.length) : summary;
+    const turn = turns.starts.get(event.id);
+    const text = turn
+      ? "Turn " + turn.number + " began" + (turn.extra ? " (extra turn)." : ".")
+      : activityRowSummary(describeEvent(event), tableSeat(event.actor) || undefined);
     const matches: { index: number; name: string; card: JsonValue }[] = [];
     const eventCards = new Map((event.cards ?? []).map((card) => [cardName(card), card]));
     const candidates = [...new Set([...eventCards.keys(), ...names])].sort((a, b) => b.length - a.length);
@@ -81,12 +97,29 @@ export function RecentActivity({ events, cards, describeEvent, onInspect, onOpen
           onClick={() => setExpanded((value) => !value)}>{expanded ? "Compact" : "Enlarge"}</button>}
         <button type="button" className="link-button" onClick={onOpenLog}>Full log</button>
       </header>
-      {!collapsed && <ol aria-label="Recent activity" tabIndex={0}>
-        {visibleEvents.slice(-30).reverse().map((event) => <li key={event.id}>
-          {tableSeat(event.actor) ? <SeatLabel seat={event.actor} /> : <span>Game</span>}<span>{describe(event)}</span>
-        </li>)}
-        {!visibleEvents.length && <li className="empty-activity">Game events will appear here.</li>}
-      </ol>}
+      {!collapsed && <>
+        <div className="activity-filters" role="group" aria-label="Filter recent activity">
+          <label>Turn<select value={shownTurn} onChange={(event) => setTurnFilter(event.target.value)}>
+            <option value="">All turns</option>
+            {turnOptions.map((turn) => <option value={turn} key={turn}>Turn {turn}</option>)}
+          </select></label>
+          <label>Seat<select value={shownSeat} onChange={(event) => setSeatFilter(event.target.value)}>
+            <option value="">All seats</option>
+            {seatOptions.map((seat) => <option value={seat} key={seat}>{seat === "game" ? "Game" : "Seat " + seat}</option>)}
+          </select></label>
+          <label>Action<select value={actionFilter} onChange={(event) => setActionFilter(event.target.value)}>
+            <option value="">All actions</option>
+            {Object.entries(activityActions).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+          </select></label>
+        </div>
+        <ol aria-label="Recent activity" tabIndex={0}>
+          {filtered.slice(-30).reverse().map((event) => <li key={event.id}>
+            {tableSeat(event.actor) ? <SeatLabel seat={event.actor} /> : <span>Game</span>}<span>{describe(event)}</span>
+          </li>)}
+          {!filtered.length && <li className="empty-activity">{visibleEvents.length
+            ? "No recent activity matches these filters." : "Game events will appear here."}</li>}
+        </ol>
+      </>}
     </section>
   );
 }

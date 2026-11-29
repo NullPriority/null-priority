@@ -8,6 +8,25 @@ from .destruction_templates import mass_destruction_effect_template,_split_regen
 from .scalar_effect_amounts import _characteristic
 
 
+def combat_damaged_controller_destruction_template(ability, text, *, public_timing):
+    from ..rules.qualified_destruction import (
+        COMBAT_DAMAGED_CONTROLLER_DESTRUCTION_TEMPLATE, combat_damaged_controller_destruction_effect,
+        combat_damaged_controller_destruction_price,
+    )
+    from .activated_costs import activated_ability_cost
+
+    if (ability.zones != ("battlefield",) or ability.mana_ability or ability.sorcery_speed
+            or ability.activation_conditions
+            or not re.fullmatch(r"Destroy each nonland permanent with mana value X whose controller was dealt "
+                                r"combat damage by this creature this turn\.", " ".join(text.split()), re.I)
+            or not combat_damaged_controller_destruction_price(activated_ability_cost(ability, public_timing=public_timing))):
+        return None
+    effect = combat_damaged_controller_destruction_effect()
+    amount = ManaValueFilter.from_dict(effect["set"]["mana_value_filter"])
+    return (COMBAT_DAMAGED_CONTROLLER_DESTRUCTION_TEMPLATE, (effect,), None,
+            ("destroy", "destroy-fixed-set", *amount.mechanic_ids))
+
+
 def cast_mana_value_destruction_template(binding, text):
     if (binding.event.value != "spell.cast" or binding.active_zone != "battlefield"
             or re.fullmatch(r"Destroy all permanents with that spell['’]s mana value\.?",

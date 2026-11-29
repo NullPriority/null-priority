@@ -35,6 +35,7 @@ class BurningRuneDemonTests(InheritedNativeFixture, TestCase):
             ROOT / "tests/fixtures/hand-library-redraw-cards.json",
             ROOT / "tests/fixtures/library-search-rules-cards.json",
             ROOT / "tests/fixtures/graveyard-exile-replacement-cards.json",
+            ROOT / "tests/fixtures/entry-x-result-cards.json",
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -174,6 +175,31 @@ class BurningRuneDemonTests(InheritedNativeFixture, TestCase):
                 self.assertNotIn("library.reveal", later)
                 self.assertNotIn("library.search.reveal", later)
                 self.assertEqual(proceed, "library.search" in later)
+                self.replay(game, load=True)
+
+    def test_demon_committed_empty_search_and_optional_decline(self):
+        for legacy, accepted in ((False, True), (True, True), (False, False)):
+            with self.subTest(legacy=legacy, accepted=accepted):
+                game = self.session(91271122)
+                if legacy:
+                    game.state.committed_library_search_version = None
+                source = self.add(game.engine, DEMON, zone="hand")
+                watcher = self.add(game.engine, "Wan Shi Tong, Librarian", seat="D")
+                self.assert_closed(game, watcher)
+                self.announce(game, source)
+                self.assertFalse(game.state.pending_trigger_batches)
+                if accepted:
+                    self.start(game)
+                    game = self.replay(game, load=True)
+                    self.submit(game, "A", search_cards=[])
+                else:
+                    self.submit(game, "A", choice="decline")
+                expected = accepted and not legacy
+                triggers = [item for item in game.state.stack if item.context.get("event") == "library.searched"]
+                self.assertEqual(["A"] if expected else [], [item.context["player"] for item in triggers])
+                if triggers:
+                    self.resolve_top(game)
+                self.assertEqual(int(expected), game.state.cards[watcher.object_id].counters.get("+1/+1", 0))
                 self.replay(game, load=True)
 
     def test_demon_honors_the_existing_library_search_bound(self):

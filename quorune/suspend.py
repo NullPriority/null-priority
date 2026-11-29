@@ -15,7 +15,10 @@ from .cast_lifecycles import (
 )
 from .cast_timing import cast_timing_is_legal
 from .compiled_cast_lifecycles import compiled_fixed_cast_lifecycle_specs
-from .compiled_cast_timing import compiled_cast_timing_permissions, compiled_self_cast_restriction_reason
+from .compiled_cast_timing import (
+    compiled_cast_timing_permissions, compiled_self_cast_restriction_reason,
+    owned_off_battlefield_flash_permissions,
+)
 from .counter_placement import (
     commit_prepared_counter_placements,
     CounterPlacementError,
@@ -141,11 +144,14 @@ def _suspend_timing_is_legal(
     type_line = str(face.get("type_line") or "") if face else record.type_line
     face_name = str(face.get("name") or "") if face else None
     temporary = temporary_cast_timing_permissions(host, seat, card, face=face)
-    if temporary and (compiled_self_cast_restriction_reason(host, seat, card, face_name=face_name)
-                      or static_cast_prohibition_reason(host, seat, card, face=face, x_unannounced=True)):
+    if (compiled_self_cast_restriction_reason(host, seat, card, face_name=face_name)
+            or static_cast_prohibition_reason(host, seat, card, face=face, x_unannounced=True)):
         return False
+    from .rules.casting.face_queries import prospective_cast_card
+
     printed = compiled_cast_timing_permissions(host, card, face_name=face_name, actor=seat)
-    return cast_timing_is_legal(host.state, seat, type_line, (*printed, *temporary))
+    live = owned_off_battlefield_flash_permissions(host, prospective_cast_card(host, card, face_name), seat)
+    return cast_timing_is_legal(host.state, seat, type_line, (*printed, *live, *temporary))
 
 
 def build_suspend_offer(

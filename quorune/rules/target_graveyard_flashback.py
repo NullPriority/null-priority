@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Closed resolved grant of printed-price Flashback to one graveyard card."""
+"""Closed resolved grants of printed-price Flashback to graveyard cards."""
 
 from collections.abc import Mapping
 
@@ -11,7 +11,9 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..temporary_graveyard_escape import ResolvedGraveyardEscape
 from .effect_shape_walkers import nested_effect_operations
 from .graveyard_card_targets import targeted_graveyard_cast_schema
-from .target_graveyard_escape import commit_temporary_graveyard_grant, resolving_graveyard_grant_target
+from .target_graveyard_escape import (
+    commit_temporary_graveyard_grant, resolving_graveyard_grant_source, resolving_graveyard_grant_target,
+)
 
 
 GRAVEYARD_FLASHBACK_OPERATION = "grant_target_graveyard_flashback"
@@ -21,6 +23,15 @@ GRAVEYARD_FLASHBACK_STATS_FIELD = "target_graveyard_flashback_grants"
 TARGET_SCHEMA = FrozenMap(targeted_graveyard_cast_schema("you"))
 INSTRUCTION = FrozenMap({"op": GRAVEYARD_FLASHBACK_OPERATION, "schema_version": 1, "card": "$target.0"})
 DEPENDENCIES = (GRAVEYARD_FLASHBACK_CAPABILITY, FLASHBACK_CAPABILITY_ID, "target.revalidate_resolution")
+GRAVEYARD_FLASHBACK_SET_OPERATION = "grant_graveyard_spell_set_flashback"
+GRAVEYARD_FLASHBACK_SET_CAPABILITY = "casting.flashback.graveyard_spell_set_until_cleanup"
+GRAVEYARD_FLASHBACK_SET_MECHANIC = "graveyard-spell-set-flashback-until-cleanup"
+GRAVEYARD_FLASHBACK_SET_INSTRUCTION = FrozenMap({
+    "op": GRAVEYARD_FLASHBACK_SET_OPERATION, "schema_version": 1,
+})
+GRAVEYARD_FLASHBACK_SET_DEPENDENCIES = (
+    GRAVEYARD_FLASHBACK_SET_CAPABILITY, FLASHBACK_CAPABILITY_ID,
+)
 _SOURCE_COMBAT_DAMAGE_TO_PLAYER = FrozenMap({"all": [
     {"field": "target_kind", "op": "eq", "value": "player"},
     {"field": "combat", "op": "truthy", "value": True},
@@ -153,3 +164,76 @@ def apply_target_graveyard_flashback(host, effect, *, actor, operation, reason):
         {"card": target.ref, "source": source.stack_ref}, changed_objects=[target.object_id], changed_players=[actor],
     )
     return target.ref
+
+
+
+def validate_graveyard_flashback_set_effect(effect, *, resolved=False):
+    values = ({key: value for key, value in effect.items() if key not in {"reason", "_runtime_source"}}
+              if resolved else effect)
+    if type(values.get("schema_version")) is not int or FrozenMap(values) != GRAVEYARD_FLASHBACK_SET_INSTRUCTION:
+        raise ValueError("The Flashback set grant requires its complete printed-price instruction")
+
+
+def graveyard_flashback_set_node_capabilities(*, effects, target_schema, mechanic_ids):
+    if len(effects) != 1 or target_schema is not None or GRAVEYARD_FLASHBACK_SET_MECHANIC not in mechanic_ids:
+        return ()
+    try:
+        validate_graveyard_flashback_set_effect(effects[0])
+    except (TypeError, ValueError, KeyError):
+        return ()
+    return GRAVEYARD_FLASHBACK_SET_DEPENDENCIES
+
+
+def graveyard_flashback_set_runtime_dependencies(program):
+    if (GRAVEYARD_FLASHBACK_SET_OPERATION not in nested_effect_operations(program.effects)
+            and GRAVEYARD_FLASHBACK_SET_CAPABILITY not in program.capability_dependencies):
+        return ()
+    required = graveyard_flashback_set_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or program.cost_schema is not None
+            or program.handlers or program.event_condition is not None or program.trigger_limit is not None):
+        raise ValueError("The Flashback set grant requires its exact untargeted resolving spell")
+    return required
+
+
+def is_closed_graveyard_flashback_set_program(program):
+    try:
+        required = graveyard_flashback_set_runtime_dependencies(program)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
+def apply_graveyard_flashback_set(host, effect, *, actor, operation, reason):
+    try:
+        validate_graveyard_flashback_set_effect(effect, resolved=True)
+        source, item = resolving_graveyard_grant_source(host, effect, actor=actor, kinds=_SPELL_KINDS)
+        program = host.semantics.get(item.semantic_key)
+        if (item.targets or program is None or not host.semantic_program_is_current_trusted(program)
+                or not is_closed_graveyard_flashback_set_program(program)):
+            raise ValueError("The Flashback set grant requires its admitted untargeted resolving spell")
+        cards = tuple(
+            host.state.cards[object_id] for object_id in host.state.players[actor].zones["graveyard"]
+        )
+        affected = tuple(
+            card for card in cards if card.is_card_object and {"instant", "sorcery"}.intersection(
+                host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))[0]
+            )
+        )
+        grants = tuple(ResolvedGraveyardEscape(
+            source, ContinuousObjectIdentity(card.object_id, card.logical_object_id), program.key,
+            host.state.turn_sequence,
+        ) for card in affected)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    for grant in grants:
+        commit_temporary_graveyard_grant(host, actor, grant, field=GRAVEYARD_FLASHBACK_STATS_FIELD)
+    refs = [card.ref for card in affected]
+    if refs:
+        host._log(actor, "permission.temporary_graveyard_flashback",
+                  "Granted Flashback to the current instant and sorcery cards until end of turn.",
+                  {"cards": refs, "source": source.stack_ref},
+                  changed_objects=[card.object_id for card in affected], changed_players=[actor])
+    return refs

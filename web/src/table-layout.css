@@ -92,16 +92,8 @@
   .game-topbar > .turn-status:not(.terminal) {
     grid-template: "tools" auto "turn" auto "phases" auto / minmax(0, 1fr);
   }
-  .game-topbar .table-header-tools { justify-content: space-between; gap: .25rem; }
-  .game-topbar .table-header-tools:has(.connection.live) .game-status-line,
-  .game-topbar .routine-table-actions { flex-wrap: nowrap; gap: .25rem; }
-  .game-topbar .game-status { white-space: nowrap; }
-  .game-topbar .game-menu { flex: 0 0 auto; }
-  .game-topbar .turn-status-copy { column-gap: .2rem; }
-  .game-topbar .turn-status-copy > .priority-holder[data-seat] { gap: .2rem; padding-inline: .16rem; }
-  .game-topbar .turn-status-copy > strong { flex: 1 1 7rem; min-inline-size: 0; }
+  .game-topbar .table-header-tools { justify-content: space-between; }
   .game-topbar .phase-rail:not(:has(.combat-rail)) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
-  .game-topbar .turn-status .phase-rail > li > button { padding-inline: .1rem; white-space: nowrap; }
   .game-topbar .phase-marker { display: none; }
 }
 .turn-status { flex: 0 0 auto; margin: 0; gap: .38rem; padding: .35rem .55rem; }
@@ -453,7 +445,7 @@
   scroll-margin-block: 0;
   transform: none;
 }
-.battlefield-row .battlefield-card.tapped {
+.battlefield-row .battlefield-card:is(.tapped, [data-staged-attack="true"]) {
   --frame-width: var(--battlefield-card-height);
   --frame-height: var(--battlefield-print-width);
 }
@@ -474,7 +466,7 @@
   height: var(--battlefield-card-height);
   translate: -50% -50%;
 }
-.battlefield-card.tapped .battlefield-printed-face { rotate: 90deg; }
+.battlefield-card:is(.tapped, [data-staged-attack="true"]) .battlefield-printed-face { rotate: 90deg; }
 .battlefield-card-art::after {
   content: "";
   position: absolute;
@@ -580,9 +572,6 @@
 }
 .layout-moves { display: flex; justify-content: space-between; background: #14251b; }
 .layout-moves select { width: 100%; min-width: 0; font-size: .65rem; }
-.battlefield-lands > .same-land-mana:not(:first-child) {
-  margin-inline-start: calc(var(--battlefield-slot-width) * -.4);
-}
 .battlefield-lands > .battlefield-card-slot:is(:hover, :focus-within) { z-index: 1; }
 .stacked-cards > .card-tile {
   box-shadow: 2px 2px var(--surface), 4px 3px var(--line-strong), 6px 5px var(--surface), 8px 6px var(--line);
@@ -663,7 +652,7 @@
   padding: .65rem;
   gap: .42rem;
 }
-:is(.table-card-viewer, .zone-browser-layout) .card-inspector-panel .inspector-art {
+:is(.table-card-viewer, .zone-browser-layout) .card-inspector-panel .inspector-art:not(:has(> .artwork-card-face)) {
   position: relative;
   min-height: 4rem;
   flex: 1 1 8rem;

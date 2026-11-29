@@ -46,6 +46,8 @@ _ADDITIONAL_TOKEN_HANDLER_ID = "replacement.token.additional.v1"
 _GENERIC_ADDITIONAL_TOKEN_HANDLER_ID = "replacement.token.additional.v2"
 MATCH_PENDING_ADDITIONAL_TOKEN_CAPABILITY = "token.creation.additional_matching_pending_quantity"
 _TOKEN_QUANTITY_HANDLER_ID = "replacement.token.quantity.v1"
+GLOBAL_TOKEN_QUANTITY_HANDLER_ID = "replacement.token.global_quantity.v1"
+GLOBAL_TOKEN_QUANTITY_CAPABILITY = "token.creation.global_quantity_replacement"
 
 
 @dataclass(frozen=True, slots=True)
@@ -658,7 +660,7 @@ class GenericAdditionalTokenReplacementHandler:
 
 @dataclass(frozen=True, slots=True)
 class TokenQuantityReplacementHandler:
-    """Closed mandatory controller-scoped token quantity multiplier."""
+    """Closed mandatory token quantity multiplier."""
 
     handler_id: str = _TOKEN_QUANTITY_HANDLER_ID
     schema_version: int = 1
@@ -679,6 +681,7 @@ class TokenQuantityReplacementHandler:
     )
 
     creature_only: bool = False
+    controller_scoped: bool = True
 
     def validate(self, descriptor: Mapping[str, Any]) -> int:
         exact_fields(
@@ -703,7 +706,7 @@ class TokenQuantityReplacementHandler:
         condition = descriptor["condition"]
         if not isinstance(condition, Mapping):
             raise SemanticNodeError("runtime handler condition must be an object")
-        expected = {"event_controller": "source_controller"}
+        expected = {"event_controller": "source_controller"} if self.controller_scoped else {}
         if self.creature_only:
             expected["created_types"] = ["creature"]
         if thaw_value(condition) != expected:
@@ -727,7 +730,10 @@ class TokenQuantityReplacementHandler:
         context: TokenCreationReplacementContext,
     ) -> ReplacementEffect:
         multiplier = self.validate(descriptor)
-        conditions = {"event_controller": {"eq": context.source_controller}}
+        conditions = (
+            {"event_controller": {"eq": context.source_controller}}
+            if self.controller_scoped else {"tokens": {"not_in": [[], None]}}
+        )
         if self.creature_only:
             conditions["created_types"] = {"contains_all": ["creature"]}
         return ReplacementEffect(
@@ -750,6 +756,13 @@ class TokenQuantityReplacementHandler:
             label=(f"{context.source_ref}: create three times that many creature tokens" if self.creature_only
                    else f"{context.source_ref}: create twice that many tokens"),
         )
+
+
+@dataclass(frozen=True, slots=True)
+class GlobalTokenQuantityReplacementHandler(TokenQuantityReplacementHandler):
+    handler_id: str = GLOBAL_TOKEN_QUANTITY_HANDLER_ID
+    capability_dependencies: tuple[str, ...] = (GLOBAL_TOKEN_QUANTITY_CAPABILITY,)
+    controller_scoped: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -890,6 +903,7 @@ def default_token_creation_replacement_registry(
                 capability_dependencies=(MATCH_PENDING_ADDITIONAL_TOKEN_CAPABILITY,),
             ),
             TokenQuantityReplacementHandler(),
+            GlobalTokenQuantityReplacementHandler(),
             CreatureTokenQuantityReplacementHandler(),
             CreatureTokenDefinitionReplacementHandler(),
             PredefinedArtifactTokenSetReplacementHandler(),

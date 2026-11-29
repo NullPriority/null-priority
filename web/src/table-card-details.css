@@ -1,0 +1,140 @@
+.game-shell .player-board { container: table-seat / inline-size; }
+.game-shell .player-board:not(:has(.command-cards > .card-tile)) {
+  grid-template-areas: "header" "battlefield" "zones";
+  grid-template-columns: minmax(0, 1fr);
+}
+.game-shell .boards-grid:not(.watching) .player-board:not(:has(.command-cards > .card-tile)) {
+  grid-template-areas: "battlefield" "zones" "header";
+}
+.game-shell .player-board:not(:has(.command-cards > .card-tile)) .command-zone { display: none; }
+
+/* Keep the creature slots stable across changes to current stats. */
+.game-shell .battlefield-row.battlefield-creatures .battlefield-card-slot {
+  --battlefield-caption-height: 1.2rem;
+  --creature-caption-min-width: 112px;
+  --battlefield-slot-width: min(100cqw - 4px, max(var(--creature-caption-min-width), var(--battlefield-card-height)));
+}
+@container battlefield-row (max-width: 330px) {
+  .game-shell .battlefield-row.battlefield-creatures .battlefield-card-slot {
+    --creature-caption-min-width: 106px;
+  }
+  .game-shell .battlefield-creatures.has-attachment-rails > .battlefield-card-slot {
+    --attachment-gap: .4rem;
+    --attachment-rail-width: clamp(26px, 10cqw, 31px);
+  }
+}
+.game-shell .battlefield-row:not(.battlefield-land-grid, .battlefield-creatures) .battlefield-card-slot:has(.battlefield-card-footer) {
+  --battlefield-caption-height: 1.25rem;
+  --battlefield-slot-width: min(100cqw - 4px, max(96px, var(--battlefield-card-height)));
+}
+.battlefield-land-grid .battlefield-card-slot:has(.battlefield-card-footer) {
+  --battlefield-card-height: max(1px, min(100cqh - var(--battlefield-caption-height) - 3px, 100cqw - 4px,
+    calc(clamp(24px, 44cqh, 54px) * var(--battlefield-lane-card-scale, 1))));
+  --battlefield-slot-width: min(100cqw - 4px, max(44px, var(--battlefield-card-height)));
+}
+.game-shell .battlefield-row .battlefield-card:has(.battlefield-card-footer) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  row-gap: .15rem;
+  background: transparent;
+  width: min(var(--attachment-primary-width, var(--battlefield-slot-width)), max(var(--frame-width), var(--creature-caption-min-width, 112px)));
+}
+.game-shell .battlefield-land-grid .battlefield-card:has(.battlefield-card-footer) {
+  width: min(var(--attachment-primary-width, var(--battlefield-slot-width)), max(var(--frame-width), 44px));
+}
+.battlefield-card-footer {
+  display: flex;
+  grid-column: 1;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 1rem;
+  color: var(--ink);
+  font-size: .71rem;
+  font-variant-numeric: tabular-nums;
+}
+.battlefield-current-stats {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: baseline;
+  inline-size: 7.75ch;
+  padding: .06rem .15rem;
+  border-radius: .23rem;
+  background: var(--surface-soft);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+  font: 750 .72rem/1.08 var(--mono);
+  white-space: nowrap;
+}
+.battlefield-stat-number[data-stat="power"] { text-align: end; }
+.battlefield-stat-number[data-direction="increase"] { color: #b3ed9c; }
+.battlefield-stat-number[data-direction="decrease"] { color: #ffaaa5; }
+
+@container battlefield-row (max-height: 43px) {
+  .game-shell .battlefield-row:not(.battlefield-land-grid) .battlefield-card-slot:has(.battlefield-card-footer) { --battlefield-caption-height: 1.05rem; }
+  .battlefield-card-footer { min-height: .85rem; }
+}
+
+@container table-seat (max-width: 166px) {
+  .game-shell .player-board > header { grid-template-columns: minmax(0, 1fr) auto; gap: .25rem; }
+  .game-shell .player-board > header > .seat-letter { display: none; }
+  .game-shell .player-board .player-name { gap: .05rem .25rem; }
+  .game-shell .player-board .player-name > strong,
+  .game-shell .player-board .life { white-space: nowrap; }
+  .game-shell .player-board .player-name > small { flex-basis: 100%; }
+}
+
+/* Query the overlay so the printed face keeps the lane's sizing context. */
+.battlefield-art-counter-area {
+  position: absolute;
+  inset: 0;
+  container: battlefield-counter-area / inline-size;
+  pointer-events: none;
+}
+.battlefield-art-counter-marker {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  z-index: 1;
+  display: inline-flex;
+  align-items: baseline;
+  gap: .18rem;
+  padding: .07rem .22rem;
+  border: 1px solid #ba995c;
+  border-radius: .28rem;
+  background: #252017;
+  color: #ffe6af;
+  pointer-events: auto;
+  font: 650 .59rem/1.1 system-ui, sans-serif;
+  white-space: nowrap;
+}
+.battlefield-art-counter-marker[data-counter-type="lore"] {
+  border-color: #789ab4;
+  background: #16252e;
+  color: #cae8ff;
+}
+.battlefield-art-counter-name { text-transform: capitalize; }
+.battlefield-art-counter-initial { display: none; }
+.battlefield-art-counter-marker > strong { font-size: .72rem; font-variant-numeric: tabular-nums; }
+@container battlefield-counter-area (max-width: 44px) {
+  .battlefield-art-counter-marker { gap: .04rem; padding: .03rem .1rem; }
+  .battlefield-art-counter-name { display: none; }
+  .battlefield-art-counter-initial { display: inline; font-size: .52rem; }
+  .battlefield-art-counter-marker > strong { font-size: .6rem; }
+}
+@container battlefield-counter-area (max-width: 20px) {
+  .battlefield-art-counter-marker { padding-inline: .04rem; }
+  .battlefield-art-counter-initial { font-size: .47rem; }
+  .battlefield-art-counter-marker > strong { font-size: .56rem; }
+}
+
+.support-lane-short { display: none; }
+@container table-seat (max-width: 166px) {
+  .support-lane-full { display: none; }
+  .support-lane-short { display: inline; }
+}
+@media (max-width: 415px) {
+  .own-board .support-lane-full { display: none; }
+  .own-board .support-lane-short { display: inline; }
+}

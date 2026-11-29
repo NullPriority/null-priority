@@ -129,6 +129,7 @@ def resolving_exile_land_play_options(host, actor, card, *, hideaway=False, supp
 def resolving_land_play_options(host, actor, card, *, origin, hideaway=False, supplier=None):
     """Offer land faces within the controller's existing play quota."""
     from ..discover_model import discover_options_fingerprint
+    from ..semantic_runtime.entry_admission import creature_card_entry_is_prohibited
 
     owner = actor if supplier is None else supplier
     if (origin not in {"library", "exile"} or supplier is not None and origin != "exile"
@@ -137,7 +138,7 @@ def resolving_land_play_options(host, actor, card, *, origin, hideaway=False, su
             or not card.is_card_object or not hideaway and (card.owner != owner or card.face_down)):
         return ()
     record = host.card_record(card)
-    if record is None:
+    if record is None or creature_card_entry_is_prohibited(host, card):
         return ()
     result = []
     for face in host._land_play_faces(record):

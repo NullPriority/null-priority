@@ -4,7 +4,7 @@ from typing import Any, Callable, Iterable
 
 from quorune.card_programs.adapters import CardProgramSourceMismatch
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
 from quorune.preflight import _card_source_hashes, semantic_preflight
 from quorune.semantics import SemanticRegistry
 
@@ -146,7 +146,9 @@ def _affected_card(row: dict[str, Any]) -> dict[str, Any] | None:
     return {"name": row["name"], "reasons": reasons}
 
 
-def compact_deck_preflight(report: dict[str, Any]) -> dict[str, Any]:
+def compact_deck_preflight(
+    report: dict[str, Any], *, workspace_entries: Iterable[DeckEntry] | None = None,
+) -> dict[str, Any]:
     """Present a submitted deck's checks to the guest who owns it."""
     reasons_by_name: dict[str, list[str]] = {}
     blockers = report.get("data_integrity_blockers") or []
@@ -158,7 +160,7 @@ def compact_deck_preflight(report: dict[str, Any]) -> dict[str, Any]:
             reasons = reasons_by_name.setdefault(result["name"], [])
             reasons.extend(reason for reason in result["reasons"] if reason not in reasons)
     affected = [{"name": name, "reasons": reasons} for name, reasons in reasons_by_name.items()]
-    return {
+    preflight = {
         "card_rules_ready": bool(report.get("card_rules_ready")),
         "trusted_only_ready": bool(report.get("trusted_only_ready")),
         "deck_review_eligible_possible": bool(report.get("deck_review_eligible_possible")),
@@ -177,3 +179,11 @@ def compact_deck_preflight(report: dict[str, Any]) -> dict[str, Any]:
         "affected_cards": affected[:40],
         "affected_card_count": len(affected),
     }
+    if workspace_entries is not None:
+        # The workspace resolves names in place and keeps the submitted entry order.
+        preflight["affected_rows"] = [
+            {"index": index, "reasons": reasons_by_name[entry.name]}
+            for index, entry in enumerate(workspace_entries)
+            if entry.board in {"commander", "mainboard"} and entry.name in reasons_by_name
+        ]
+    return preflight

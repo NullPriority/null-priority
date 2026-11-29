@@ -182,13 +182,15 @@ def _commit_phasing(host, transitions, *, tapped_returns=frozenset()):
     from .relative_power_target import pin_host_relative_power_source_departures
     from .target_source import pin_targeting_source_departures
     from .scalar_effect_amounts import pin_scalar_characteristic_departures
-    from .rules.stack_damage_sources import pin_creature_power_damage_departures
+    from .rules.stack_damage_sources import pin_creature_power_damage_departures, pin_stack_damage_departures
     from .token_copy_references import pin_copy_characteristic_departures
+    from .attachment_information import pin_attachment_information_departures
     from .rules.entry_type_return import pin_entry_type_return_departures
     from .rules.entry_creature_type_mana import pin_entry_creature_type_departures
     from .rules.entrant_power_branch import pin_entrant_power_departures
     from .rules.entrant_name_absence import pin_entrant_names_before_departure
     from .rules.entry_control_exchange import pin_entry_exchange_departures
+    from .rules.increment_condition import pin_paid_cast_power_source_departures
     from .continuous_effect_state import expire_counter_bound_attack_restrictions
 
     outgoing = tuple(card for card, transition in affected if transition.out)
@@ -197,11 +199,14 @@ def _commit_phasing(host, transitions, *, tapped_returns=frozenset()):
     pin_entrant_power_departures(host, outgoing, error_type=ValueError)
     pin_entrant_names_before_departure(host, outgoing, error_type=ValueError)
     pin_entry_exchange_departures(host, outgoing, error_type=ValueError)
+    pin_paid_cast_power_source_departures(host, outgoing, error_type=ValueError)
     pin_host_relative_power_source_departures(host, outgoing, phase_out=True)
     pin_targeting_source_departures(host, outgoing, error_type=ValueError, phase_out=True)
     pin_scalar_characteristic_departures(host, outgoing, error_type=ValueError, phase_out=True)
     pin_creature_power_damage_departures(host, outgoing, error_type=ValueError, phase_out=True)
+    pin_stack_damage_departures(host, outgoing, error_type=ValueError, phase_out=True)
     pin_copy_characteristic_departures(host, outgoing, error_type=ValueError, phase_out=True)
+    pin_attachment_information_departures(host, outgoing, phase_out=True)
     # Commit the entire status batch before recalculating any live observers.
     for card, transition in affected:
         card.phased_out = transition.out
@@ -334,7 +339,8 @@ def apply_phase_out_effect(host, effect, *, actor, operation, reason):
     from .phasing_model import (
         CONTROLLED_LAND_PHASE_OUT_SUBJECT, CONTROLLED_PERMANENT_PHASE_OUT_SUBJECT,
         BATTLEFIELD_PHASE_OUT_SUBJECT, CREATURE_SET_PHASE_HOLD_SUBJECT, PHASE_OUT_TARGET_SET_SUBJECT, PROLIFERATE_PHASE_OUT_SUBJECT,
-        SPELL_TARGET_PHASE_OUT_SUBJECT, TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT, validate_phase_out_effect,
+        SPELL_TARGET_PHASE_OUT_SUBJECT, TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT,
+        TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT, validate_phase_out_effect,
     )
     from .rules.proliferate_phase_out import phase_out_selected_counter_recipients
 
@@ -361,6 +367,11 @@ def apply_phase_out_effect(host, effect, *, actor, operation, reason):
     if subject in {CONTROLLED_LAND_PHASE_OUT_SUBJECT, CONTROLLED_PERMANENT_PHASE_OUT_SUBJECT}:
         types = ("land",) if subject == CONTROLLED_LAND_PHASE_OUT_SUBJECT else ()
         return _phase_out_controlled_set(host, controller=actor, actor=actor, reason=reason, types=types)
+    if subject == TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT:
+        player = effect["player"]
+        if player not in host.affected_permanent_active_seats():
+            return ()
+        return _phase_out_controlled_set(host, controller=player, actor=actor, reason=reason, types=("creature",))
     if subject == TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT:
         from .rules.targeted_opponent_protection import validate_resolving_opponent_protection
 

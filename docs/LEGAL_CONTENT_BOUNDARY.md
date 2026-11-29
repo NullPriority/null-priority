@@ -12,7 +12,7 @@ maintenance: "hand-maintained"
 This document records product-engineering constraints. It is not legal advice
 and does not authorize a public or commercial deployment.
 
-Quorune is an independent, unofficial project and is not endorsed by or affiliated
+Null Priority is an independent, unofficial project and is not endorsed by or affiliated
 with Wizards of the Coast. Magic: The Gathering card names, rules text, card
 imagery, frames, symbols, and related game content belong to their respective
 rights holders. Scryfall supplies the card-data and image references used by

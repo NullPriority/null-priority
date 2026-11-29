@@ -12,7 +12,7 @@ from typing import Any, Iterable, Mapping, Sequence
 from .attachment_references import AttachmentReferenceKind
 from .aura import keyword_target_schema
 from .carddb import CardDatabase, CardRecord
-from .compiler.declared_effect_amounts import declared_spell_effect_compiler
+from .compiler.declared_effect_amounts import cast_x_half_life_draw_trigger_compiler, declared_spell_effect_compiler
 from .compiler.card_face_finalization import finalize_card_faces
 from .compiler.face_type_context import PERMANENT_CARD_TYPES as _PERMANENT_CARD_TYPES, face_type_context as _face_type_context
 from .cast_timing import (
@@ -952,7 +952,27 @@ def _activated_or_fixed_event_trigger_node(
     bargain_spec: Any = None,
     room_door_face: str | None = None,
 ) -> OracleNode | None:
+    from .compiler.suspect_templates import infinity_upkeep_reanimation_node
+    from .compiler.delayed_object_templates import controlled_death_delayed_return_node
     from .compiler.linked_landfall_play_nodes import linked_landfall_play_node
+    from .compiler.graveyard_creature_permission_nodes import nonhand_cast_entry_haste_node
+
+    entry_haste = nonhand_cast_entry_haste_node(node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
+    if entry_haste is not None:
+        return entry_haste
+    infinity = infinity_upkeep_reanimation_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
+    if infinity is not None:
+        return infinity
+
+    if death_return := controlled_death_delayed_return_node(
+        node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    ):
+        return death_return
 
     linked = linked_landfall_play_node(node_id=node_id,line=line,material_line=material_line,span=span,
         capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
@@ -1106,7 +1126,7 @@ def _prepare_face_source(record, face_id, type_line, oracle_text, *, check_besto
                      for line, material, span in rows if line != ROOM_REMINDER)
         compile_inner = partial(compile_inner, room_door_face=face_id)
     rows, station_context, cipher_context = spell_lifecycle_context_owner.contextual_source_rows(record, rows)
-    compile_inner = entry_x_typed_event_compiler(record, compile_inner)
+    compile_inner = entry_x_typed_event_compiler(record, cast_x_half_life_draw_trigger_compiler(record, compile_inner))
     bestow_grant_context = check_bestow and face_has_fixed_bestow(rows)
     class_context = _class_context.parse_class_context(layout=record.layout, type_line=type_line, material_rows=rows)
     return (rows, leveler_context, station_context, cipher_context, compile_inner,
@@ -1168,7 +1188,9 @@ def _compile_face(
         return closed_face
     if spell and not record.faces:
         from .compiler.announced_mana_value_target import prepare_announced_target_spell_rows
+        from .compiler.paid_alternative_cast_results import prepare_paid_opponent_draw_exile_rows
 
+        material_rows = prepare_paid_opponent_draw_exile_rows(material_rows)
         material_rows = prepare_announced_target_spell_rows(material_rows, record.mana_cost)
     material_rows,distinct_target_spans,modal_blocks=prepare_target_clause_context(material_rows,spell=spell,oracle_id=record.oracle_id,face_id=face_id,oracle_text=oracle_text,
         card_name=face_name or record.name,type_line=type_line,keywords=keywords,trusted_mechanics=trusted_mechanics,
@@ -1179,10 +1201,21 @@ def _compile_face(
         record, material_rows, contextual_trigger_effect_template, compile_inner,
         card_name=face_name or record.name, card_types=card_types, permanent=permanent,
         trigger_node=_trigger_node, match_source=_source_self_zone_trigger_match)
+    from .compiler.chosen_creature_departure_nodes import linked_creature_pair_material, linked_creature_trigger_node
+
+    linked_creature_rows = linked_creature_pair_material(
+        record, material_rows, source_name=face_name or record.name, card_types=card_types,
+    )
     for index, row in (_class_context.class_compilation_rows(class_context, material_rows) if class_context is not None else _leveler_compilation_rows(leveler_context, material_rows)):
         if modal_blocks.append_to(index - 1, nodes=nodes, residuals=residuals):
             continue
         line, material_line, span = row; node_id = f"{face_id}:n{index}"
+        if phase := linked_creature_rows.get(span.start):
+            nodes.append(linked_creature_trigger_node(
+                phase=phase, node_id=node_id, line=line, span=span,
+                capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+            ))
+            continue
         from .compiler.static_player_restrictions import static_player_restriction_nodes
         player_nodes = static_player_restriction_nodes(node_id=node_id, line=line, material_line=material_line,
             span=span, capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals)
@@ -1204,6 +1237,15 @@ def _compile_face(
         )
         if early_nodes is not None:
             nodes.extend(early_nodes)
+            continue
+
+        from .compiler.transform_opponent_nodes import transform_opponent_win_node
+
+        if linked_win := transform_opponent_win_node(
+            record=record, face_name=face_name, node_id=node_id, line=line, material_line=material_line, span=span,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        ):
+            nodes.append(linked_win)
             continue
 
         ability_node = compile_inner(
@@ -1459,6 +1501,7 @@ def register_generated_programs(
     promote_exact_trigger_programs: bool = False,
     promote_exact_effect_programs: bool = False,
     promote_exact_capability_declarations: bool = False,
+    compiled_oracle_irs: dict[str, tuple[CardRecord, OracleCardIR]] | None = None,
 ) -> dict[str, Any]:
     """Compatibility API for extracted generated-program registration."""
 
@@ -1480,4 +1523,5 @@ def register_generated_programs(
         promote_exact_capability_declarations=(
             promote_exact_capability_declarations
         ),
+        compiled_oracle_irs=compiled_oracle_irs,
     )

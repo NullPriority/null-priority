@@ -76,7 +76,8 @@ class ThirdCurrentLifeCompilerTests(unittest.TestCase):
         from quorune.rules.special_node_shapes import special_result_trigger_runtime_dependencies
         effect=third_life_effect_template(self.TEXT).effects[0]
         def frame(**changes):return Row(**{'effects':(effect,),'target_schema':None,'event':'permanent.enter.self',
-            'active_zone':'battlefield','event_condition':None,'coverage':(),'capability_dependencies':(),**changes})
+            'active_zone':'battlefield','event_condition':None,'coverage':(),'handlers':(),
+            'capability_dependencies':(),**changes})
         required=set(special_result_trigger_runtime_dependencies(frame()))
         self.assertTrue({THIRD_LIFE_CAPABILITY,'life.change.effect','trigger.effect.fixed_event',
             'trigger.placement.apnap','trigger.event.normalized_zone_change'}<=required)

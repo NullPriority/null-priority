@@ -16,6 +16,22 @@ ADVENTURE_MILL_KIND = "all_adventure_to_hand"
 ADVENTURE_MILL_COUNT = 7
 MILL_MOVE_FIELD = "committed_mill_move"
 MILLED_MANA_DAMAGE_KIND = "milled_public_mana_damage"
+MILL_COMBAT_CREATURE_KIND = "choose_one_combat_milled_creature_to_hand"
+MILL_COMBAT_CREATURE_CAPABILITY = "zone.mill.combat_damage_committed_creature_to_hand"
+MILL_COMBAT_CREATURE_DEPENDENCIES = (
+    "zone.mill.fixed", PUBLIC_MILLED_CARDS_CAPABILITY, MILL_COMBAT_CREATURE_CAPABILITY,
+    "effect.choice.optional_fixed", "zone.change.destination_replacement",
+    "trigger.event.normalized_damage", "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+MILL_TOWN_LAND_KIND = "choose_one_milled_land_to_hand_with_town_life"
+MILL_TOWN_LAND_CAPABILITY = "zone.mill.committed_land_to_hand_with_town_life"
+MILL_TOWN_LAND_COUNT = 4
+MILL_TOWN_HAND_MOVE = "committed_mill_town_hand_move"
+MILL_TOWN_LAND_DEPENDENCIES = (
+    "zone.mill.fixed", PUBLIC_MILLED_CARDS_CAPABILITY, MILL_TOWN_LAND_CAPABILITY,
+    "zone.change.destination_replacement", "life.change.effect", "trigger.event.normalized_zone_change",
+    "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -72,6 +88,95 @@ class MillAdventuresToHand:
 
 
 @dataclass(frozen=True, slots=True)
+class MillOneCreatureToHand:
+    """One optional creature return from the actual public Mill movement."""
+
+    def to_dict(self):
+        return {"schema_version": 1, "kind": MILL_COMBAT_CREATURE_KIND}
+
+    @classmethod
+    def from_dict(cls, value):
+        result = cls()
+        if (not isinstance(value, Mapping) or type(value.get("schema_version")) is not int
+                or dict(value) != result.to_dict()):
+            raise ValueError("Combat Mill requires its exact public creature result")
+        return result
+
+    def effect(self):
+        return {"op": "mill", "player": "$controller", "count": "$context.amount", "followup": self.to_dict()}
+
+    def from_committed_result(self, host, result):
+        return _choose_committed_milled_card_for_hand(host, result, card_type="creature")
+
+
+@dataclass(frozen=True, slots=True)
+class MillOneLandToHandWithTownLife:
+    """One optional land return with life after an actual Town arrival."""
+
+    def to_dict(self):
+        return {"schema_version": 1, "kind": MILL_TOWN_LAND_KIND}
+
+    @classmethod
+    def from_dict(cls, value):
+        result = cls()
+        if (not isinstance(value, Mapping) or type(value.get("schema_version")) is not int
+                or dict(value) != result.to_dict()):
+            raise ValueError("Committed Town result requires an exact public land choice")
+        return result
+
+    def effect(self):
+        return {"op": "mill", "player": "$controller", "count": MILL_TOWN_LAND_COUNT, "followup": self.to_dict()}
+
+    def from_committed_result(self, host, result):
+        return _choose_committed_milled_card_for_hand(
+            host, result, card_type="land", move_fields={MILL_TOWN_HAND_MOVE: 1, "player": result.player},
+        )
+
+
+def _choose_committed_milled_card_for_hand(host, result, *, card_type, move_fields=None):
+    from ..milling import current_public_milled_cards
+
+    options = [{"id": "decline", "label": "Put nothing into your hand"}]
+    branches = {"decline": []}
+    for card in current_public_milled_cards(host, result):
+        type_line = str(host._effective_card_data(card).get("type_line") or "")
+        if card_type not in host._type_parts(type_line)[0]:
+            continue
+        key = f"card:{card.ref}"
+        options.append({"id": key, "label": card.printed_name})
+        branches[key] = [{
+            "op": "move_if_in_zone", "card": card.ref, "from": card.zone,
+            "expected_object_identity": card.logical_object_id,
+            "expected_zone_change_counter": card.zone_change_counter, "destination": "hand",
+            **(move_fields or {}),
+        }]
+    if len(options) == 1:
+        return CommittedQuantityFollowup(())
+    return CommittedQuantityFollowup((FrozenMap({
+        "op": "choose_option", "player": result.player, "options": options, "then_by_choice": branches,
+        "prompt": f"Put a {card_type} card milled this way into your hand.",
+    }),))
+
+
+def optional_combat_creature_mill_effect():
+    return {"op": "offer_optional_effect", "player": "$controller", "effects": [MillOneCreatureToHand().effect()]}
+
+
+def uses_combat_creature_mill(effect):
+    followup = effect.get("followup")
+    return isinstance(followup, Mapping) and followup.get("kind") == MILL_COMBAT_CREATURE_KIND
+
+
+def uses_town_land_mill(effect):
+    followup = effect.get("followup")
+    return isinstance(followup, Mapping) and followup.get("kind") == MILL_TOWN_LAND_KIND
+
+
+def uses_town_mill_hand_move(effect):
+    return effect.get("op") == "move_if_in_zone" and MILL_TOWN_HAND_MOVE in effect
+
+
+@dataclass(frozen=True, slots=True)
 class MilledManaDamage:
     """Use the exact committed public Mill set for one announced-opponent result."""
 
@@ -124,13 +229,26 @@ def uses_milled_mana_damage(effect):
 
 def uses_committed_mill_result(effect):
     followup = effect.get("followup")
-    return isinstance(followup, Mapping) and followup.get("kind") == ADVENTURE_MILL_KIND
+    return isinstance(followup, Mapping) and followup.get("kind") in (
+        ADVENTURE_MILL_KIND, MILL_COMBAT_CREATURE_KIND, MILL_TOWN_LAND_KIND,
+    )
 
 
 def committed_mill_card_node_capabilities(effects, target_schema):
     if len(effects) != 1 or target_schema is not None:
         return ()
     effect, = effects
+    if uses_town_land_mill(effect):
+        if (type(effect["followup"].get("schema_version")) is int and type(effect.get("count")) is int
+                and FrozenMap(effect) == FrozenMap(MillOneLandToHandWithTownLife().effect())):
+            return MILL_TOWN_LAND_DEPENDENCIES
+        return ()
+    if uses_combat_creature_mill(effect):
+        expected = MillOneCreatureToHand().effect()
+        if (type(effect["followup"].get("schema_version")) is int
+                and FrozenMap(effect) == FrozenMap(expected)):
+            return MILL_COMBAT_CREATURE_DEPENDENCIES
+        return ()
     try:
         result = MillAdventuresToHand.from_dict(effect["followup"])
     except (TypeError, ValueError, KeyError):
@@ -142,7 +260,23 @@ def committed_mill_card_node_capabilities(effects, target_schema):
 
 def committed_mill_card_program_dependencies(program):
     marked = tuple(effect for effect in nested_effects((program.effects, program.handlers, program.target_schema))
-                   if uses_committed_mill_result(effect) or MILL_MOVE_FIELD in effect)
+                   if uses_committed_mill_result(effect) or MILL_MOVE_FIELD in effect or MILL_TOWN_HAND_MOVE in effect)
+    if MILL_TOWN_LAND_CAPABILITY in program.capability_dependencies or any(
+        uses_town_land_mill(effect) or MILL_TOWN_HAND_MOVE in effect for effect in marked
+    ):
+        if (marked != tuple(program.effects) or not _town_mill_program_matches(program)):
+            raise ValueError("Committed Town Mill requires its complete original self-entry instruction")
+        return MILL_TOWN_LAND_DEPENDENCIES
+    if MILL_COMBAT_CREATURE_CAPABILITY in program.capability_dependencies or any(map(uses_combat_creature_mill, marked)):
+        from .combat_damage_library_access import COMBAT_DAMAGE_LIBRARY_CONDITION
+
+        if (len(marked) != 1 or not committed_mill_card_node_capabilities(marked, None)
+                or FrozenMap({"effects": program.effects}) != FrozenMap({"effects": [optional_combat_creature_mill_effect()]})
+                or (program.event, program.active_zone) != ("damage.dealt.self", "battlefield")
+                or FrozenMap(program.event_condition or {}) != COMBAT_DAMAGE_LIBRARY_CONDITION
+                or program.target_schema is not None or program.handlers or program.cost_schema is not None):
+            raise ValueError("Combat Mill requires its complete optional result from the original player damage")
+        return MILL_COMBAT_CREATURE_DEPENDENCIES
     if not marked and MILL_ADVENTURES_TO_HAND_CAPABILITY not in program.capability_dependencies:
         return ()
     required = committed_mill_card_node_capabilities(program.effects, program.target_schema)
@@ -153,6 +287,46 @@ def committed_mill_card_program_dependencies(program):
     ):
         raise ValueError("Committed Mill Adventures require the exact original fixed-count spell")
     return required
+
+
+def _town_mill_program_matches(program):
+    return (
+        (program.event, program.active_zone) == ("permanent.enter.self", "battlefield")
+        and program.event_condition is None and program.target_schema is None and program.cost_schema is None
+        and program.trigger_limit is None and not program.handlers
+        and committed_mill_card_node_capabilities(program.effects, None) == MILL_TOWN_LAND_DEPENDENCIES
+    )
+
+
+def prepare_town_mill_hand_move(host, effect, *, actor):
+    from ..zone_transition_model import PUBLIC_ZONES
+
+    fields = {"op", MILL_TOWN_HAND_MOVE, "player", "card", "from", "destination",
+              "expected_object_identity", "expected_zone_change_counter"}
+    item = host.state.stack[-1] if host.state.stack else None
+    program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
+    if (
+        not fields <= set(effect) <= fields | {"reason", "_runtime_source", "_replacement_selections"}
+        or type(effect[MILL_TOWN_HAND_MOVE]) is not int or effect[MILL_TOWN_HAND_MOVE] != 1
+        or effect["player"] != actor or effect["destination"] != "hand" or effect["from"] not in PUBLIC_ZONES
+        or type(effect["expected_zone_change_counter"]) is not int or effect["expected_zone_change_counter"] < 1
+        or any(type(effect[key]) is not str or not effect[key] for key in ("card", "expected_object_identity"))
+        or item is None or item.kind != "triggered_ability" or item.controller != actor
+        or item.context.get("currently_resolving") is not True or program is None
+        or not _town_mill_program_matches(program)
+        or not set(MILL_TOWN_LAND_DEPENDENCIES) <= set(program.capability_dependencies)
+    ):
+        raise GameRuleError("Committed Town movement requires its original resolving land receipt")
+
+
+def committed_town_mill_hand_life(host, effect, moved, *, actor):
+    if (moved is None or moved.zone != "hand" or moved.owner != actor
+            or moved.zone_change_counter != effect["expected_zone_change_counter"] + 1):
+        return CommittedQuantityFollowup(())
+    types, subtypes, _supertypes = host._type_parts(str(host._effective_card_data(moved).get("type_line") or ""))
+    if "land" not in types or "town" not in subtypes:
+        return CommittedQuantityFollowup(())
+    return CommittedQuantityFollowup((FrozenMap({"op": "life", "player": actor, "delta": 2, "source": "$source"}),))
 
 
 def is_closed_committed_mill_card_program(program):

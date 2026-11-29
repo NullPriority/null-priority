@@ -1,4 +1,4 @@
-"""Cast facts and exact rules for one mana-value-bounded revealed-library cast."""
+"""Exact mana-value-bounded library cast instructions and their input scopes."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -78,3 +78,46 @@ def mana_value_cast_program_dependencies(program):
             or HAND_CAST_CONDITION != FrozenMap(program.event_condition or {}) or program.handlers or program.trigger_limit is not None):
         raise ValueError("This reveal cast requires its complete battlefield from-hand trigger")
     return mana_value_cast_payload_dependencies(program.effects[0])
+
+
+ATTACK_POWER_LOOK_VERSION = 2
+ATTACK_POWER_LOOK_CAPABILITY = "library.look.cast_one_at_current_attacking_power"
+ATTACK_POWER_LOOK_COUNT = 6
+ATTACK_POWER_LOOK_EVENT = "creature.attacks"
+ATTACK_POWER_LOOK_VARIANT = "controller_attack_batch"
+ATTACK_POWER_LOOK_CONDITION = FrozenMap({"field": "controller", "op": "eq", "value": "$source.controller"})
+ATTACK_POWER_LOOK_DEPENDENCIES = (
+    ATTACK_POWER_LOOK_CAPABILITY, "trigger.effect.fixed_event",
+    "trigger.event.normalized_public_action", "trigger.placement.apnap",
+)
+
+
+@dataclass(frozen=True, slots=True)
+class AttackingPowerLibraryLook:
+    controller: str
+
+
+def uses_attacking_power_library_look(effect):
+    return isinstance(effect, Mapping) and effect.get(MANA_VALUE_CAST_FIELD) == ATTACK_POWER_LOOK_VERSION
+
+
+def attacking_power_look_instruction(*, actor="$controller"):
+    return {"op": "choose_objects", "player": actor, MANA_VALUE_CAST_FIELD: ATTACK_POWER_LOOK_VERSION}
+
+
+def decode_attacking_power_look(effect, *, actor):
+    if (type(effect.get(MANA_VALUE_CAST_FIELD)) is not int
+            or FrozenMap(effect) != FrozenMap(attacking_power_look_instruction(actor=actor))
+            or type(actor) is not str or not actor):
+        raise ValueError("The attacking-power look requires its complete resolving-controller instruction")
+    return AttackingPowerLibraryLook(actor)
+
+
+def attacking_power_look_program_dependencies(program):
+    if (len(program.effects) != 1 or program.target_schema is not None or program.cost_schema is not None
+            or program.event != ATTACK_POWER_LOOK_EVENT or program.active_zone != "battlefield"
+            or FrozenMap(program.event_condition or {}) != ATTACK_POWER_LOOK_CONDITION
+            or program.handlers or program.trigger_limit is not None):
+        raise ValueError("The attacking-power look requires one untargeted controlled attack-declaration trigger")
+    decode_attacking_power_look(program.effects[0], actor="$controller")
+    return ATTACK_POWER_LOOK_DEPENDENCIES

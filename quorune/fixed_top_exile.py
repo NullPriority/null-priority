@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from .impulse_access_model import ImpulseAccessDuration
 from .rules.elected_nonland_exile import (
     ELECTED_NONLAND_EXILE_CAPABILITY, ELECTED_NONLAND_EXILE_MECHANIC, ELECTED_NONLAND_EXILE_SCOPE,
+    EACH_NONLAND_EXILE_CAST_CAPABILITY, EACH_NONLAND_EXILE_CAST_SCOPE, NONLAND_BATCH_SCOPES,
     SCAN_FIELD, is_nonland_election_offer, validate_elected_nonland_exile_instruction,
     validate_nonland_election_offer, validate_nonland_scan,
 )
@@ -112,10 +113,10 @@ def opponent_chosen_impulse_instruction(count):
 
 
 def validate_fixed_top_exile(effect, *, resolved=False):
-    if isinstance(effect, Mapping) and effect.get("scope") == ELECTED_NONLAND_EXILE_SCOPE:
+    if isinstance(effect, Mapping) and effect.get("scope") in NONLAND_BATCH_SCOPES:
         if resolved and SCAN_FIELD in effect:
             validate_nonland_scan(effect)
-            return ELECTED_NONLAND_EXILE_SCOPE
+            return effect["scope"]
         return validate_elected_nonland_exile_instruction(effect, resolved=resolved)
     if isinstance(effect, Mapping) and effect.get("scope") == OPPONENT_CHOSEN_IMPULSE_SCOPE:
         expected = opponent_chosen_impulse_instruction(effect.get("count"))
@@ -260,6 +261,8 @@ def fixed_top_exile_dependencies(effect):
         return (FIXED_TOP_EXILE_CAPABILITY, TOTAL_MANA_EXILE_CAPABILITY)
     if scope == ELECTED_NONLAND_EXILE_SCOPE:
         return (FIXED_TOP_EXILE_CAPABILITY, ELECTED_NONLAND_EXILE_CAPABILITY)
+    if scope == EACH_NONLAND_EXILE_CAST_SCOPE:
+        return (FIXED_TOP_EXILE_CAPABILITY, EACH_NONLAND_EXILE_CAST_CAPABILITY)
     if scope == CHOSEN_IMPULSE_SCOPE:
         return (FIXED_TOP_EXILE_CAPABILITY, CHOSEN_IMPULSE_CAPABILITY, "zone.impulse_access.fixed")
     if scope == OPPONENT_CHOSEN_IMPULSE_SCOPE:
@@ -301,6 +304,6 @@ def fixed_top_exile_result_rows(effect):
         raise ValueError("Fixed top exile results require one distinct card per library")
     owner = (instruction["supplier"] if scope in {"cast_event_library", LAND_EXILE_RETURN_SCOPE, OPPONENT_CHOSEN_IMPULSE_SCOPE, ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE}
              else instruction["player"])
-    if scope != "each_library" and any(supplier != owner for supplier, _ in results):
+    if scope not in ("each_library", EACH_NONLAND_EXILE_CAST_SCOPE) and any(supplier != owner for supplier, _ in results):
         raise ValueError("Fixed top exile result came from an unrepresented library")
     return tuple(results)

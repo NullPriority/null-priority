@@ -16,7 +16,7 @@ from ..land_exile_source_return_model import LAND_EXILE_RETURN_SCOPE
 from ..replacement.immutable import FrozenMap
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.elected_nonland_exile import (
-    ELECTED_NONLAND_EXILE_SCOPE, ELECTION_FIELD, SCAN_FIELD, is_nonland_election_offer,
+    EACH_NONLAND_EXILE_CAST_SCOPE, NONLAND_BATCH_SCOPES, ELECTION_FIELD, SCAN_FIELD, is_nonland_election_offer,
     nonland_election_offer, validate_nonland_election_offer,
 )
 from .elected_nonland_exile import (
@@ -52,7 +52,7 @@ def _capture_library_tops(query, owner, count):
 
 
 def _prepare_exile(effect, context):
-    if effect.get("scope") == ELECTED_NONLAND_EXILE_SCOPE:
+    if effect.get("scope") in NONLAND_BATCH_SCOPES:
         return prepare_nonland_exile_scan(effect, context)
     from ..mana_value_exile_model import TOTAL_MANA_EXILE_SCOPE
     if effect.get('scope') == TOTAL_MANA_EXILE_SCOPE:
@@ -260,7 +260,7 @@ def _complete_offer(continuation, response, query):
         follow = (FrozenMap(next_offer),) if next_offer else ()
     else:
         follow = (_offer(effect["instruction"], remaining),) if remaining and scope in {
-            "each_library", *RESOLVING_TOP_PLAY_SCOPES, TOTAL_MANA_EXILE_SCOPE,
+            "each_library", EACH_NONLAND_EXILE_CAST_SCOPE, *RESOLVING_TOP_PLAY_SCOPES, TOTAL_MANA_EXILE_SCOPE,
         } else ()
     return SemanticChoiceCompletion(intents=(intent,), prepend_effects=follow)
 

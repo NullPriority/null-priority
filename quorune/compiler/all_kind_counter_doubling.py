@@ -12,6 +12,11 @@ _PATTERN=re.compile(r'Double the number of each (?:kind|type) of counter on (?P<
 
 
 def all_kind_counter_doubling_template(text):
+    if " ".join(text.split()).casefold() == "double the number of each kind of counter you have.":
+        from ..rules.all_kind_counter_shapes import PLAYER_ALL_KIND_COUNTER_MECHANIC, player_all_kind_counter_effect
+
+        return ("player-all-kind-counter-doubling-v1", (player_all_kind_counter_effect(),), None,
+                ("cr-122-counters", PLAYER_ALL_KIND_COUNTER_MECHANIC))
     match=_PATTERN.fullmatch(text.strip())
     if match is None:return None
     target=direct_permanent_target_spec('target '+_singularize_subject(match['subject']))

@@ -8,6 +8,16 @@ from .public_state_queries import fixed_public_state_condition
 
 
 def conditional_search_effect_template(text,*,source_name):
+    if re.fullmatch(
+        r"Search your library for a creature card, reveal it, put it into your hand or graveyard, then shuffle\.",
+        text.strip(), re.I,
+    ):
+        spec = ConditionalSearchSpec(
+            FixedCountedLibrarySearchTemplate(1, False, FrozenMap({"types": ["creature"]}), "hand", True),
+            FrozenMap({"kind": "hand_or_graveyard", "enters_tapped": False}),
+        )
+        return ("revealed-search-destination-v1", (spec.effect(),), None,
+                (FIXED_COUNTED_LIBRARY_SEARCH_MECHANIC_ID, CONDITIONAL_SEARCH_MECHANIC))
     head=re.fullmatch(r'Search your library for (?:a|an) (?P<quality>.+?) card and reveal it\. (?P<tail>.+)',text.strip(),re.I)
     if head is None:return None
     query=_search_query(head['quality'],destination='hand')

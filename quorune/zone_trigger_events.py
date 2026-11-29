@@ -26,8 +26,11 @@ _SACRIFICE_TRANSITION_KIND = "sacrifice"
 
 COUNTER_DESTINATION_FIELD = "counter_destination"
 COUNTER_DESTINATION_CAPABILITY = "stack.counter.destination_replacement"
+COUNTER_SUSPEND_DESTINATION = "exile_with_suspend"
+COUNTER_SUSPEND_CAPABILITY = "stack.counter.exile_with_suspend"
 _COUNTER_DESTINATIONS = {
     "exile": ("exile", "top"),
+    COUNTER_SUSPEND_DESTINATION: ("exile", "top"),
     "owner_hand": ("hand", "top"),
     "library_top": ("library", "top"),
     "library_bottom": ("library", "bottom"),
@@ -45,7 +48,12 @@ def counter_destination_payload_dependencies(value: Mapping[str, Any]) -> tuple[
         return ()
     if value.get("op") not in {"counter_stack_target", "counter_unless_pay"}:
         raise ValueError("Countered-spell destinations require their stack counter owner")
-    counter_destination_fields(value[COUNTER_DESTINATION_FIELD])
+    destination = value[COUNTER_DESTINATION_FIELD]
+    counter_destination_fields(destination)
+    if destination == COUNTER_SUSPEND_DESTINATION:
+        if value.get("op") != "counter_stack_target":
+            raise ValueError("A suspended counter destination requires the fixed spell counter")
+        return (COUNTER_DESTINATION_CAPABILITY, COUNTER_SUSPEND_CAPABILITY)
     return (COUNTER_DESTINATION_CAPABILITY,)
 
 
@@ -67,6 +75,9 @@ _LIBRARY_ZONE = "library"
 _ZONE_CHANGE_DESTINATIONS = frozenset(
     {_LIBRARY_ZONE, "hand", "battlefield", "graveyard", _EXILE_ZONE, "command", "outside"}
 )
+BATTLEFIELD_NONDEATH_DESTINATIONS = tuple(sorted(
+    _ZONE_CHANGE_DESTINATIONS - {"battlefield", "graveyard", "outside"}
+))
 
 
 def validate_zone_transition_request(

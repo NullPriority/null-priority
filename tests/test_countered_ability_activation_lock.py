@@ -223,3 +223,174 @@ class CounteredAbilityActivationLockTests(InheritedNativeFixture, unittest.TestC
         self.assertTrue(any(event.code == "stack.counter" for event in game.state.events))
         self.assertNotIn("creature", game.engine._effective_type_parts(game.state.cards[land.object_id])[0])
         self.replay(game, load=True)
+
+
+class KomaSerpentModalTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "koma-modal.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database(
+            [fixtures / "bound-effect-program-cards.json", fixtures / "koma-cosmos-serpent-cards.json"], path,
+        )
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Serpent modes",
+            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
+            ["Generic Bound Commander"],
+        )
+
+    def test_whole_modal_keeps_exact_cost_mode_targets_and_lock_descriptor(self):
+        from quorune.declaration_rule_effects import (
+            TARGET_TAP_ACTIVATION_LOCK_CAPABILITY, TARGET_TAP_ACTIVATION_LOCK_FIELD, tap_and_lock_activations_effect,
+        )
+        from quorune.rules.tap_state_capability_shapes import targeted_tap_state_node_capabilities
+
+        card = self.db.lookup("Koma, Cosmos Serpent")
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        modal, = (node for node in ir.faces[0].nodes if node.kind == "activated_ability")
+        schema = modal.target_schema
+        self.assertEqual((1, 1), (schema["min_modes"], schema["max_modes"]))
+        tap, protect = schema["modes"].values()
+        self.assertEqual([tap_and_lock_activations_effect()], tap["effects"])
+        self.assertEqual([], protect["groups"])
+        self.assertIn(TARGET_TAP_ACTIVATION_LOCK_CAPABILITY, modal.capability_dependencies)
+        target = {key: value for key, value in tap["groups"][0].items() if key != "id"}
+        self.assertTrue(targeted_tap_state_node_capabilities(
+            effects=tap["effects"], target_schema=target, mechanic_ids=tap["mechanics"],
+        ))
+        self.assertFalse(targeted_tap_state_node_capabilities(
+            effects=tap["effects"], target_schema={**target, "types_any": ["creature"]}, mechanic_ids=tap["mechanics"],
+        ))
+        invalid = {**tap_and_lock_activations_effect(), TARGET_TAP_ACTIVATION_LOCK_FIELD: False}
+        with patch("quorune.compiler.tap_state_templates.tap_and_lock_activations_effect", return_value=invalid):
+            self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
+
+    def abilities(self, game, card):
+        return game.engine._activated_abilities(game.state.cards[card.object_id])
+
+    def priority_actions(self, game, seat):
+        self.priority(game, seat)
+        return {row["id"] for row in game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]}
+
+    def activate(self, game, seat, **command):
+        result = game.act(f"pilot:{seat}", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def reject(self, game, seat, **command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act(f"pilot:{seat}", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def resolve_upkeep_coil(self, game, koma, seat):
+        def queued(current):
+            return (current.state.active_player == seat and current.state.step == "upkeep"
+                    and any(item.source_object_id == koma.object_id for item in current.state.stack))
+
+        self.until(game, lambda current: queued(current) or current.state.pending_decision.kind == "cleanup.discard")
+        if not queued(game):
+            principal, = game.pending_principals()
+            context = game.packet(principal, full=True)["decision"]["ctx"]
+            result = game.act(principal, {"action_id": "discard",
+                                          "cards": [row["id"] for row in context["hand"][:context["count"]]]})
+            self.assertTrue(result.ok, result.summary)
+            self.until(game, queued)
+        self.resolve_top(game)
+        coil, = (card for card in game.state.cards.values()
+                 if card.is_token and card.zone == "battlefield" and card.printed_name == "Koma's Coil")
+        self.assertEqual("A", coil.controller)
+        data = game.engine._effective_card_data(coil)
+        self.assertEqual(("3", "3", ("U",)), (str(data["power"]), str(data["toughness"]), tuple(data["colors"])))
+        self.assertIn("serpent", data["type_line"].casefold())
+        return coil
+
+    def test_actual_uncounterable_koma_uses_each_upkeep_coil_for_one_native_mode(self):
+        game = self.session(701260970)
+        koma = self.add(game.engine, "Koma, Cosmos Serpent", zone="hand")
+        other = self.add(game.engine, "Grizzly Bears")
+        artifact = self.add(game.engine, "Basalt Monolith", seat="B")
+        counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        untap = self.add(game.engine, "Dramatic Reversal", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B", ref="koma-opponent-island")
+        self.assert_closed(game, koma)
+        self.prepare(game, mana={"G": 7, "U": 7})
+        game.state.players["B"].mana_pool["U"] = 2
+        self.checkpoint(game)
+
+        self.cast(game, "A", koma)
+        original, = game.state.stack
+        self.cast(game, "B", counter, [original.ref])
+        self.resolve_top(game)
+        self.assertEqual("stack", game.state.cards[koma.object_id].zone)
+        self.assertEqual([original.ref], [item.ref for item in game.state.stack])
+        self.resolve_top(game)
+        coil = self.resolve_upkeep_coil(game, koma, "B")
+
+        mana, = (ability for ability in self.abilities(game, artifact) if ability.mana_ability)
+        other_ability, = (ability for ability in self.abilities(game, artifact) if not ability.mana_ability)
+        mana_id = f"activate:{artifact.ref}:{mana.ability_id}"
+        untap_id = f"activate:{artifact.ref}:{other_ability.ability_id}"
+        self.assertIn(mana_id, self.priority_actions(game, "B"))
+        self.activate(game, "B", action_id=mana_id, pay="auto")
+        self.assertTrue(game.state.cards[artifact.object_id].tapped)
+        self.assertIn(untap_id, self.priority_actions(game, "B"))
+        self.priority(game, "A")
+        modal, = self.abilities(game, koma)
+        modal_id = f"activate:{koma.ref}:{modal.ability_id}"
+        command = {"action_id": modal_id, "cost_cards": [coil.ref], "modes": ["mode_1"],
+                   "targets": [artifact.ref], "pay": "auto"}
+        for changed in ({"cost_cards": [koma.ref]}, {"cost_cards": [other.ref]}, {"modes": []},
+                        {"modes": ["mode_1", "mode_2"]}, {"modes": ["mode_2"]}):
+            self.reject(game, "A", **{**command, **changed})
+        self.activate(game, "A", **command)
+        self.assertNotIn(coil.object_id, game.state.players["A"].zones["battlefield"])
+        self.resolve_top(game)
+        effect, = (effect for effect in game.state.continuous_effects if isinstance(effect, ResolvedActivationProhibition))
+        self.assertEqual(game.state.cards[artifact.object_id].logical_object_id, effect.subject.logical_object_id)
+        game = self.replay(game, load=True)
+        self.assertEqual(3, game.state.players["B"].mana_pool["C"])
+        self.assertNotIn(untap_id, self.priority_actions(game, "B"))
+        self.reject(game, "B", action_id=untap_id, pay="auto")
+
+        self.cast(game, "B", untap)
+        self.resolve_top(game)
+        self.assertFalse(game.state.cards[artifact.object_id].tapped)
+        offers = self.priority_actions(game, "B")
+        self.assertTrue({mana_id, untap_id}.isdisjoint(offers))
+        self.reject(game, "B", action_id=mana_id, pay="auto")
+        self.reject(game, "B", action_id=untap_id, pay="auto")
+
+        second = self.resolve_upkeep_coil(game, koma, "C")
+        self.assertIn(mana_id, self.priority_actions(game, "B"))
+        self.assertFalse(any(isinstance(effect, ResolvedActivationProhibition) for effect in game.state.continuous_effects))
+        self.priority(game, "A")
+        self.activate(game, "A", action_id=modal_id, cost_cards=[second.ref], modes=["mode_2"], targets=[], pay="auto")
+        self.assertEqual([], game.state.stack[-1].targets)
+        self.resolve_top(game)
+        current = game.state.cards[koma.object_id]
+        self.assertIn("indestructible", {str(key).casefold() for key in game.engine._effective_card_data(current)["keywords"]})
+        self.replay(game, load=True)
+
+    def test_targetless_protection_cannot_follow_the_source_returning_in_response(self):
+        game = self.session(701260971)
+        koma = self.add(game.engine, "Koma, Cosmos Serpent")
+        payment = self.add(game.engine, "Aesi, Tyrant of Gyre Strait")
+        response = self.add(game.engine, "Cloudshift", zone="hand")
+        self.prepare(game, mana={"W": 1})
+        self.checkpoint(game)
+        modal, = self.abilities(game, koma)
+        original = game.state.cards[koma.object_id].logical_object_id
+        self.activate(game, "A", action_id=f"activate:{koma.ref}:{modal.ability_id}",
+                      cost_cards=[payment.ref], modes=["mode_2"], targets=[], pay="auto")
+        self.cast(game, "A", response, [koma.ref])
+        self.resolve_top(game)
+        self.resolve_top(game)
+        returned = game.state.cards[koma.object_id]
+        self.assertNotEqual(original, returned.logical_object_id)
+        self.assertNotIn("indestructible", {str(key).casefold() for key in game.engine._effective_card_data(returned)["keywords"]})
+        self.assertEqual("graveyard", game.state.cards[payment.object_id].zone)
+        self.replay(game, load=True)

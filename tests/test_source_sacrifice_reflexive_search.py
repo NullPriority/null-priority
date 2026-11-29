@@ -215,3 +215,120 @@ class SourceSacrificeReflexiveSearchTests(InheritedNativeFixture, unittest.TestC
 
     def compile_card(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+
+
+_LAND_REFLEXIVE_TEXT = (
+    "When this creature enters, mill four cards. When you do, "
+    "return target land card from your graveyard to the battlefield tapped."
+)
+_LAND_REFLEXIVE_CAPABILITY = "trigger.reflexive.mill_then_land_return"
+
+
+class MillLandReturnReflexiveCompilerTests(unittest.TestCase):
+    def compile(self, text, registry=None):
+        from test_fixed_activated_zone_change_costs import fixture_card
+
+        return compile_oracle_card(fixture_card("Groundwork Wolf", text, type_line="Creature — Wolf"),
+                                   capability_registry=registry or load_default_capability_registry(),
+                                   capability_profile=PROFILE)
+
+    def test_entry_mill_is_untargeted_and_its_separate_child_targets_one_own_land(self):
+        from quorune.rules.mill_land_return_reflexive import land_return_child
+
+        ir = self.compile(_LAND_REFLEXIVE_TEXT)
+        self.assertFalse(ir.material_residuals, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertIsNone(node.target_schema)
+        self.assertEqual((4, land_return_child().to_dict()),
+                         (node.effects[0]["count"], node.effects[0]["followup"]["reflexive_program"]))
+        self.assertIn(_LAND_REFLEXIVE_CAPABILITY, node.capability_dependencies)
+
+    def test_mill_child_rejects_changed_ownership_and_withdrawn_capability(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        row = next(row for row in raw["capabilities"] if row["id"] == _LAND_REFLEXIVE_CAPABILITY)
+        row.update(status="blocked", blockers=["The test has withheld the committed Mill authority"])
+        withheld = CapabilityRegistry(raw)
+        withheld.mark_evidence_verified("0" * 64)
+        self.assertTrue(self.compile(_LAND_REFLEXIVE_TEXT, withheld).material_residuals)
+        for wrong in (_LAND_REFLEXIVE_TEXT.replace("your graveyard", "a graveyard"),
+                      _LAND_REFLEXIVE_TEXT.replace("land card", "permanent card"),
+                      _LAND_REFLEXIVE_TEXT + " Change an unrepresented zone."):
+            with self.subTest(text=wrong):
+                self.assertTrue(self.compile(wrong).material_residuals)
+        with patch("quorune.compiler.mill_templates.entry_mill_land_reflexive_template", return_value=None):
+            self.assertTrue(self.compile(_LAND_REFLEXIVE_TEXT).material_residuals)
+
+
+class MillLandReturnReflexiveNativeTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Groundwork Wolf"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "reflexive-entry-mill.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": [{
+            "oracle_id":"fixture:groundwork-wolf", "name":cls.source_name, "mana_cost":"{2}{G}",
+            "cmc":3,"type_line":"Creature — Wolf","power":"2","toughness":"2",
+            "oracle_text":_LAND_REFLEXIVE_TEXT,"layout":"normal","colors":["G"],
+            "color_identity":["G"],"legalities":{"commander":"legal"},
+        }], "rulings":[]}), encoding="utf-8")
+        path = folder / "reflexive-entry-mill.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/activation-paid-result-slot-cards.json",
+            fixture,
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Entry Mill witness", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_committed_mill_enables_current_targets_and_empty_library_skips_reflexive(self):
+        for count in (4, 1, 0):
+            with self.subTest(library_count=count):
+                game = self.session(701170 + count)
+                source = self.add(game.engine, self.source_name, zone="hand")
+                old_land = self.add(game.engine, "Forest", zone="graveyard", ref="earlier-own-land")
+                foreign = self.add(game.engine, "Forest", seat="B", zone="graveyard", ref="foreign-land")
+                top = self.add(game.engine, "Forest", zone="library", ref="new-top-land") if count else None
+                library = game.state.players["A"].zones["library"]
+                for object_id in tuple(library[:-count] if count else library):
+                    game.engine.move_card(object_id, "exile", reason="Prepare the fixed library fixture")
+                private = self.add(game.engine, "Boomerang", seat="D", zone="hand", ref="protected-hand-ref")
+                self.assert_closed(game, source)
+                game.state.config.semantic_policy = "trusted_only"
+                self.prepare(game, mana={"C": 10, "B": 3, "G": 3})
+                self.checkpoint(game)
+                self.cast(game, "A", source)
+                self.resolve_top(game)
+                original, = game.state.stack
+                self.assertEqual(("triggered_ability", source.object_id, []),
+                                 (original.kind, original.source_object_id, original.targets))
+                decision = self.resolve(game)
+                self.assertFalse(game.state.players["A"].zones["library"])
+                if count == 0:
+                    self.assertIsNone(decision)
+                    self.assertEqual("graveyard", game.state.cards[old_land.object_id].zone)
+                    self.replay(game, load=True)
+                    continue
+                self.assertEqual("semantic.target", decision.kind)
+                game = self.replay(game, load=True)
+                before = authoritative_state_hash(game.state)
+                result = game.act("pilot:A", {"action_id":"choose","targets":[foreign.ref]})
+                self.assertFalse(result.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                land = top if count == 4 else old_land
+                result = game.act("pilot:A", {"action_id":"choose","targets":[land.ref]})
+                self.assertTrue(result.ok, result.summary)
+                child, = game.state.stack
+                self.assertEqual(original.ref, child.context["reflexive_parent"])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
+                self.assertTrue(game.state.cards[land.object_id].tapped)
+                self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+                self.assertNotIn(private.ref, json.dumps(game.packet("pilot:C", full=True)))
+                self.replay(game, load=True)

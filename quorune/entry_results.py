@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 
 from .rules.amplify import amplify_hand_reveals
-from .counter_placement import commit_counter_events_from_resolution
+from .counter_placement import CounterPlacementResult, commit_counter_events_from_resolution
 from .entry_designations import EntryDesignationKind, validate_bound_entry_card_name, validate_designation
 from .semantic_runtime.intents import SetCardDesignationIntent
 from .entry_keyword_grants import (
@@ -463,7 +463,7 @@ def commit_prepared_entry_results(
     reason: str,
     log: bool,
     error_type: type[Exception],
-) -> None:
+) -> tuple[CounterPlacementResult, ...]:
     """Commit typed nested-counter and layer-6 results after one entry."""
 
     from .entry_reveal import ENTRY_REVEAL_FIELD
@@ -487,7 +487,7 @@ def commit_prepared_entry_results(
     except (ValueError, TypeError) as exc:
         raise error_type(str(exc)) from exc
 
-    commit_counter_events_from_resolution(
+    counter_results = commit_counter_events_from_resolution(
         host,
         prepared,
         reason=reason,
@@ -503,6 +503,7 @@ def commit_prepared_entry_results(
         commit_entry_keyword_grants(host, card, prepared.keyword_grants)
     except EntryKeywordGrantError as exc:
         raise error_type(str(exc)) from exc
+    return counter_results
 
 
 def validate_pending_amplify_reveals(host, batch, effects, selection, *, error_type):

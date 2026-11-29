@@ -7,15 +7,49 @@ from unittest.mock import patch
 import test_recipient_control as recipients
 import test_opponent_greater_metrics as search_fixtures
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.conditional_search_model import ConditionalSearchSpec,CONDITIONAL_SEARCH_CAPABILITY as CAP
+from quorune.conditional_search_model import (
+    ConditionalSearchSpec, CONDITIONAL_SEARCH_CAPABILITY as CAP,
+    REVEALED_DESTINATION_SEARCH_CAPABILITY, REVEALED_DESTINATION_SEARCH_VERSION,
+)
 from quorune.compiler.conditional_search_templates import conditional_search_effect_template
 from quorune.library_search_model import FixedCountedLibrarySearchTemplate,counted_search_bound_dependencies
+from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import freeze_value
 
 STOIC='Search your library for a basic Plains card and reveal it. If an opponent controls more lands than you, put it onto the battlefield tapped. Otherwise, put it into your hand. Then shuffle.'
+REVEALED_DESTINATION = "Search your library for a creature card, reveal it, put it into your hand or graveyard, then shuffle."
+DINA = "Dina's Guidance"
 
 
 class ConditionalSearchModelTests(unittest.TestCase):
+    def test_revealed_creature_destination_is_a_closed_search_with_its_own_authority(self):
+        _name, (effect,), targets, _mechanics = conditional_search_effect_template(
+            REVEALED_DESTINATION, source_name="Independent search fixture",
+        )
+        spec = ConditionalSearchSpec.from_effect(freeze_value(effect))
+        self.assertIsNone(targets)
+        self.assertEqual(REVEALED_DESTINATION_SEARCH_VERSION, effect["schema_version"])
+        self.assertEqual(("hand", "graveyard"), spec.chosen_destinations())
+        self.assertEqual(effect, spec.effect())
+        self.assertIn(REVEALED_DESTINATION_SEARCH_CAPABILITY, counted_search_bound_dependencies(effect))
+        for change in (
+            {"schema_version": 4}, {"schema_version": 61}, {"shuffle_after": False},
+            {"reveal": False}, {"destination": "graveyard"}, {"selector": {"types": ["land"]}},
+            {"count": {"minimum": 0, "maximum": 1}},
+            {"conditional_placement": {"kind": "hand_or_graveyard", "enters_tapped": True}},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                ConditionalSearchSpec.from_effect({**effect, **change})
+        for text in (
+            REVEALED_DESTINATION.replace("creature", "land"),
+            REVEALED_DESTINATION.replace("your library", "an opponent's library"),
+            REVEALED_DESTINATION.replace(", reveal it", ""),
+            REVEALED_DESTINATION.replace("hand or graveyard", "hand or exile"),
+            REVEALED_DESTINATION.replace(", then shuffle", ""),
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(conditional_search_effect_template(text, source_name="Independent search fixture"))
+
     def test_conditional_payload_round_trips_and_old_search_versions_remain_closed(self):
         compiled=conditional_search_effect_template(STOIC,source_name='Witness');effect,=compiled[1]
         spec=ConditionalSearchSpec.from_effect(effect);self.assertEqual(effect,spec.effect())
@@ -45,6 +79,124 @@ class ConditionalSearchNativeTests(InheritedNativeFixture,unittest.TestCase):
     finish=recipients.RecipientControlNativeTests.finish
     search=search_fixtures.OpponentGreaterMetricNativeTests.search
     select_search=search_fixtures.OpponentGreaterMetricNativeTests.select_search
+
+    def dina(self, seed, *, rest_in_peace=False):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        spell = self.add(game.engine, DINA, zone="hand")
+        found = self.add(game.engine, "Grizzly Bears", zone="library", ref="dina-found")
+        other = self.add(game.engine, "Hill Giant", zone="library", ref="dina-unselected")
+        land = self.add(game.engine, "Island", zone="library", ref="dina-land")
+        foreign = self.add(game.engine, "Hill Giant", zone="library", seat="B", ref="dina-foreign")
+        if rest_in_peace:
+            replacement = self.add(game.engine, "Rest in Peace", seat="B")
+            self.assert_closed(game, replacement)
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"B": 1, "G": 1, "C": 1})
+        self.checkpoint(game)
+        shuffle_before = game.state.players["A"].stats.get("shuffle_count", 0)
+        self.cast(game, "A", spell)
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.search", ["A"]), (decision.kind, decision.actors))
+        return game, spell, found, other, land, foreign, shuffle_before
+
+    def found_dina_destination(self, game, found):
+        result = game.act("pilot:A", {"action_id": "choose", "search_cards": [found.ref]})
+        self.assertTrue(result.ok, result.summary)
+        pending = game.state.pending_decision
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        decision = game.packet("pilot:A", full=True)["decision"]
+        legal_values = decision["legal_actions"][0]["choice_schema"]["legal_values"]
+        self.assertEqual(["hand", "graveyard"], legal_values)
+
+    def test_dina_reveals_only_the_selected_creature_and_replays_both_destinations(self):
+        for destination in ("hand", "graveyard"):
+            with self.subTest(destination=destination):
+                game, spell, found, other, land, foreign, shuffles = self.dina(423001 + (destination == "graveyard"))
+                own = game.packet("pilot:A", full=True)["decision"]["ctx"]["search_cards"]
+                self.assertEqual({found.ref, other.ref}, {row["id"] for row in own})
+                for observer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    packet = json.dumps(game.packet(observer, full=True))
+                    self.assertNotIn(found.ref, packet)
+                    self.assertNotIn(other.ref, packet)
+                search = {"action_id": "choose", "search_cards": [found.ref]}
+                self.reject(game, "B", search)
+                self.reject(game, "A", {**search, "search_cards": [land.ref]})
+                self.reject(game, "A", {**search, "search_cards": [foreign.ref]})
+                self.reject(game, "A", {**search, "search_cards": [found.ref, other.ref]})
+                self.found_dina_destination(game, found)
+                self.assertEqual("library", game.state.cards[found.object_id].zone)
+                self.assertEqual(shuffles, game.state.players["A"].stats.get("shuffle_count", 0))
+                for observer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    packet = json.dumps(game.packet(observer, full=True))
+                    self.assertIn(found.ref, packet)
+                    self.assertNotIn(other.ref, packet)
+                    self.assertNotIn(land.ref, packet)
+                game = self.replay(game, load=True)
+                command = {"action_id": "choose", "choice": destination}
+                self.reject(game, "B", command)
+                self.reject(game, "A", {**command, "choice": "battlefield"})
+                applied = game.act("pilot:A", command)
+                self.assertTrue(applied.ok, applied.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(destination, game.state.cards[found.object_id].zone)
+                self.assertEqual("library", game.state.cards[other.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.assertEqual(shuffles + 1, game.state.players["A"].stats["shuffle_count"])
+                self.replay(game, load=True)
+
+    def test_dina_may_fail_to_find_and_shuffles_without_a_public_choice(self):
+        game, spell, found, other, _land, _foreign, shuffles = self.dina(423003)
+        applied = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
+        self.assertTrue(applied.ok, applied.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual(shuffles + 1, game.state.players["A"].stats["shuffle_count"])
+        for card in (found, other):
+            self.assertEqual("library", game.state.cards[card.object_id].zone)
+            self.assertNotIn(card.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.replay(game, load=True)
+
+    def test_dina_graveyard_placement_obeys_the_ordinary_replacement_and_shuffles(self):
+        game, spell, found, other, _land, _foreign, shuffles = self.dina(423004, rest_in_peace=True)
+        self.found_dina_destination(game, found)
+        result = game.act("pilot:A", {"action_id": "choose", "choice": "graveyard"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[found.object_id].zone)
+        self.assertEqual("exile", game.state.cards[spell.object_id].zone)
+        self.assertEqual("library", game.state.cards[other.object_id].zone)
+        self.assertEqual(shuffles + 1, game.state.players["A"].stats["shuffle_count"])
+        self.replay(game, load=True)
+
+    def test_dina_choice_requires_the_typed_authority_and_catches_an_omitted_destination(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.conditional_search_placement import materialize_optional_search_completion
+        from quorune.errors import GameRuleError
+
+        game, spell, found, *_ = self.dina(423005)
+        program, = game.engine.semantics.programs_for_oracle(spell.oracle_id)
+        deps = tuple(value for value in program.capability_dependencies
+                     if value != REVEALED_DESTINATION_SEARCH_CAPABILITY)
+        self.assertNotEqual(deps, program.capability_dependencies)
+        changed = replace(program, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        bound = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(bound["strict"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + REVEALED_DESTINATION_SEARCH_CAPABILITY,
+                      bound["blockers"])
+        before = authoritative_state_hash(game.state)
+        with self.assertRaisesRegex(GameRuleError, "originally revealed search result"):
+            materialize_optional_search_completion(
+                game.engine, program.effects[0],
+                {"destination": "graveyard", "object_id": found.object_id,
+                 "logical_object_id": found.logical_object_id},
+                [found.ref], "A",
+            )
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        with patch.object(ConditionalSearchSpec, "chosen_destinations", return_value=("hand",)):
+            with self.assertRaisesRegex(AssertionError, "graveyard"):
+                self.found_dina_destination(game, found)
 
     def board(self,name,*,more=True):
         extra={}

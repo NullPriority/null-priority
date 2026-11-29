@@ -11,7 +11,7 @@ from ..ability_fragments import (
 )
 from ..characteristic_fragments import (
     CHOSEN_COLOR_DEFINITION_CAPABILITY, CHOSEN_COLOR_DEFINITION_QUANTITY_VERSION, CHOSEN_COLOR_DEFINITION_TEMPLATE,
-    CONTROLLER_TURN_LIFE_LOSS_CAPABILITIES, CONTROLLER_TURN_LIFE_LOSS_MODIFIER_TEMPLATE,
+    CONTROLLER_GREEN_MANA_CAPABILITY, CONTROLLER_TURN_LIFE_LOSS_CAPABILITIES, CONTROLLER_TURN_LIFE_LOSS_MODIFIER_TEMPLATE,
     DISTINCT_LAND_NAMES_QUERY, DISTINCT_PUBLIC_NAMES_CAPABILITY,
     CharacteristicQuantityScope,
     CharacteristicQuantityReduction,
@@ -832,6 +832,8 @@ def _query_gated_self_characteristics(
 
 
 def _self_collection_quantity(phrase, *, source_name, value_form):
+    if not value_form and phrase.casefold() == "unspent green mana you have":
+        return CharacteristicQuantitySpec(CharacteristicQuantityScope.CONTROLLER_GREEN_MANA, schema_version=4)
     if value_form and phrase.casefold().replace("’", "'") == "the amount of life you've lost this turn":
         return CharacteristicQuantitySpec(CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS, schema_version=4)
     from .live_modifier_quantities import source_modifier_quantity
@@ -857,6 +859,10 @@ def _self_quantity_modifier(where, per_object, *, source_name):
     quantity = _self_collection_quantity(matched["quantity"], source_name=source_name, value_form=where is not None)
     # Multiple stat and fixed keyword changes need independent capability owners.
     if quantity is None or (per_object is not None and per_object.group("abilities") is not None):
+        return None
+    if quantity.scope is CharacteristicQuantityScope.CONTROLLER_GREEN_MANA and (
+        per_object is None or (per_object["power"], per_object["toughness"]) != ("+1", "+1")
+    ):
         return None
     if quantity.scope is CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS and (
         where is None or (where["power"].upper(), where["toughness"]) != ("+X", "+0")
@@ -1038,6 +1044,8 @@ def query_self_characteristics_handler(
     if query is not None and query.state_predicate is not None and query.state_predicate.face_down is True:
         capabilities.add(FACE_DOWN_CREATURE_QUERY_CAPABILITY)
     template = "continuous-self-query-characteristics-v1"
+    if fragment.quantity.scope is CharacteristicQuantityScope.CONTROLLER_GREEN_MANA:
+        capabilities.add(CONTROLLER_GREEN_MANA_CAPABILITY)
     if fragment.quantity.scope is CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS:
         capabilities.update(CONTROLLER_TURN_LIFE_LOSS_CAPABILITIES)
         template = CONTROLLER_TURN_LIFE_LOSS_MODIFIER_TEMPLATE

@@ -180,12 +180,21 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
     cast_copy = cast_spell_token_copy_payload_dependencies(value) or cast_target_copy_payload_dependencies(value)
     if cast_copy:
         return cast_copy
-    from ..token_copy_recipes import EQUIPPED_TOKEN_COPY_CAPABILITY, EQUIPPED_TOKEN_COPY_VERSION
+    from ..token_copy_recipes import ENCHANTED_ARTIFACT_COPY_VERSION, EQUIPPED_TOKEN_COPY_CAPABILITY, EQUIPPED_TOKEN_COPY_VERSION
 
     if (isinstance(value, Mapping) and value.get("op") == "create_token"
             and isinstance(value.get("copy_spec"), Mapping)
-            and value["copy_spec"].get("schema_version") in {3, EQUIPPED_TOKEN_COPY_VERSION}):
+            and value["copy_spec"].get("schema_version") in {3, EQUIPPED_TOKEN_COPY_VERSION, ENCHANTED_ARTIFACT_COPY_VERSION}):
         recipe = TokenCopyRecipeSpec.from_dict(value["copy_spec"])
+        if recipe.schema_version == ENCHANTED_ARTIFACT_COPY_VERSION:
+            from ..replacement.immutable import FrozenMap
+            from .upkeep_game_win import ARTIFACT_COPY_UPKEEP_WIN_CAPABILITY, artifact_copy_upkeep_win_instructions
+
+            if (type(value.get("quantity")) is not int
+                    or FrozenMap(value) != FrozenMap(artifact_copy_upkeep_win_instructions()[0])):
+                raise ValueError("Enchanted artifact copy requires one original controller token")
+            return (ARTIFACT_COPY_UPKEEP_WIN_CAPABILITY, FIXED_TOKEN_COPY_CAPABILITY_ID,
+                    "object.reference.source_attachment_information")
         if recipe.schema_version == EQUIPPED_TOKEN_COPY_VERSION:
             if (set(value) != {"op", "controller", "quantity", "copy_spec"}
                     or value["controller"] != "$controller" or type(value["quantity"]) is not int or value["quantity"] != 1):
@@ -418,7 +427,7 @@ def _fixed_creature_definition_fields_are_closed(
     colors = characteristics.get("colors")
     if (
         not isinstance(colors, list)
-        or len(colors) > 3
+        or (len(colors) > 3 and colors != list(_COLOR_ORDER))
         or any(color not in _COLOR_ORDER for color in colors)
         or colors != sorted(set(colors), key=_COLOR_ORDER.index)
     ):
@@ -582,7 +591,11 @@ def _fixed_token_effect_closure(
     if not fixed_token_effect_shape_is_closed(effect):
         return None
     from ..fixed_mana_results import FIXED_MANA_LIFE_GAIN_CAPABILITY
-    from ..fixed_token_production import TOKEN_MANA_LIFE_PROFILE, named_mana_life_token
+    from ..replacement.immutable import thaw_value
+    from ..fixed_token_production import (
+        TAP_ANY_COLOR_TOKEN_MANA_PROFILE, TOKEN_MANA_LIFE_PROFILE,
+        named_mana_life_token, replicated_ring_token_effect,
+    )
 
     if effect["characteristics"].get("activated_ability_profile") == TOKEN_MANA_LIFE_PROFILE:
         try:
@@ -591,6 +604,10 @@ def _fixed_token_effect_closure(
         except FixedTokenProductionError:
             return None
         return ("token.creation.fixed_definition", FIXED_MANA_LIFE_GAIN_CAPABILITY), {_TOKEN_MECHANIC, "fixed-named-token"}
+    if effect["characteristics"].get("activated_ability_profile") == TAP_ANY_COLOR_TOKEN_MANA_PROFILE:
+        if thaw_value(effect) != replicated_ring_token_effect():
+            return None
+        return ("token.creation.fixed_definition", "mana.activated.fixed_output"), {_TOKEN_MECHANIC, "fixed-named-token"}
     predefined = _fixed_predefined_effect_is_closed(effect)
     if predefined is not None:
         return predefined

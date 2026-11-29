@@ -25,6 +25,7 @@ from ..tap_state import (
     validate_attacking_creatures_next_untap,
 )
 from ..continuous_effect_model import ContinuousObjectIdentity
+from ..declaration_rule_effects import TARGET_TAP_ACTIVATION_LOCK_FIELD
 from ..source_tap_effect import split_source_control_untap_restraint, split_source_tap_untap_restraint
 from ..next_player_untap_model import (
     ProhibitNextPlayerUntapIntent, decode_next_player_untap_instruction, is_next_player_untap_instruction,
@@ -133,6 +134,15 @@ class TapPermanentHandler:
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
         effect, restraint = _source_untap_restraint(effect, context)
+        lock_source = None
+        if TARGET_TAP_ACTIVATION_LOCK_FIELD in effect:
+            version = effect[TARGET_TAP_ACTIVATION_LOCK_FIELD]
+            if type(version) is not int or version != 1 or restraint is not None or context.source is None:
+                raise SemanticNodeError("Activation lock requires one originating tap result")
+            lock_source = context.source.object_id or context.source.stack_ref
+            if not lock_source:
+                raise SemanticNodeError("Activation lock requires the originating stack or source identity")
+            effect = {key: value for key, value in effect.items() if key != TARGET_TAP_ACTIVATION_LOCK_FIELD}
         fields = validate_direct_target_effect(
             effect,
             context,
@@ -161,6 +171,7 @@ class TapPermanentHandler:
                         context,
                     ),
                     untap_restraint=restraint,
+                    activation_lock_source_id=lock_source,
                 ),
             ),
         )

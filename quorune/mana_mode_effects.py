@@ -5,7 +5,7 @@ from typing import Any, Callable, Mapping, Protocol, Sequence, TypeAlias
 
 from .damage import damage_proposal, DamageError, resolve_damage_batch
 from .errors import GameRuleError
-from .fixed_mana_results import GAIN_CONTROLLER_LIFE, PLACE_MANA_POINT_COUNTER
+from .fixed_mana_results import GAIN_CONTROLLER_LIFE, PLACE_MANA_NEST_COUNTER, PLACE_MANA_POINT_COUNTER
 from .life_state import LifeStateError, pay_life_cost
 from .rules.activation_counter_cost import SourceCounterRemovalCost
 from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
@@ -80,13 +80,14 @@ class SacrificeDepletedManaSource:
 
 
 @dataclass(frozen=True, slots=True)
-class PlaceManaPointCounter:
+class PlaceManaSourceCounter:
     effect_index: int
+    counter_name: str
 
 
 ManaModeEffect: TypeAlias = (DealDamageToController | PayLife | GainControllerLife | SacrificeManaSource
                              | ExileHandManaSource | ExertManaSource | SkipActorUntap | RemoveManaSourceCounters | SacrificeDepletedManaSource
-                             | PlaceManaPointCounter | ArmNextCastLibraryAccess)
+                             | PlaceManaSourceCounter | ArmNextCastLibraryAccess)
 
 
 def _exact_fields(
@@ -178,7 +179,12 @@ def _decode_counter_depletion(effect: Mapping[str, Any], index: int) -> ManaMode
 
 def _decode_point_counter(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
     _exact_fields(effect, {"op"}, message="Mana point placement requires only its operation")
-    return PlaceManaPointCounter(index)
+    return PlaceManaSourceCounter(index, "point")
+
+
+def _decode_nest_counter(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
+    _exact_fields(effect, {"op"}, message="Mana nest placement requires only its operation")
+    return PlaceManaSourceCounter(index, "nest")
 
 
 _MODE_EFFECT_DECODERS: Mapping[
@@ -187,6 +193,7 @@ _MODE_EFFECT_DECODERS: Mapping[
     "damage_self": _decode_damage,
     GAIN_CONTROLLER_LIFE: _decode_life_gain,
     PLACE_MANA_POINT_COUNTER: _decode_point_counter,
+    PLACE_MANA_NEST_COUNTER: _decode_nest_counter,
     "pay_life": _decode_life_payment,
     "sacrifice_source": _decode_sacrifice,
     "exile_hand_source": _decode_hand_exile,
@@ -236,11 +243,11 @@ def mana_damage_event_belongs_to_payment(event_id: str, payment_id: str) -> bool
 
 def mana_result_event_belongs_to_payment(event_id: str, payment_id: str) -> bool:
     from .rules.mana_life_result import mana_life_event_belongs_to_payment
-    from .rules.mana_point_result import mana_point_event_belongs_to_payment
+    from .rules.mana_point_result import mana_counter_event_belongs_to_payment
 
     return (mana_damage_event_belongs_to_payment(event_id, payment_id)
             or mana_life_event_belongs_to_payment(event_id, payment_id)
-            or mana_point_event_belongs_to_payment(event_id, payment_id))
+            or mana_counter_event_belongs_to_payment(event_id, payment_id))
 
 
 def _damage_proposal_id(
@@ -405,11 +412,14 @@ def apply_mana_mode_effects(
 
             apply_mana_life_gain(host, seat, effect.amount, effect.effect_index, source=source,
                                  payment_id=payment_id, selections_by_event=replacement_selections_by_event)
-        elif isinstance(effect, PlaceManaPointCounter):
-            from .rules.mana_point_result import apply_mana_point_counter
+        elif isinstance(effect, PlaceManaSourceCounter):
+            from .rules.mana_point_result import apply_mana_point_counter, apply_mana_source_counter
 
-            apply_mana_point_counter(host, seat, effect.effect_index, source=source,
-                                     payment_id=payment_id, selections_by_event=replacement_selections_by_event)
+            options = dict(source=source, payment_id=payment_id, selections_by_event=replacement_selections_by_event)
+            if effect.counter_name == "point":
+                apply_mana_point_counter(host, seat, effect.effect_index, **options)
+            else:
+                apply_mana_source_counter(host, seat, effect.effect_index, counter_name=effect.counter_name, **options)
         elif isinstance(effect,RemoveManaSourceCounters):
             from .rules.activation.counter_costs import plan_source_counter_removal_payment,SourceCounterActivationCostError
             from .counter_removal import commit_counter_removals,CounterRemovalError

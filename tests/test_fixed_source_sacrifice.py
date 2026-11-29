@@ -75,7 +75,7 @@ class FixedSourceSacrificeModelTests(unittest.TestCase):
 
     def test_runtime_minimum_comes_from_payload_when_coverage_is_missing(self):
         program = SimpleNamespace(effects=(fixed_source_sacrifice_effect(),), handlers=(),
-                                  coverage=(), active_zone='battlefield')
+                                  coverage=(), active_zone='battlefield', capability_dependencies=())
         self.assertIn(SOURCE_SACRIFICE_CAPABILITY,
                       fixed_source_sacrifice_runtime_dependencies(program))
         missing = fixed_source_sacrifice_effect(); missing.pop(SOURCE_SACRIFICE_FIELD)

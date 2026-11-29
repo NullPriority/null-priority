@@ -13,10 +13,13 @@ from ..event_counter_reference import EVENT_ENTRY_OBJECT
 FIXED_SOURCE_ATTACHMENT_CAPABILITY = "attachment.action.fixed_source"
 TARGETED_EQUIPMENT_CAPABILITY = "attachment.action.targeted_equipment"
 TARGETED_EQUIPMENT_VERSION = "targeted_equipment_version"
+CONTROLLED_ATTACHMENT_PAIR_VERSION = 2
+CONTROLLED_ATTACHMENT_PAIR_CAPABILITY = "attachment.action.controlled_aura_or_equipment"
 TARGETED_EQUIPMENT_SOURCE = "$target_group.target_0"
 TARGETED_EQUIPMENT_RECIPIENT = "$target_group.target_1"
 _TARGETED_EQUIPMENT_RECIPIENTS = (TARGETED_EQUIPMENT_RECIPIENT, "$source.zone_object", EVENT_ENTRY_OBJECT)
 ENTRY_ATTACHMENT_CAPABILITY = "attachment.action.entry_equipment"
+ENTERING_EQUIPMENT_TARGET_CAPABILITY = "attachment.action.entering_equipment_to_target"
 ENTRY_ATTACHMENT_VERSION = "entry_attachment_version"
 ENTRY_ATTACHMENT_EVENTS = frozenset({"permanent.enter", "creature.enter"})
 FIXED_RESTRICTED_EQUIP_CAPABILITY = "attachment.equip.fixed_restricted"
@@ -147,11 +150,51 @@ def entry_equipment_attachment_effect():
     }
 
 
+def entering_equipment_attachment_effect():
+    return {
+        "op": "attach", "attachment_kind": "equipment", "source": EVENT_ENTRY_OBJECT,
+        "target": "$target.0", ENTRY_ATTACHMENT_VERSION: 2,
+    }
+
+
+def entering_equipment_target_schema():
+    return {
+        "zones": ["battlefield"], "categories": ["permanent"], "creature": True,
+        "controller": "you", "count": 1,
+    }
+
+
+def controlled_equipment_entry(event, zone, condition):
+    from ..replacement.immutable import thaw_value
+
+    if (event, zone) != ("permanent.enter", "battlefield"):
+        return False
+    controller = {"field": "controller", "op": "eq", "value": "$source.controller"}
+    equipment = {"field": "subtypes", "op": "contains_any", "value": ["equipment"]}
+    source_or_equipment = {"any": [
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        equipment,
+    ]}
+    return thaw_value(condition) in ({"all": [controller, equipment]}, {"all": [controller, source_or_equipment]})
+
+
 def targeted_equipment_attachment_effect(recipient: str) -> dict[str, Any]:
     return {
         "op": "attach", "attachment_kind": "equipment", "source": TARGETED_EQUIPMENT_SOURCE,
         "target": recipient, TARGETED_EQUIPMENT_VERSION: 1,
     }
+
+
+def controlled_attachment_pair_effect() -> dict[str, Any]:
+    return {
+        **targeted_equipment_attachment_effect(TARGETED_EQUIPMENT_RECIPIENT),
+        "attachment_kind": "aura_or_equipment",
+        TARGETED_EQUIPMENT_VERSION: CONTROLLED_ATTACHMENT_PAIR_VERSION,
+    }
+
+
+def uses_controlled_attachment_pair(effect: Mapping[str, Any]) -> bool:
+    return effect.get(TARGETED_EQUIPMENT_VERSION) == CONTROLLED_ATTACHMENT_PAIR_VERSION
 
 
 def is_targeted_equipment_attachment(effect: Mapping[str, Any]) -> bool:
@@ -181,16 +224,20 @@ def validate_targeted_equipment_attachment(
     effect: Mapping[str, Any], *, resolved: bool = False,
 ) -> tuple[str | None, str | None] | None:
     fields = set(effect) - ({"_runtime_source"} if resolved else set())
+    paired = uses_controlled_attachment_pair(effect)
+    expected_kind = "aura_or_equipment" if paired else "equipment"
+    version = CONTROLLED_ATTACHMENT_PAIR_VERSION if paired else 1
     if (fields != {"op", "attachment_kind", "source", "target", TARGETED_EQUIPMENT_VERSION}
-        or effect.get("op") != "attach" or effect.get("attachment_kind") != "equipment"
-        or type(effect.get(TARGETED_EQUIPMENT_VERSION)) is not int or effect[TARGETED_EQUIPMENT_VERSION] != 1):
+        or effect.get("op") != "attach" or effect.get("attachment_kind") != expected_kind
+        or type(effect.get(TARGETED_EQUIPMENT_VERSION)) is not int or effect[TARGETED_EQUIPMENT_VERSION] != version):
         raise ValueError("Targeted Equipment attachment requires its closed versioned instruction")
     source, target = effect["source"], effect["target"]
     if resolved:
-        if not isinstance(source, (list, tuple)):
-            raise ValueError("Targeted Equipment requires its own resolved target group")
+        if not isinstance(source, (list, tuple)) or paired and not isinstance(target, (list, tuple)):
+            raise ValueError("Targeted attachments require their resolved target groups")
         return _resolved_attachment_role(source), _resolved_attachment_role(target)
-    if source != TARGETED_EQUIPMENT_SOURCE or target not in _TARGETED_EQUIPMENT_RECIPIENTS:
+    recipients = (TARGETED_EQUIPMENT_RECIPIENT,) if paired else _TARGETED_EQUIPMENT_RECIPIENTS
+    if source != TARGETED_EQUIPMENT_SOURCE or target not in recipients:
         raise ValueError("Targeted Equipment requires the exact attachment and recipient roles")
     return None
 
@@ -204,10 +251,12 @@ def resolve_targeted_equipment_attachment(host, effect, *, actor):
 
 
 def validate_entry_equipment_attachment(effect: Mapping[str, Any], *, resolved: bool = False) -> tuple[str, ...]:
-    expected = entry_equipment_attachment_effect()
+    version = effect.get(ENTRY_ATTACHMENT_VERSION)
+    if type(version) is not int or version not in (1, 2):
+        raise ValueError("Entry Equipment attachment requires a supported version")
+    expected = entering_equipment_attachment_effect() if version == 2 else entry_equipment_attachment_effect()
     fields = set(effect) - ({"_runtime_source"} if resolved else set())
-    if (fields != set(expected) or type(effect.get(ENTRY_ATTACHMENT_VERSION)) is not int
-            or any(effect.get(key) != expected[key] for key in ("op", "attachment_kind", ENTRY_ATTACHMENT_VERSION))):
+    if fields != set(expected) or any(effect.get(key) != expected[key] for key in ("op", "attachment_kind")):
         raise ValueError("Entry equipment attachment has a closed schema")
     for field in ("source", "target"):
         value = effect[field]
@@ -216,33 +265,64 @@ def validate_entry_equipment_attachment(effect: Mapping[str, Any], *, resolved: 
                 raise ValueError("Entry attachment requires resolved battlefield references")
         elif value != expected[field]:
             raise ValueError("Entry attachment requires its original source and entrant")
+    if version == 2:
+        return (ENTERING_EQUIPMENT_TARGET_CAPABILITY, FIXED_SOURCE_ATTACHMENT_CAPABILITY,
+                "target.revalidate_resolution")
     return (ENTRY_ATTACHMENT_CAPABILITY, FIXED_SOURCE_ATTACHMENT_CAPABILITY)
+
+
+def entry_equipment_attachment_capabilities(effect, target_schema):
+    from ..replacement.immutable import thaw_value
+
+    required = validate_entry_equipment_attachment(effect)
+    if effect[ENTRY_ATTACHMENT_VERSION] == 1:
+        if target_schema is not None:
+            raise ValueError("Attaching the source Equipment to an entrant is untargeted")
+    elif (not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+            or thaw_value(target_schema) != entering_equipment_target_schema()):
+        raise ValueError("Attaching entering Equipment requires its single controlled creature target")
+    return required
 
 
 def entry_equipment_attachment_runtime_dependencies(program):
     def uses_entry_attachment(value):
         if isinstance(value, Mapping):
             return (ENTRY_ATTACHMENT_VERSION in value
-                    or (value.get("op") == "attach" and value.get("target") == EVENT_ENTRY_OBJECT
+                    or (value.get("op") == "attach" and EVENT_ENTRY_OBJECT in (value.get("source"), value.get("target"))
                         and not is_targeted_equipment_attachment(value))
                     or any(uses_entry_attachment(child) for child in value.values()))
         return isinstance(value, (list, tuple)) and any(uses_entry_attachment(child) for child in value)
 
-    if not uses_entry_attachment(program.effects):
+    declares_entering_equipment = ENTERING_EQUIPMENT_TARGET_CAPABILITY in program.capability_dependencies
+    if not declares_entering_equipment and not uses_entry_attachment(program.effects):
         return ()
     if (program.event not in ENTRY_ATTACHMENT_EVENTS or program.active_zone != "battlefield"
-            or program.target_schema is not None or len(program.effects) != 1
-            or "cr-701-3-attach" not in program.coverage):
+            or len(program.effects) != 1 or "cr-701-3-attach" not in program.coverage):
         raise ValueError("Entry attachment requires one closed battlefield entry result")
     effect, = program.effects
     if effect.get("op") != "offer_optional_effect":
-        return validate_entry_equipment_attachment(effect)
+        required = entry_equipment_attachment_capabilities(effect, program.target_schema)
+        if declares_entering_equipment or ENTERING_EQUIPMENT_TARGET_CAPABILITY in required:
+            raise ValueError("The entering Equipment result must preserve its optional attachment")
+        return required
     children = effect.get("effects")
     if (set(effect) != {"op", "player", "effects"} or effect.get("player") != "$controller"
             or not isinstance(children, (list, tuple)) or len(children) != 1
             or not isinstance(children[0], Mapping)):
         raise ValueError("Optional entry attachment requires one controller choice")
-    return (*validate_entry_equipment_attachment(children[0]), "effect.choice.optional_fixed")
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    required = entry_equipment_attachment_capabilities(children[0], program.target_schema)
+    if declares_entering_equipment and ENTERING_EQUIPMENT_TARGET_CAPABILITY not in required:
+        raise ValueError("The declared entering Equipment capability requires its versioned attachment payload")
+    if ENTERING_EQUIPMENT_TARGET_CAPABILITY in required and (
+        not controlled_equipment_entry(program.event, program.active_zone, program.event_condition)
+        or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+        or "one_or_more_event_batch" in program.coverage
+        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+    ):
+        raise ValueError("The optional attachment requires each original controlled Equipment entry")
+    return (*required, "effect.choice.optional_fixed")
 
 
 def equipment_attachment_is_legal(host, equipment, creature, *, recipient_type="creature") -> bool:

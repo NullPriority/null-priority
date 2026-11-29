@@ -18,6 +18,32 @@ from .target_characteristic_sets import target_characteristic_set_template
 
 ANY_NUMBER_TARGET_MECHANIC = "any-number-target-set"
 
+_OPPONENT_CREATURE_TOKENS = re.compile(
+    r"Choose any number of target opponents\. Create X (?P<definition>.+?) creature tokens, "
+    r"where X is the number of creatures those opponents control\.",
+    re.IGNORECASE,
+)
+
+
+def _opponent_creature_token_template(text):
+    from .token_templates import fixed_token_creation_effect_template
+    from ..rules.selected_opponent_creature_tokens import (
+        counted_opponent_creature_tokens, opponent_creature_token_dependencies,
+    )
+
+    match = _OPPONENT_CREATURE_TOKENS.fullmatch(text)
+    if match is None:
+        return None
+    prototype = fixed_token_creation_effect_template(f"Create a {match['definition']} creature token.")
+    if prototype is None:
+        return None
+    effect, schema = counted_opponent_creature_tokens(prototype.effect)
+    if not opponent_creature_token_dependencies((effect,), schema):
+        return None
+    return ("selected-opponent-creature-count-tokens-v1", (effect,), schema,
+            (ANY_NUMBER_TARGET_MECHANIC, "cr-115-targets", *prototype.mechanics))
+
+
 
 def any_number_target_set_template(text):
     from .fixed_control_templates import targeted_control_set_template
@@ -111,7 +137,10 @@ def _selected_player_leaf(clause, compile_independent):
 
 
 def any_number_player_result_template(text, *, compile_independent):
-    match = _PLAYER_RESULT.fullmatch(" ".join(text.strip().split()))
+    normalized = " ".join(text.strip().split())
+    if token_result := _opponent_creature_token_template(normalized):
+        return token_result
+    match = _PLAYER_RESULT.fullmatch(normalized)
     if match is None:
         return None
     body = match["body"]

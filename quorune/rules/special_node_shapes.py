@@ -103,6 +103,9 @@ def special_result_trigger_runtime_dependencies(program):
     required=set(third);manifest=False;half=bool(third)
     required.update(grouped_zone_event_dependencies(program))
     required.update(coin_runtime_dependencies(program))
+    from .unpaid_creature_entry import graveyard_copy_program_dependencies
+
+    required.update(graveyard_copy_program_dependencies(program))
     for effect in program.effects:
         if effect.get('op')=='manifest_card':
             if uses_target_recipient_manifest(effect):
@@ -207,6 +210,11 @@ def _owned_special_result_capabilities(**context):
 
 
 def _early_source_and_choice_capabilities(effects, target_schema, mechanics, cost_schema):
+    from .next_turn_attack_restrictions import directional_attack_node_capabilities
+
+    if directional_attack := directional_attack_node_capabilities(effects, target_schema, mechanics):
+        return directional_attack
+
     from .source_counter_attacking_tokens import source_counter_attacking_tokens_node_capabilities
 
     if (tokens := source_counter_attacking_tokens_node_capabilities(effects, target_schema)) is not None:
@@ -221,7 +229,13 @@ def _early_source_and_choice_capabilities(effects, target_schema, mechanics, cos
     if reveal_round is not None:
         return reveal_round
     from .announced_x_damage_hand_cast import announced_x_damage_hand_cast_node_capabilities
+    from .upkeep_game_win import artifact_copy_upkeep_win_node_capabilities
+    from .bounded_hand_cast import equipped_damage_hand_cast_node_capabilities
 
+    if (equipped_hand_cast := equipped_damage_hand_cast_node_capabilities(effects, target_schema, cost_schema)) is not None:
+        return equipped_hand_cast
+    if (artifact_win := artifact_copy_upkeep_win_node_capabilities(effects, target_schema, cost_schema)) is not None:
+        return artifact_win
     hand_cast = announced_x_damage_hand_cast_node_capabilities(effects, target_schema, cost_schema)
     if hand_cast is not None:
         return hand_cast
@@ -554,9 +568,21 @@ def _multi_zone_search_shape_capabilities(effects, target_schema, mechanics):
 
 
 def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None):
+    from .nonmana_activation_copy import (
+        ATTACHED_ACTIVATION_COPY_MECHANIC, attached_activation_copy_node_dependencies,
+        uses_attached_activation_copy,
+    )
+
+    if ATTACHED_ACTIVATION_COPY_MECHANIC in mechanics or any(uses_attached_activation_copy(effect) for effect in effects):
+        return (attached_activation_copy_node_dependencies(effects, target_schema, mechanics)
+                if cost_schema is None else ())
     from .qualified_library_cast import OPERATION, qualified_library_cast_node_capabilities
     if any(effect.get("op") == OPERATION for effect in effects):
         return qualified_library_cast_node_capabilities(effects, target_schema)
+    from .event_player_result_shapes import combat_damage_poison_node_capabilities, uses_combat_damage_poison
+
+    if any(uses_combat_damage_poison(effect) for effect in effects):
+        return combat_damage_poison_node_capabilities(effects, target_schema) if cost_schema is None else ()
     """Route independently owned special shapes before ordinary leaf composition."""
     from .apnap_counter_attack_truce import COMMIT, FIELD, MECHANIC, counter_attack_truce_node_capabilities
     if MECHANIC in mechanics or any(FIELD in effect or effect.get("op") == COMMIT for effect in effects):
@@ -576,6 +602,10 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
         return (FIGHT_EXCESS_CAPABILITY,) if (
             len(effects) == 1 and target_schema is None and is_retained_red(effects[0])
         ) else ()
+    from .entry_permanent_results import UNTAPPED_ENTRY_TAP_FIELD, untapped_entry_tap_node_capabilities
+
+    if any(UNTAPPED_ENTRY_TAP_FIELD in effect for effect in effects):
+        return untapped_entry_tap_node_capabilities(effects, target_schema, cost_schema, mechanics)
     from ..replacement.immutable import FrozenMap
     from .experience_results import EXPERIENCE_MECHANIC, experience_pump_dependencies, experience_pump_effect
 
@@ -586,6 +616,13 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
     from .cast_coin_transform import random_result_node_capabilities
     if (random_result := random_result_node_capabilities(effects, target_schema, mechanics, cost_schema)) is not None:
         return random_result
+    from .source_death_legendary_counters import (
+        MECHANIC as DEATH_COUNTER_SET_MECHANIC, source_death_legendary_counter_node_dependencies,
+    )
+
+    if DEATH_COUNTER_SET_MECHANIC in mechanics:
+        return (source_death_legendary_counter_node_dependencies(effects, target_schema, mechanics)
+                if cost_schema is None else ())
     owned=_shared_and_source_result_capabilities(
         effects=effects,target_schema=target_schema,mechanics=mechanics,cost_schema=cost_schema)
     if owned is not None:return owned
@@ -622,6 +659,14 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
     from .event_counter_threshold import EVENT_COUNTER_THRESHOLD_MECHANIC, event_counter_threshold_node_capabilities
     if EVENT_COUNTER_THRESHOLD_MECHANIC in mechanics:
         return event_counter_threshold_node_capabilities(effects, target_schema)
+    from .source_counter_token_release import (
+        MECHANIC as TOKEN_RELEASE_MECHANIC, source_counter_token_release_node_dependencies,
+        uses_source_counter_token_release,
+    )
+
+    if TOKEN_RELEASE_MECHANIC in mechanics or any(uses_source_counter_token_release(effect) for effect in effects):
+        return (source_counter_token_release_node_dependencies(effects, target_schema, mechanics)
+                if cost_schema is None else ())
     from .controlled_return import CONTROLLED_RETURN_FIELD, controlled_return_node_capabilities
     from .distinct_sacrifices import DISTINCT_SACRIFICE_FIELD, distinct_sacrifice_node_capabilities
     from ..drawing.captured_hand import CAPTURED_DRAW_CAST_FIELD, captured_draw_cast_node_capabilities
@@ -640,6 +685,10 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
     if ALTERNATIVE_DISCARD_MECHANIC in mechanics:
         from .alternative_discard_shapes import alternative_discard_node_capabilities
         return alternative_discard_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
+    return _zone_transition_and_target_capabilities(effects, target_schema, mechanics, cost_schema)
+
+
+def _zone_transition_and_target_capabilities(effects, target_schema, mechanics, cost_schema):
     from .graveyard_card_targets import OPPOSING_GRAVEYARD_RETURN_MECHANIC, opposing_graveyard_return_sequence_capabilities
     if OPPOSING_GRAVEYARD_RETURN_MECHANIC in mechanics:
         return opposing_graveyard_return_sequence_capabilities(effects=effects, target_schema=target_schema)
@@ -648,7 +697,14 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
         from .phase_occurrence_shapes import phase_in_token_node_capabilities
 
         return phase_in_token_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
-    from .target_graveyard_flashback import GRAVEYARD_FLASHBACK_MECHANIC, target_graveyard_flashback_node_capabilities
+    from .target_graveyard_flashback import (
+        GRAVEYARD_FLASHBACK_MECHANIC, GRAVEYARD_FLASHBACK_SET_MECHANIC,
+        graveyard_flashback_set_node_capabilities, target_graveyard_flashback_node_capabilities,
+    )
+    if GRAVEYARD_FLASHBACK_SET_MECHANIC in mechanics:
+        return graveyard_flashback_set_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
     if GRAVEYARD_FLASHBACK_MECHANIC in mechanics:
         return target_graveyard_flashback_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
 
@@ -747,6 +803,7 @@ def _zone_and_keyword_shape_capabilities(*, effects, target_schema, mechanics, c
 
 def special_node_covered_mechanics(supplied):
     """Keep special capability coverage with its typed shape routing."""
+    from .nonmana_activation_copy import ATTACHED_ACTIVATION_COPY_CAPABILITY, ATTACHED_ACTIVATION_COPY_MECHANIC
     from .artifact_mana_tap_control import EVENT_CAPABILITY as ARTIFACT_TAP_CAPABILITY, MECHANIC as ARTIFACT_TAP_MECHANIC
     from .controller_damage_redirection import (
         CAPABILITY as CONTROLLER_REDIRECTION_CAPABILITY, MECHANIC as CONTROLLER_REDIRECTION_MECHANIC,
@@ -761,12 +818,13 @@ def special_node_covered_mechanics(supplied):
     from .temporary_ability_grant import (
         TEMPORARY_QUOTED_GRANT_MECHANIC, TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_CAPABILITY,
         TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_MECHANIC,
-        TEMPORARY_LAND_MANA_GRANT_CAPABILITY,
+        TEMPORARY_LAND_MANA_GRANT_CAPABILITY, POWER_BOUNDED_COMBAT_DRAW_CAPABILITY, POWER_BOUNDED_COMBAT_DRAW_MECHANIC,
     )
     from .attack_counter_unblockable import (
         ATTACK_COUNTER_UNBLOCKABLE_CAPABILITY, ATTACK_COUNTER_UNBLOCKABLE_MECHANIC,
     )
     from ..phasing_model import PHASE_OUT_CAPABILITY, PHASE_OUT_MECHANIC
+    from .source_counter_token_release import CAPABILITY as TOKEN_RELEASE_CAPABILITY, MECHANIC as TOKEN_RELEASE_MECHANIC
     from ..conditional_target_preparation_model import RESOLUTION_TARGET_COLOR_CAPABILITY, RESOLUTION_TARGET_COLOR_MECHANIC
     from .destruction_result_model import DESTRUCTION_CONTROLLER_TOKEN_CAPABILITY, DESTRUCTION_RESULT_MECHANIC
     from .targeted_exile_token_results import TARGET_EXILE_TOKEN_CAPABILITY, TARGET_EXILE_TOKEN_MECHANIC
@@ -786,6 +844,7 @@ def special_node_covered_mechanics(supplied):
         WATCHED_COMBAT_DRAW_CAPABILITY, WATCHED_COMBAT_DRAW_MECHANIC,
     )
     from .die_roll_draw import CAPABILITY as DIE_DRAW_CAPABILITY, MECHANIC as DIE_DRAW_HAND_SIZE_MECHANIC
+    from .die_roll_token_count import CAPABILITY as DIE_TOKEN_COUNT_CAPABILITY, MECHANIC as DIE_TOKEN_COUNT_MECHANIC
     from .paid_sacrifice_copy import CAPABILITY as PAID_SACRIFICE_COPY_CAPABILITY, MECHANIC as PAID_SACRIFICE_COPY_MECHANIC
     from .cast_coin_transform import CAPABILITY as CAST_COIN_CAPABILITY, MECHANIC as CAST_COIN_MECHANIC
 
@@ -793,11 +852,15 @@ def special_node_covered_mechanics(supplied):
     from .owned_commander_amount import OWNED_COMMANDER_AMOUNT_CAPABILITY, OWNED_COMMANDER_AMOUNT_MECHANIC
 
     from .departure_counter_copy import DEPARTURE_COUNTER_COPY_CAPABILITY, DEPARTURE_COUNTER_COPY_MECHANIC
+    from .source_death_legendary_counters import CAPABILITY as DEATH_COUNTER_SET_CAPABILITY, MECHANIC as DEATH_COUNTER_SET_MECHANIC
 
     from .temporary_declaration_restrictions import SOURCE_CONTROLLED_BLOCK_CAPABILITY, SOURCE_CONTROLLED_BLOCK_MECHANIC
+    from .untap_tap_damage_grant import CAPABILITY as UNTAP_TAP_DAMAGE_CAPABILITY, MECHANIC as UNTAP_TAP_DAMAGE_MECHANIC
 
     mapping = {
+        UNTAP_TAP_DAMAGE_CAPABILITY: UNTAP_TAP_DAMAGE_MECHANIC,
         SAGA_CHAPTER_GRANT_CAPABILITY: SAGA_CHAPTER_GRANT_MECHANIC,
+        ATTACHED_ACTIVATION_COPY_CAPABILITY: ATTACHED_ACTIVATION_COPY_MECHANIC,
         CONTROLLER_REDIRECTION_CAPABILITY: CONTROLLER_REDIRECTION_MECHANIC,
         PAID_SACRIFICE_COPY_CAPABILITY: PAID_SACRIFICE_COPY_MECHANIC,
         SOURCE_CONTROLLED_BLOCK_CAPABILITY: SOURCE_CONTROLLED_BLOCK_MECHANIC,
@@ -807,14 +870,17 @@ def special_node_covered_mechanics(supplied):
         OWNED_COMMANDER_AMOUNT_CAPABILITY: OWNED_COMMANDER_AMOUNT_MECHANIC,
         DRAW_STEP_SETTLEMENT_CAPABILITY: DRAW_STEP_SETTLEMENT_MECHANIC,
         DIE_DRAW_CAPABILITY: DIE_DRAW_HAND_SIZE_MECHANIC,
+        DIE_TOKEN_COUNT_CAPABILITY: DIE_TOKEN_COUNT_MECHANIC,
         CAST_COIN_CAPABILITY: CAST_COIN_MECHANIC,
         DEPARTURE_COUNTER_COPY_CAPABILITY: DEPARTURE_COUNTER_COPY_MECHANIC,
+        DEATH_COUNTER_SET_CAPABILITY: DEATH_COUNTER_SET_MECHANIC,
         COMBAT_PREVENTION_DRAW_CAPABILITY: TEMPORARY_QUOTED_GRANT_MECHANIC,
         "continuous.ability.temporary_each_color_protection": TEMPORARY_QUOTED_GRANT_MECHANIC,
         "continuous.ability.temporary_commander_lifelink": TEMPORARY_QUOTED_GRANT_MECHANIC,
         SOURCE_POWER_COMBAT_TARGET_COUNTER_CAPABILITY: SOURCE_POWER_COMBAT_TARGET_COUNTER_MECHANIC,
         CONTROLLED_COUNTER_MONSTROSITY_CAPABILITY: CONTROLLED_COUNTER_MONSTROSITY_MECHANIC,
         TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_CAPABILITY: TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_MECHANIC,
+        POWER_BOUNDED_COMBAT_DRAW_CAPABILITY: POWER_BOUNDED_COMBAT_DRAW_MECHANIC,
         LIBRARY_IMPRINT_CAPABILITY: LIBRARY_IMPRINT_MECHANIC,
         LINKED_SAGA_LIBRARY_CAPABILITY: LINKED_SAGA_LIBRARY_MECHANIC,
         DISCARD_EXILE_CAPABILITY: DISCARD_EXILE_MECHANIC,
@@ -823,6 +889,7 @@ def special_node_covered_mechanics(supplied):
         LIBRARY_BOTTOM_RESULT_CAPABILITY: LIBRARY_BOTTOM_RESULT_MECHANIC,
         TEMPORARY_OCCURRENCE_COPY_CAPABILITY: TEMPORARY_OCCURRENCE_COPY_MECHANIC,
         PHASE_OUT_CAPABILITY: PHASE_OUT_MECHANIC,
+        TOKEN_RELEASE_CAPABILITY: TOKEN_RELEASE_MECHANIC,
         RESOLUTION_TARGET_COLOR_CAPABILITY: RESOLUTION_TARGET_COLOR_MECHANIC,
         DESTRUCTION_CONTROLLER_TOKEN_CAPABILITY: DESTRUCTION_RESULT_MECHANIC,
         TARGET_EXILE_TOKEN_CAPABILITY: TARGET_EXILE_TOKEN_MECHANIC,
@@ -857,6 +924,7 @@ def special_node_covered_mechanics(supplied):
         'casting.permission.opponents_graveyard_exile_pool': 'opponents-graveyard-exile-pool-cast',
         'casting.permission.owned_graveyard_until_cleanup_with_exile': 'owned-graveyard-play-exile-turn',
         "casting.flashback.target_printed_mana_until_cleanup": "target-graveyard-printed-flashback",
+        "casting.flashback.graveyard_spell_set_until_cleanup": "graveyard-spell-set-flashback-until-cleanup",
         'casting.permission.owned_graveyard_until_cleanup_with_exile': 'owned-graveyard-play-exile-turn',
         'casting.permission.opponents_graveyard_exile_pool': 'opponents-graveyard-exile-pool-cast',
         'casting.resolution.random_own_graveyard_exile': 'random-own-graveyard-exile-cast',

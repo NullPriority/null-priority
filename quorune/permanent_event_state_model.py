@@ -27,6 +27,8 @@ COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY = "trigger.event.countered_combat_d
 SOURCE_ANY_COUNTER_FIELD = "source_had_any_counter"
 ABOVE_BASE_POWER_FIELD = "source_power_above_base"
 ABOVE_BASE_POWER_CAPABILITY = "trigger.event.combat_source_power_above_base"
+CREATURE_TOKEN_DAMAGE_FIELD = "source_is_creature_token"
+CREATURE_TOKEN_DAMAGE_CAPABILITY = "trigger.event.creature_token_combat_damage_draw"
 
 
 def permanent_event_state_version(value):
@@ -70,7 +72,8 @@ def sealed_permanent_state_context(characteristics):
     return PermanentEventState.from_dict(characteristics[PERMANENT_EVENT_STATE_KEY]).context()
 
 
-def damage_permanent_state_context(facts, *, had_plus_one_counter=None, had_any_counter=None, power_above_base=None):
+def damage_permanent_state_context(facts, *, had_plus_one_counter=None, had_any_counter=None,
+                                   power_above_base=None, is_creature_token=None):
     context = {} if facts is None else {"source_" + key: value for key, value in facts.context().items()}
     if had_plus_one_counter is not None:
         context[SOURCE_PLUS_ONE_COUNTER_FIELD] = had_plus_one_counter
@@ -78,6 +81,8 @@ def damage_permanent_state_context(facts, *, had_plus_one_counter=None, had_any_
         context[SOURCE_ANY_COUNTER_FIELD] = had_any_counter
     if power_above_base is not None:
         context[ABOVE_BASE_POWER_FIELD] = power_above_base
+    if is_creature_token is not None:
+        context[CREATURE_TOKEN_DAMAGE_FIELD] = is_creature_token
     return context
 
 
@@ -144,6 +149,10 @@ def above_base_power_combat_damage_condition():
     return _controlled_creature_combat_damage_condition(ABOVE_BASE_POWER_FIELD)
 
 
+def creature_token_combat_damage_condition():
+    return _controlled_creature_combat_damage_condition(CREATURE_TOKEN_DAMAGE_FIELD)
+
+
 def _uses_damage_source_fact(value, *, field=SOURCE_PLUS_ONE_COUNTER_FIELD):
     if isinstance(value, Mapping):
         return (value.get("field") == field
@@ -199,6 +208,20 @@ def _above_base_power_runtime_dependencies(program):
 
 def state_qualified_damage_runtime_dependencies(program):
     declared = getattr(program, "capability_dependencies", ())
+    if (CREATURE_TOKEN_DAMAGE_CAPABILITY in declared
+            or _uses_damage_source_fact(program.event_condition, field=CREATURE_TOKEN_DAMAGE_FIELD)):
+        from .replacement.immutable import immutable_fingerprint
+
+        draw = {"op": "draw", "player": "$controller", "count": 1, "private": True}
+        if ((program.event, program.active_zone) != ("damage.dealt", "battlefield")
+                or immutable_fingerprint(program.event_condition) != immutable_fingerprint(creature_token_combat_damage_condition())
+                or program.target_schema is not None or program.cost_schema is not None
+                or program.handlers or program.trigger_limit is not None or len(program.effects) != 1
+                or immutable_fingerprint(program.effects[0]) != immutable_fingerprint(draw)
+                or "one_or_more_event_batch" in program.coverage or "intervening_condition" in program.coverage):
+            raise ValueError("Creature token combat damage requires its exact singular draw trigger")
+        return (CREATURE_TOKEN_DAMAGE_CAPABILITY, "trigger.event.qualified_damage_singular",
+                "zone.draw.library_to_hand")
     if (ABOVE_BASE_POWER_CAPABILITY in declared
             or _uses_damage_source_fact(program.event_condition, field=ABOVE_BASE_POWER_FIELD)):
         return _above_base_power_runtime_dependencies(program)

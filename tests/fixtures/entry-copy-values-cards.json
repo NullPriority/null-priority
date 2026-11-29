@@ -4,6 +4,28 @@
   "source": "Pinned seven-original entry-copy value/source query contract",
   "cards": [
     {
+      "oracle_id": "31c467ed-feb3-4dce-9920-6ff9cc16a83d",
+      "name": "Generic Graveyard Mask",
+      "mana_cost": "{3}{B}",
+      "cmc": 4,
+      "type_line": "Creature — Shapeshifter",
+      "oracle_text": "Borrowed mask — You may have this creature enter as a copy of a creature card in a graveyard, except it is a Bird Spy in addition to its other types and has menace.",
+      "power": "3",
+      "toughness": "3",
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
       "oracle_id": "1ce239f2-79ad-4a30-8e8f-f985045f78dc",
       "name": "Chameleon, Master of Disguise",
       "mana_cost": "{3}{U}",

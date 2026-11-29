@@ -209,8 +209,13 @@ class SylvanLibraryTests(InheritedNativeFixture, TestCase):
         )
 
     def pass_priority(self, game):
-        self.assertEqual("priority", game.state.pending_decision.kind)
-        principal, = self.pilot_principals(game)
+        from quorune.permissions import current_turn_controller
+
+        decision = game.state.pending_decision
+        self.assertEqual("priority", decision.kind)
+        seat, = decision.actors
+        principal = "pilot:" + (current_turn_controller(game.state, seat) or seat)
+        self.assertIn(principal, self.pilot_principals(game))
         result = game.act(principal, {"action_id": "pass"})
         self.assertTrue(result.ok, result.summary)
 

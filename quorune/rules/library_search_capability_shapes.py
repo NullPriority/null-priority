@@ -14,6 +14,7 @@ from ..library_search_model import (
     DISJUNCTIVE_LIBRARY_SEARCH_CAPABILITY_ID,
     DISJUNCTIVE_LIBRARY_SEARCH_MECHANIC_ID,
     ANY_NUMBER_CREATURE_BATTLEFIELD_VERSIONS, ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION,
+    ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
     FIXED_CREATURE_GROUP_BATTLEFIELD_SEARCH_VERSION,
     PRINTED_MANA_COST_ARTIFACT_SEARCH_CAPABILITY_ID,
     PRINTED_MANA_COST_ARTIFACT_SEARCH_MECHANIC_ID,
@@ -136,7 +137,7 @@ def fixed_counted_library_search_node_capabilities(
         SEARCHED_LAND_UNTAP_VERSION,
         LITERAL_NAME_ANY_NUMBER_SEARCH_VERSION, LITERAL_NAME_BATTLEFIELD_SEARCH_VERSION, RECRUITING_LIBRARY_SEARCH_VERSION,
         *ANY_NUMBER_CREATURE_BATTLEFIELD_VERSIONS,
-        ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION,
+        ANY_NUMBER_SUBTYPE_BATTLEFIELD_VERSION, ANY_NUMBER_TAPPED_LAND_TYPE_VERSION,
         FIXED_CREATURE_GROUP_BATTLEFIELD_SEARCH_VERSION,
         CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION,
         SUBTYPE_GRAVEYARD_SEARCH_VERSION,
@@ -161,9 +162,9 @@ def fixed_counted_library_search_node_capabilities(
         try:return SearchAllocationSpec.from_effect(effects[0]).capabilities()
         except (ValueError, TypeError, KeyError):return ()
     from ..conditional_search_model import (
-        ConditionalSearchSpec, CONDITIONAL_SEARCH_MECHANIC, OPTIONAL_CONDITIONAL_SEARCH_VERSION,
+        ConditionalSearchSpec, CONDITIONAL_SEARCH_MECHANIC, CONDITIONAL_SEARCH_VERSIONS,
     )
-    if effects[0].get("schema_version") in (4, OPTIONAL_CONDITIONAL_SEARCH_VERSION):
+    if effects[0].get("schema_version") in CONDITIONAL_SEARCH_VERSIONS:
         if CONDITIONAL_SEARCH_MECHANIC not in mechanic_ids:return ()
         try:return ConditionalSearchSpec.from_effect(effects[0]).capabilities()
         except (ValueError,TypeError,KeyError):return ()
@@ -182,7 +183,7 @@ def fixed_counted_library_search_node_capabilities(
     if template.disjunctive:
         if DISJUNCTIVE_LIBRARY_SEARCH_MECHANIC_ID not in mechanic_ids:
             return ()
-        return (FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, DISJUNCTIVE_LIBRARY_SEARCH_CAPABILITY_ID)
+        return counted_search_bound_dependencies(effects[0])
     if template.shared_land_type:
         from ..library_search_model import SHARED_LAND_TYPE_SEARCH_CAPABILITY
 

@@ -8,6 +8,7 @@ from ..errors import GameRuleError
 from ..rules.temporary_ability_grant import (
     BACKUP_CONTEXT, BACKUP_COVERAGE, decode_temporary_ability_grant, each_color_protection_query,
     is_each_color_protection_bundle, validate_temporary_combat_draw_unblockable_child,
+    validate_power_bounded_combat_draw_child,
 )
 from ..rules.combat_prevention_draw import CombatPreventionDrawSpec, FRAGMENT_KIND as COMBAT_PREVENTION_DRAW_FRAGMENT
 from ..object_predicate import ObjectQuerySpec
@@ -104,6 +105,7 @@ def apply_temporary_ability_bundle(host,effect,*,actor,reason):
             stack_item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
             activation = host.semantics.get(stack_item.semantic_key) if stack_item is not None else None
             validate_temporary_combat_draw_unblockable_child(activation, host.semantics.get)
+            validate_power_bounded_combat_draw_child(activation, host.semantics.get)
         if fragments and fragments[0]["kind"] == COMBAT_PREVENTION_DRAW_FRAGMENT:
             if not source.stack_ref or not any(item.ref == source.stack_ref for item in host.state.stack):
                 raise GameRuleError("Combat prevention and draw requires its resolving grant")

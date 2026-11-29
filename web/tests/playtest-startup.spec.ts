@@ -5,7 +5,8 @@ test("@browser-lifecycle startup can recover from an unavailable server and subm
     status: 503, json: { detail: "Service unavailable in the startup test" },
   }), { times: 1 });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Couldn’t open Quorune" })).toBeVisible();
+  await expect(page).toHaveTitle("Null Priority");
+  await expect(page.getByRole("heading", { name: "Couldn’t open Null Priority" })).toBeVisible();
   await expect(page.getByText("Service unavailable in the startup test")).toBeHidden();
   await page.getByText("Connection details", { exact: true }).click();
   await expect(page.getByText("Service unavailable in the startup test")).toBeVisible();
@@ -23,6 +24,9 @@ test("@browser-lifecycle startup can recover from an unavailable server and subm
     form.requestSubmit();
   });
   await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Null Priority", exact: true })).toBeVisible();
   expect(requests).toBe(1);
-  await expect(page.getByText("Playing as Returning guest", { exact: false })).toBeVisible();
+  const identity = page.locator(".lobby-identity");
+  await expect(identity.getByText("Signed in as", { exact: true })).toBeVisible();
+  await expect(identity.getByText("Returning guest", { exact: true })).toBeVisible();
 });

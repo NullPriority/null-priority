@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 
 from ..compiler.reanimation_templates import (
-    FIXED_TARGET_REANIMATION_CAPABILITY,
+    FIXED_TARGET_REANIMATION_CAPABILITY, FIXED_NON_DRAGON_REANIMATION_CAPABILITY,
     FIXED_TARGET_REANIMATION_MECHANIC,
     RELATIVE_TARGET_REANIMATION_MECHANIC,
     relative_reanimation_scope,
@@ -34,8 +34,12 @@ def fixed_target_reanimation_covered_mechanics(
 ) -> tuple[str, ...]:
     from .attacking_card_entry import ATTACKING_CARD_ENTRY_CAPABILITY, SOURCE_GRAVEYARD_ATTACKING_ENTRY_MECHANIC
 
+    from .reanimation_toughness_life import RETURNED_TOUGHNESS_LIFE_CAPABILITY, RETURNED_TOUGHNESS_LIFE_MECHANIC
+
     supplied = set(capability_ids)
     covered = (FIXED_TARGET_REANIMATION_MECHANIC, "cr-115-targets") if FIXED_TARGET_REANIMATION_CAPABILITY in supplied else ()
+    if RETURNED_TOUGHNESS_LIFE_CAPABILITY in supplied:
+        covered = (*covered, RETURNED_TOUGHNESS_LIFE_MECHANIC)
     if covered and MANA_VALUE_POWER_CAPABILITY in supplied:
         covered = (*covered, RELATIVE_TARGET_REANIMATION_MECHANIC)
     if ATTACKING_CARD_ENTRY_CAPABILITY in supplied:
@@ -43,13 +47,20 @@ def fixed_target_reanimation_covered_mechanics(
     from .death_battlefield_return import (
         DEATH_BATTLEFIELD_RETURN_CAPABILITY, DEATH_BATTLEFIELD_RETURN_MECHANIC,
         DEATH_EQUIPMENT_RETURN_CAPABILITY, DEATH_EQUIPMENT_RETURN_MECHANIC,
+        COUNTERLESS_DEATH_RETURN_CAPABILITY, COUNTERLESS_DEATH_RETURN_MECHANIC,
     )
 
+    if COUNTERLESS_DEATH_RETURN_CAPABILITY in supplied:
+        covered = (*covered, COUNTERLESS_DEATH_RETURN_MECHANIC)
     if DEATH_EQUIPMENT_RETURN_CAPABILITY in supplied:
         covered = (*covered, DEATH_EQUIPMENT_RETURN_MECHANIC)
 
     if DEATH_BATTLEFIELD_RETURN_CAPABILITY in supplied:
         covered = (*covered, DEATH_BATTLEFIELD_RETURN_MECHANIC)
+    from .sacrifice_battlefield_return import CAPABILITY as SACRIFICE_RETURN_CAPABILITY, MECHANIC as SACRIFICE_RETURN_MECHANIC
+
+    if SACRIFICE_RETURN_CAPABILITY in supplied:
+        covered = (*covered, SACRIFICE_RETURN_MECHANIC)
     from .ordered_graveyard_reanimation import (
         ORDERED_GRAVEYARD_REANIMATION_CAPABILITY, ORDERED_GRAVEYARD_REANIMATION_MECHANIC,
     )
@@ -80,6 +91,12 @@ def fixed_target_reanimation_node_capabilities(
     """Recognize one closed graveyard-to-battlefield move."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
+    from .reanimation_toughness_life import (
+        RETURNED_TOUGHNESS_LIFE_MECHANIC, returned_toughness_life_node_capabilities, uses_returned_toughness_life,
+    )
+
+    if RETURNED_TOUGHNESS_LIFE_MECHANIC in mechanics or any(uses_returned_toughness_life(effect) for effect in effects):
+        return returned_toughness_life_node_capabilities(effects, target_schema)
     from .reanimation_entry_subtype import entry_subtype_reanimation_node_capabilities, uses_entry_subtype_reanimation
 
     if any(uses_entry_subtype_reanimation(effect) for effect in effects):
@@ -103,6 +120,10 @@ def fixed_target_reanimation_node_capabilities(
 
     if OPPOSING_DEATH_DELAYED_RETURN_MECHANIC in mechanics:
         return opposing_death_delayed_return_node_capabilities(effects, target_schema)
+    from .sacrifice_battlefield_return import MECHANIC as SACRIFICE_RETURN_MECHANIC, node_capabilities as sacrifice_return_capabilities
+
+    if SACRIFICE_RETURN_MECHANIC in mechanics:
+        return sacrifice_return_capabilities(effects, target_schema)
     from .death_battlefield_return import death_battlefield_return_node_capabilities
 
     death_return = death_battlefield_return_node_capabilities(effects, target_schema, mechanics)
@@ -238,6 +259,11 @@ def _ordinary_target_reanimation_capabilities(effects, target_schema, mechanics)
         ),
     ):
         return ()
+    if target.subtypes_none == ("dragon",):
+        if target.types_any != ("creature",) or target.types_all or target.subtypes_any:
+            return ()
+        return (FIXED_TARGET_REANIMATION_CAPABILITY, FIXED_NON_DRAGON_REANIMATION_CAPABILITY,
+                "target.revalidate_resolution")
     return (FIXED_TARGET_REANIMATION_CAPABILITY,)
 
 

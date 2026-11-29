@@ -14,6 +14,47 @@ STACK_INTENT_TYPES = (CounterStackIntent, CopyStackItemIntent, RetargetStackItem
                       QueueReflexiveTriggerIntent, QueueRevealUntilReflexiveIntent, ResolveQualifiedLibraryCastIntent, PaidDepartureDamageIntent)
 
 
+def execute_stack_counter(host, intent: CounterStackIntent) -> None:
+    if not any(item.ref == intent.stack_ref for item in host.state.stack):
+        return
+    if intent.activation_prohibition is not None:
+        from ..stack_counter import counter_ability_with_activation_lock
+
+        prohibition = intent.activation_prohibition
+        counter_ability_with_activation_lock(
+            host, intent.stack_ref, source=prohibition.source,
+            actor=intent.actor, reason=intent.reason, mode=prohibition.mode,
+        )
+        return
+    if intent.ability_source_loss is not None:
+        from ..stack_counter import counter_ability_with_source_loss
+
+        counter_ability_with_source_loss(
+            host, intent.stack_ref, source=intent.ability_source_loss,
+            actor=intent.actor, reason=intent.reason,
+        )
+        return
+    if intent.counter_destination is not None:
+        from ..stack_counter import counter_stack_item
+        from ..zone_trigger_events import COUNTER_SUSPEND_DESTINATION
+
+        if intent.counter_destination == COUNTER_SUSPEND_DESTINATION:
+            from ..effect_runtime.cast_spell_suspend import apply_counter_spell_suspend
+
+            apply_counter_spell_suspend(host, intent)
+            return
+        counter_stack_item(
+            host, intent.stack_ref, reason=intent.reason, countered_by=intent.countered_by,
+            source_controller=intent.source_controller,
+            counter_destination=intent.counter_destination, replacement_selections=intent.replacement_selections,
+        )
+        return
+    host._counter_stack_item(
+        intent.stack_ref, reason=intent.reason, countered_by=intent.countered_by,
+        source_controller=intent.source_controller,
+    )
+
+
 def execute_stack_copy(host, intent: CopyStackItemIntent) -> str | None:
     from ..rules.event_spell_copy import resolve_event_spell_copy_source
     from ..rules.exile_spell_copy_grant import resolving_exile_spell_copy_grant

@@ -46,6 +46,7 @@ EFFECT_FAMILY_CONTRACTS = (
                 "grant_next_spell_cost_reduction",
                 "grant_target_graveyard_escape",
                 "grant_target_graveyard_flashback",
+                "grant_graveyard_spell_set_flashback",
                 "grant_owned_graveyard_turn_play",
                 "grant_uncounterable_hexproof_from_colors_until_end",
                 "grant_turn_spell_source_color_protection",

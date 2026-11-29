@@ -160,7 +160,8 @@ def target_cost_for_x_preview(option):
     fact = option.get('targeted_cost')
     if fact is None:
         return None
-    if ('target_count_parameter' in option or option.get("announced_mana_value_limit")
+    from ..multikicker_target_shapes import TARGET_FIELD as MULTIKICKER_TARGET_FIELD
+    if ('target_count_parameter' in option or MULTIKICKER_TARGET_FIELD in option or option.get("announced_mana_value_limit")
             or fact.get('schema_version') in {2, 3, 4}
             or variable_damage_allocation(option.get('target_schema')) is not None):
         return fact
@@ -192,6 +193,7 @@ def target_cost_clauses(host,seat,*,card=None,spell_program=None):
 def consolidate_target_cost_options(options,*,hint):
     if not hint:return tuple(options)
     from ..action_proposals import CastCostOption
+    from ..multikicker_target_shapes import TARGET_FIELD as MULTIKICKER_TARGET_FIELD
     result={};witnesses={};prices={}
     x_maxima = {}
     for option in options:
@@ -205,7 +207,7 @@ def consolidate_target_cost_options(options,*,hint):
             limit = allocation.total_for_x(maximum) if allocation is not None else maximum
             candidates=raw.get('target_cost_witnesses',[raw['target_cost_witness']])
             payable = [w for w in candidates
-                       if raw.get("announced_mana_value_limit") or limit is None
+                       if raw.get("announced_mana_value_limit") or MULTIKICKER_TARGET_FIELD in raw or limit is None
                        or sum(len(refs) for refs in w["targets"].values()) <= limit]
             if allocation is not None and not payable:
                 continue
@@ -221,7 +223,8 @@ def consolidate_target_cost_options(options,*,hint):
                 **({'life':raw['targeted_cost']['life']} if 'life' in raw['targeted_cost'] else {}),
                 **({'target_count':count} if count is not None else {}),
                 'requirements':raw['requirements'], **({'maximum_x':raw['choice_schema']['x']['maximum']}
-                if (allocation is not None or 'target_count_parameter' in raw or raw.get("announced_mana_value_limit")
+                if (allocation is not None or 'target_count_parameter' in raw or MULTIKICKER_TARGET_FIELD in raw
+                    or raw.get("announced_mana_value_limit")
                     or raw['targeted_cost'].get('schema_version') in {2,3,4}) and 'x' in raw.get('choice_schema',{}) else {})}
         prior=result.get(option.option_id)
         if prior is None or _preview_option_rank(option)<_preview_option_rank(prior):result[option.option_id]=option

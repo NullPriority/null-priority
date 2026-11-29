@@ -54,15 +54,16 @@ class SourceCounterQuantityCompilerTests(unittest.TestCase):
             self.assertIsNotNone(damage["amount"]["binding_id"])
 
         witness()
-        original = owner._shared_source_counter_results
+        original = owner._shared_all_player_results
 
         def reordered(*args, **kwargs):
             identifier, (counter, tokens, damage), schema, mechanics = original(*args, **kwargs)
             return identifier, (counter, damage, tokens), schema, mechanics
 
-        with patch.object(owner, "_shared_source_counter_results", side_effect=reordered):
+        with patch.object(owner, "_shared_all_player_results", side_effect=reordered) as mutation:
             with self.assertRaises(AssertionError):
                 witness()
+        self.assertGreater(mutation.call_count, 0)
         for boundary in (
             result.replace("number of omen", "number of charge"),
             result.replace("damage to each player", "damage to target player"),

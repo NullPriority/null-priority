@@ -23,3 +23,13 @@ def fixed_land_untap_choice_template(text: str):
         'fixed-untargeted-land-untap-v1', (spec.effect(),), None,
         ('tap-and-untap', UNTARGETED_UNTAP_MECHANIC),
     )
+
+
+def draw_then_next_end_step_untap_template(text: str):
+    if " ".join(text.split()).casefold() != (
+        "draw a card. at the beginning of the next end step, untap up to two lands."
+    ):
+        return None
+    from ..rules.delayed_land_untap import MECHANIC, TEMPLATE, draw_and_schedule_land_untap
+
+    return TEMPLATE, draw_and_schedule_land_untap(), None, (MECHANIC,)

@@ -415,7 +415,7 @@ class SelfExileReturnSpellTests(unittest.TestCase):
                 'test_actual_treasured_find_returns_its_card_then_exiles_itself'),
             ('quorune.engine.complete_stack_resolution',without_exit,
                 'test_actual_treasured_find_returns_its_card_then_exiles_itself'),
-            ('quorune.card_programs.runtime_requirements.spell_self_exile_runtime_dependencies',lambda *a:(),
+            ('quorune.card_programs.zone_result_runtime_requirements.spell_self_exile_runtime_dependencies',lambda *a:(),
                 'test_verified_exit_withdrawal_and_stored_destination_owner_stripping_reject'))
         for owner,mutation,method in cases:
             with patch(owner,mutation):

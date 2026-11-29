@@ -11,7 +11,8 @@ from .query_effect_amount_model import PublicQueryAmountError
 from .scalar_effect_amount_model import (
     PAID_REVEALED_CREATURE_CONTEXT, PAID_SACRIFICE_MANA_VALUE_CONTEXT, PAID_SACRIFICE_STAT_CONTEXT,
     PaidCreatureStatSnapshot, PaidRevealedCreatureSnapshot, PaidSacrificeManaValueSnapshot,
-    SCALAR_REFERENCE_CONTEXT, SOURCE_COUNTER_KIND_COUNT_VERSION, ScalarAmountOrigin, ScalarEffectAmountSpec,
+    SACRIFICED_SOURCE_COUNTER_TOTAL_VERSION, SCALAR_REFERENCE_CONTEXT, SOURCE_COUNTER_KIND_COUNT_VERSION,
+    ScalarAmountOrigin, ScalarEffectAmountSpec,
     scalar_amount_specs,
 )
 from .turn_history import current_turn_history_events
@@ -269,7 +270,7 @@ def library_bottom_source_power(host, item):
 
 def _history_amount(host, item, fact):
     from .damage_turn_history import committed_damage_to_player_this_turn
-    from .scalar_effect_amount_model import CONTROLLER_DAMAGE_RECEIVED_FACT
+    from .scalar_effect_amount_model import CONTROLLER_DAMAGE_RECEIVED_FACT, CONTROLLER_EXCESS_DRAWS_FACT
 
     if fact == CONTROLLER_DAMAGE_RECEIVED_FACT:
         amount = committed_damage_to_player_this_turn(host.state, item.controller)
@@ -281,6 +282,8 @@ def _history_amount(host, item, fact):
         raise PublicQueryAmountError("Scalar turn history is unavailable")
     if fact == "cards_drawn":
         return drawn_this_turn(host, item.controller)
+    if fact == CONTROLLER_EXCESS_DRAWS_FACT:
+        return drawn_this_turn(host, item.controller) - 1
     kind = {"life_gained":"player_gained_life", "life_lost":"player_lost_life",
         "spells_cast":"spell_cast",
         "permanents_sacrificed":"permanent_sacrificed", "creatures_died":"creature_died",
@@ -384,6 +387,22 @@ def _reflexive_paid_creature_power(item, spec: ScalarEffectAmountSpec) -> int:
     return snapshot.stats.power * (2 if spec.double_for_subtype in snapshot.subtypes else 1)
 
 
+def _sacrificed_source_counter_total(host, item, reference, counters):
+    from .counter_snapshot import CounterSnapshotError, permanent_counter_total
+
+    original = item.context.get("source_logical_object_id")
+    source = host.state.cards.get(item.source_object_id)
+    if (item.kind not in {"activated_ability", "activated_ability_copy"}
+            or type(original) is not str or not original or reference["zone"] != "battlefield"
+            or reference["logical_object_id"] != original or reference["object_id"] != item.source_object_id
+            or source is not None and source.logical_object_id == original and source.zone == "battlefield"):
+        raise PublicQueryAmountError("Counter total requires the sacrificed source's original battlefield incarnation")
+    try:
+        return permanent_counter_total(counters)
+    except CounterSnapshotError as exc:
+        raise PublicQueryAmountError(str(exc)) from exc
+
+
 def resolve_scalar_effect_amount(host: ScalarAmountHost, value: Mapping[str, Any], item, *, use_phased_source_lki=False) -> int:
     spec = ScalarEffectAmountSpec.from_dict(value)
     from .cast_event_amounts import committed_cast_mana_value_facts
@@ -474,6 +493,8 @@ def resolve_scalar_effect_amount(host: ScalarAmountHost, value: Mapping[str, Any
                 raise PublicQueryAmountError("Scalar source counter snapshot is unavailable or malformed")
             if count_kinds:
                 amount = len({normalized_counter_name(name) for name, value in counters.items() if value > 0})
+            elif spec.schema_version == SACRIFICED_SOURCE_COUNTER_TOTAL_VERSION:
+                amount = _sacrificed_source_counter_total(host, item, reference, counters)
             else:
                 amount = counters.get(spec.counter_name, 0)
         else:

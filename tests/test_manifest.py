@@ -813,5 +813,192 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         self.assertIsNone(build_turn_face_up_offer(engine, 'A', instant))
 
 
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class CreatureCardEntryAdmissionTests(InheritedNativeFixture, unittest.TestCase):
+    cage = "Grafdigger's Cage"
+
+    @classmethod
+    def setUpClass(cls):
+        import json
+        import tempfile
+        from pathlib import Path
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        local = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        base = json.loads((fixtures / "bound-effect-program-cards.json").read_bytes())
+        base["cards"] = [row for row in base["cards"] if row["name"] in {"Generic Bound Commander", "Generic Bound Plains"}]
+        base["rulings"] = []
+        basic = local / "basic.json"
+        basic.write_text(json.dumps(base), encoding="utf-8")
+        database = local / "entry-admission.sqlite3"
+        build_fixture_database([basic, fixtures / "creature-card-entry-admission-cards.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original card entry admission", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    @staticmethod
+    def actions(game):
+        return game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+
+    def test_actual_cage_removes_creature_land_offer_without_consuming_the_play(self):
+        from quorune.errors import GameRuleError
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.land_play_permissions import land_play_accounting
+
+        game = self.session(61417701)
+        cage = self.add(game.engine, self.cage, zone="hand")
+        crucible = self.add(game.engine, "Crucible of Worlds")
+        arbor = self.add(game.engine, "Dryad Arbor", zone="graveyard")
+        plains = self.add(game.engine, "Plains", zone="graveyard")
+        flashback = self.add(game.engine, "Deep Analysis", zone="graveyard")
+        for card in (cage, crucible, arbor, flashback):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 2, "U": 1})
+        self.checkpoint(game)
+        old_land, = [row for row in self.actions(game) if row.get("card") == arbor.ref]
+        self.assertEqual("play_land", old_land["action"])
+        self.assertTrue(any(row.get("card") == flashback.ref for row in self.actions(game)))
+        self.cast_for(game, "A", cage)
+        self.resolve_top(game)
+        self.priority(game, "A")
+        self.assertFalse(any(row.get("card") in {arbor.ref, flashback.ref} for row in self.actions(game)))
+        self.assertEqual("graveyard", game.state.cards[arbor.object_id].zone)
+        allowance = land_play_accounting(game.engine, "A")
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:A", {"action_id": old_land["id"]})
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        with self.assertRaisesRegex(GameRuleError, "cannot enter the battlefield"):
+            game.engine._play_land("A", {"card": arbor.ref, "from": "graveyard"})
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertEqual(allowance, land_play_accounting(game.engine, "A"))
+        self.assertFalse(game.engine._current_turn_history("land_played"))
+        legal, = [row for row in self.actions(game) if row.get("card") == plains.ref]
+        result = game.act("pilot:A", {"action_id": legal["id"]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("battlefield", game.state.cards[plains.object_id].zone)
+        self.assertEqual((allowance[0], allowance[1] + 1), land_play_accounting(game.engine, "A"))
+        self.assertEqual(1, len(tuple(game.engine._current_turn_history("land_played"))))
+        self.replay(game, load=True)
+
+    def test_actual_manifest_dread_moves_all_unmanifested_cards_and_cloak_is_denied(self):
+        import json
+        from quorune.record import authoritative_state_hash
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.session(70162701)
+        cage = self.add(game.engine, self.cage)
+        spell = self.add(game.engine, "Manifest Dread", zone="hand")
+        creature = self.add(game.engine, "Grizzly Bears", zone="library", ref="entry-admission-dread-first")
+        noncreature = self.add(game.engine, "Lightning Bolt", zone="library", ref="entry-admission-dread-second")
+        for card in (cage, spell):
+            self.assert_closed(game, card)
+        before = authoritative_state_hash(game.state)
+        ZoneTransitionOwner(game.engine).move_card(noncreature.object_id, "battlefield", controller="A", cloak_entry=True)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.prepare(game, mana={"C": 1, "G": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell)
+        for seat in "BCD":
+            shown = json.dumps(game.packet("pilot:" + seat, full=True))
+            self.assertNotIn(creature.ref, shown)
+            self.assertNotIn(noncreature.ref, shown)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        look, = [event for event in game.state.events if event.code == "library.look"]
+        self.assertEqual({"A", "analyst"}, set(look.visibility))
+        for source in (creature, noncreature):
+            current = game.state.cards[source.object_id]
+            self.assertEqual("graveyard", current.zone)
+            self.assertFalse(current.face_down)
+        self.replay(game, load=True)
+
+    def test_actual_artifact_return_reads_original_creature_type_before_copy_choices(self):
+        game = self.session(61417702)
+        cage = self.add(game.engine, self.cage)
+        first = self.add(game.engine, "Refurbish", zone="hand", ref="entry-refurbish-first")
+        second = self.add(game.engine, "Refurbish", zone="hand", ref="entry-refurbish-second")
+        blocked = self.add(game.engine, "Phyrexian Metamorph", zone="graveyard")
+        admitted = self.add(game.engine, "Sculpting Steel", zone="graveyard")
+        copy_target = self.add(game.engine, "Ornithopter", seat="B")
+        self.add(game.engine, "Sol Ring", seat="C")
+        for card in (cage, first, blocked, admitted):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 6, "W": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", first, [blocked.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[blocked.object_id].zone)
+        self.assertEqual(blocked.logical_object_id, game.state.cards[blocked.object_id].logical_object_id)
+        self.cast_for(game, "A", second, [admitted.ref])
+        pending = self.resolve(game)
+        self.assertEqual("replacement.order", pending.kind)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        copy, = [row for row in options if copy_target.ref in row["id"] and not row["id"].startswith("decline:")]
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", {"action_id": "choose", "replacement": copy["id"]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[admitted.object_id]
+        self.assertEqual("battlefield", current.zone)
+        self.assertEqual("Ornithopter", game.engine.display_name(current.object_id))
+        self.replay(game, load=True)
+
+    def test_actual_simultaneous_batch_uses_only_pre_event_cage_sources(self):
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        for active in (False, True):
+            with self.subTest(active=active):
+                game = self.session(61417703 + active)
+                source = self.add(game.engine, self.cage, zone="battlefield" if active else "graveyard")
+                creature = self.add(game.engine, "Ornithopter", zone="graveyard")
+                artifact = self.add(game.engine, "Sol Ring", zone="graveyard")
+                spell = self.add(game.engine, "Open the Vaults", zone="hand")
+                for card in (source, spell):
+                    self.assert_closed(game, card)
+                self.prepare(game, mana={"C": 4, "W": 2})
+                self.checkpoint(game)
+                self.cast_for(game, "A", spell)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard" if active else "battlefield", game.state.cards[creature.object_id].zone)
+                for card in (artifact, source):
+                    self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+                game = self.replay(game, load=True)
+                if active:
+                    moved = ZoneTransitionOwner(game.engine).move_cards_simultaneously((
+                        (source.object_id, "graveyard"), (creature.object_id, "battlefield"),
+                    ), reason="Two original zone requests")
+                    self.assertEqual([source.object_id], [card.object_id for card in moved])
+                    self.assertEqual("graveyard", game.state.cards[creature.object_id].zone)
+                    moved = game.engine.move_card(creature.object_id, "battlefield", reason="A later separate request")
+                    self.assertEqual("battlefield", moved.zone)
+
+    def test_actual_denied_devour_never_offers_or_consumes_an_entry_cost(self):
+        game = self.session(61417705)
+        cage = self.add(game.engine, self.cage)
+        spell = self.add(game.engine, "Zombify", zone="hand")
+        creature = self.add(game.engine, "Thunder-Thrash Elder", zone="graveyard")
+        other = self.add(game.engine, "Grizzly Bears")
+        for card in (cage, spell, creature):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 3, "B": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell, [creature.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[creature.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[other.object_id].zone)
+        self.assertFalse(game.engine._current_turn_history("permanent_sacrificed"))
+        self.replay(game, load=True)
+
+
 if __name__ == '__main__':
     unittest.main()

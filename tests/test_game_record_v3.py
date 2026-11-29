@@ -153,12 +153,12 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
             engine.state = states[0]
             following = iter(states[1:])
 
-            def apply(host, initial, **envelope):
+            def apply(host, command, principal, token):
                 host.state = next(following)
                 return SimpleNamespace(ok=True), None
 
             with (
-                patch.object(record, "submit_with_resolution_capture", side_effect=apply),
+                patch.object(record, "submit_recorded_command", side_effect=apply),
                 patch.object(record, "validate_resolution_provenance"),
                 patch.object(record, "authoritative_state_hash", wraps=record.authoritative_state_hash) as digest,
             ):

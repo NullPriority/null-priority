@@ -69,7 +69,7 @@ class TargetRestrictionModelTests(unittest.TestCase):
     def test_current_source_changes_and_immediate_departure_lki_do_not_use_returned_object(self):
         source=CardInstance('source','SOURCE','oracle','Generic Wizard','A','A','battlefield')
         characteristics={'type_line':'Creature — Wizard','colors':['U']}
-        host=SimpleNamespace(state=SimpleNamespace(cards={source.object_id:source},stack=[],pending_trigger_batches=[]),
+        host=SimpleNamespace(state=SimpleNamespace(cards={source.object_id:source},stack=[],pending_trigger_batches=[],delayed_triggers=[]),
             _effective_card_data=lambda card:characteristics)
         binding=capture_targeting_source(host,source)
         item=StackItem('stack','STACK','activated_ability','B','Ability',source_object_id=source.object_id,
@@ -88,7 +88,7 @@ class TargetRestrictionModelTests(unittest.TestCase):
 
     def test_source_with_no_types_is_known_empty_and_missing_characteristics_reject(self):
         source=CardInstance('emblem','EMBLEM','emblem-oracle','Generic emblem','A','A','command',object_kind='emblem')
-        host=SimpleNamespace(_effective_card_data=lambda card:{'type_line':'','colors':[]})
+        host=SimpleNamespace(state=SimpleNamespace(), _effective_card_data=lambda card:{'type_line':'','colors':[]})
         binding=capture_targeting_source(host,source)
         self.assertEqual(binding,TargetingSourceBinding.from_dict(json.loads(json.dumps(binding.to_dict()))))
         self.assertEqual(frozenset(),binding.facts().card_types)

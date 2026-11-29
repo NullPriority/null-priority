@@ -66,7 +66,7 @@ def keyword_mechanics(
         "equip abilities you activate of other equipment ", "ninjutsu abilities you activate ",
     )):
         return None
-    if "equip" in known and fixed_equip_ability_spec(material) is not None:
+    if fixed_equip_ability_spec(material) is not None:
         return ("equip",)
     if 'morph' in known and re.match(r'Morph[—-]', material, re.I):
         return ('morph',)

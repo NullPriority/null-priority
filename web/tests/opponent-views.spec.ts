@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { castOffer, clickMove, driveTo, evidence, projectedState, startPlaytestPod } from "./support/playtest";
+import { castOffer, clickMove, driveTo, evidence, projectedPacket, startPlaytestPod } from "./support/playtest";
 import { completeCastGesture, openGameMenu } from "./support/startup";
 import { driveUntil, viewRevision } from "./support/progress";
 
@@ -17,6 +17,14 @@ test("@browser-lifecycle opponents can be focused and crowded card groups page w
     page.setDefaultNavigationTimeout(18_000);
   }
   try {
+    // The test driver advances priority. Disable browser automation before it
+    // can leave a pass in flight when the display-settings checks begin.
+    for (const page of pages) {
+      const toggle = page.getByTestId("auto-pass-toggle");
+      if (await toggle.getAttribute("aria-pressed") === "true") await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-pressed", "false");
+    }
+
     const land = host.getByTestId("decision-panel").locator('[data-testid^="action-play-land:"]').first();
     await driveTo(pages, land, info, "Play the first Mountain");
     await clickMove(host, land);
@@ -25,19 +33,18 @@ test("@browser-lifecycle opponents can be focused and crowded card groups page w
       await driveTo(pages, offer, info, `Offer ${name}`);
       await completeCastGesture(host, () => offer.click());
     }
+    let revision = 0;
     await driveUntil(pages, async () => {
-      const { players } = await projectedState(host);
-      return players.A.bf.some((card: { n: string }) => card.n === "Phyrexian Walker");
+      const packet = await projectedPacket(observer);
+      if (!packet.state.players.A.bf.some((card: { n: string }) => card.n === "Phyrexian Walker")) return false;
+      revision = packet.view_revision;
+      return true;
     }, info, { label: "Resolve the final artifact creature" });
-    for (const page of pages) {
-      const toggle = page.getByTestId("auto-pass-toggle");
-      if (await toggle.getAttribute("aria-pressed") === "true") await toggle.click();
-    }
-
+    // The accepted command is visible over HTTP before the live board catches up.
+    await expect.poll(() => viewRevision(observer)).toBe(revision);
     const views = observer.getByRole("group", { name: "Battlefield views" });
     const visible = observer.locator(".player-board:visible");
     await expect(visible).toHaveCount(4);
-    const revision = await viewRevision(observer);
     await views.getByRole("button", { name: "Seat A", exact: true }).click();
     await expect(visible).toHaveCount(2);
     const opponent = observer.getByTestId("player-A");

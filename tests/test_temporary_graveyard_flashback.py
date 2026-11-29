@@ -26,6 +26,7 @@ from test_controller_creature_keyword_absence import register_card
 
 
 CARD = "Flashback"
+PAST_IN_FLAMES = "Past in Flames"
 PROFILE = "commander_review"
 
 
@@ -38,7 +39,7 @@ class TemporaryGraveyardFlashbackTests(InheritedNativeFixture, unittest.TestCase
         folder = Path(cls.temporary.name)
         fixtures = ROOT / "tests/fixtures"
         support = {
-            "temporary-graveyard-flashback-cards.json": {CARD},
+            "temporary-graveyard-flashback-cards.json": {CARD, PAST_IN_FLAMES},
             "flashback-cards.json": {"Think Twice"},
             "fuse-cards.json": {"Wear // Tear"},
             "enchanted-player-static-cards.json": {"Ghostly Prison"},
@@ -233,4 +234,141 @@ class TemporaryGraveyardFlashbackTests(InheritedNativeFixture, unittest.TestCase
         self.assertIsNone(self.resolve(game))
         self.assertNotIn(GRAVEYARD_FLASHBACK_STATS_FIELD, game.state.players["A"].stats)
         self.assertEqual([], self.offers(game, "A", target))
+        self.replay(game, load=True)
+
+    def test_past_in_flames_exact_untargeted_spell_scope_and_authority(self):
+        from quorune.rules.target_graveyard_flashback import (
+            GRAVEYARD_FLASHBACK_SET_CAPABILITY, GRAVEYARD_FLASHBACK_SET_INSTRUCTION,
+            graveyard_flashback_set_runtime_dependencies,
+        )
+
+        card = self.db.lookup(PAST_IN_FLAMES, fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual(("exact", ()), (ir.status, ir.material_residuals))
+        face, = ir.faces
+        self.assertEqual((1, 2), tuple(node.span.line for node in face.nodes))
+        report, semantics = register_card(self.db, self.registry, PAST_IN_FLAMES)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = (program for program in semantics.programs_for_oracle(card.oracle_id)
+                    if program.event == "resolve")
+        self.assertIsNone(program.target_schema)
+        effect, = program.effects
+        self.assertEqual(GRAVEYARD_FLASHBACK_SET_INSTRUCTION, FrozenMap(effect))
+        for invalid in (replace(program, target_schema=dict(TARGET_SCHEMA)),
+                        replace(program, event="step.begin"),
+                        replace(program, effects=[{**effect, "schema_version": True}])):
+            with self.assertRaises(ValueError):
+                graveyard_flashback_set_runtime_dependencies(invalid)
+        deps = tuple(cap for cap in program.capability_dependencies if cap != GRAVEYARD_FLASHBACK_SET_CAPABILITY)
+        closure = self.registry.closure(deps, profile=PROFILE).to_dict() if deps else None
+        denied = replace(program, capability_dependencies=deps, capability_closure=closure)
+        binding = bind_semantic_program_runtime(denied, capability_registry=self.registry, profile=PROFILE)
+        self.assertFalse(binding["strict"])
+        with patch("quorune.compiler.targeted_graveyard_cast_templates.graveyard_flashback_set_template",
+                   return_value=None):
+            omitted = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertNotEqual("exact", omitted.status)
+
+    @staticmethod
+    def past_grants(game, seat, card):
+        from quorune.temporary_graveyard_escape import current_temporary_graveyard_grants
+
+        return current_temporary_graveyard_grants(
+            game.state, seat, game.state.cards[card.object_id], field=GRAVEYARD_FLASHBACK_STATS_FIELD,
+        )
+
+    def test_past_in_flames_locks_resolution_set_and_uses_exact_selected_split_half(self):
+        game = self.session(16490530)
+        spell = self.add(game.engine, PAST_IN_FLAMES, zone="hand")
+        split = self.add(game.engine, "Wear // Tear", zone="graveyard")
+        blaze = self.add(game.engine, "Blaze", zone="graveyard")
+        costless = self.add(game.engine, "Ancestral Vision", zone="graveyard")
+        artifact = self.add(game.engine, "Sol Ring", zone="graveyard")
+        foreign = self.add(game.engine, "Think Twice", seat="B", zone="graveyard")
+        later = self.add(game.engine, "Shock", zone="hand")
+        enchantment = self.add(game.engine, "Ghostly Prison", seat="B")
+        hidden = self.add(game.engine, "Divination", seat="D", zone="hand", ref="past-unrelated-private-card")
+        self.start(game, spell, split, later, mana={"C": 3, "R": 2, "W": 1})
+
+        self.cast_for(game, "A", spell, reserve={"W": 1, "R": 1})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        for card in (split, blaze, costless):
+            self.assertTrue(self.past_grants(game, "A", card))
+        for card in (artifact, spell):
+            self.assertFalse(self.past_grants(game, "A", card))
+        self.assertFalse(self.past_grants(game, "B", foreign))
+        self.assertEqual([], self.offers(game, "A", costless))
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
+        game = self.replay(game, load=True)
+
+        self.cast_for(game, "A", later, ["B"], reserve={"W": 1})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[later.object_id].zone)
+        self.assertFalse(self.past_grants(game, "A", later))
+        self.assertEqual([], self.offers(game, "A", later))
+
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertEqual(1, game.state.players["A"].mana_pool["W"])
+        offered, = (row for row in actions if row.get("card") == split.ref)
+        self.assertEqual("Tear", offered["face"])
+        option, = (option for option in offered["cost_options"] if option["id"].startswith("granted-flashback:"))
+        self.assertEqual({"W": 1}, {key: value for key, value in option["requirements"].items() if value})
+        result = game.act("pilot:A", {"action_id": offered["id"], "face": "Tear",
+                          "cost_option": option["id"], "targets": [enchantment.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("Tear", game.state.cards[split.object_id].active_face)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[split.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[enchantment.object_id].zone)
+        self.assertTrue(self.past_grants(game, "A", blaze))
+        self.finish_turn(game)
+        self.assertNotIn(GRAVEYARD_FLASHBACK_STATS_FIELD, game.state.players["A"].stats)
+        self.assertFalse(self.past_grants(game, "A", blaze))
+        self.replay(game, load=True)
+
+    def test_past_in_flames_printed_flashback_and_original_card_round_trip_replay(self):
+        game = self.session(16490531)
+        spell = self.add(game.engine, PAST_IN_FLAMES, zone="graveyard")
+        blaze = self.add(game.engine, "Blaze", zone="graveyard")
+        original = self.add(game.engine, "Shock", zone="graveyard")
+        cremate = self.add(game.engine, "Cremate", seat="B", zone="hand")
+        pull = self.add(game.engine, "Pull from Eternity", seat="C", zone="hand")
+        game.state.players["B"].mana_pool.update(B=1)
+        game.state.players["C"].mana_pool.update(W=1)
+        self.start(game, spell, blaze, cremate, pull, mana={"C": 6, "R": 2})
+
+        offer, = self.offers(game, "A", spell)
+        printed, = offer["cost_options"]
+        self.assertEqual(FLASHBACK_CAST_OPTION_ID, printed["id"])
+        self.assertEqual({"GENERIC": 4, "R": 1}, {key: value for key, value in printed["requirements"].items() if value})
+        result = game.act("pilot:A", {"action_id": offer["id"], "cost_option": printed["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[spell.object_id].zone)
+        self.assertTrue(self.past_grants(game, "A", original))
+        old_incarnation = game.state.cards[original.object_id].logical_object_id
+
+        self.cast(game, "B", cremate, [original.ref])
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[original.object_id].zone)
+        self.cast(game, "C", pull, [original.ref])
+        self.resolve_top(game)
+        returned = game.state.cards[original.object_id]
+        self.assertEqual("graveyard", returned.zone)
+        self.assertNotEqual(old_incarnation, returned.logical_object_id)
+        self.assertFalse(self.past_grants(game, "A", returned))
+        self.assertEqual([], self.offers(game, "A", returned))
+        game = self.replay(game, load=True)
+
+        before = sum(game.state.players["A"].mana_pool.values())
+        self.cast_granted(game, blaze, targets=("B",), x=2)
+        self.assertEqual(3, before - sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual(2, game.state.stack[-1].x_value)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((38, "exile"), (game.state.players["B"].life, game.state.cards[blaze.object_id].zone))
         self.replay(game, load=True)

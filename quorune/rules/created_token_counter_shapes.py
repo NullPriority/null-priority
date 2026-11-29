@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from ..created_token_counter_model import (
-    ANNOUNCED_X_CREATE_AND_WIPE, CREATED_TOKEN_COUNTER_MECHANIC, CREATED_TOKEN_WIPE_MECHANIC, DESTROY_EXCEPT_CREATED,
-    DEPENDENCIES, validate_announced_x_token_wipe, validate_created_token_counter,
+    ANNOUNCED_X_CREATE_AND_WIPE, COUNTER_CREATED, CREATE_THEN_COUNTER,
+    CREATED_TOKEN_COUNTER_MECHANIC, CREATED_TOKEN_WIPE_MECHANIC, DESTROY_EXCEPT_CREATED,
+    validate_announced_x_token_wipe,
+    created_token_counter_payload_dependencies, uses_attachment_count_counters,
 )
 
 
@@ -16,10 +20,12 @@ def created_token_counter_node_capabilities(*,effects,target_schema,mechanic_ids
             return ()
     if CREATED_TOKEN_COUNTER_MECHANIC not in mechanic_ids:
         return ()
-    try:validate_created_token_counter(effects[0])
+    if not isinstance(effects[0], Mapping) or effects[0].get('op') not in (CREATE_THEN_COUNTER, COUNTER_CREATED):
+        return ()
+    try:dependencies = created_token_counter_payload_dependencies(effects[0])
     except (TypeError,ValueError,KeyError):return ()
-    if effects[0]['controller']!='$controller' or effects[0]['source']!='$source':return ()
-    return DEPENDENCIES
+    if not dependencies or effects[0]['controller']!='$controller' or effects[0]['source']!='$source':return ()
+    return dependencies
 
 
 def is_closed_created_token_counter_program(program):
@@ -28,6 +34,10 @@ def is_closed_created_token_counter_program(program):
         try:
             validate_announced_x_token_wipe_program(program)
         except (ValueError, TypeError, KeyError):
+            return False
+    if required and uses_attachment_count_counters(program.effects[0]):
+        from .granted_attack_attachment_counters import is_granted_attachment_counter_program
+        if not is_granted_attachment_counter_program(program):
             return False
     return bool(required) and set(required)<=set(program.capability_dependencies)
 
@@ -49,3 +59,15 @@ def announced_x_token_wipe_runtime_dependencies(program):
     if ANNOUNCED_X_CREATE_AND_WIPE not in operations:
         return ()
     return validate_announced_x_token_wipe_program(program)
+
+
+def granted_attachment_counter_runtime_dependencies(program):
+    from .effect_shape_walkers import nested_effects
+    from .granted_attack_attachment_counters import is_granted_attachment_counter_program
+
+    if not any(uses_attachment_count_counters(effect)
+               for effect in nested_effects((program.effects, program.handlers))):
+        return ()
+    if not is_granted_attachment_counter_program(program):
+        raise ValueError('Attachment-count counters require their original untargeted granted attack')
+    return created_token_counter_payload_dependencies(program.effects[0])

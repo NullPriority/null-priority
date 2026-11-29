@@ -42,6 +42,35 @@ from .permanent_predicate_capability_shapes import (
 NONCOMBAT_PREVENTION_LIFE_GAIN_CAPABILITY = "damage.prevention.static_noncombat_life_gain"
 NONCOMBAT_PREVENTION_LIFE_GAIN_HANDLER = "prevention.damage.noncombat_life_gain.v1"
 NONCOMBAT_PREVENTION_LIFE_GAIN_TEMPLATE = "noncombat-prevention-controller-life-gain-v1"
+HALF_DAMAGE_PREVENTION_CAPABILITY = "damage.prevention.half_rounded_up_controller"
+HALF_DAMAGE_PREVENTION_HANDLER = "prevention.damage.half_rounded_up.v1"
+HALF_DAMAGE_PREVENTION_TEMPLATE = "static-half-damage-prevention-rounded-up-v1"
+
+
+def half_damage_prevention_descriptor() -> dict[str, Any]:
+    return {
+        "handler_id": HALF_DAMAGE_PREVENTION_HANDLER,
+        "schema_version": 1,
+        "event": "damage",
+        "condition": {"recipient": "controller_or_controlled_permanent"},
+        "modification": {"amount": "half", "rounding": "up"},
+    }
+
+
+def half_damage_prevention_runtime_dependencies(program):
+    if (HALF_DAMAGE_PREVENTION_CAPABILITY not in program.capability_dependencies
+            and not any(handler.get("handler_id") == HALF_DAMAGE_PREVENTION_HANDLER for handler in program.handlers)):
+        return ()
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    if ((program.event, program.active_zone) != ("damage", "battlefield")
+            or program.target_schema is not None or program.cost_schema is not None
+            or program.event_condition is not None or program.effects
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+            or len(program.handlers) != 1 or type(program.handlers[0].get("schema_version")) is not int
+            or FrozenMap(program.handlers[0]) != FrozenMap(half_damage_prevention_descriptor())):
+        raise ValueError("Rounded-up half prevention requires its exact live battlefield damage component")
+    return (HALF_DAMAGE_PREVENTION_CAPABILITY,)
 
 
 def noncombat_prevention_life_gain_descriptor() -> dict[str, Any]:
@@ -269,6 +298,9 @@ def _fixed_set_damage_capabilities(
 ) -> tuple[str, ...] | None:
     from .aggregated_arrival_damage import artifact_arrival_damage_capabilities, uses_artifact_arrival_damage
     from .defending_creature_damage import defending_creature_damage_capabilities, is_defending_creature_damage
+    from .combat_player_creature_damage import (
+        combat_player_creature_damage_capabilities, uses_combat_player_creature_damage,
+    )
     from .random_opponent_damage import RANDOM_OPPONENT_DAMAGE_FIELD, random_opponent_damage_capabilities
 
     if uses_artifact_arrival_damage(effect):
@@ -289,6 +321,8 @@ def _fixed_set_damage_capabilities(
         return (*base, DEALT_LIFE_GAIN_CAPABILITY, "life.change.effect") if base else ()
     if is_defending_creature_damage(effect):
         return defending_creature_damage_capabilities(effect, target_schema)
+    if uses_combat_player_creature_damage(effect):
+        return combat_player_creature_damage_capabilities(effect, target_schema)
     if not (
         set(effect) == {"op", "source", "amount", "groups"}
         and effect.get("op") == "damage_fixed_set"

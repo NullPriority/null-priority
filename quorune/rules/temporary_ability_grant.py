@@ -16,6 +16,9 @@ TEMPORARY_QUOTED_GRANT_CAPABILITY = 'continuous.ability.temporary_quoted_grant'
 LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE = 'fixed-life-loss-self-death-grant-v1'
 TEMPORARY_QUOTED_GRANT_MECHANIC = 'temporary-quoted-ability-grant'
 TEMPORARY_COMBAT_FIREBENDING_TEMPLATE = "temporary-combat-firebending-eot-v1"
+POWER_BOUNDED_COMBAT_DRAW_CAPABILITY = "continuous.ability.power_bounded_temporary_combat_draw"
+POWER_BOUNDED_COMBAT_DRAW_MECHANIC = "power-bounded-temporary-combat-draw"
+POWER_BOUNDED_COMBAT_DRAW_TEMPLATE = "power-bounded-trample-and-combat-draw-eot-v1"
 _OPTIONAL_CREATURE_TARGET = FrozenMap({
     "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "up_to": 1,
 })
@@ -97,6 +100,76 @@ def validate_temporary_combat_draw_unblockable_child(activation, lookup):
         raise ValueError("The temporary combat draw child requires its exact counter-kind result and authority")
 
 
+def _power_bounded_combat_draw_capabilities(effects, target_schema, mechanic_ids, cost_schema):
+    from ..compiler.direct_target import DirectPermanentTargetSpec
+    from ..target_numeric import TargetNumericCharacteristic, TargetNumericComparison
+    from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
+
+    if len(effects) != 1 or not {"trample", TEMPORARY_QUOTED_GRANT_MECHANIC} <= set(mechanic_ids):
+        return ()
+    tap_price = {**_COMBAT_DRAW_UNBLOCKABLE_COST, "text": "{T}",
+                 "mana": {**_COMBAT_DRAW_UNBLOCKABLE_COST["mana"], "GENERIC": 0}}
+    grant = effects[0]
+    try:
+        target = DirectPermanentTargetSpec.from_target_schema(target_schema)
+        keywords, fragments = decode_temporary_ability_grant(grant)
+    except (TypeError, ValueError, KeyError):
+        return ()
+    numeric = target.numeric_characteristic
+    expected = DirectPermanentTargetSpec(types_any=("creature",), controller_relation="you",
+                                         numeric_characteristic=numeric)
+    if (numeric is None or numeric.characteristic is not TargetNumericCharacteristic.POWER
+            or numeric.comparison is not TargetNumericComparison.AT_LEAST or numeric.value < 1
+            or FrozenMap(target_schema) != FrozenMap(expected.to_target_schema())
+            or FrozenMap(cost_schema or {}) != FrozenMap(tap_price)
+            or any(type(cost_schema[field]) is not type(value)
+                   for field, value in tap_price.items() if isinstance(value, (bool, int)))
+            or any(type(amount) is not int for amount in cost_schema["mana"].values())
+            or grant["card"] != "$target.0" or grant["printed_only"] or grant["exclude_source"]
+            or keywords != ("Trample",) or len(fragments) != 1
+            or fragments[0]["kind"] != "granted_triggered"
+            or fragments[0]["value"]["event"] != "damage.dealt.self"
+            or fragments[0]["value"]["schema_version"] != 1):
+        return ()
+    return (POWER_BOUNDED_COMBAT_DRAW_CAPABILITY, TEMPORARY_QUOTED_GRANT_CAPABILITY,
+            "continuous.resolution.fixed_characteristics_until_end_of_turn", "target.revalidate_resolution",
+            *direct_target_predicate_capabilities(target_schema), *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Trample"])
+
+
+def power_bounded_combat_draw_runtime_dependencies(program):
+    if (POWER_BOUNDED_COMBAT_DRAW_MECHANIC not in program.coverage
+            and POWER_BOUNDED_COMBAT_DRAW_CAPABILITY not in program.capability_dependencies
+            and program.provenance.get("template_id") != POWER_BOUNDED_COMBAT_DRAW_TEMPLATE):
+        return ()
+    required = _power_bounded_combat_draw_capabilities(
+        program.effects, program.target_schema, program.coverage, program.cost_schema,
+    )
+    if not required or (program.event, program.active_zone) != ("activate", "battlefield") or program.event_condition is not None:
+        raise ValueError("Power-bounded combat draw requires its exact tap, target and paired grant")
+    return required
+
+
+def validate_power_bounded_combat_draw_child(activation, lookup):
+    if activation is None or not power_bounded_combat_draw_runtime_dependencies(activation):
+        return
+    fragment = activation.effects[0]["ability_fragments"][0]["value"]
+    child = lookup(fragment["semantic_key"])
+    condition = {"all": [
+        {"field": "target_kind", "op": "eq", "value": "player"},
+        {"field": "combat", "op": "truthy", "value": True},
+        {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+    ]}
+    draw = {"op": "draw", "player": "$controller", "count": 1, "private": True}
+    if (child is None or child.oracle_id != activation.oracle_id or child.ability_id != fragment["ability_id"]
+            or (child.event, child.active_zone) != ("damage.dealt.self", "battlefield")
+            or "granted_triggered_ability" not in child.coverage or child.handlers
+            or child.target_schema is not None or child.cost_schema is not None
+            or FrozenMap(child.event_condition or {}) != FrozenMap(condition)
+            or len(child.effects) != 1 or FrozenMap(child.effects[0]) != FrozenMap(draw)
+            or type(child.effects[0]["count"]) is not int or child.effects[0]["private"] is not True):
+        raise ValueError("Power-bounded combat draw requires its independent source combat damage draw child")
+
+
 def each_color_protection_fragments():
     from ..ability_fragments import ProtectionQualityKind, ProtectionSpec
 
@@ -144,6 +217,12 @@ def _each_color_protection_capabilities(grant, target_schema, mechanics):
 
 def temporary_quoted_grant_node_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None):
     from .permanent_predicate_capability_shapes import direct_permanent_target_schema_is_closed, direct_target_predicate_capabilities
+    from .untap_tap_damage_grant import MECHANIC as UNTAP_TAP_DAMAGE_MECHANIC, untap_tap_damage_node_capabilities
+
+    if UNTAP_TAP_DAMAGE_MECHANIC in mechanic_ids:
+        return untap_tap_damage_node_capabilities(effects, target_schema, cost_schema)
+    if POWER_BOUNDED_COMBAT_DRAW_MECHANIC in mechanic_ids:
+        return _power_bounded_combat_draw_capabilities(effects, target_schema, mechanic_ids, cost_schema)
     if TEMPORARY_COMBAT_DRAW_UNBLOCKABLE_MECHANIC in mechanic_ids:
         return _temporary_combat_draw_unblockable_dependencies(effects, target_schema, cost_schema)
     if len(effects) == 2 and effects[0].get("op") == "lose_life" and cost_schema is None:

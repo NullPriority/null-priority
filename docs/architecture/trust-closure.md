@@ -40,6 +40,9 @@ reviewed static coverage only for trusted, source-hash-matched programs.
 Provisional or source-drifted handlers cannot close a static remainder.
 Compatibility classification retains its separate intrinsic and format-layer
 blockers; a generated handler label alone does not establish strict readiness.
+Evoke preflight masks reminder text at its original offsets and requires
+strict runtime coverage for every material occurrence.
+
 Preflight accounts native coverage through exact current source spans and
 registered runtime binding. A printed keyword can be owned by its trigger,
 and keywords inside represented token text remain tied to that token owner's

@@ -477,6 +477,49 @@
         "tlr": "not_legal",
         "vintage": "legal"
       }
+    },
+    {
+      "cmc": 3.0,
+      "color_identity": [],
+      "colors": [],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{3}",
+      "name": "Cloud Key",
+      "oracle_id": "2a838818-d590-4374-9a63-d9e6381a0f0d",
+      "oracle_text": "As this artifact enters, choose artifact, creature, enchantment, instant, or sorcery.\nSpells you cast of the chosen type cost {1} less to cast.",
+      "power": null,
+      "produced_mana": [],
+      "released_at": "2025-08-01",
+      "toughness": null,
+      "type_line": "Artifact"
     }
   ],
   "rulings": [
@@ -509,8 +552,20 @@
       "published_at": "2021-06-18",
       "source": "wotc",
       "comment": "The card type choice is a replacement effect, not a triggered ability. It doesn't use the stack and can't be responded to. Notably, if you choose instant, your opponent can't try to cast an instant on the Emissary before it has protection."
+    },
+    {
+      "comment": "The cost reduction applies only to generic mana in the cost of spells of the chosen type you cast.",
+      "oracle_id": "2a838818-d590-4374-9a63-d9e6381a0f0d",
+      "published_at": "2021-03-19",
+      "source": "wotc"
+    },
+    {
+      "comment": "To determine the total cost of a spell, start with the mana cost or alternative cost you're paying (such as a flashback cost), add any cost increases (such as kicker costs), then apply any cost reductions (such as that of Cloud Key's ability). The mana value of the spell is determined by only its mana cost, no matter what the total cost to cast that spell was.",
+      "oracle_id": "2a838818-d590-4374-9a63-d9e6381a0f0d",
+      "published_at": "2021-03-19",
+      "source": "wotc"
     }
   ],
   "schema_version": 1,
-  "source": "Exact Scryfall Oracle rows and Stenn rulings from the pinned fixture input"
+  "source": "Exact Scryfall Oracle rows and rulings from the pinned fixture input"
 }

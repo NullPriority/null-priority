@@ -19,10 +19,14 @@ class ExiledSpellManaSpendingTests(unittest.TestCase):
     def test_only_the_authorized_card_and_actor_bind_the_mana_permission(self):
         chosen = SimpleNamespace(zone="exile")
         other = SimpleNamespace(zone="exile")
-        host = SimpleNamespace(_spell_mana_spend_context=spell_mana_spend_context)
+        host = SimpleNamespace(
+            state=SimpleNamespace(players={}),
+            semantics=SimpleNamespace(programs_for_event=lambda _event: ()),
+            _spell_mana_spend_context=spell_mana_spend_context,
+        )
         ordinary = spell_mana_spend_context("Artifact")
         with patch(
-            "quorune.private_opponent_library_cast_model.has_private_opponent_library_cast_access",
+            "quorune.private_opponent_library_cast_model.has_private_opponent_library_mana_waiver",
             side_effect=lambda _host, *, actor, card: actor == "A" and card is chosen,
         ):
             bound = cast_mana_spend_context(host, "A", chosen, "Artifact")

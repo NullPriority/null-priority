@@ -15,6 +15,8 @@ ATTACK_UNTAP_CAPABILITY = "trigger.delayed.untap_turn_attackers"
 MAIN_COMBAT_MECHANIC = "fixed-combats-after-main-with-attacker-untap"
 IMMEDIATE_COMBAT_CAPABILITY = "turn.phase.combat_and_main_after_attacker_untap"
 IMMEDIATE_COMBAT_MECHANIC = "fixed-combat-and-main-after-attacker-untap"
+CONTROLLED_ATTACKERS_CAPABILITY = "turn.phase.combat_then_main_after_current"
+CONTROLLED_ATTACKERS_MECHANIC = "fixed-combat-then-main-after-attacked-set"
 MAIN_PHASES = frozenset({"precombat_main", "postcombat_main"})
 INSERTED_MAIN_COUNT_FIELD = "inserted_main_phase_count"
 LATER_MAIN_PHASE_FIELD = "later_than_second_main_phase"
@@ -26,10 +28,11 @@ _INSERTED_PHASES = frozenset({_EXTRA_COMBAT, "beginning", POSTCOMBAT_MAIN})
 class MainPhaseCombatInstruction(Enum):
     TWO_COMBATS_DELAYED_UNTAP = 1
     COMBAT_THEN_MAIN_IMMEDIATE_UNTAP = 2
+    COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS = 3
 
     @property
     def phases(self) -> tuple[str, ...]:
-        if self is self.COMBAT_THEN_MAIN_IMMEDIATE_UNTAP:
+        if self is not self.TWO_COMBATS_DELAYED_UNTAP:
             return (_EXTRA_COMBAT, POSTCOMBAT_MAIN)
         return (_EXTRA_COMBAT, _EXTRA_COMBAT)
 

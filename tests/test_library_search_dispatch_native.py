@@ -116,7 +116,7 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
     def test_fabled_passage_witness_kills_omitting_reached_untap(self):
         from unittest.mock import patch
 
-        owner = "quorune.selection.searching.untap_search_result_after_shuffle"
+        owner = "quorune.selection.searching.untap_searched_land"
         with patch(owner, return_value=None), self.assertRaisesRegex(AssertionError, "Reached land threshold"):
             self.assert_fabled_passage_search_result(3, True)
 
@@ -125,8 +125,8 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
         from quorune.card_programs import bind_card_program_runtime
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.library_search_model import (
-            CONDITIONAL_UNTAP_SEARCH_CAPABILITY, CONDITIONAL_UNTAP_SEARCH_FIELD,
-            FixedCountedLibrarySearchTemplate, counted_search_bound_dependencies,
+            SEARCHED_LAND_UNTAP_CAPABILITY, SEARCHED_LAND_UNTAP_VERSION,
+            SearchedLandUntapSearch, counted_search_bound_dependencies,
         )
         from quorune.oracle_ir import compile_oracle_card
         from quorune.rules.capabilities import CapabilityRegistry
@@ -140,18 +140,19 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
         ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=profile)
         self.assertEqual("exact", ir.status, ir.material_residuals)
         node, = (node for face in ir.faces for node in face.nodes if node.effects)
-        raw = FixedCountedLibrarySearchTemplate.from_effect(node.effects[0]).effect()
-        self.assertEqual(4, raw[CONDITIONAL_UNTAP_SEARCH_FIELD])
+        raw = SearchedLandUntapSearch.from_effect(node.effects[0]).effect()
+        self.assertEqual(SEARCHED_LAND_UNTAP_VERSION, raw["schema_version"])
+        self.assertIn(SEARCHED_LAND_UNTAP_CAPABILITY, counted_search_bound_dependencies(raw))
         for changed in (
-            {key: value for key, value in raw.items() if key != CONDITIONAL_UNTAP_SEARCH_FIELD},
-            {**raw, CONDITIONAL_UNTAP_SEARCH_FIELD: True},
+            {key: value for key, value in raw.items() if key != "schema_version"},
+            {**raw, "schema_version": True},
             {**raw, "enters_tapped_override": False},
             {**raw, "shuffle_after": False},
             {**raw, "schema_version": 2},
             {**raw, "selector": {"types": ["land"]}},
         ):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
-                counted_search_bound_dependencies(changed)
+                SearchedLandUntapSearch.from_effect(changed)
 
         program = compile_best_available_card_program(
             self.db, record, capability_registry=self.registry, capability_profile=profile,
@@ -163,7 +164,7 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
         registry_source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
         contracted = deepcopy(registry_source)
         next(row for row in contracted["capabilities"]
-             if row["id"] == CONDITIONAL_UNTAP_SEARCH_CAPABILITY).update(
+             if row["id"] == SEARCHED_LAND_UNTAP_CAPABILITY).update(
                  status="blocked", blockers=["Withdraw the reached search untap owner"],
              )
         withdrawn = CapabilityRegistry(contracted)
@@ -618,6 +619,7 @@ class OpponentLandSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
         path = Path(cls.temporary.name) / "opponent-land-search.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures" / name for name in (
             "bound-effect-program-cards.json", "library-search-rules-cards.json", "bargain-cards.json",
+            "entry-x-result-cards.json", "external-entry-tapped-cards.json",
         )], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -625,8 +627,10 @@ class OpponentLandSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 22),
         ], ["Generic Bound Commander"])
 
-    def prepare_discovery(self, seed, *, objects=()):
+    def prepare_discovery(self, seed, *, objects=(), legacy=False):
         game = self.session(seed)
+        if legacy:
+            game.state.committed_library_search_version = None
         engine = game.engine
         source = self.add(engine, "Tempt with Discovery", zone="hand", ref="discovery")
         self.assert_closed(game, source)
@@ -664,6 +668,56 @@ class OpponentLandSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
         result = game.act("pilot:" + seat, {"action_id": "choose", **selection})
         self.assertFalse(result.ok, result.summary)
         self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_discovery_committed_searches_and_retained_history(self):
+        def waiting_players(game):
+            return {
+                group.controller: tuple(item.event_facts["player"] for item in group.items
+                                        if item.normalized_event_id == "library.searched")
+                for batch in game.state.pending_trigger_batches for group in batch.groups
+            }
+
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                game, objects = self.prepare_discovery(7012339, legacy=legacy, objects=(
+                    ("A", "Wan Shi Tong, Librarian", "battlefield", "search-wan-a"),
+                    ("D", "Wan Shi Tong, Librarian", "battlefield", "search-wan-d"),
+                    ("B", "Generic Bound Plains", "library", "search-private-b"),
+                ))
+                self.outcome(game, "A", "semantic.search")
+                self.choose(game, "A", search_cards=[])
+                self.assertEqual({"D": ("A",)}, waiting_players(game))
+                for seat, choice in (("B", "search"), ("C", "search"), ("D", "decline")):
+                    self.outcome(game, seat, "choice.apnap")
+                    self.choose(game, seat, choice=choice)
+                self.outcome(game, "B", "semantic.search")
+                self.reject(game, "C", search_cards=["search-private-b"])
+                self.assertNotIn("search-private-b", json.dumps(game.packet("pilot:D", full=True)))
+                self.choose(game, "B", search_cards=["search-private-b"])
+                self.outcome(game, "C", "semantic.search")
+                self.assertEqual({"D": ("A",)}, waiting_players(game))
+                self.assertEqual("library", game.state.cards[objects["search-private-b"].object_id].zone)
+                game = self.replay(game, load=True)
+                self.choose(game, "C", search_cards=[])
+                expected = {"D": ("A",)} if legacy else {"A": ("B", "C"), "D": ("A", "B", "C")}
+                self.assertEqual(expected, waiting_players(game))
+                self.assertEqual("battlefield", game.state.cards[objects["search-private-b"].object_id].zone)
+                for _ in range(2):
+                    self.outcome(game, "A", "semantic.search")
+                    self.assertFalse(any(item.context.get("event") == "library.searched" for item in game.state.stack))
+                    self.choose(game, "A", search_cards=[])
+                while (decision := game.state.pending_decision) and decision.kind == "trigger.order":
+                    seat, = decision.actors
+                    refs = [row["id"] for row in self.context(game, seat)["triggers"]]
+                    result = game.act("pilot:" + seat, {"action_id": "order", "triggers": refs})
+                    self.assertTrue(result.ok, result.summary)
+                triggers = [item.controller for item in game.state.stack if item.context.get("event") == "library.searched"]
+                self.assertEqual(["D"] * 3 if legacy else ["A"] * 2 + ["D"] * 3, triggers)
+                for _ in triggers:
+                    self.resolve_top(game)
+                self.assertEqual(0 if legacy else 2, game.state.cards[objects["search-wan-a"].object_id].counters.get("+1/+1", 0))
+                self.assertEqual(3, game.state.cards[objects["search-wan-d"].object_id].counters.get("+1/+1", 0))
+                self.replay(game, load=True)
 
     def test_discovery_stages_opponent_finds_and_counts_accepted_failure(self):
         game, objects = self.prepare_discovery(7012301, objects=(
@@ -706,6 +760,43 @@ class OpponentLandSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.choose(game, "A", search_cards=["discovery-bonus-A"] if index == 0 else [])
         self.assertIsNone(self.resolve(game))
         self.assertEqual({seat: count + 1 for seat, count in counts.items()}, self.shuffle_counts(game))
+        self.replay(game, load=True)
+
+    def test_discovery_replacement_rolls_back_and_recaptures_search_observers(self):
+        game, objects = self.prepare_discovery(7012341, objects=(
+            ("A", "Wan Shi Tong, Librarian", "battlefield", "replacement-search-watcher"),
+            ("A", "Orb of Dreams", "battlefield", "replacement-search-orb"),
+            ("C", "Archelos, Lagoon Mystic", "battlefield", "replacement-search-archelos"),
+            ("B", "Generic Bound Plains", "library", "replacement-search-land"),
+        ))
+        self.outcome(game, "A", "semantic.search")
+        self.choose(game, "A", search_cards=[])
+        for seat, choice in (("B", "search"), ("C", "decline"), ("D", "decline")):
+            self.outcome(game, seat, "choice.apnap")
+            self.choose(game, seat, choice=choice)
+        self.outcome(game, "B", "semantic.search")
+        self.choose(game, "B", search_cards=["replacement-search-land"])
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertFalse(game.state.pending_trigger_batches)
+        land = objects["replacement-search-land"]
+        self.assertEqual("library", game.state.cards[land.object_id].zone)
+        self.assertNotIn(land.ref, json.dumps(game.packet("pilot:A", full=True)))
+        game = self.replay(game, load=True)
+        options = self.context(game, "B")["options"]
+        choice = next(row["id"] for row in options if "replacement-search-archelos" in row["id"])
+        self.reject(game, "A", replacement=choice)
+        self.choose(game, "B", replacement=choice)
+        self.outcome(game, "A", "semantic.search")
+        self.assertEqual(1, sum(
+            item.normalized_event_id == "library.searched"
+            for batch in game.state.pending_trigger_batches for group in batch.groups for item in group.items
+        ))
+        moved = game.state.cards[land.object_id]
+        self.assertEqual(("B", "battlefield"), (moved.controller, moved.zone))
+        self.choose(game, "A", search_cards=[])
+        self.resolve_top(game)
+        watcher = game.state.cards[objects["replacement-search-watcher"].object_id]
+        self.assertEqual(1, watcher.counters.get("+1/+1", 0))
         self.replay(game, load=True)
 
     def test_discovery_reuses_the_original_restricted_view_for_bonus_selection(self):
@@ -775,10 +866,14 @@ class OpponentLandSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_discovery_search_prohibition_skips_participation_and_shuffle(self):
-        game, _ = self.prepare_discovery(7012310, objects=(("B", "Mindlock Orb", "battlefield", "discovery-prohibition"),))
+        game, _ = self.prepare_discovery(7012310, objects=(
+            ("B", "Mindlock Orb", "battlefield", "discovery-prohibition"),
+            ("D", "Wan Shi Tong, Librarian", "battlefield", "prohibited-search-watcher"),
+        ))
         initial = self.shuffle_counts(game)
         self.assertIsNone(self.resolve(game))
         self.assertFalse(game.state.stack)
+        self.assertFalse(game.state.pending_trigger_batches)
         self.assertEqual(initial, self.shuffle_counts(game))
         self.replay(game, load=True)
 
@@ -819,3 +914,152 @@ class OpponentLandSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
         binding = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
         self.assertFalse(binding["strict"])
         self.assertIn(f"capability:undeclared_runtime_dependency:{CAPABILITY}", binding["blockers"])
+
+
+class ArchivistSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
+    """Exact original Archivist observing committed searches in a real game."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "archivist-search.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
+            "bound-effect-program-cards.json", "library-search-rules-cards.json",
+            "life-gain-prohibition-cards.json", "archivist-of-oghma-cards.json",
+        )], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Archivist search observations", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 22),
+        ], ["Generic Bound Commander"])
+
+    prepare_discovery = OpponentLandSearchNativeTests.prepare_discovery
+    choose = OpponentLandSearchNativeTests.choose
+    outcome = OpponentLandSearchNativeTests.outcome
+    reject = OpponentLandSearchNativeTests.reject
+    context = OpponentLandSearchNativeTests.context
+
+    def saved_replay(self, game, *, label):
+        import os
+        from quorune.record import replay_record
+        from quorune.session import CommanderSession
+
+        path = Path(os.environ.get("QUORUNE_ARCHIVIST_RECORDS", self.temporary.name)) / label
+        expected = authoritative_state_hash(game.state)
+        game.save(path)
+        replay = replay_record(path, self.db, verify=True)
+        self.assertTrue(replay["ok"], {key: value for key, value in replay.items() if key != "events"})
+        self.assertEqual(expected, replay["final_state_hash"])
+        loaded = CommanderSession.load(self.db, path)
+        self.assertEqual(expected, authoritative_state_hash(loaded.state))
+        print(f"Archivist replay {label}: {len(game.commands)} commands, {expected}")
+        return loaded
+
+    def retained_observations(self, game):
+        return tuple(item for batch in game.state.pending_trigger_batches for group in batch.groups
+                     for item in group.items if item.normalized_event_id == "library.searched")
+
+    def committed_search_round(self, mode):
+        objects = [
+            ("A", "Archivist of Oghma", "battlefield", "original-archivist"),
+            ("C", "Generic Bound Plains", "library", "search-private-c"),
+        ]
+        if mode == "prohibition":
+            objects.append(("B", "Giant Cindermaw", "battlefield", "prohibit-life-gain"))
+        game, _ = self.prepare_discovery(473_023, objects=objects, legacy=mode == "legacy")
+        self.outcome(game, "A", "semantic.search")
+        self.choose(game, "A", search_cards=[])
+        self.assertFalse(self.retained_observations(game))
+        for seat, choice in (("B", "decline"), ("C", "search"), ("D", "search")):
+            self.outcome(game, seat, "choice.apnap")
+            self.choose(game, seat, choice=choice)
+        self.outcome(game, "C", "semantic.search")
+        self.reject(game, "B", search_cards=["search-private-c"])
+        self.assertNotIn("search-private-c", json.dumps(game.packet("pilot:A", full=True)))
+        self.choose(game, "C", search_cards=["search-private-c"])
+        self.outcome(game, "D", "semantic.search")
+        self.assertFalse(self.retained_observations(game))
+        game = self.saved_replay(game, label=mode + "-search-pending")
+        self.choose(game, "D", search_cards=[])
+        expected = () if mode == "legacy" else ("C", "D")
+        retained = self.retained_observations(game)
+        self.assertEqual(expected, tuple(item.event_facts["player"] for item in retained))
+        for _ in range(2):
+            self.outcome(game, "A", "semantic.search")
+            self.assertFalse(any(item.context.get("event") == "library.searched" for item in game.state.stack))
+            self.choose(game, "A", search_cards=[])
+        initial_life = game.state.players["A"].life
+        initial_hand = len(game.state.players["A"].zones["hand"])
+        if mode == "legacy":
+            self.assertFalse(any(item.context.get("event") == "library.searched" for item in game.state.stack))
+        else:
+            decision = game.state.pending_decision
+            self.assertEqual(("trigger.order", ["A"]), (decision.kind, decision.actors))
+            game = self.saved_replay(game, label=mode + "-order-pending")
+            refs = [row["id"] for row in self.context(game, "A")["triggers"]]
+            self.assertEqual(2, len(set(refs)))
+            result = game.act("pilot:A", {"action_id": "order", "triggers": refs})
+            self.assertTrue(result.ok, result.summary)
+            triggers = [item for item in game.state.stack if item.context.get("event") == "library.searched"]
+            self.assertEqual({"C", "D"}, {item.context["player"] for item in triggers})
+            self.assertEqual(2, len(triggers))
+            for index in range(2):
+                start = len(game.state.events)
+                self.resolve_top(game)
+                commits = [event.code for event in game.state.events[start:]
+                           if event.code in {"effect.life", "card.draw.private"}]
+                self.assertEqual(["effect.life", "card.draw.private"], commits)
+                self.assertEqual(initial_life + (index + 1 if mode == "gain" else 0), game.state.players["A"].life)
+                self.assertEqual(initial_hand + index + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual(initial_hand + (0 if mode == "legacy" else 2), len(game.state.players["A"].zones["hand"]))
+        self.saved_replay(game, label=mode + "-finished")
+
+    def test_archivist_distinct_opponent_searches_gain_then_draw_after_resolution(self):
+        self.committed_search_round("gain")
+
+    def test_archivist_life_prohibition_still_draws_for_each_committed_search(self):
+        self.committed_search_round("prohibition")
+
+    def test_archivist_legacy_unmarked_compensation_searches_do_not_emit_new_occurrences(self):
+        self.committed_search_round("legacy")
+
+    def test_archivist_exact_binding_and_changed_order_or_capability_fail_closed(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import compile_oracle_card, register_generated_programs
+        from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
+        from quorune.rules.opponent_library_search import (
+            OPPONENT_SEARCH_LIFE_DRAW_CAPABILITY, opponent_library_search_runtime_dependencies,
+        )
+        from quorune.semantics import SemanticRegistry
+
+        record = self.db.lookup("Archivist of Oghma", fuzzy=False)
+        profile = "commander_review"
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        registry = SemanticRegistry()
+        register_generated_programs(self.db, registry, (record,), capability_registry=self.registry,
+                                    capability_profile=profile, promote_exact_runtime_handlers=True,
+                                    promote_exact_trigger_programs=True, promote_exact_effect_programs=True,
+                                    promote_exact_capability_declarations=True)
+        program = registry.card_program_for_oracle(record.oracle_id)
+        binding = bind_card_program_runtime(program, capability_registry=self.registry, profile=profile)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        trigger, = (value for value in registry.programs_for_oracle(record.oracle_id)
+                    if OPPONENT_SEARCH_LIFE_DRAW_CAPABILITY in value.capability_dependencies)
+        for effects in (tuple(reversed(trigger.effects)), (
+            {**trigger.effects[0], "delta": True}, trigger.effects[1],
+        )):
+            with self.assertRaisesRegex(ValueError, "original own-library event and result"):
+                opponent_library_search_runtime_dependencies(replace(trigger, effects=effects))
+        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != OPPONENT_SEARCH_LIFE_DRAW_CAPABILITY]
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        blocked = compile_oracle_card(record, capability_registry=withdrawn, capability_profile=profile)
+        self.assertTrue(blocked.material_residuals)
+        with patch("quorune.compiler.opponent_library_search_templates.opponent_library_search_binding_spec", return_value=None):
+            omitted = compile_oracle_card(record, capability_registry=self.registry, capability_profile=profile)
+        self.assertTrue(omitted.material_residuals)

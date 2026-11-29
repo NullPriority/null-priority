@@ -18,6 +18,7 @@ from test_granted_skulk import record
 
 _BODY = "Return target creature card from your graveyard to the battlefield. You lose life equal to that card's mana value."
 _HEAD = "When this creature enters, "
+JUNJI = "Junji, the Midnight Sky"
 
 
 class OwnedGraveyardReanimationCompilerTests(unittest.TestCase):
@@ -131,4 +132,189 @@ class OwnedGraveyardReanimationLifeTests(InheritedNativeFixture, unittest.TestCa
         self.settle(game)
         self.assertEqual("exile", game.state.cards[target.object_id].zone)
         self.assertEqual(40, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_junji_compiles_the_complete_modal_death_and_non_dragon_target(self):
+        from copy import deepcopy
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler.reanimation_templates import FIXED_NON_DRAGON_REANIMATION_CAPABILITY
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import build_index, discover_tests
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup(JUNJI, fuzzy=False)
+        profile = "commander_review"
+        compiled = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        self.assertEqual(2, len(compiled.faces[0].nodes))
+        passive, death = compiled.faces[0].nodes
+        self.assertEqual(card.oracle_text.splitlines()[0], passive.text)
+        self.assertEqual("\n".join(card.oracle_text.splitlines()[1:]), death.text)
+        self.assertEqual("creature.dies.self", death.event)
+        self.assertEqual("battlefield", death.active_zone)
+        modes = death.target_schema["modes"]
+        self.assertEqual([], modes["mode_1"]["groups"])
+        group, = modes["mode_2"]["groups"]
+        self.assertEqual(["dragon"], group["subtypes_none"])
+        self.assertEqual(["creature"], group["types_any"])
+        self.assertEqual(["graveyard"], group["zones"])
+        self.assertEqual("any", group["owner_relation"])
+        self.assertEqual(["reanimate", "lose_life"], [leaf["op"] for leaf in modes["mode_2"]["effects"]])
+        self.assertIn(FIXED_NON_DRAGON_REANIMATION_CAPABILITY, death.capability_dependencies)
+        self.assertIn("choice.affected_player.fixed_discard", death.capability_dependencies)
+        self.assertIn("life.change.effect", death.capability_dependencies)
+
+        binding, semantics = register_card(self.db, self.registry, JUNJI)
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        program, = [member for member in semantics.programs_for_oracle(card.oracle_id)
+                    if member.event == "creature.dies.self"]
+        deps = tuple(dep for dep in program.capability_dependencies if dep != FIXED_NON_DRAGON_REANIMATION_CAPABILITY)
+        missing = replace(program, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile=profile).to_dict())
+        failed = bind_semantic_program_runtime(missing, capability_registry=self.registry, profile=profile)
+        self.assertFalse(failed["strict"], failed)
+
+        for text in (card.oracle_text.replace("non-Dragon", "non-unknownsubtype"),
+                     card.oracle_text.replace("You lose 2 life.", "That card loses 2 life."),
+                     card.oracle_text.replace("from a graveyard", "from an opponent's library")):
+            with self.subTest(text=text):
+                changed = compile_oracle_card(replace(card, oracle_text=text), capability_registry=self.registry,
+                                              capability_profile=profile)
+                self.assertNotEqual("exact", changed.status)
+        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        authority = next(row for row in raw["capabilities"] if row["id"] == FIXED_NON_DRAGON_REANIMATION_CAPABILITY)
+        authority.update(status="blocked", blockers=["Withhold non-Dragon graveyard selection"])
+        registry = CapabilityRegistry(raw)
+        evidence = build_index(registry_value=raw,
+            declaration_source=read_evidence_document(ROOT / "platform/capability-evidence-declarations.json"),
+            discovered_test_ids=set(discover_tests(ROOT).values()))
+        registry.mark_evidence_verified(validate_capability_evidence_index(evidence, registry=registry))
+        self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=registry, capability_profile=profile).status)
+        from quorune.compiler import reanimation_templates
+        original = reanimation_templates._quality_fields
+        with patch.object(reanimation_templates, "_quality_fields",
+                          side_effect=lambda value: None if value.casefold() == "non-dragon creature" else original(value)):
+            self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile).status)
+
+    def junji_act(self, game, seat, command, *, valid=True):
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:" + seat, command)
+        self.assertIs(valid, result.ok, result.summary)
+        if not valid:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def junji_death(self, game, junji, spell):
+        game.state.config.semantic_policy = "trusted_only"
+        self.assert_closed(game, junji)
+        self.assert_closed(game, spell)
+        self.prepare(game)
+        game.state.players["C"].mana_pool.update({"B": 2, "C": 1})
+        game.state.players["D"].mana_pool["B"] = 1
+        self.checkpoint(game)
+        self.cast_for(game, "C", spell, [junji.ref])
+        self.resolve_top(game)
+
+    def junji_modes(self, game, seat, source):
+        self.assertEqual(("semantic.target", [seat]), (game.state.pending_decision.kind, game.state.pending_decision.actors))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(1, self.trigger_count(game, source))
+        schema = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["target_schema"]
+        self.assertEqual(["mode_1", "mode_2"], schema["legal_modes"])
+        return schema
+
+    def test_junji_untargeted_discard_mode_uses_apnap_and_short_hands_and_replays(self):
+        game = self.session(880100)
+        junji = self.add(game.engine, JUNJI)
+        for seat in "BCD":
+            for oid in tuple(game.state.players[seat].zones["hand"]):
+                game.engine.move_card(oid, "library", position="bottom", log=False, semantic_events=False)
+        b_cards = [self.add(game.engine, "Plains", seat="B", zone="hand", ref=f"junji-private-B-{index}")
+                   for index in range(3)]
+        c_card = self.add(game.engine, "Plains", seat="C", zone="hand", ref="junji-private-C")
+        eligible = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        murder = self.add(game.engine, "Murder", seat="C", zone="hand")
+        self.junji_death(game, junji, murder)
+        self.junji_modes(game, "A", junji)
+        self.junji_act(game, "A", {"action_id": "choose", "modes": ["mode_1"], "targets": [eligible.ref]}, valid=False)
+        game = self.replay(game, load=True)
+        self.junji_act(game, "A", {"action_id": "choose", "modes": ["mode_1"]})
+        stack = game.state.stack[-1]
+        self.assertEqual(["mode_1"], stack.modes)
+        self.assertEqual([], stack.targets)
+
+        pending = self.resolve(game)
+        self.assertEqual(("choice.apnap", ["B"]), (pending.kind, pending.actors))
+        ctx = game.packet("pilot:B", full=True)["decision"]["ctx"]
+        self.assertEqual(2, ctx["count"])
+        self.assertEqual({card.ref for card in b_cards}, set(ctx["options"]))
+        self.assertNotIn(c_card.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.junji_act(game, "B", {"action_id": "choose", "cards": [b_cards[0].ref, c_card.ref]}, valid=False)
+        self.junji_act(game, "B", {"action_id": "choose", "cards": [card.ref for card in b_cards[:2]]})
+
+        self.assertEqual(("choice.apnap", ["C"]), (game.state.pending_decision.kind, game.state.pending_decision.actors))
+        ctx = game.packet("pilot:C", full=True)["decision"]["ctx"]
+        self.assertEqual(1, ctx["count"])
+        self.assertEqual({c_card.ref}, set(ctx["options"]))
+        self.assertNotIn(b_cards[0].ref, json.dumps(game.packet("pilot:C", full=True)))
+        self.assertEqual(("hand", "hand"), tuple(game.state.cards[card.object_id].zone for card in b_cards[:2]))
+        self.assertEqual((40, 40, 40, 40), tuple(game.state.players[seat].life for seat in "ABCD"))
+        game = self.replay(game, load=True)
+        self.junji_act(game, "C", {"action_id": "choose", "cards": [c_card.ref]})
+        self.settle(game)
+        self.assertEqual((40, 38, 38, 38), tuple(game.state.players[seat].life for seat in "ABCD"))
+        self.assertEqual(("graveyard", "graveyard", "hand"),
+                         tuple(game.state.cards[card.object_id].zone for card in b_cards))
+        self.assertEqual("graveyard", game.state.cards[c_card.object_id].zone)
+        self.assertFalse(game.state.players["D"].zones["hand"])
+        self.assertEqual("graveyard", game.state.cards[eligible.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_junji_reanimation_excludes_dragons_and_rechecks_the_original_target(self):
+        for remove_target in (False, True):
+            with self.subTest(remove_target=remove_target):
+                game = self.session(880110 + remove_target)
+                junji = self.add(game.engine, JUNJI)
+                game.engine.change_control(junji.object_id, "B", reason="Prepare former controller")
+                target = self.add(game.engine, "Grizzly Bears", seat="C", zone="graveyard", ref="junji-foreign-graveyard")
+                changeling = self.add(game.engine, "Changeling Outcast", zone="graveyard")
+                murder = self.add(game.engine, "Murder", seat="C", zone="hand")
+                purge = self.add(game.engine, "Coffin Purge", seat="D", zone="hand")
+                self.junji_death(game, junji, murder)
+                schema = self.junji_modes(game, "B", junji)
+                self.assertIn(target.ref, schema["legal_refs"])
+                self.assertNotIn(changeling.ref, schema["legal_refs"])
+                self.assertNotIn(junji.ref, schema["legal_refs"])
+                self.junji_act(game, "B", {"action_id": "choose", "modes": ["mode_2"], "targets": [changeling.ref]}, valid=False)
+                game = self.replay(game, load=True)
+                self.junji_act(game, "B", {"action_id": "choose", "modes": ["mode_2"], "targets": [target.ref]})
+                stack = game.state.stack[-1]
+                self.assertEqual(("B", ["mode_2"], [target.ref]), (stack.controller, stack.modes, stack.targets))
+                victim = target if remove_target else junji
+                self.cast_for(game, "D", purge, [victim.ref])
+                self.resolve_top(game)
+                self.assertEqual("exile", game.state.cards[victim.object_id].zone)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                live = game.state.cards[target.object_id]
+                if remove_target:
+                    self.assertEqual(("exile", 40), (live.zone, game.state.players["B"].life))
+                else:
+                    self.assertEqual(("battlefield", "B", "C", 38),
+                                     (live.zone, live.controller, live.owner, game.state.players["B"].life))
+                self.replay(game, load=True)
+
+    def test_junji_replaced_graveyard_destination_produces_no_death_mode(self):
+        game = self.session(880120)
+        junji = self.add(game.engine, JUNJI)
+        murder = self.add(game.engine, "Murder", seat="C", zone="hand")
+        rest = self.add(game.engine, "Rest in Peace", seat="D")
+        self.assert_closed(game, rest)
+        self.junji_death(game, junji, murder)
+        self.assertEqual("exile", game.state.cards[junji.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.assertEqual("priority", game.state.pending_decision.kind)
         self.replay(game, load=True)

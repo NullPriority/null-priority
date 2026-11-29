@@ -637,6 +637,8 @@ def _commit_ordinary_draw(
 def _commit_dredge(
     host: DrawCommitHost,
     prepared: PreparedDrawEvent,
+    *,
+    mill_replacement_selections=(),
 ) -> DrawCommitResult:
     resolution = prepared.resolution
     if resolution is None or resolution.kind != _DREDGE_KIND:
@@ -664,12 +666,22 @@ def _commit_dredge(
     library = host.state.players[resolution.player].zones[_LIBRARY_ZONE]
     if len(library) < mill_count:
         raise DrawError("Dredge library became too small before commit")
-    milled_ids = tuple(reversed(library[-mill_count:]))
-    host._move_cards_simultaneously(
-        tuple((milled_id, "graveyard") for milled_id in milled_ids),
-        reason=f"{_DREDGE_REASON_PREFIX}{mill_count}",
-        log=False,
-    )
+    from ..milling import MillRequest, mill_cards
+    from ..semantic_runtime.mill_replacements import collect_mill_amount_replacements
+
+    reason = f"{_DREDGE_REASON_PREFIX}{mill_count}"
+    if mill_replacement_selections or collect_mill_amount_replacements(host, (resolution.player,)):
+        result = mill_cards(
+            host, MillRequest(resolution.player, resolution.player, mill_count, reason),
+            replacement_selections=mill_replacement_selections,
+        )
+        milled_ids = tuple(card.identity.object_id for card in result.cards)
+    else:
+        # Keep the original no-quantity-replacement draw event and replay projection.
+        milled_ids = tuple(reversed(library[-mill_count:]))
+        host._move_cards_simultaneously(
+            tuple((milled_id, "graveyard") for milled_id in milled_ids), reason=reason, log=False,
+        )
     host.move_card(
         source.object_id,
         "hand",
@@ -680,13 +692,13 @@ def _commit_dredge(
         resolution.player,
         "draw.replaced.dredge",
         (
-            f"{resolution.player} replaced a draw by milling {mill_count} "
+            f"{resolution.player} replaced a draw by milling {len(milled_ids)} "
             f"and returning {source.ref}."
         ),
         {
             "player": resolution.player,
             "card": source.ref,
-            "mill": mill_count,
+            "mill": len(milled_ids),
             "objects": [host.state.cards[value].ref for value in milled_ids],
             _REASON_FIELD: resolution.reason,
         },
@@ -730,6 +742,7 @@ def commit_prepared_draw_result(
     prepared: PreparedDrawEvent,
     *,
     miracle: MiracleDrawOpportunity | None = None,
+    mill_replacement_selections=(),
 ) -> DrawCommitResult:
     """Validate and commit exactly one replacement-resolved draw event."""
 
@@ -835,7 +848,7 @@ def commit_prepared_draw_result(
             discard_followup=resolution.discard_followup,
         )
     if resolution.kind == _DREDGE_KIND:
-        return _commit_dredge(host, prepared)
+        return _commit_dredge(host, prepared, mill_replacement_selections=mill_replacement_selections)
     raise DrawError(f"Unsupported draw result {resolution.kind!r}")
 
 

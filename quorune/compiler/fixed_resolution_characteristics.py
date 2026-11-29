@@ -10,6 +10,7 @@ from ..attachment_references import AttachmentReferenceKind, AttachmentReference
 from ..continuous_effect_model import ContinuousEffectDuration
 from ..creature_subtypes import canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec
+from ..next_turn_effect import NEXT_TURN_EFFECT_FIELD
 from ..resolution_characteristic_model import (
     CountedTargetLandAnimationSpec,
     ChosenCreatureTypeModifier, ChosenCreatureTypeResult,
@@ -174,6 +175,11 @@ def _subject(text: str, *, source_name: str, source_is_permanent: bool | None,
         return {"card":"$source.zone_object"},None
     if normalized.casefold() == "all lands you control":
         normalized = normalized[len("all "):]
+    if normalized.casefold() == "each noncreature artifact you control":
+        query = ObjectQuerySpec(
+            zones=("battlefield",), controller="$controller", types_all=("artifact",), excluded_types=("creature",),
+        )
+        return {"predicate": query.to_dict()}, None
     if normalized.casefold() == "creatures target player controls":
         return {"predicate":ObjectQuerySpec(zones=("battlefield",),controller="$target.0",types_all=("creature",)).to_dict()},dict(_PLAYER_SET_SCHEMA)
     parsed = fixed_characteristic_battlefield_query_subject(normalized)
@@ -310,6 +316,18 @@ def _targeted_tap_then_ability_loss_template(text):
             ("tap-and-untap", "cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC, "cr-115-targets"))
 
 
+def _optional_artifact_animation_template(text):
+    match = re.fullmatch(r"Until your next turn, up to one (?P<body>target .+)\.",
+                         " ".join(text.split()), re.I)
+    if match is None or not _MANA_VALUE_ANIMATION.fullmatch(match["body"]):
+        return None
+    from ..rules.resolution_characteristic_shapes import next_turn_artifact_animation_schema
+
+    _, (effect,), _, mechanics = _derived_target_animation(match["body"], cast_x_available=False)
+    return ("optional-artifact-mana-value-animation-next-turn-v1",
+            ({**effect, NEXT_TURN_EFFECT_FIELD: True},), next_turn_artifact_animation_schema(), mechanics)
+
+
 def _untap_then_animate_land_template(text):
     normalized = " ".join(text.casefold().replace("’", "'").split())
     if normalized != (
@@ -339,8 +357,11 @@ def fixed_resolution_characteristics_effect_template(
         return ("counted-controlled-land-animation-v1", (CountedTargetLandAnimationSpec().effect(),),
                 target.to_target_schema(), ("cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC,
                                             "cr-115-targets", "trample", "haste"))
+    from ..rules.loyalty_land_animation import loyalty_land_animation_template
+
     if fixed_form := (_target_player_creature_overwrite_template(text) or _targeted_tap_then_ability_loss_template(text)
-                      or _untap_then_animate_land_template(text)):
+                      or loyalty_land_animation_template(text)
+                      or _untap_then_animate_land_template(text) or _optional_artifact_animation_template(text)):
         return fixed_form
     other = re.fullmatch(
         r"All other creatures get (?P<p>[+-][0-9]+)/(?P<t>[+-][0-9]+) until end of turn\.?",

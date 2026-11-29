@@ -470,6 +470,17 @@ def targeted_tap_state_node_capabilities(
                 *direct_target_predicate_capabilities(target_schema), 'target.revalidate_resolution')
     if "tap-and-untap" not in mechanics or len(effects) != 1:
         return ()
+    from ..compiler.direct_target import DirectPermanentTargetSpec
+    from ..declaration_rule_effects import TARGET_TAP_ACTIVATION_LOCK_FIELD, target_tap_activation_lock_dependencies
+
+    if TARGET_TAP_ACTIVATION_LOCK_FIELD in effects[0]:
+        if ("cr-115-targets" not in mechanics or target_schema is None
+                or thaw_value(target_schema) != DirectPermanentTargetSpec().to_target_schema()):
+            return ()
+        try:
+            return target_tap_activation_lock_dependencies(effects[0])
+        except ValueError:
+            return ()
     if target_schema is None and effects[0] == mana_tapped_land_untap_effect():
         return ("untap.step.prohibit_next_controller", "trigger.event.normalized_public_action")
     if is_next_player_untap_instruction(effects[0]):

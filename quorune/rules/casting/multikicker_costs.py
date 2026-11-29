@@ -46,6 +46,53 @@ def expand_multikicker_costs(options, schema, *, response=None, hint=False):
         response=response, hint=hint)
 
 
+def expand_multikicker_options(host, seat, card, program, options, schema, *, response=None, hint=False):
+    """Quote each payable declaration with one exact distinct-target form."""
+    from ...target_source import spell_targeting_source
+    from ..multikicker_target_shapes import TARGET_FIELD, bound_target_schema, is_closed_program
+
+    targets = getattr(program, "target_schema", None) or {}
+    if TARGET_FIELD not in targets:
+        return expand_multikicker_costs(options, schema, response=response, hint=hint)
+    if not is_closed_program(program) or schema.get(MULTIKICKER_FIELD) != targets[TARGET_FIELD]:
+        return []
+    if hint:
+        public = host._public_target_schema(
+            seat, bound_target_schema(targets, 1),
+            acting_source=spell_targeting_source(host, card, reserve_graveyard_departure=True),
+            source_ref=card.ref,
+        )
+        if public is None:
+            return []
+        counts = range(len(public["legal_refs"]))
+    else:
+        declared = (response or {}).get(MULTIKICKER_COUNT_FIELD, 0)
+        if type(declared) is not int or declared < 0:
+            return []
+        counts = (declared,)
+
+    result = []
+    for count in counts:
+        if count == 0:
+            result.extend(options)
+            continue
+        for paid in expand_multikicker_costs(options, schema, response={MULTIKICKER_COUNT_FIELD: count}):
+            paid["id"] += f":{count}"
+            paid["label"] += f" ({count})"
+            paid["choice_schema"][MULTIKICKER_COUNT_FIELD].update(minimum=count, maximum=count, default=count)
+            result.append(paid)
+    return result
+
+
+def multikicker_payment_choice_schema(option, choice_schema):
+    """Preserve the quoted target declaration when adding payment choices."""
+    from ..multikicker_target_shapes import TARGET_FIELD
+
+    if TARGET_FIELD not in option:
+        return choice_schema
+    return {**option.get("choice_schema", {}), **choice_schema}
+
+
 def multikicker_cast_context(option):
     value = option.get(MULTIKICKER_FIELD)
     return {MULTIKICKER_FIELD: validate_multikicker_fact(value)} if value is not None else {}

@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import Enum
 import hashlib
-from typing import Any, Mapping
+from typing import Any, ClassVar, Mapping
 
 from .affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
@@ -26,6 +26,7 @@ _LEGACY_PERMANENT_GROUP_FIELDS = frozenset(
 )
 _PERMANENT_GROUP_FIELDS = _LEGACY_PERMANENT_GROUP_FIELDS | {"exclude_source"}
 DEFENDING_CREATURE_DAMAGE_GROUP_KIND = "defending_player_creatures"
+DAMAGED_PLAYER_CREATURE_GROUP_KIND = "damaged_player_creatures"
 DEALT_LIFE_GAIN_FIELD = "dealt_life_gain_version"
 TARGETED_DEALT_LIFE_GAIN_VERSION = 2
 DEALT_LIFE_GAIN_CAPABILITY = "damage.batch.dealt_life_gain"
@@ -132,17 +133,18 @@ class PermanentDamageGroup:
 
 
 @dataclass(frozen=True, slots=True)
-class DefendingCreatureDamageGroup:
+class CombatPlayerCreatureDamageGroup:
+    kind: ClassVar[str]
     player: str
     schema_version: int = 1
 
     def __post_init__(self) -> None:
         if type(self.schema_version) is not int or self.schema_version != 1:
-            raise FixedDamageSetError("Defending-player creature damage requires its exact version")
-        require_nonempty_string(self.player, field="Defending player")
+            raise FixedDamageSetError("Combat player creature damage requires its exact version")
+        require_nonempty_string(self.player, field="Combat player")
 
     def to_dict(self) -> dict[str, Any]:
-        return {"kind": DEFENDING_CREATURE_DAMAGE_GROUP_KIND, "schema_version": self.schema_version, "player": self.player}
+        return {"kind": self.kind, "schema_version": self.schema_version, "player": self.player}
 
     def affected_set(self) -> AffectedPermanentSetSpec:
         return AffectedPermanentSetSpec(
@@ -151,7 +153,17 @@ class DefendingCreatureDamageGroup:
         )
 
 
-FixedDamageGroup = PlayerDamageGroup | PermanentDamageGroup | DefendingCreatureDamageGroup
+class DefendingCreatureDamageGroup(CombatPlayerCreatureDamageGroup):
+    __slots__ = ()
+    kind = DEFENDING_CREATURE_DAMAGE_GROUP_KIND
+
+
+class DamagedPlayerCreatureGroup(CombatPlayerCreatureDamageGroup):
+    __slots__ = ()
+    kind = DAMAGED_PLAYER_CREATURE_GROUP_KIND
+
+
+FixedDamageGroup = PlayerDamageGroup | PermanentDamageGroup | DefendingCreatureDamageGroup | DamagedPlayerCreatureGroup
 
 
 def _group_from_dict(value: Mapping[str, Any]) -> FixedDamageGroup:
@@ -169,10 +181,11 @@ def _group_from_dict(value: Mapping[str, Any]) -> FixedDamageGroup:
             raise FixedDamageSetError(
                 "Player damage relation is unsupported"
             ) from exc
-    if kind == DEFENDING_CREATURE_DAMAGE_GROUP_KIND:
+    if kind in (DEFENDING_CREATURE_DAMAGE_GROUP_KIND, DAMAGED_PLAYER_CREATURE_GROUP_KIND):
         if set(value) != {"kind", "schema_version", "player"}:
-            raise FixedDamageSetError("Defending-player creature damage fields are closed")
-        return DefendingCreatureDamageGroup(value["player"], value["schema_version"])
+            raise FixedDamageSetError("Combat player creature damage fields are closed")
+        group = DefendingCreatureDamageGroup if kind == DEFENDING_CREATURE_DAMAGE_GROUP_KIND else DamagedPlayerCreatureGroup
+        return group(value["player"], value["schema_version"])
     if kind != "permanents":
         raise FixedDamageSetError("Fixed damage group kind is unsupported")
     fields = frozenset(value)
@@ -209,7 +222,8 @@ class FixedDamageSetSpec:
                 "Fixed damage sets require at least one recipient group"
             )
         if any(
-            not isinstance(group, (PlayerDamageGroup, PermanentDamageGroup, DefendingCreatureDamageGroup))
+            not isinstance(group, (PlayerDamageGroup, PermanentDamageGroup, DefendingCreatureDamageGroup,
+                                   DamagedPlayerCreatureGroup))
             for group in groups
         ):
             raise FixedDamageSetError(
@@ -254,6 +268,8 @@ def dealt_life_gain_group_is_closed(spec):
 
 
 __all__ = [
+    "CombatPlayerCreatureDamageGroup",
+    "DamagedPlayerCreatureGroup",
     "DefendingCreatureDamageGroup",
     "FixedDamageGroup",
     "FixedDamageSetError",

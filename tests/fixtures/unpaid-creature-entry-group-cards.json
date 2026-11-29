@@ -53,6 +53,55 @@
         "tlr": "legal",
         "vintage": "legal"
       }
+    },
+    {
+      "oracle_id": "05d7222b-cc08-4f1f-8e35-6058599572ba",
+      "name": "Twilight Diviner",
+      "mana_cost": "{2}{B}",
+      "cmc": 3.0,
+      "type_line": "Creature \u2014 Elf Cleric",
+      "oracle_text": "When this creature enters, surveil 2. (Look at the top two cards of your library, then put any number of them into your graveyard and the rest on top of your library in any order.)\nWhenever one or more other creatures you control enter, if they entered or were cast from a graveyard, create a token that's a copy of one of them. This ability triggers only once each turn.",
+      "power": "3",
+      "toughness": "3",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "keywords": [
+        "Surveil"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2026-01-23",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
     }
   ],
   "rulings": [
@@ -61,6 +110,30 @@
       "published_at": "2024-04-12",
       "source": "wotc",
       "comment": "If you cast a creature spell without paying its mana cost but you paid mana for additional costs or cost increases (such as from Aven Interrupter), Satoru's last ability won't trigger."
+    },
+    {
+      "oracle_id": "05d7222b-cc08-4f1f-8e35-6058599572ba",
+      "published_at": "2025-11-17",
+      "source": "wotc",
+      "comment": "The token created by Twilight Diviner's last ability copies exactly what was printed on the original permanent and nothing else (unless that permanent is copying something else; see below). It doesn't copy whether that permanent is tapped or untapped, whether it has any counters on it or Auras and Equipment attached to it, or any non-copy effects that have changed its power, toughness, types, color, and so on."
+    },
+    {
+      "oracle_id": "05d7222b-cc08-4f1f-8e35-6058599572ba",
+      "published_at": "2025-11-17",
+      "source": "wotc",
+      "comment": "Any enters abilities of the copied creature will trigger when the token enters. Any \"as [this creature] enters\" or \"[this creature] enters with\" abilities of the copied permanent will also work."
+    },
+    {
+      "oracle_id": "05d7222b-cc08-4f1f-8e35-6058599572ba",
+      "published_at": "2025-11-17",
+      "source": "wotc",
+      "comment": "If the copied creature is copying something else, then the token enters as whatever that creature copied."
+    },
+    {
+      "oracle_id": "05d7222b-cc08-4f1f-8e35-6058599572ba",
+      "published_at": "2025-11-17",
+      "source": "wotc",
+      "comment": "If the copied creature has {X} in its mana cost, X is 0."
     }
   ]
 }

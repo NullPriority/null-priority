@@ -81,10 +81,18 @@ def scheduled_player_subject_instruction(effect: Mapping[str, Any]) -> bool:
 
 def scheduled_player_node_capabilities(*,effects:Sequence[Mapping[str,Any]],target_schema:Mapping[str,Any]|None,mechanic_ids:Iterable[str]):
     if SCHEDULED_PLAYER_MECHANIC not in set(mechanic_ids) or target_schema is not None or not 1<=len(effects)<=2:return ()
+    from .keep_three_sacrifice import KEEP_UP_TO_TWO_SACRIFICE_FIELD, keep_up_to_two_sacrifice_node_capabilities
+
+    if any(KEEP_UP_TO_TWO_SACRIFICE_FIELD in effect for effect in effects):
+        return keep_up_to_two_sacrifice_node_capabilities(effects, target_schema)
     from .upkeep_power_counter_balance import has_upkeep_power_counter_effect, upkeep_power_counter_node_capabilities
 
     if any(has_upkeep_power_counter_effect(effect) for effect in effects):
         return upkeep_power_counter_node_capabilities(effects, target_schema)
+    from .end_step_nonattacker_damage import end_step_nonattacker_node_capabilities, uses_end_step_nonattacker_damage
+
+    if any(uses_end_step_nonattacker_damage(effect) for effect in effects):
+        return end_step_nonattacker_node_capabilities(effects, target_schema, mechanic_ids)
     if any(_is_upkeep_source_counter_draw(effect) for effect in effects):
         return _upkeep_source_counter_draw_capabilities(effects)
     from .upkeep_source_counter_sacrifice import (
@@ -174,9 +182,17 @@ def _scheduled_steps(condition: Mapping[str, Any] | None) -> set[str]:
 
 
 def scheduled_player_result_step(program) -> str | None:
+    from .keep_three_sacrifice import KEEP_UP_TO_TWO_CAPABILITY
+
     steps = _scheduled_steps(program.event_condition)
+    if program.event == 'step.begin' and steps == {'end_step'}:
+        from .end_step_nonattacker_damage import end_step_nonattacker_runtime_dependencies
+
+        return 'end_step' if end_step_nonattacker_runtime_dependencies(program) else None
     if program.event == 'step.begin' and steps in ({'upkeep'}, {'draw'}):
         return next(iter(steps))
+    if program.event == "step.begin" and steps == {"end_step"} and KEEP_UP_TO_TWO_CAPABILITY in program.capability_dependencies:
+        return "end_step"
     return None
 
 
@@ -207,11 +223,18 @@ def _scheduled_land_untap_runtime_dependencies(program):
 
 def scheduled_player_departure_runtime_dependencies(program) -> tuple[str, ...]:
     from .effect_shape_walkers import nested_effects
+    from .keep_three_sacrifice import keep_up_to_two_sacrifice_runtime_dependencies
     from .upkeep_source_counter_sacrifice import upkeep_source_counter_sacrifice_program_dependencies
     from .upkeep_power_counter_balance import upkeep_power_counter_runtime_dependencies
 
+    if retention := keep_up_to_two_sacrifice_runtime_dependencies(program):
+        return retention
     if power_counter_balance := upkeep_power_counter_runtime_dependencies(program):
         return power_counter_balance
+    from .end_step_nonattacker_damage import end_step_nonattacker_runtime_dependencies
+
+    if nonattacker := end_step_nonattacker_runtime_dependencies(program):
+        return nonattacker
     marked_draws = tuple(effect for effect in nested_effects((program.effects, program.handlers))
                          if _is_upkeep_source_counter_draw(effect))
     if marked_draws or UPKEEP_SOURCE_COUNTER_DRAW_CAPABILITY in program.capability_dependencies:

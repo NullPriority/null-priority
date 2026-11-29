@@ -194,7 +194,7 @@ class UnblockedDefenderPoisonCompilerTests(unittest.TestCase):
         packet = {
             "effects": (effect,), "target_schema": None, "active_zone": "battlefield",
             "event": "creature.unblocked", "event_condition": intrinsic_unblocked_condition(),
-            "coverage": (),
+            "coverage": (), "handlers": (), "cost_schema": None, "capability_dependencies": (),
         }
         self.assertEqual({
             UNBLOCKED_ATTACKER_CAPABILITY, UNBLOCKED_DEFENDER_POISON_CAPABILITY,

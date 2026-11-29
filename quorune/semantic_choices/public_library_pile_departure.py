@@ -6,11 +6,12 @@ from dataclasses import replace
 
 from ..permissions import current_turn_controller
 from ..public_library_piles_model import (
-    PUBLIC_SEARCH_SPLIT_CAPTURE, SEARCHED_PILE_VERSIONS, PublicLibraryPileState, SearchedLibraryPileState,
-    searched_pile_effect,
+    PUBLIC_SEARCH_SPLIT_CAPTURE, PublicLibraryPileState, SearchedLibraryPileState, searched_pile_effect,
 )
 from .model import SemanticChoiceCompletion, SemanticChoiceError
-from .public_library_piles import PublicLibraryPilesHandler, _STATE, _effect, _searched_state, _spec
+from .public_library_piles import (
+    PublicLibraryPilesHandler, _STATE, _effect, _searched_state, _spec, _uses_public_search_split_continuation,
+)
 
 
 def _departing_opponent_state(host, continuation, actor):
@@ -20,7 +21,7 @@ def _departing_opponent_state(host, continuation, actor):
     if player is None or not player.in_game or current_turn_controller(host.state, actor) is not None:
         return None
     try:
-        if continuation.effect.get("schema_version") in SEARCHED_PILE_VERSIONS:
+        if _uses_public_search_split_continuation(continuation.effect):
             state = _searched_state(continuation.effect)
             item = next((row for row in host.state.stack if row.ref == continuation.stack_ref), None)
             if item is None or item.context.get("currently_resolving") is not True:

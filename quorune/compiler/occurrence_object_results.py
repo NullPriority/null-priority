@@ -49,6 +49,17 @@ def occurrence_power_damage_result(binding, body):
 
 
 def entry_permanent_result(binding, body):
+    from ..rules.paid_entrant_artifact_copy import TEMPLATE, VARIANT, payment_effect
+    from .optional_payment_templates import FIXED_OPTIONAL_MANA_PAYMENT_MECHANIC
+
+    if (binding.variant == VARIANT and re.fullmatch(
+        r"you may pay \{2\}\. if you do, create a token that['’]s a copy of it\. "
+        r"if the token isn['’]t a creature, it becomes a 2/2 robot villain creature in addition to its other types\.",
+        body, re.I,
+    )):
+        return (TEMPLATE, (payment_effect(),), None, (
+            FIXED_OPTIONAL_MANA_PAYMENT_MECHANIC, "cr-111-tokens", "cr-707-copying-objects",
+        )), True
     from .attacking_token_results import attacking_entry_copy_result
 
     if copy := attacking_entry_copy_result(binding, body):
@@ -107,13 +118,23 @@ def entry_aura_attachment_result(binding, body):
 
 
 def entry_equipment_attachment_result(binding, body, *, card_name, effect_template):
-    from ..rules.attachment_actions import ENTRY_ATTACHMENT_EVENTS, entry_equipment_attachment_effect
+    from ..rules.attachment_actions import (
+        ENTRY_ATTACHMENT_EVENTS, controlled_equipment_entry, entering_equipment_attachment_effect,
+        entering_equipment_target_schema, entry_equipment_attachment_effect,
+    )
     from ..event_counter_reference import EVENT_ENTRY_OBJECT
     from .fixed_attachment_templates import targeted_equipment_attachment_template
     from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC, FixedOptionalEffectTemplate
 
     if binding.event.value not in ENTRY_ATTACHMENT_EVENTS or binding.active_zone != "battlefield":
         return None
+    if controlled_equipment_entry(binding.event.value, binding.active_zone, binding.event_condition) and re.fullmatch(
+        r"You may attach (?:it|that Equipment) to target creature you control\.", body, re.I,
+    ):
+        return FixedOptionalEffectTemplate(
+            "optional-entering-equipment-attachment-v1", (entering_equipment_attachment_effect(),),
+            entering_equipment_target_schema(), (FIXED_OPTIONAL_EFFECT_MECHANIC, "cr-701-3-attach"),
+        ).compiled(), True
     targeted = re.fullmatch(r"(?P<optional>you may )?(?P<instruction>attach .+ to (?:it|that creature)\.)", body, re.I)
     if targeted is not None:
         result = targeted_equipment_attachment_template(
@@ -199,6 +220,13 @@ def occurrence_object_result(binding,body,*,effect_template,card_name):
         if binding.variant == "combat_damage_creature_destroy_token":
             mechanics = (*mechanics, "cr-111-tokens", "flying")
         return (DAMAGE_DEALER_RESULT_TEMPLATE, damage_dealer_result_effects(binding.variant), None, mechanics), True
+    if binding.variant == DAMAGE_PERMANENT_VARIANT and body.casefold() == "exile that creature.":
+        from ..rules.damage_permanent_recipients import (
+            DAMAGED_CREATURE_EXILE_TEMPLATE, damaged_creature_exile_effect, is_source_combat_damage_to_creature,
+        )
+
+        if is_source_combat_damage_to_creature(binding.event_condition):
+            return (DAMAGED_CREATURE_EXILE_TEMPLATE, (damaged_creature_exile_effect(),), None, ("exile",)), True
     if body == binding.body and _EVENT_NEXT_UNTAP.fullmatch(body):
         reference = {
             DAMAGE_PERMANENT_VARIANT: DAMAGE_PERMANENT_OBJECT,

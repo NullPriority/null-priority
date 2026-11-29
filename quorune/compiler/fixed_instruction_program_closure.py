@@ -11,7 +11,7 @@ from ..rules.delayed_draw_capability_shapes import fixed_next_turn_draw_node_cap
 from ..rules.extra_turn_shapes import is_closed_fixed_extra_turn_program
 from ..rules.scheduled_turn_skip_shapes import is_closed_scheduled_turn_skip_program
 from ..rules.earthbend_shapes import is_closed_earthbend_program
-from ..rules.suspect_shapes import is_closed_suspect_program
+from ..rules.suspect_shapes import is_closed_permanent_designation_program
 from ..rules.combat_removal_shapes import is_closed_combat_removal_program
 from ..rules.connive_capability_shapes import is_closed_fixed_connive_program
 from ..rules.endure_shapes import is_closed_fixed_endure_program
@@ -19,25 +19,31 @@ from ..rules.blight_shapes import is_closed_fixed_blight_program
 from ..rules.goad_capability_shapes import is_closed_fixed_goad_program
 from ..rules.exploit_capability_shapes import is_closed_exploit_instruction_program
 from ..rules.created_token_counter_shapes import is_closed_created_token_counter_program
-from ..rules.token_creation_reflexive import is_closed_token_creation_reflexive_program
+from ..rules.token_creation_reflexive import is_closed_empower_jace_program, is_closed_token_creation_reflexive_program
 from ..rules.announced_token_sweep import is_closed_token_sweep_program
 from ..rules.incubate_capability_shapes import is_closed_incubate_program
 from ..rules.discover_capability_shapes import is_closed_discover_program
 from ..rules.milled_creature_tokens import is_closed_milled_creature_token_program
 from ..rules.watched_combat_draw import is_closed_watched_combat_draw_program
 from ..rules.source_counter_mill_choice import is_closed_source_counter_mill_program
+from ..rules.activation.paid_characteristic_results import is_closed_sacrificed_source_counter_token_program
 from ..rules.committed_mill_cards import is_closed_committed_mill_card_program
+from ..rules.death_battlefield_return import is_closed_counterless_death_return_program
 from ..rules.opponent_draw_result import is_closed_opponent_draw_program
 from ..rules.selected_discard_draw import is_closed_selected_discard_draw_program
 from ..rules.milled_permanent_battlefield import is_closed_milled_permanent_battlefield_program
+from ..rules.hand_entry_followup import is_closed_hand_land_entry_draw_repeat_program
 from ..rules.ordered_type_sacrifice import is_closed_ordered_type_sacrifice_program
+from ..rules.sacrifice_battlefield_return import is_closed_sacrifice_return_program
 from ..rules.counter_marked_keep import is_closed_keep_counter_program
 from ..rules.targeted_discard_spell_copy import is_closed_targeted_discard_copy_program
+from ..rules.named_card_copy import is_closed_named_copy_program
 from ..rules.targeted_return_spell_copy import is_closed_targeted_return_copy_program
 from ..rules.variable_library_selection_shapes import is_closed_variable_library_selection_program
 from ..rules.reveal_until_library_selection_shapes import is_closed_reveal_until_library_selection_program
 from ..rules.repeat_top_hand_life import is_closed_repeat_top_hand_life_program
 from ..rules.recipient_counter_damage import is_closed_recipient_counter_damage_program
+from ..rules.qualified_destruction import is_closed_combat_damaged_controller_destruction_program
 from ..rules.paid_discard_damage import is_closed_paid_nonland_damage_program
 from ..rules.private_look_land_or_hand import is_closed_private_land_hand_program
 from ..rules.apnap_type_return import is_closed_type_return_program
@@ -81,6 +87,19 @@ def is_closed_fixed_next_turn_draw_program(program: SemanticProgram) -> bool:
 
 
 def is_closed_fixed_instruction_program(program):
+    from ..rules.matching_discard_counter import is_closed_matching_counter_program
+
+    if is_closed_matching_counter_program(program):
+        return True
+    from ..rules.loyalty_land_animation import CAPABILITY, loyalty_land_animation_runtime_dependencies
+
+    if CAPABILITY in program.capability_dependencies:
+        try:
+            required = loyalty_land_animation_runtime_dependencies(program)
+        except (TypeError, ValueError):
+            return False
+        return bool(required) and set(required).issubset(program.capability_dependencies)
+
     from ..rules.cycling_activation_x import is_closed_cycling_x_token_program
 
     if is_closed_cycling_x_token_program(program):
@@ -92,10 +111,6 @@ def is_closed_fixed_instruction_program(program):
     from ..rules.die_roll_library_depth import is_closed_die_library_depth_program
     if is_closed_die_library_depth_program(program):
         return True
-    from ..rules.die_damage_table import is_closed_die_damage_table_program
-
-    if is_closed_die_damage_table_program(program):
-        return True
     from ..rules.occurrence_object_results import is_closed_phase_out_program
     if is_closed_phase_out_program(program):
         return True
@@ -104,10 +119,12 @@ def is_closed_fixed_instruction_program(program):
         return True
     from ..rules.fixed_hand_putback import is_closed_fixed_putback_program
     if is_closed_fixed_putback_program(program):return True
+    from ..rules.linked_hand_copy_cast import is_closed_linked_hand_copy_program
     from ..rules.linked_hand_mana import is_closed_linked_hand_imprint
     from ..rules.linked_graveyard_mana import is_closed_linked_graveyard_mana_producer
 
-    if is_closed_linked_hand_imprint(program) or is_closed_linked_graveyard_mana_producer(program):
+    if (is_closed_linked_hand_imprint(program) or is_closed_linked_graveyard_mana_producer(program)
+            or is_closed_linked_hand_copy_program(program)):
         return True
     from ..rules.draw_step_drawing_settlement import is_closed_draw_step_settlement_program
     if is_closed_draw_step_settlement_program(program):
@@ -120,6 +137,10 @@ def is_closed_fixed_instruction_program(program):
     if is_closed_source_self_entry_counter_program(program):return True
     from ..rules.self_zone_move_followups import is_closed_self_entry_followup_program
     if is_closed_self_entry_followup_program(program):return True
+    return _is_closed_owned_fixed_result(program)
+
+
+def _is_closed_owned_fixed_result(program):
     from ..rules.departing_x_reflexive import is_closed_program as is_closed_departure_x_program
     from ..rules.name_stickers import is_closed_program as is_closed_name_sticker_program
     from ..resolving_cast_budget_model import is_closed_body as is_closed_budgeted_cast_body
@@ -178,10 +199,11 @@ def is_closed_fixed_instruction_program(program):
         is_closed_linked_death_copy_program,
         is_closed_artifact_sacrifice_return_program,
         is_closed_created_token_counter_program,
-        is_closed_token_creation_reflexive_program,
+        is_closed_token_creation_reflexive_program, is_closed_empower_jace_program,
         is_closed_token_sweep_program,
         is_closed_distinct_sacrifice_program,
         is_closed_targeted_discard_copy_program,
+        is_closed_named_copy_program,
         is_closed_targeted_return_copy_program,
         is_closed_captured_draw_cast_program,
         is_closed_bounded_hand_cast_program,
@@ -202,24 +224,29 @@ def is_closed_fixed_instruction_program(program):
         is_closed_milled_creature_token_program,
         is_closed_watched_combat_draw_program,
         is_closed_source_counter_mill_program,
+        is_closed_sacrificed_source_counter_token_program,
         is_closed_committed_mill_card_program,
+        is_closed_counterless_death_return_program,
         is_closed_opponent_draw_program,
         is_closed_selected_discard_draw_program,
         is_closed_milled_permanent_battlefield_program,
+        is_closed_hand_land_entry_draw_repeat_program,
         is_closed_ordered_type_sacrifice_program,
+        is_closed_sacrifice_return_program,
         is_closed_keep_counter_program,
         is_closed_permanent_action_prohibition_program,
         is_closed_variable_library_selection_program,
         is_closed_reveal_until_library_selection_program,
         is_closed_repeat_top_hand_life_program,
         is_closed_recipient_counter_damage_program,
+        is_closed_combat_damaged_controller_destruction_program,
         is_closed_paid_nonland_damage_program,
         is_closed_private_land_hand_program,
         is_closed_type_return_program,
         is_closed_fixed_extra_turn_program, is_closed_fixed_connive_program, is_closed_fixed_goad_program,
         is_closed_scheduled_turn_skip_program,
         is_closed_earthbend_program,
-        is_closed_suspect_program,
+        is_closed_permanent_designation_program,
         is_closed_combat_removal_program,
         is_closed_exploit_instruction_program,
     ))

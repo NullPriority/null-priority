@@ -17,21 +17,25 @@ def quoted_printed_x_price(host, card, option, response):
     from ...harmonize import FINGERPRINT as HARMONIZE_FINGERPRINT
     from ...kicker import POSITIVE_GENERIC_KICKER_X
     from ...cast_lifecycles import GRANTED_ESCAPE_USE_FIELD
+    from ...semantic_runtime.battlefield_blitz import GRANTED_BLITZ_FIELD
     from ...phasing_model import has_announced_phase_out_targets
     from ..announced_mana_value_target import ANNOUNCED_MANA_VALUE_LIMIT
+    from ..multikicker_target_shapes import TARGET_FIELD as MULTIKICKER_TARGET_FIELD
     from .spell_text import CAST_TEXT_FRAMES
 
     spliced_phasing = CAST_TEXT_FRAMES in option and has_announced_phase_out_targets(option.get("effects", ()))
     kicker_x = option.get(POSITIVE_GENERIC_KICKER_X)
     granted_escape = GRANTED_ESCAPE_USE_FIELD in option
+    granted_blitz = option.get(GRANTED_BLITZ_FIELD)
     if (
         kicker_x is None and not option.get(ANNOUNCED_MANA_VALUE_LIMIT)
-        and not (spliced_phasing or granted_escape or HARMONIZE_FINGERPRINT in option)
+        and not (spliced_phasing or granted_escape or granted_blitz or HARMONIZE_FINGERPRINT in option
+                 or MULTIKICKER_TARGET_FIELD in option)
     ):
         return None
 
     units = 1
-    if spliced_phasing or granted_escape:
+    if spliced_phasing or granted_escape or granted_blitz:
         from ...util import parse_mana_symbols
         from .face_queries import current_printed_cast_mana_cost
 
@@ -42,11 +46,17 @@ def quoted_printed_x_price(host, card, option, response):
         if not units:
             return None
     requirements = dict(option["base_requirements"])
-    charged_x = kicker_x if kicker_x is not None else response.get("x") or 0
+    charged_x = (granted_blitz["priced_x"] if granted_blitz else
+                 kicker_x if kicker_x is not None else response.get("x") or 0)
     requirements["GENERIC"] -= units * charged_x
     price = {"requirements": requirements}
     if "snow" in option:
         price["snow"] = option["snow"]
+    if granted_blitz is not None:
+        price[GRANTED_BLITZ_FIELD] = granted_blitz
+        from ...printed_mana_cost_model import PRINTED_PHYREXIAN_LIFE_FIELD
+        if PRINTED_PHYREXIAN_LIFE_FIELD in option:
+            price[PRINTED_PHYREXIAN_LIFE_FIELD] = option[PRINTED_PHYREXIAN_LIFE_FIELD]
     return price, units
 
 

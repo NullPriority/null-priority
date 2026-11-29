@@ -82,7 +82,9 @@ def apply_static_reductions(
             host, seat, card, cast_type_line=cast_type_line, face_down_method=face_down_method,
             _public_modifiers=public_modifiers,
         ) + option.get(HAND_CREDIT_AMOUNT, 0) + harmonize_generic_reduction(option)
-    fixed_reduction += option.pop(SACRIFICE_CREDIT_AMOUNT, 0)
+    from .blitz import battlefield_blitz_reduction
+
+    fixed_reduction += option.pop(SACRIFICE_CREDIT_AMOUNT, 0) + battlefield_blitz_reduction(host, seat, option)
     _apply_fixed_generic_increases(option, public_modifiers)
     colored_increases: dict[str, int] = {}
     colored_reductions: dict[str, int] = {}

@@ -17,13 +17,37 @@ from ..entry_copy import (EntryCopySpec, ENTRY_COPY_HANDLER, ENTRY_COPY_CAPABILI
     GRAVEYARD_PAIR_COPY_HANDLER, GRAVEYARD_PAIR_COPY_CAPABILITIES, GRAVEYARD_PAIR_COPY_QUERY,
     TEMPORARY_HASTE_COPY_VERSION, TEMPORARY_HASTE_COPY_HANDLER, TEMPORARY_HASTE_COPY_CAPABILITIES,
     TEMPORARY_HASTE_COPY_QUERY, TEMPORARY_HASTE_COPY_EXCEPTION)
+from ..creature_subtypes import canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+from ..token_copy_recipes import TokenCopyExceptionSpec
+from .oracle_source_text import without_ability_word_label
 from ..target_numeric import TargetNumericCharacteristicSpec, TargetNumericCharacteristic, TargetNumericComparison
 from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
 from .public_state_queries import fixed_characteristic_battlefield_query_subject
 from .token_copy_templates import _fixed_exception
 from ..conditional_copy_model import ConditionalCopyException,CONDITIONAL_COPY_HANDLER,CONDITIONAL_COPY_CAPABILITY
 from ..entry_copy_predicates import EntryCopyPredicate,ENTRY_COPY_PREDICATE_HANDLER,ENTRY_COPY_PREDICATE_CAPABILITY
+
+
+_ENTRY_COPY_SENTENCE = re.compile(
+    r"You may have (?P<source>.+?) enter (?P<tapped>tapped )?as a copy of "
+    r"(?P<subject>.+?)(?:, except (?P<exception>.+?))?\.?$", re.IGNORECASE,
+)
+_GRAVEYARD_SUBTYPES_AND_MENACE = re.compile(
+    r"(?:it|he|she)(?:['’]s| is) an? (?P<subtypes>[A-Za-z][A-Za-z'’ -]*) in addition to "
+    r"(?:its|his|her) other types and (?:(?:it|he|she) )?has menace\.?",
+    re.IGNORECASE,
+)
+
+
+def _graveyard_creature_copy_exception(text: str) -> TokenCopyExceptionSpec | None:
+    match = _GRAVEYARD_SUBTYPES_AND_MENACE.fullmatch(text)
+    if match is None:
+        return None
+    subtypes = tuple(canonical_creature_subtype(word) for word in match["subtypes"].split())
+    if None in subtypes or len(set(subtypes)) != len(subtypes):
+        return None
+    return TokenCopyExceptionSpec(schema_version=3, add_subtypes=subtypes, add_keywords=("Menace",))
 
 
 def _qualified_copy_query(subject):
@@ -72,9 +96,16 @@ def entry_copy_spec(text: str, *, source_name: str) -> EntryCopySpec | None:
         return EntryCopySpec(TEMPORARY_HASTE_COPY_QUERY, TEMPORARY_HASTE_COPY_EXCEPTION,
                              schema_version=TEMPORARY_HASTE_COPY_VERSION)
     raid=re.fullmatch(r'Raid [—-] If you attacked this turn, (?P<copy>You may have .+)',normalized,re.I)
-    if raid is not None:text=raid['copy'];predicate=EntryCopyPredicate('controller_attacked_this_turn')
-    match = re.fullmatch(r'You may have (?P<source>.+?) enter (?P<tapped>tapped )?as a copy of '
-        r'(?P<subject>.+?)(?:, except (?P<exception>.+?))?\.?', ' '.join(text.strip().split()), re.I)
+    if raid is not None:
+        normalized = raid["copy"]
+        predicate = EntryCopyPredicate("controller_attacked_this_turn")
+    match = _ENTRY_COPY_SENTENCE.fullmatch(normalized)
+    labeled = match is None
+    if labeled:
+        body = without_ability_word_label(normalized)
+        if body is None or body == normalized or normalized.casefold().startswith(("raid — ", "raid - ")):
+            return None
+        match = _ENTRY_COPY_SENTENCE.fullmatch(body)
     if match is None or not (source_self_permanent_type(match['source']) is not None
             or SourceReferenceSpec(source_name).matches(match['source'])):
         return None
@@ -114,6 +145,12 @@ def entry_copy_spec(text: str, *, source_name: str) -> EntryCopySpec | None:
         query = replace(query, excluded_controllers=('$controller',))
     conditional=None
     exception_text=match['exception'] or ''
+    if query.zones == ("graveyard",) and relation is None and predicate is None and not match["tapped"]:
+        additive = _graveyard_creature_copy_exception(exception_text)
+        if additive is not None:
+            return EntryCopySpec(query, additive, schema_version=3)
+    if labeled:
+        return None
     if exception_text.casefold() == 'it enters with a shield counter on it if you control that creature':
         if match['tapped'] or predicate is not None:
             return None
@@ -252,7 +289,7 @@ def entry_copy_node(*, node_id, line, material_line, span, source_name,
         compiled=(f'intrinsic-entry-copy-v{spec.schema_version}',
             {'handler_id': handler,
             'schema_version': spec.schema_version, 'event': 'zone.change', 'copy': spec.to_dict()},
-            capabilities),
+            (*capabilities, *spec.graveyard_copy_keyword_dependencies)),
         kind='replacement_effect', event='zone.change', active_zone='all',
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         dependency_reason='Intrinsic copy entry requires the canonical copy/replacement owner.',

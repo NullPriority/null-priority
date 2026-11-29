@@ -10,10 +10,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.mana_provenance import RETAIN_RED_MANA_UNTIL_CLEANUP
+from quorune.mana_provenance import RETAIN_RED_MANA_UNTIL_CLEANUP, TURN_POOL_COLOR_STAT
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.rules.fight_excess_mana import FIGHT_EXCESS_CAPABILITY
+from quorune.rules.turn_retained_resolution_mana import FIGHT_EXCESS_RED_CAPABILITY, TURN_POOL_COLOR_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 
 
@@ -59,7 +59,10 @@ class FightExcessManaTests(InheritedNativeFixture, unittest.TestCase):
 
         ir = compile(card)
         self.assertEqual("exact", ir.status, ir.material_residuals)
-        self.assertTrue(all(FIGHT_EXCESS_CAPABILITY in row.capability_dependencies for row in ir.faces[0].nodes))
+        spell, = (node for node in ir.faces[0].nodes if node.event == "resolve")
+        self.assertLessEqual(
+            {FIGHT_EXCESS_RED_CAPABILITY, TURN_POOL_COLOR_CAPABILITY}, set(spell.capability_dependencies),
+        )
         for old, new in (("target creature an opponent controls", "another target creature"),
                          ("is dealt excess damage", "deals excess damage"), ("unspent red mana", "unspent green mana")):
             with self.subTest(new=new):
@@ -86,10 +89,27 @@ class FightExcessManaTests(InheritedNativeFixture, unittest.TestCase):
         for card in (mine, target):
             self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
         self.assertEqual(2, game.state.players["A"].mana_pool["R"])
-        self.assertEqual(1, game.state.players["A"].stats[RETAIN_RED_MANA_UNTIL_CLEANUP])
+        self.assertEqual(game.state.turn_sequence, game.state.players["A"].stats[TURN_POOL_COLOR_STAT])
         self.until(game, lambda s: s.state.step == "beginning_combat")
         self.assertEqual((2, 0), tuple(game.state.players["A"].mana_pool[key] for key in ("R", "G")))
         self.until(game, lambda s: s.state.active_player != "A")
+        self.assertEqual(0, game.state.players["A"].mana_pool["R"])
+        self.assertNotIn(TURN_POOL_COLOR_STAT, game.state.players["A"].stats)
+        self.replay(game, load=True)
+
+    def test_historical_retention_flag_keeps_red_through_phase_changes_and_replay(self):
+        game = self.session(120100913)
+        self.prepare(game, mana={"R": 2, "G": 1})
+        game.state.players["A"].stats[RETAIN_RED_MANA_UNTIL_CLEANUP] = 1
+        self.checkpoint(game)
+
+        self.until(game, lambda current: current.state.step == "beginning_combat")
+        game = self.replay(game, load=True)
+        player = game.state.players["A"]
+        self.assertEqual((2, 0), (player.mana_pool["R"], player.mana_pool["G"]))
+        self.assertNotIn(TURN_POOL_COLOR_STAT, player.stats)
+
+        self.until(game, lambda current: current.state.active_player != "A")
         self.assertEqual(0, game.state.players["A"].mana_pool["R"])
         self.assertNotIn(RETAIN_RED_MANA_UNTIL_CLEANUP, game.state.players["A"].stats)
         self.replay(game, load=True)

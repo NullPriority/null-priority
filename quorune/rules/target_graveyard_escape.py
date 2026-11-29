@@ -49,14 +49,20 @@ def validate_target_graveyard_escape_effect(effect, *, resolved=False):
         raise ValueError("Temporary Escape requires its closed fixed-printed-price instruction")
 
 
-def resolving_graveyard_grant_target(host, effect, *, actor, kinds):
+def resolving_graveyard_grant_source(host, effect, *, actor, kinds):
     source = ResolutionEffectSource.from_effect(effect)
     item = next((entry for entry in host.state.stack if entry.ref == source.stack_ref), None)
     if (item is None or item.kind not in kinds or item.controller != actor
             or item.context.get("currently_resolving") is not True
-            or tuple(item.targets) != (effect["card"],) or source.object_id is None
-            or source.object_id not in (item.source_object_id, item.card_object_id)):
-        raise ValueError("The graveyard grant lost its resolving source and original target")
+            or source.object_id is None or source.object_id not in (item.source_object_id, item.card_object_id)):
+        raise ValueError("The graveyard grant lost its original resolving source")
+    return source, item
+
+
+def resolving_graveyard_grant_target(host, effect, *, actor, kinds):
+    source, item = resolving_graveyard_grant_source(host, effect, actor=actor, kinds=kinds)
+    if tuple(item.targets) != (effect["card"],):
+        raise ValueError("The graveyard grant lost its original target")
     target = host._resolve_object(actor, effect["card"], zones={"graveyard"}, owned_only=True)
     snapshot = (item.context.get("target_snapshots") or {}).get(target.ref)
     if (not snapshot or snapshot.get("object_id") != target.object_id

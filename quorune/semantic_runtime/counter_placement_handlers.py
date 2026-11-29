@@ -26,7 +26,7 @@ from .intents import (
 )
 
 
-from .all_kind_counters import AllKindCounterDoublingHandler
+from .all_kind_counters import AllKindCounterDoublingHandler, PlayerAllKindCounterDoublingHandler
 
 _REASON_FIELD = "reason"
 
@@ -161,6 +161,10 @@ class FixedCounterPlacementHandler:
         from ..reflexive_trigger_model import SOURCE_COUNTER_REFLEXIVE_FIELD
         from ..rules.noted_mana import NOTED_MANA_EFFECT_FIELD, lower_noted_mana_charge
 
+        from ..rules.controller_top_exile_activation import PAID_TOP_EXILE_EFFECT_FIELD, lower_paid_top_exile_counters
+
+        if PAID_TOP_EXILE_EFFECT_FIELD in effect:
+            return lower_paid_top_exile_counters(self, effect, context)
         if NOTED_MANA_EFFECT_FIELD in effect:
             return lower_noted_mana_charge(self, effect, context)
 
@@ -750,6 +754,7 @@ COUNTER_PLACEMENT_HANDLERS = (
     FixedCounterPlacementTargetSetHandler(),
     FixedPlayerCounterPlacementHandler(),
     AllKindCounterDoublingHandler(),
+    PlayerAllKindCounterDoublingHandler(),
 )
 
 

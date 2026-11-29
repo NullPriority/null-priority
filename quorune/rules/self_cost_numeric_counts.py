@@ -9,11 +9,17 @@ from ..object_predicate import ObjectQuerySpec
 
 
 CAPABILITY = 'casting.cost.self_numeric_creature_count'
+OPPONENT_MAXIMUM_ARTIFACT_COST_CAPABILITY = "casting.cost.self_opponent_maximum_artifact_count"
 
 
 def self_cost_numeric_count_dependencies(value):
     if isinstance(value, Mapping):
         own = ()
+        if value.get("kind") == "opponent_maximum_artifact_count":
+            from ..self_cast_reductions import CastReductionMetric
+
+            CastReductionMetric.from_dict(value)
+            own = (OPPONENT_MAXIMUM_ARTIFACT_COST_CAPABILITY,)
         if value.get('kind') == 'object_count' and any(
                 isinstance(row, Mapping) and isinstance(row.get('query'), Mapping)
                 and row['query'].get('numeric_characteristic') is not None for row in value.get('queries', ())):

@@ -6,6 +6,9 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from .rules.announced_subtype_sacrifice import ANNOUNCED_SUBTYPE_SACRIFICE_KIND, validate_announced_subtype_choice
+from .rules.land_subtype_sacrifice import (
+    LAND_SUBTYPE_PAIR_VERSION, validate_land_subtype_pair_choice,
+)
 from .rules.named_sacrifice_cost_model import NAMED_SACRIFICE_COST_VERSION, NAMED_SACRIFICE_NAME_FIELD
 from .rules.announced_hand_discard import ANNOUNCED_HAND_DISCARD_KIND, validate_announced_hand_discard_choice
 from .replacement.immutable import FrozenMap, thaw_value
@@ -62,10 +65,14 @@ class CostChoice:
             raise ValueError("A named sacrifice choice requires a name and allows the ability source")
         if self.sacrifice_schema_version is not None:
             from .keyword_sacrifice_cost_model import KEYWORD_SACRIFICE_COST_VERSION
-            if (type(self.sacrifice_schema_version) is not int or self.sacrifice_schema_version not in {KEYWORD_SACRIFICE_COST_VERSION, NAMED_SACRIFICE_COST_VERSION}
+            if (type(self.sacrifice_schema_version) is not int or self.sacrifice_schema_version not in {
+                        KEYWORD_SACRIFICE_COST_VERSION, NAMED_SACRIFICE_COST_VERSION, LAND_SUBTYPE_PAIR_VERSION,
+                    }
                     or self.kind!='sacrifice_one' or self.predicate is None or self.card_type is not None
                     or self.return_schema_version is not None or self.tap_schema_version is not None):
                 raise ValueError('Qualified sacrifice choices require their explicit version and typed predicate')
+            if self.sacrifice_schema_version == LAND_SUBTYPE_PAIR_VERSION:
+                validate_land_subtype_pair_choice(self)
         if self.predicate_union is not None:
             from .sacrifice_union_model import COLORED_OR_ARTIFACT_CREATURE_UNION_VERSION, SacrificePredicateUnion
 
@@ -155,6 +162,10 @@ class CostChoice:
         if contract is None:
             return None
         version = self.sacrifice_schema_version or self.return_schema_version or 1
+        if self.sacrifice_schema_version == LAND_SUBTYPE_PAIR_VERSION:
+            # Matching both subtype groups is owned by the activation price.
+            # The zone batch moves the already selected lands through the normal cost owner.
+            version = 1
         if self.kind == FIXED_UNBLOCKED_ATTACKER_RETURN_COST_KIND:
             version = 2
         elif self.predicate_union is not None:

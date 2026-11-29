@@ -20,6 +20,7 @@ from quorune.rules.closed_effect_program_shapes import closed_effect_program_run
 from quorune.rules.target_recipient_results import target_recipient_result_node_capabilities
 from quorune.semantic_runtime import SemanticNodeError
 from quorune.semantic_runtime.values import resolve_semantic_value
+from quorune.semantics import SemanticProgram
 from quorune.target_controller_information import target_owner_reference
 from scripts.build_test_database import build_fixture_database
 import test_singular_public_permanent_sets as actions
@@ -101,7 +102,10 @@ class TargetRecipientModelCompilerTests(unittest.TestCase):
 
     def test_actual_recipient_shapes_infer_required_owners_and_fail_closed_when_tampered(self):
         node,=self.compile('Destroy target creature. Its owner gains 4 life.').faces[0].nodes
-        probe=SimpleNamespace(effects=node.effects,target_schema=node.target_schema,coverage=node.mechanics)
+        probe = SemanticProgram(
+            key='fixture:target-recipient', label='Target recipient', effects=list(node.effects),
+            target_schema=node.target_schema, coverage=list(node.mechanics), handlers=list(node.handlers),
+        )
         required=closed_effect_program_runtime_dependencies(probe)
         self.assertTrue({CAP,OWNER_CAP}<=set(required))
         for mutation in ('index','field','order','mechanic'):
@@ -111,8 +115,7 @@ class TargetRecipientModelCompilerTests(unittest.TestCase):
             elif mutation=='order':effects.reverse()
             else:mechanics.remove('fixed-target-recipient-result')
             with self.subTest(mutation=mutation),self.assertRaises(ValueError):
-                closed_effect_program_runtime_dependencies(SimpleNamespace(effects=effects,
-                    target_schema=node.target_schema,coverage=mechanics))
+                closed_effect_program_runtime_dependencies(replace(probe, effects=effects, coverage=mechanics))
         raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
         for missing in (CAP,OWNER_CAP,'permanent.destroy.effect'):
             changed=deepcopy(raw);next(row for row in changed['capabilities'] if row['id']==missing).update(status='blocked',blockers=['Owner withdrawn'])

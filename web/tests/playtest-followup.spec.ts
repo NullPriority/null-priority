@@ -159,13 +159,18 @@ test("@browser-rules trigger cards reorder by resolution and graveyard cards fil
     }, mode);
   };
 
+  await page.route(/\/api\/v1\/cards\/(?:first|second)\/image\?/, (route) => route.fulfill({
+    contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"/>',
+  }));
   await mount("trigger");
   const rows = page.locator(".trigger-order-cards > li");
   await expect(rows.first()).toContainText("Resolves first");
   await expect(rows.first()).toContainText("Create a token");
   await expect(rows.last()).toContainText("Resolves last");
   await expect(rows.first().locator(".trigger-order-position")).toContainText("1");
-  await expect(rows.first().locator("img")).toHaveAttribute("src", /\/cards\/second\/image\?size=small/);
+  const firstArt = rows.first().locator(".trigger-order-position img");
+  await expect(firstArt).toHaveAttribute("src", /\/cards\/second\/image\?size=small/);
+  await expect(firstArt).toBeVisible();
   await rows.last().getByRole("button", { name: "Move trigger 2 earlier in resolution" }).click();
   await expect(rows.first()).toContainText("Draw a card");
   await page.getByTestId("submit-choice").click();
@@ -179,15 +184,25 @@ test("@browser-rules trigger cards reorder by resolution and graveyard cards fil
   const graveyard = page.getByRole("group", { name: "Graveyard", exact: true });
   const tiles = graveyard.locator(".zone-card-grid > .card-tile");
   await expect.poll(() => tiles.evaluateAll((cards) => new Set(cards.map((card) => card.getBoundingClientRect().top)).size)).toBeGreaterThan(1);
-  await expect(graveyard.getByRole("button", { name: "Next Graveyard page" })).toBeEnabled();
+  const refs = await tiles.evaluateAll((cards) => cards.map((card) => card.getAttribute("data-card-ref")));
+  expect(refs.every((ref) => /^card-\d+$/.test(ref ?? ""))).toBe(true);
+  const positions = refs.map((ref) => Number(ref!.slice("card-".length)));
+  const direction = positions[1] - positions[0];
+  expect(Math.abs(direction)).toBe(1);
+  const next = graveyard.getByRole("button", { name: "Next Graveyard page" });
+  await expect(next).toBeEnabled();
+  await next.click();
+  await expect(tiles.first()).toHaveAttribute("data-card-ref", "card-" + String(positions.at(-1)! + direction));
+  await graveyard.getByRole("button", { name: "Previous Graveyard page" }).click();
+  await expect(tiles.first()).toHaveAttribute("data-card-ref", refs[0]!);
   await evidence(page, info, "graveyard-two-rows");
 
   await mount("board");
   const lands = page.getByRole("group", { name: "Lands", exact: true });
   await expect(lands.getByRole("button", { name: "Show all 2 Forest cards" })).toBeVisible();
-  const sharedMana = lands.locator(".same-land-mana");
-  await expect(sharedMana).toHaveCount(1);
-  expect(await sharedMana.evaluate((node) => parseFloat(getComputedStyle(node).marginInlineStart))).toBeLessThan(0);
+  await expect(lands.locator(".battlefield-land-grid")).toHaveCSS("overflow-y", "auto");
+  await expect(lands.getByRole("button", { name: "Inspect Snow-Covered Forest", exact: true })).toBeVisible();
+  await expect(lands.getByRole("button", { name: "Next Lands page" })).toHaveCount(0);
 
   await mount("bulk");
   await page.getByRole("button", { name: "Assign all available attackers to Seat A, 40 life" }).click();

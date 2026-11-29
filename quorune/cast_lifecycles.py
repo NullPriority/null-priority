@@ -912,6 +912,13 @@ def fixed_cast_lifecycle_stack_fields(
 ) -> tuple[str | None, dict[str, Any]]:
     """Return the initial destination and immutable stack lifecycle context."""
 
+    from .semantic_runtime.battlefield_blitz import GRANTED_BLITZ_FIELD
+
+    if GRANTED_BLITZ_FIELD in selected_option:
+        from dataclasses import asdict
+        from .rules.casting.blitz import GrantedBlitzPrice
+
+        return destination, {GRANTED_BLITZ_FIELD: asdict(GrantedBlitzPrice.from_dict(selected_option[GRANTED_BLITZ_FIELD]))}
     raw = selected_option.get(FIXED_CAST_LIFECYCLE_CONTEXT_FIELD)
     if not isinstance(raw, Mapping):
         if rebound is None:
@@ -1154,9 +1161,54 @@ def _complete_blitz_resolution(
     *,
     item: StackItem,
     card: CardInstance,
-    spec: FixedCastLifecycleSpec,
+    spec: FixedCastLifecycleSpec | None,
+    schedule_cleanup: bool = True,
 ) -> None:
-    _grant_lifecycle_haste(host, item=item, card=card)
+    if spec is None:
+        from .rules.casting.blitz import grant_paid_battlefield_blitz
+
+        ability_key = grant_paid_battlefield_blitz(host, item, card)
+    else:
+        _grant_lifecycle_haste(host, item=item, card=card)
+        ability_key = _intrinsic_blitz_ability_key(host, card, spec)
+    card.annotations["fixed_blitz_designation"] = {
+        "schema_version": 3 if spec is None else 2,
+        "logical_object_id": card.logical_object_id,
+        "controller": item.controller,
+        "ability_semantic_key": ability_key,
+    }
+    if not schedule_cleanup:
+        return
+    schedule_delayed_trigger(
+        host,
+        controller=item.controller,
+        label=f"Sacrifice {card.ref} at the next end step",
+        event_kind="step.begin",
+        condition={"phase": "ending", "step": "end_step"},
+        stack_template={
+            "label": f"Blitz — sacrifice {card.ref}",
+            "context": {
+                "dynamic_effects": [
+                    {
+                        "op": "move_if_in_zone",
+                        "card": card.ref,
+                        "from": "battlefield",
+                        "destination": "graveyard",
+                        "transition_kind": "sacrifice",
+                        "expected_zone_change_counter": card.zone_change_counter,
+                        "expected_object_identity": card.logical_object_id,
+                        "required_controller": item.controller,
+                    }
+                ]
+            },
+        },
+        source_object_id=card.object_id,
+        referred_object_ids=(card.object_id,),
+        once=True,
+    )
+
+
+def _intrinsic_blitz_ability_key(host, card, spec):
     registered_programs = tuple(
         host.semantics.runtime_handler_programs_for_oracle(
             copiable_oracle_id(card),
@@ -1187,39 +1239,7 @@ def _complete_blitz_resolution(
         raise FixedCastLifecycleError(
             "Blitz resolution requires one current typed ability owner"
         )
-    card.annotations["fixed_blitz_designation"] = {
-        "schema_version": 2,
-        "logical_object_id": card.logical_object_id,
-        "controller": item.controller,
-        "ability_semantic_key": ability_programs[0].key,
-    }
-    schedule_delayed_trigger(
-        host,
-        controller=item.controller,
-        label=f"Sacrifice {card.ref} at the next end step",
-        event_kind="step.begin",
-        condition={"phase": "ending", "step": "end_step"},
-        stack_template={
-            "label": f"Blitz — sacrifice {card.ref}",
-            "context": {
-                "dynamic_effects": [
-                    {
-                        "op": "move_if_in_zone",
-                        "card": card.ref,
-                        "from": "battlefield",
-                        "destination": "graveyard",
-                        "transition_kind": "sacrifice",
-                        "expected_zone_change_counter": card.zone_change_counter,
-                        "expected_object_identity": card.logical_object_id,
-                        "required_controller": item.controller,
-                    }
-                ]
-            },
-        },
-        source_object_id=card.object_id,
-        referred_object_ids=(card.object_id,),
-        once=True,
-    )
+    return ability_programs[0].key
 
 
 def _complete_dash_or_warp_resolution(
@@ -1296,9 +1316,16 @@ def complete_fixed_cast_lifecycle_resolution(
     card: CardInstance,
     resolved_logical_object_id: str | None = None,
     applied_replacement_effect_ids: Sequence[str] = (),
+    granted_blitz_cleanup: bool = False,
 ) -> None:
     """Apply the chosen lifecycle only after a stack object resolves."""
 
+    from .semantic_runtime.battlefield_blitz import GRANTED_BLITZ_FIELD
+
+    if GRANTED_BLITZ_FIELD in item.context:
+        if card.zone == "battlefield" and card.object_kind == "card":
+            _complete_blitz_resolution(host, item=item, card=card, spec=None, schedule_cleanup=granted_blitz_cleanup)
+        return
     suspended = item.context.get(SUSPEND_HASTE_CONTEXT_FIELD)
     if isinstance(suspended, Mapping):
         _validate_resolving_suspend_haste(item, card, suspended)

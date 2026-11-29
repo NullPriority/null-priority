@@ -50,7 +50,9 @@ class PriorityWindowScheduleTests(unittest.TestCase):
 class GameActorIdempotencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_conflicting_request_retains_receipt_and_actor_accepts_next_command(self):
         principal = "pilot:A"
-        state = SimpleNamespace(game_id="idempotency-conflict", revision=0, players={"A": object()})
+        state = SimpleNamespace(
+            game_id="idempotency-conflict", revision=0, players={"A": SimpleNamespace(in_game=True)}
+        )
         calls = []
 
         def decision_for_revision():

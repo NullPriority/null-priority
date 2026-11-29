@@ -7,6 +7,7 @@ from .public_library_piles_model import (
 )
 from .rules.library_selection import LibrarySelectionObjectIdentity
 from .rules.library_result_capability_shapes import public_search_split_runtime_dependencies
+from .rules.opponent_library_search import dispatch_committed_own_library_search
 from .search_allocation_model import SearchAllocationSpec
 from .selection.different_name_search import require_distinct_search_card_names
 from .zone_transitions import ZoneTransitionOwner
@@ -54,6 +55,7 @@ def stage_public_search_split(host, context, values, *, choice_id):
         raise GameRuleError("The public partition requires the complete private search result")
     if distinct:
         require_distinct_search_card_names(host, cards)
+    dispatch_committed_own_library_search(host, searcher=seat, owner=seat)
     remaining = list(context.continuation.get("remaining", ()))
     if cards:
         looked = tuple(

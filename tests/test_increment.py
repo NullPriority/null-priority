@@ -11,10 +11,14 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.attachments import attach_objects
+from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.increment_model import CAPABILITY,increment_condition_holds
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
+from quorune.rules.increment_condition import PAID_CAST_POWER_CAPABILITY, PAID_CAST_POWER_CONTEXT, PaidCastPowerSnapshot
 from quorune.rules.spell_cast_events import SpellCastEvent,SpellCastEventError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -87,6 +91,164 @@ class IncrementCompilerTests(unittest.TestCase):
             self.assertEqual(lines,static_lines_without_keyword_owners(lines,record=source,trusted_programs=[bad]))
 
 
+class PaidCastPowerNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "cast-paid-power.sqlite3"
+        fixture = ROOT / "tests/fixtures/cast-mana-spent-power-threshold-cards.json"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Paid mana and source power", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def position(self, seed, *, zone="battlefield"):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Liberator, Urza's Battlethopter", zone=zone)
+        self.assert_closed(game, source)
+        return game, source
+
+    def paid(self, game, spell, amount):
+        stack, = (item for item in game.state.stack if item.card_object_id == spell.object_id)
+        self.assertEqual(amount, stack.context["mana_spent_total"])
+
+    def trigger(self, game, source):
+        ability, = (item for item in game.state.stack
+                    if item.kind == "triggered_ability" and item.source_object_id == source.object_id)
+        self.assertEqual("spell.cast", ability.context["event"])
+        self.assertFalse(ability.targets)
+        return ability
+
+    def test_liberator_uses_actual_reduced_payment_and_preserves_offturn_casting(self):
+        game, source = self.position(92060401, zone="hand")
+        reducer = self.add(game.engine, "Foundry Inspector")
+        equal = self.add(game.engine, "Mind Stone", zone="hand")
+        greater = self.add(game.engine, "Worn Powerstone", zone="hand", ref="paid-source-artifact")
+        opposing = self.add(game.engine, "Worn Powerstone", seat="B", zone="hand", ref="paid-opposing-artifact")
+        for card in (reducer, equal, greater):
+            self.assert_closed(game, card)
+        hidden = game.state.cards[game.state.players["D"].zones["hand"][0]].ref
+        game.state.players["A"].mana_pool["C"] = 5
+        self.prepare(game, actor="B", active="B", mana={"C": 3})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source)
+        self.paid(game, source, 2)
+        self.resolve_top(game)
+        self.assertIn("flying", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.cast_for(game, "B", opposing)
+        self.paid(game, opposing, 3)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.resolve_top(game)
+        self.cast_for(game, "A", equal)
+        self.paid(game, equal, 1)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.resolve_top(game)
+        self.cast_for(game, "A", greater)
+        self.paid(game, greater, 2)
+        item = self.trigger(game, source)
+        receipt = PaidCastPowerSnapshot.from_dict(item.context[PAID_CAST_POWER_CONTEXT])
+        self.assertEqual((2, 1, "A"), (receipt.paid_mana, receipt.power, receipt.caster))
+        with self.assertRaisesRegex(ValueError, "malformed source or cast facts"):
+            PaidCastPowerSnapshot.from_dict({**receipt.to_dict(), "paid_mana": True})
+        self.assertEqual("B", game.state.active_player)
+        self.assertNotIn(hidden, json.dumps(game.packet("pilot:A", full=True)))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        actual = game.state.cards[source.object_id]
+        self.assertEqual({"+1/+1": 1}, actual.counters)
+        self.assertEqual(2, game.engine._numeric_stat(actual.object_id, "power"))
+        self.replay(game, load=True)
+
+    def test_liberator_checks_only_power_at_cast_and_rechecks_after_growth(self):
+        for boundary in ("cast", "resolution"):
+            with self.subTest(boundary=boundary):
+                game, source = self.position(92060410 + (boundary == "resolution"))
+                name = "Worn Powerstone" if boundary == "cast" else "Mind Stone"
+                spell = self.add(game.engine, name, zone="hand")
+                growth = None
+                if boundary == "cast":
+                    equipment = self.add(game.engine, "Bonesplitter")
+                    self.assert_closed(game, equipment)
+                    attach_objects(game.state.cards, equipment, source,
+                                   source_timestamp=equipment.zone_timestamp, players=game.state.players)
+                    self.assertEqual((3, 2), tuple(game.engine._numeric_stat(source.object_id, stat)
+                                                  for stat in ("power", "toughness")))
+                else:
+                    growth = self.add(game.engine, "Giant Growth", seat="B", zone="hand")
+                    self.assert_closed(game, growth)
+                    game.state.players["B"].mana_pool["G"] = 1
+                self.prepare(game, mana={"C": 3})
+                self.checkpoint(game)
+                self.cast_for(game, "A", spell)
+                self.paid(game, spell, 3 if boundary == "cast" else 2)
+                if growth is None:
+                    self.assertEqual(0, self.trigger_count(game, source))
+                else:
+                    self.assertEqual(1, self.trigger_count(game, source))
+                    self.cast_for(game, "B", growth, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual(4, game.engine._numeric_stat(source.object_id, "power"))
+                    game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual({}, game.state.cards[source.object_id].counters)
+                self.replay(game, load=True)
+
+    def test_liberator_retains_latest_known_power_without_countering_a_returned_source(self):
+        game, source = self.position(92060420)
+        spell = self.add(game.engine, "Mind Stone", zone="hand")
+        growth = self.add(game.engine, "Giant Growth", seat="B", zone="hand")
+        blink = self.add(game.engine, "Flicker of Fate", seat="B", zone="hand")
+        for card in (growth, blink):
+            self.assert_closed(game, card)
+        game.state.players["B"].mana_pool.update({"G": 1, "W": 1, "C": 1})
+        self.prepare(game, mana={"C": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell)
+        original = source.logical_object_id
+        self.assertEqual(1, self.trigger(game, source).context[PAID_CAST_POWER_CONTEXT]["power"])
+        self.cast_for(game, "B", growth, [source.ref], reserve={"W": 1, "C": 1})
+        self.resolve_top(game)
+        self.assertEqual(4, game.engine._numeric_stat(source.object_id, "power"))
+        self.cast_for(game, "B", blink, [source.ref])
+        self.resolve_top(game)
+        current = game.state.cards[source.object_id]
+        self.assertNotEqual(original, current.logical_object_id)
+        self.assertEqual(1, game.engine._numeric_stat(current.object_id, "power"))
+        pending = self.trigger(game, source)
+        saved = PaidCastPowerSnapshot.from_dict(pending.context[PAID_CAST_POWER_CONTEXT])
+        self.assertEqual((original, 2, 4), (saved.source.logical_object_id, saved.paid_mana, saved.power))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({}, game.state.cards[source.object_id].counters)
+        self.replay(game, load=True)
+
+    def test_paid_cast_power_requires_an_exact_condition_scope_and_immutable_payment(self):
+        game, source = self.position(92060430)
+        program, = (program for program in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if PAID_CAST_POWER_CAPABILITY in program.capability_dependencies)
+        other = tuple(cap for cap in program.capability_dependencies if cap != PAID_CAST_POWER_CAPABILITY)
+        closure = self.registry.closure(other, profile="commander_review").to_dict()
+        for changed in (
+            replace(program, capability_dependencies=other, capability_closure=closure),
+            replace(program, event_condition={**program.event_condition, "value": 1}),
+            replace(program, coverage=tuple(tag for tag in program.coverage if tag != "intervening_condition")),
+        ):
+            self.assertFalse(bind_semantic_program_runtime(
+                changed, capability_registry=self.registry, profile="commander_review",
+            )["strict"])
+        fixture = self.db.lookup(source.printed_name)
+        altered = replace(fixture, oracle_text=fixture.oracle_text.replace("power, put", "power or toughness, put"))
+        residual, = compile_oracle_card(altered, capability_registry=self.registry).material_residuals
+        self.assertIn("power or toughness", residual.text)
+        with patch("quorune.compiler.increment_nodes.paid_cast_power_counter_node", return_value=None):
+            self.assertTrue(compile_oracle_card(fixture, capability_registry=self.registry).material_residuals)
+
+
 class IncrementRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
     session=controls.CompoundDamageRuntimeTests.session
@@ -149,7 +311,7 @@ class IncrementRuntimeTests(unittest.TestCase):
 
     def test_fresh_original_professor_kills_increment_condition_omission(self):
         method='test_original_professor_receives_one_counter_then_one_private_sibling_draw'
-        with patch('quorune.trigger_discovery.current_increment_condition',return_value=False):
+        with patch('quorune.rules.trigger_condition_values.current_increment_condition',return_value=False):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
 
     def test_actual_two_growth_responses_make_intervening_condition_false_at_resolution(self):

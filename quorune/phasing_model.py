@@ -138,6 +138,36 @@ CONTROLLED_PERMANENT_PHASE_OUT_SUBJECT = "controlled_permanent_set"
 CONTROLLED_PERMANENT_PHASE_OUT_CAPABILITY = "permanent.phasing.controlled_permanent_set"
 TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT = "target_player_nonland_set"
 TARGET_PLAYER_NONLAND_PHASE_OUT_VERSION = 12
+TARGET_PLAYER_CREATURE_PHASE_OUT_VERSION = 13
+TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT = "target_player_creature_set"
+TARGET_PLAYER_CREATURE_PHASE_OUT_CAPABILITY = "permanent.phasing.target_player_creatures"
+
+
+def target_player_creature_phase_out_schema():
+    return {"zones": ["player"], "categories": ["player"], "count": 1, "player_relation": "any"}
+
+
+def target_player_creature_phase_out_effect():
+    return {"op": PHASE_OUT_OPERATION, "schema_version": TARGET_PLAYER_CREATURE_PHASE_OUT_VERSION,
+            "subject": TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT, "player": "$target.0"}
+
+
+def validate_target_player_creature_phase_out(effect, *, runtime):
+    fields = dict(effect)
+    player = fields.get("player")
+    if runtime:
+        if type(player) is not str or not player or player.startswith("$"):
+            raise ValueError("Creature phasing requires a bound player")
+        fields.pop("_runtime_source", None)
+        fields.pop("reason", None)
+    elif player != "$target.0":
+        raise ValueError("Creature phasing requires the announced player target")
+    if (set(fields) != {"op", "schema_version", "subject", "player"}
+            or fields["op"] != PHASE_OUT_OPERATION or type(fields["schema_version"]) is not int
+            or fields["schema_version"] != TARGET_PLAYER_CREATURE_PHASE_OUT_VERSION
+            or fields["subject"] != TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT):
+        raise ValueError("Creature phasing requires the exact selected player's live set")
+    return TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT
 
 
 def target_player_nonland_phase_out_effect():
@@ -351,6 +381,8 @@ def validate_phase_out_effect(effect, *, runtime=False):
         return subject
     if subject == TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT or version == TARGET_PLAYER_NONLAND_PHASE_OUT_VERSION:
         return validate_target_player_nonland_phase_out(effect, runtime=runtime)
+    if subject == TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT or version == TARGET_PLAYER_CREATURE_PHASE_OUT_VERSION:
+        return validate_target_player_creature_phase_out(effect, runtime=runtime)
     if subject == CONTROLLED_PERMANENT_PHASE_OUT_SUBJECT or version == 5:
         values = dict(effect)
         if runtime:

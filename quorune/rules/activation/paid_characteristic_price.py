@@ -4,8 +4,8 @@ from ...activation_cost_choice import CostChoice
 from ...replacement.immutable import FrozenMap
 
 
-def source_sacrifice_power_price_is_closed(cost):
-    """Require one ordinary tap and self-sacrifice with a positive fixed mana price."""
+def source_tap_sacrifice_price_is_closed(cost, *, with_mana):
+    """Require one ordinary tap and self-sacrifice with the specified mana profile."""
     flags = {
         "tap_source": True, "sacrifice_source": True,
         "untap_source": False, "discard_source": False, "exile_source": False,
@@ -18,13 +18,17 @@ def source_sacrifice_power_price_is_closed(cost):
     mana = cost["mana"]
     return (
         isinstance(mana, Mapping) and set(mana) == set("WUBRGC") | {"GENERIC"}
-        and all(type(amount) is int and amount >= 0 for amount in mana.values()) and any(mana.values())
+        and all(type(amount) is int and amount >= 0 for amount in mana.values()) and any(mana.values()) == with_mana
         and all(cost[name] is flag for name, flag in flags.items())
         and all(isinstance(cost[name], (list, tuple)) and not cost[name] for name in empty)
         and all(type(cost[name]) is int and cost[name] == 0 for name in zero)
         and all(cost[name] is None for name in absent)
         and type(cost["text"]) is str and bool(cost["text"])
     )
+
+
+def source_sacrifice_power_price_is_closed(cost):
+    return source_tap_sacrifice_price_is_closed(cost, with_mana=True)
 
 
 def activation_creature_sacrifice_choice(cost, *, card_type="creature"):

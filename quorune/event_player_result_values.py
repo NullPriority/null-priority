@@ -112,6 +112,50 @@ def uses_spell_cast_count_life(effect):
     )
 
 
+DAMAGED_PLAYER_ARTIFACT_TREASURES = "damaged_player_artifact_treasures"
+DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY = "resolution.event_player.current_or_last_artifact_treasures"
+DAMAGED_PLAYER_ARTIFACT_TREASURE_TEMPLATE = "damaged-player-artifact-treasures-v1"
+DAMAGED_PLAYER_ARTIFACT_TREASURE_CONTEXT = "damaged_player_artifact_treasure_observation"
+
+
+def damaged_player_artifact_treasure_effect():
+    from .fixed_token_production import treasure_token_effect
+
+    return {**treasure_token_effect(1),
+            "quantity": {"kind": DAMAGED_PLAYER_ARTIFACT_TREASURES, "schema_version": 1}}
+
+
+def uses_damaged_player_artifact_treasures(effect):
+    return (isinstance(effect, Mapping) and isinstance(effect.get("quantity"), Mapping)
+            and effect["quantity"].get("kind") == DAMAGED_PLAYER_ARTIFACT_TREASURES)
+
+
+@dataclass(frozen=True, slots=True)
+class DamagedPlayerArtifactObservation:
+    player: str
+    event_id: str
+    last_known_count: int | None = None
+    schema_version: int = 1
+
+    def __post_init__(self):
+        if (type(self.schema_version) is not int or self.schema_version != 1
+                or type(self.player) is not str or not self.player
+                or type(self.event_id) is not str or not self.event_id
+                or self.last_known_count is not None
+                and (type(self.last_known_count) is not int or self.last_known_count < 0)):
+            raise ValueError("Artifact observation requires an exact damage event and nonnegative count")
+
+    def to_dict(self):
+        return {"schema_version": 1, "player": self.player, "event_id": self.event_id,
+                "last_known_count": self.last_known_count}
+
+    @classmethod
+    def from_dict(cls, value):
+        if not isinstance(value, Mapping) or set(value) != {"schema_version", "player", "event_id", "last_known_count"}:
+            raise ValueError("Damaged player artifact observation fields are closed")
+        return cls(**value)
+
+
 def event_result_value_capabilities(operation, field, value, *, committed_damage=False):
     if type(value) is int:
         return () if value > 0 and not committed_damage else None

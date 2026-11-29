@@ -6,10 +6,31 @@ from quorune.compiler.query_characteristic_templates import query_characteristic
 
 class SharedCharacteristicQueryCompilerTests(unittest.TestCase):
     def test_static_expansion_does_not_shadow_live_resolution_quantities(self):
+        from quorune.characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
         from quorune.compiler.live_battlefield_quantities import resolution_quantity
         from quorune.live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
-        for text in ('attacking creatures', 'other attacking Goblin', 'creatures you control with flying'):
-            self.assertIsInstance(resolution_quantity(text, source_name='Generic'), LiveBattlefieldQuantitySpec)
+        from quorune.object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+        from quorune.query_effect_amount_model import PublicQueryAmountSpec
+
+        attacking = resolution_quantity('attacking creatures', source_name='Generic')
+        self.assertEqual(CharacteristicQuantitySpec(
+            CharacteristicQuantityScope.ALL_ZONES,
+            ObjectQuerySpec(zones=('battlefield',), types_all=('creature',),
+                            state_predicate=PermanentStatePredicateSpec(attacking=True)),
+        ), attacking)
+        goblins = resolution_quantity('other attacking Goblin', source_name='Generic')
+        self.assertIsInstance(goblins, LiveBattlefieldQuantitySpec)
+        self.assertTrue(goblins.exclude_source)
+        self.assertTrue(goblins.query.state_predicate.attacking)
+        self.assertEqual(('goblin',), goblins.query.subtypes_all)
+        flyers = resolution_quantity('creatures you control with flying', source_name='Generic')
+        self.assertIsInstance(flyers, LiveBattlefieldQuantitySpec)
+        self.assertEqual('source_controller', flyers.controller_relation)
+        self.assertEqual(('flying',), flyers.query.keywords_all)
+        for quantity in (attacking, goblins, flyers):
+            with self.subTest(quantity=quantity):
+                encoded = PublicQueryAmountSpec(quantity).to_dict()
+                self.assertEqual(quantity, PublicQueryAmountSpec.from_dict(encoded).quantity)
 
     def test_shared_query_producer_mutation_and_unknown_terms_fail_closed(self):
         from unittest.mock import patch

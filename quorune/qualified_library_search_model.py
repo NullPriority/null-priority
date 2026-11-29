@@ -17,6 +17,12 @@ QUALIFIED_LIBRARY_SEARCH_VERSION = 7
 QUALIFIED_LIBRARY_SEARCH_PREDICATE = "qualified_library_query"
 CREATURE_STAT_QUALIFICATION_VERSION = 2
 CREATURE_STAT_LIBRARY_SEARCH_CAPABILITY = "library.search.creature_stat_bound"
+INSTANT_OR_FLASH_QUALIFICATION_VERSION = 3
+INSTANT_OR_FLASH_SEARCH_CAPABILITY = "library.search.instant_or_current_flash"
+LIBRARY_CARD_QUERY = ObjectQuerySpec(zones=("library",))
+INSTANT_OR_FLASH_LIBRARY_QUERY = LIBRARY_CARD_QUERY
+ARTIFACT_MANA_OR_BASIC_LAND_QUALIFICATION_VERSION = 4
+ARTIFACT_MANA_OR_BASIC_LAND_SEARCH_CAPABILITY = "library.search.artifact_mana_ability_or_basic_land"
 _LIBRARY_CREATURE_QUERY = ObjectQuerySpec(zones=("library",), types_all=("creature",))
 _TYPES = frozenset({"artifact", "battle", "creature", "enchantment", "land", "planeswalker"})
 
@@ -30,12 +36,23 @@ class QualifiedLibrarySearchSpec:
     mana_values_any: tuple[int, ...] = ()
     stat_bound: TargetNumericCharacteristicSpec | None = None
     keywords_any: tuple[str, ...] = ()
+    instant_or_flash: bool = False
+    artifact_mana_or_basic_land: bool = False
 
     def __post_init__(self):
         q = self.query
         if not isinstance(q, ObjectQuerySpec):raise ValueError("Qualified search requires a typed query")
         keywords = tuple(self.keywords_any)
         object.__setattr__(self, "keywords_any", keywords)
+        disjunctions = (self.instant_or_flash, self.artifact_mana_or_basic_land)
+        if any(type(variant) is not bool for variant in disjunctions) or sum(disjunctions) > 1:
+            raise ValueError("Qualified search permits at most one explicit typed disjunction")
+        if any(disjunctions):
+            if (q != LIBRARY_CARD_QUERY or self.destination != "hand" or self.reveal is not True
+                    or self.mana_value_max is not None or self.mana_values_any or self.stat_bound is not None or keywords):
+                raise ValueError("A qualified disjunction requires one revealed hand card and no additional predicate")
+            object.__setattr__(self, "mana_values_any", ())
+            return
         if self.stat_bound is not None:
             if (
                 not isinstance(self.stat_bound, TargetNumericCharacteristicSpec)
@@ -86,6 +103,21 @@ class QualifiedLibrarySearchSpec:
         object.__setattr__(self, "mana_values_any", values)
 
     def qualification(self):
+        if self.artifact_mana_or_basic_land:
+            return {
+                "schema_version": ARTIFACT_MANA_OR_BASIC_LAND_QUALIFICATION_VERSION,
+                "query": self.query.to_dict(),
+                "alternatives": [
+                    {"types_all": ["artifact"], "has_mana_ability": True},
+                    {"types_all": ["land"], "supertypes_all": ["basic"]},
+                ],
+            }
+        if self.instant_or_flash:
+            return {
+                "schema_version": INSTANT_OR_FLASH_QUALIFICATION_VERSION,
+                "query": self.query.to_dict(),
+                "type_or_keyword": {"type": "instant", "keyword": "flash"},
+            }
         if self.stat_bound is not None:
             return {
                 "schema_version": CREATURE_STAT_QUALIFICATION_VERSION,
@@ -121,6 +153,22 @@ class QualifiedLibrarySearchSpec:
         q = effect["qualification"]
         if not isinstance(q, Mapping) or type(q.get("schema_version")) is not int:
             raise ValueError("Qualified query requires a typed qualification version")
+        if (version := q["schema_version"]) in (
+            INSTANT_OR_FLASH_QUALIFICATION_VERSION, ARTIFACT_MANA_OR_BASIC_LAND_QUALIFICATION_VERSION,
+        ):
+            from .replacement.immutable import FrozenMap
+
+            spec = cls(
+                LIBRARY_CARD_QUERY, "hand", True,
+                instant_or_flash=version == INSTANT_OR_FLASH_QUALIFICATION_VERSION,
+                artifact_mana_or_basic_land=version == ARTIFACT_MANA_OR_BASIC_LAND_QUALIFICATION_VERSION,
+            )
+            if (effect["reveal"] is not True or effect["shuffle_after"] is not True
+                    or FrozenMap(effect) != FrozenMap(spec.effect())):
+                raise ValueError("Qualified disjunction requires its exact predicate, reveal, hand and shuffle")
+            if spec.artifact_mana_or_basic_land and q["alternatives"][0]["has_mana_ability"] is not True:
+                raise ValueError("Artifact mana qualification must be explicitly boolean")
+            return spec
         if q["schema_version"] == CREATURE_STAT_QUALIFICATION_VERSION:
             if set(q) == {"schema_version", "query", "stat_bound"}:
                 if set(effect) != fields or effect["shuffle_after"] is not True:
@@ -152,10 +200,16 @@ class QualifiedLibrarySearchSpec:
             *((NONLEGENDARY_GRAVEYARD_SEARCH_CAPABILITY,) if self.destination == "graveyard" else ()),
             *((CREATURE_KEYWORD_TOP_SEARCH_CAPABILITY,) if self.keywords_any else ()),
             *((CREATURE_STAT_LIBRARY_SEARCH_CAPABILITY,) if self.stat_bound is not None else ()),
+            *((INSTANT_OR_FLASH_SEARCH_CAPABILITY,) if self.instant_or_flash else ()),
+            *((ARTIFACT_MANA_OR_BASIC_LAND_SEARCH_CAPABILITY,) if self.artifact_mana_or_basic_land else ()),
         )
 
     def compiled(self):
-        if self.keywords_any:
+        if self.artifact_mana_or_basic_land:
+            template = "artifact-mana-ability-or-basic-land-library-search-v1"
+        elif self.instant_or_flash:
+            template = "instant-or-current-flash-library-search-v1"
+        elif self.keywords_any:
             template = "creature-keyword-library-top-v1"
         elif self.stat_bound is not None:
             template = "creature-stat-library-card-search-v2"

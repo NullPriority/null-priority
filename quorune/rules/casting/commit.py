@@ -23,7 +23,10 @@ from ...adventure import adventure_stack_context
 from ...omen import omen_stack_context
 from ..optional_life_cost_model import optional_life_cost_amount
 from ...printed_mana_cost_model import printed_phyrexian_life_payment
-from .turn_cast_grants import underlying_cast_cost_option_id, commit_turn_cast_grant_use
+from .turn_cast_grants import (
+    underlying_cast_cost_option_id, commit_turn_cast_grant_use,
+    retrace_discard_sacrifice_schema, revalidate_retrace_grant_use,
+)
 
 from ..reveal_additional_cost import REVEAL_ADDITIONAL_COST_KIND
 from ..behold_additional_cost import BEHOLD_ADDITIONAL_COST_KIND, BEHOLD_COST_INFORMATION_FIELD
@@ -639,7 +642,9 @@ def _commit_additional_costs(
     from .additional_zone_costs import ordered_discard_sacrifice_selections
     cost_schema = program.cost_schema if program is not None else None
     try:
-        ordered = ordered_discard_sacrifice_selections(selected_option, cost_schema, response)
+        retrace_cost_schema = retrace_discard_sacrifice_schema(
+            selected_option, (cost_schema or {}).get('additional_costs', ()))
+        ordered = ordered_discard_sacrifice_selections(selected_option, retrace_cost_schema or cost_schema, response)
     except ValueError as exc:
         raise CastProposalError(str(exc), reason="additional_cost_malformed") from exc
     if ordered:
@@ -1121,11 +1126,14 @@ def _revalidate_fixed_lifecycle_contract(
 ) -> None:
     from ..self_graveyard_discard import validate_self_graveyard_discard_option
     from ..death_cast_permissions import validate_qualified_death_option
+    cast_view = prospective_cast_card(host, card, proposal.face)
     try:
-        validate_qualified_death_option(host,proposal.seat,prospective_cast_card(host,card,proposal.face),
-            selected_option,origin=proposal.origin)
-        validate_self_graveyard_discard_option(host,proposal.seat,prospective_cast_card(host,card,proposal.face),
-            selected_option,origin=proposal.origin)
+        revalidate_retrace_grant_use(host, proposal.seat, cast_view, selected_option, origin=proposal.origin)
+    except ValueError as exc:
+        raise CastProposalError(str(exc), reason='stale_retrace_grant_contract') from exc
+    try:
+        validate_qualified_death_option(host, proposal.seat, cast_view, selected_option, origin=proposal.origin)
+        validate_self_graveyard_discard_option(host, proposal.seat, cast_view, selected_option, origin=proposal.origin)
     except ValueError as exc:
         raise CastProposalError(str(exc),reason='stale_self_graveyard_discard_contract') from exc
     from ...cast_lifecycles import GRANTED_ESCAPE_USE_FIELD
@@ -1135,7 +1143,7 @@ def _revalidate_fixed_lifecycle_contract(
 
         try:
             if validate_granted_escape_option(
-                host, proposal.seat, prospective_cast_card(host, card, proposal.face),
+                host, proposal.seat, cast_view,
                 selected_option, origin=proposal.origin, x_value=x_value,
             ):
                 return
@@ -1151,7 +1159,7 @@ def _revalidate_fixed_lifecycle_contract(
             str(exc),
             reason="stale_fixed_cast_lifecycle_contract",
         ) from exc
-    card=prospective_cast_card(host,card,proposal.face)
+    card = cast_view
     current = current_fixed_cast_lifecycle_spec(host, card, proposed.kind)
     expected_origin = {
         FixedCastLifecycleKind.AFTERMATH: "graveyard",
@@ -1222,6 +1230,11 @@ def _revalidate_cast_contracts(
     from .kicked_targets import validate_kicked_target_commit
     try:validate_kicked_target_commit(program,selected_option)
     except ValueError as exc:raise CastProposalError(str(exc),reason='stale_kicked_targets') from exc
+    from .target_cardinality import validate_multikicker_target_commit
+    try:
+        validate_multikicker_target_commit(program, selected_option, proposal.targets)
+    except (TypeError, ValueError) as exc:
+        raise CastProposalError(str(exc), reason="stale_multikicker_targets") from exc
     from .gift_card_costs import validate_gift_commit
     try:
         validate_gift_commit(host, proposal.seat, program, selected_option)
@@ -1261,6 +1274,16 @@ def _revalidate_cast_contracts(
         host, proposal, card, selected_option,
         x_value=selected_option.get("announced_target_x", selected_option.get("announced_additional_x", response.get("x"))),
     )
+    from .blitz import validate_granted_blitz_option
+
+    try:
+        validate_granted_blitz_option(
+            host, proposal.seat, prospective_cast_card(host, card, proposal.face), selected_option,
+            cast_type_line=proposal.type_line,
+            x_value=selected_option.get("announced_target_x", selected_option.get("announced_additional_x", response.get("x"))),
+        )
+    except ValueError as exc:
+        raise CastProposalError(str(exc), reason="stale_granted_blitz_contract") from exc
     evoke_payment = selected_option.get(EVOKE_PAYMENT_FIELD)
     if evoke_payment is not None:
         if not validate_evoke_payment_marker(evoke_payment):
@@ -1403,7 +1426,7 @@ def _commit_cast_costs_and_stack(
         for ref in proposal.tap_cost_refs
     ]
     from .assist_payment import apply_assist_cast_mana, commit_assist_cast_payment, prepare_assist_cast
-    assist = prepare_assist_cast(host, proposal, selected_option, response)
+    assist = prepare_assist_cast(host, proposal, card, selected_option, response)
     if 'waterbend_payment' in selected_option:
         from ..waterbend_payments import bind_waterbend_response
         bind_waterbend_response(response,selected_option['waterbend_payment'])

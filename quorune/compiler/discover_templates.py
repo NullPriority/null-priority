@@ -201,6 +201,19 @@ def elected_nonland_exile_trigger_result(binding, text):
     return _elected_nonland_exile_template(text, event=binding.event.value)
 
 
+def each_nonland_exile_cast_entry_template(body):
+    if re.fullmatch(
+        r"Each player exiles cards from the top of their library until they exile a nonland card\. "
+        r"You may cast any number of spells from among the nonland cards exiled this way without paying their mana costs\.",
+        " ".join(body.split()), re.I,
+    ) is None:
+        return None
+    from ..rules.elected_nonland_exile import EACH_NONLAND_EXILE_CAST_SCOPE, elected_nonland_exile_instruction
+
+    return ("each-library-first-nonland-free-casts-v1",
+            (elected_nonland_exile_instruction(scope=EACH_NONLAND_EXILE_CAST_SCOPE),), None, (FIXED_TOP_EXILE_MECHANIC,))
+
+
 def _elected_nonland_exile_template(text, *, event):
     if event != "step.begin" or re.fullmatch(
         r"Each player exiles cards from the top of their library until they exile a nonland card\. "

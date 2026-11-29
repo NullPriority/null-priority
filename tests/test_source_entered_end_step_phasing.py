@@ -129,3 +129,135 @@ class SourceEnteredEndStepPhasingTests(InheritedNativeFixture, unittest.TestCase
         self.assertIsNone(self.resolve(game))
         self.assertEqual(("hand", False), (self.current(game, source).zone, self.current(game, source).phased_out))
         self.replay(game, load=True)
+
+
+class OlderSourceEndStepReturnTests(InheritedNativeFixture, unittest.TestCase):
+    playing = untap_fixture.NextPlayerUntapRestrictionTests.playing
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "older-end-step-source.sqlite3"
+        fixture = ROOT / "tests/fixtures/older-end-step-source-cards.json"
+        build_fixture_database([fixture],path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("An older source at the end step", [
+            DeckEntry("Isamaru, Hound of Konda",1,"commander"),DeckEntry("Plains",30),
+        ],["Isamaru, Hound of Konda"])
+
+    def test_closed_source_history_guard_pins_the_return_and_preserves_trample(self):
+        from unittest.mock import patch
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.event_subscriptions import (
+            OLDER_SOURCE_END_STEP_RETURN_CAPABILITY, older_source_end_step_return_dependencies,
+        )
+
+        card = self.db.lookup("Cactuar",fuzzy=False)
+        options = {"capability_registry":self.registry,"capability_profile":"commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact",ir.status,ir.material_residuals)
+        self.assertEqual({1,2},{node.span.line for node in ir.faces[0].nodes})
+        with patch("quorune.compiler.public_trigger_conditions._older_source_end_step_return_binding",return_value=None):
+            self.assertEqual(1,len(compile_oracle_card(card,**options).material_residuals))
+        for old,new in (("your end step","each end step"),("this creature didn't","another creature didn't"),
+                        ("return it","you may return it")):
+            changed = replace(card,oracle_text=card.oracle_text.replace(old,new))
+            self.assertNotEqual("exact",compile_oracle_card(changed,**options).status)
+        admitted,semantics=register_card(self.db,self.registry,"Cactuar")
+        self.assertTrue(admitted["strict_capability_ready"],admitted["blockers"])
+        trigger,=(p for p in semantics.programs_for_oracle(card.oracle_id) if p.event=="step.begin")
+        self.assertIn(OLDER_SOURCE_END_STEP_RETURN_CAPABILITY,older_source_end_step_return_dependencies(trigger))
+        detached=replace(trigger,effects=[{"op":"bounce","card":"$source"}])
+        bound=bind_semantic_program_runtime(detached,capability_registry=self.registry,profile="commander_review")
+        self.assertFalse(bound["strict"],bound)
+
+    def test_actual_entry_turn_phasing_and_later_controller_owner_return_replay(self):
+        from quorune.rules.event_subscriptions import ORIGINAL_SOURCE_ENTRY_TURN
+
+        game=self.playing(60304001)
+        source=self.add(game.engine,"Cactuar",zone="hand")
+        phase=self.add(game.engine,"Slip Out the Back",zone="hand")
+        donate=self.add(game.engine,"Donate",zone="hand")
+        self.add(game.engine,"Island")
+        for index in range(2):
+            self.add(game.engine,"Wastes",ref=f"older-end-step-mana-{index}")
+        for card in (source,phase,donate):
+            self.assert_closed(game,card)
+        self.prepare(game,mana={"G":1})
+        self.checkpoint(game)
+        self.cast_for(game,"A",source,[])
+        self.resolve_top(game)
+        current=game.state.cards[source.object_id]
+        original=current.logical_object_id
+        entry=current.entered_battlefield_turn_sequence
+        self.assertEqual(game.state.turn_sequence,entry)
+        self.assertIn("trample",game.engine._combat_keywords(current))
+        self.until(game,lambda g:g.state.active_player=="A" and g.state.step=="end_step")
+        self.assertEqual(0,self.trigger_count(game,source))
+        self.cast_for(game,"A",phase,[current.ref])
+        self.resolve_top(game)
+        self.assertTrue(game.state.cards[source.object_id].phased_out)
+        for seat in ("B","C","D","A"):
+            self.until(game,lambda g:g.state.active_player==seat and g.state.step=="upkeep")
+        current=game.state.cards[source.object_id]
+        self.assertEqual((original,entry,False),(current.logical_object_id,current.entered_battlefield_turn_sequence,current.phased_out))
+        self.until(game,lambda g:g.state.active_player=="A" and g.state.phase=="precombat_main")
+        self.cast_for(game,"A",donate,["B",current.ref])
+        self.resolve_top(game)
+        current=game.state.cards[source.object_id]
+        self.assertEqual(("B","A",original,entry),
+                         (current.controller,current.owner,current.logical_object_id,current.entered_battlefield_turn_sequence))
+        self.until(game,lambda g:g.state.active_player=="A" and g.state.step=="end_step")
+        self.assertEqual(0,self.trigger_count(game,source))
+        self.until(game,lambda g:g.state.active_player=="B" and g.state.step=="end_step")
+        item,=(item for item in game.state.stack if item.source_object_id==source.object_id)
+        self.assertEqual(("B",original,entry),(item.controller,item.context["source_logical_object_id"],
+                                             item.context[ORIGINAL_SOURCE_ENTRY_TURN]))
+        game=self.replay(game,load=True)
+        self.resolve_top(game)
+        current=game.state.cards[source.object_id]
+        self.assertEqual(("hand","A"),(current.zone,current.owner))
+        self.assertIn(current.object_id,game.state.players["A"].zones["hand"])
+        self.replay(game,load=True)
+
+    def test_actual_response_rechecks_original_history_and_keeps_new_or_phased_source(self):
+        from quorune.rules.event_subscriptions import ORIGINAL_SOURCE_ENTRY_TURN
+        from quorune.trigger_discovery import semantic_intervening_condition_matches
+
+        for index,(name,blink) in enumerate((("Cloudshift",True),("Slip Out the Back",False))):
+            with self.subTest(response=name):
+                game=self.playing(60304002+index)
+                source=self.add(game.engine,"Cactuar")
+                response=self.add(game.engine,name,zone="hand")
+                self.add(game.engine,"Plains")
+                self.add(game.engine,"Island")
+                self.assert_closed(game,source)
+                self.assert_closed(game,response)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.until(game,lambda g:g.state.active_player=="A" and g.state.step=="end_step")
+                item,=(item for item in game.state.stack if item.source_object_id==source.object_id)
+                original=game.state.cards[source.object_id].logical_object_id
+                self.assertEqual((item.controller, item.context["source_logical_object_id"]),
+                                 ("A",original))
+                self.cast_for(game,"A",response,[source.ref])
+                self.resolve_top(game)
+                game=self.replay(game,load=True)
+                item=next(i for i in game.state.stack if i.ref==item.ref)
+                current=game.state.cards[source.object_id]
+                self.assertEqual(blink,current.logical_object_id!=original)
+                self.assertEqual(not blink,current.phased_out)
+                self.assertLess(item.context[ORIGINAL_SOURCE_ENTRY_TURN],game.state.turn_sequence)
+                if blink:
+                    self.assertEqual(game.state.turn_sequence,current.entered_battlefield_turn_sequence)
+                self.assertTrue(semantic_intervening_condition_matches(
+                    game.engine,game.engine.semantics.get(item.semantic_key),
+                    source=current,context=item.context,controller=item.controller,
+                    source_object_id=item.source_object_id,
+                ))
+                retained=current.logical_object_id
+                self.resolve_top(game)
+                current=game.state.cards[source.object_id]
+                self.assertEqual(("battlefield",retained,not blink),(current.zone,current.logical_object_id,current.phased_out))
+                self.replay(game,load=True)

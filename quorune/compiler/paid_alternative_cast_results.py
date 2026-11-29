@@ -4,7 +4,50 @@ from . import regex_working_set as re
 from ..paid_alternative_cast_model import (
     PAID_ALTERNATIVE_CAST_CAPABILITY as CAP,PAID_ALTERNATIVE_CAST_MECHANIC as MECHANIC,
     PAID_ALTERNATIVE_RESULT_VERSION as VERSION,PAID_ALTERNATIVE_ENTRY_CONDITION,PaidAlternativeCastRequirement,
+    paid_alternative_opponent_draw_effect, paid_opponent_draw_exile_requirement,
 )
+
+
+_MASTERY_SOURCE_PRICE = "You may pay {1}{B} rather than pay this spell's mana cost."
+_MASTERY_DRAW = "If the {1}{B} cost was paid, an opponent draws a card."
+_MASTERY_EXILE = "Exile target creature or planeswalker."
+
+
+def _normalized(text):
+    return " ".join(text.casefold().split()).replace("’", "'")
+
+
+def has_paid_opponent_draw_exile_source(text):
+    return _normalized(text) == _normalized(" ".join((_MASTERY_SOURCE_PRICE, _MASTERY_DRAW, _MASTERY_EXILE)))
+
+
+def prepare_paid_opponent_draw_exile_rows(rows):
+    from .ir_model import SourceSpan
+
+    if len(rows) != 3 or not has_paid_opponent_draw_exile_source(" ".join(row[1] for row in rows)):
+        return rows
+    price, draw, exile = rows
+    return (price, (f"{draw[0]}\n{exile[0]}", f"{draw[1]} {exile[1]}",
+                    SourceSpan(draw[2].start, exile[2].end, draw[2].line)))
+
+
+def paid_opponent_draw_exile_spell_template(text):
+    if _normalized(text) != _normalized(f"{_MASTERY_DRAW} {_MASTERY_EXILE}"):
+        return None
+    from .exile_templates import targeted_exile_effect_template
+    from ..resolution_conditions import RESOLUTION_CONDITION_MECHANIC
+
+    exile = targeted_exile_effect_template(_MASTERY_EXILE)
+    draw_mechanics = ("cr-121-drawing-a-card",)
+    wrapper = {
+        "op": "apply_if_public_condition", "schema_version": VERSION, "player": "$controller",
+        "condition": paid_opponent_draw_exile_requirement().to_dict(),
+        "cast_fact": "$context.paid_alternative_cast",
+        "effects": [paid_alternative_opponent_draw_effect()],
+        "mechanic_ids": list(draw_mechanics), "prefix_mechanic_ids": [],
+    }
+    return ("fixed-paid-opponent-draw-before-exile-v1", (wrapper, *exile.effects), exile.target_schema,
+            (MECHANIC, RESOLUTION_CONDITION_MECHANIC, *draw_mechanics, *exile.mechanics))
 
 
 def paid_alternative_spell_result_template(text,*,compile_component):

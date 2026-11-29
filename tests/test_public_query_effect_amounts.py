@@ -110,14 +110,20 @@ def focused_query_characteristic_database(directory: str) -> CardDatabase:
     return CardDatabase(database)
 
 
-def _contains_query_amount(value) -> bool:
+def _query_amount_descriptors(value):
     if isinstance(value, dict):
-        return value.get("kind") == PUBLIC_QUERY_AMOUNT_KIND or any(
-            _contains_query_amount(child) for child in value.values()
-        )
-    if isinstance(value, (list, tuple)):
-        return any(_contains_query_amount(child) for child in value)
-    return False
+        if value.get("kind") == PUBLIC_QUERY_AMOUNT_KIND:
+            yield value
+            return
+        for child in value.values():
+            yield from _query_amount_descriptors(child)
+    elif isinstance(value, (list, tuple)):
+        for child in value:
+            yield from _query_amount_descriptors(child)
+
+
+def _contains_query_amount(value) -> bool:
+    return next(_query_amount_descriptors(value), None) is not None
 
 
 class PublicQuantityBoundaryTests(unittest.TestCase):
@@ -517,23 +523,20 @@ class PublicQueryEffectAmountCompilerTests(unittest.TestCase):
                 ability = next(row for row in program.abilities if _contains_query_amount(row.effects))
                 self.assertEqual(operations, [effect['op'] for effect in ability.effects])
                 self.assertTrue(ability.capability_closure['trusted'])
-                def live_queries(value):
-                    if isinstance(value, dict):
-                        if value.get('kind') == 'live_battlefield_quantity':
-                            yield value
-                        for child in value.values():
-                            yield from live_queries(child)
-                    elif isinstance(value, (tuple, list)):
-                        for child in value:
-                            yield from live_queries(child)
-                quantities = tuple(live_queries(ability.effects))
+                quantities = tuple(
+                    PublicQueryAmountSpec.from_dict(amount).quantity
+                    for amount in _query_amount_descriptors(ability.effects)
+                )
                 self.assertTrue(quantities)
                 for quantity in quantities:
-                    self.assertEqual('source_controller', quantity['controller_relation'])
-                    self.assertEqual(excluded, quantity['exclude_source'])
-                    self.assertEqual(list(keywords), quantity['query']['keywords_all'])
+                    if isinstance(quantity, CharacteristicQuantitySpec):
+                        self.assertIs(CharacteristicQuantityScope.CONTROLLER_ZONE, quantity.scope)
+                    else:
+                        self.assertEqual('source_controller', quantity.controller_relation)
+                    self.assertEqual(excluded, quantity.exclude_source)
+                    self.assertEqual(keywords, quantity.query.keywords_all)
                     if attacking is not None:
-                        self.assertEqual(attacking, quantity['query']['state_predicate']['attacking'])
+                        self.assertIs(attacking, quantity.query.state_predicate.attacking)
                 if text.startswith('Up to two'):
                     self.assertEqual(2, ability.target_schema['up_to'])
                     self.assertEqual('$targets', ability.effects[0]['cards'])

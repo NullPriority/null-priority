@@ -608,6 +608,13 @@ def targeted_exile_node_capabilities(
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
     from ..relative_power_target import GREATEST_CREATURE_POWER_PREDICATE
+    from .damage_permanent_recipients import damaged_creature_exile_node_capabilities
+
+    occurrence = damaged_creature_exile_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+    )
+    if occurrence:
+        return occurrence
 
     if (
         isinstance(target_schema, Mapping) and target_schema.get("predicate") == GREATEST_CREATURE_POWER_PREDICATE
@@ -709,9 +716,16 @@ def targeted_counter_node_capabilities(
         return qualified
     if not fixed_stack_counter_target_schema_is_closed(target_schema):
         return ()
-    from ..zone_trigger_events import COUNTER_DESTINATION_FIELD, counter_destination_payload_dependencies
+    from ..zone_trigger_events import COUNTER_DESTINATION_FIELD, COUNTER_SUSPEND_DESTINATION, counter_destination_payload_dependencies
 
     effect = effects[0]
+    if effect.get(COUNTER_DESTINATION_FIELD) == COUNTER_SUSPEND_DESTINATION:
+        from .counter_spell_suspend import counter_suspend_node_capabilities
+
+        try:
+            return counter_suspend_node_capabilities(effect, target_schema)
+        except (ValueError, TypeError):
+            return ()
     from ..stack_counter import (
         ANNOUNCED_X_COUNTER_FIELD, CREATURE_COUNT_COUNTER_FIELD, NO_MANA_SPENT_COUNTER_FIELD,
         announced_x_counter_capabilities, no_mana_spent_counter_capabilities, resolve_creature_count_counter_capabilities,

@@ -12,6 +12,7 @@ from typing import Any, Mapping, Protocol, Sequence
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..card_program_faces import program_matches_face
+from ..carddb import CardDatabase
 from ..characteristic_read_frames import characteristic_read_method
 from ..continuous_conditions import (
     FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact,
@@ -41,6 +42,8 @@ ACTIVATE_CONTROLLED_CREATURE_AS_HASTE_HANDLER_ID = (
     "permission.action.activate-controlled-creature-as-haste.v1"
 )
 SOURCE_LOYALTY_INSTANT_CAPABILITY = "activation.permission.self_loyalty_instant"
+CONTROLLED_LOYALTY_TWICE_HANDLER_ID = "permission.action.controlled-planeswalker-loyalty-twice.v1"
+CONTROLLED_LOYALTY_TWICE_CAPABILITY = "activation.permission.controlled_planeswalker_loyalty_twice"
 EQUIP_INSTANT_CAPABILITY = "activation.permission.own_turn_equip_instant"
 FIRST_EQUIP_ZERO_CAPABILITY = "activation.price.first_equip_zero"
 LIBRARY_TOP_VISIBILITY_HANDLER_ID = (
@@ -81,6 +84,7 @@ class ActionPermissionKind(StrEnum):
         "activate_controlled_creature_as_haste"
     )
     ACTIVATE_SOURCE_LOYALTY_AT_INSTANT = "activate_source_loyalty_at_instant"
+    ACTIVATE_CONTROLLED_LOYALTY_TWICE = "activate_controlled_loyalty_twice"
     ACTIVATE_ENTERED_SOURCE_LOYALTY_AT_INSTANT = "activate_entered_source_loyalty_at_instant"
     ACTIVATE_EQUIP_AT_INSTANT = "activate_equip_at_instant"
     FIRST_EQUIP_ZERO = "first_equip_zero"
@@ -635,6 +639,14 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
             )
             for permission, handler_id in SOURCE_LOYALTY_INSTANT_HANDLERS.items()
         )
+    repeated_loyalty = (
+        StaticActionPermissionHandler(
+            handler_id=CONTROLLED_LOYALTY_TWICE_HANDLER_ID,
+            permission=ActionPermissionKind.ACTIVATE_CONTROLLED_LOYALTY_TWICE,
+            rule_references=("101.1","606.3","611.3b"),
+            capability_dependencies=(CONTROLLED_LOYALTY_TWICE_CAPABILITY,),
+        ),
+    ) if capabilities.capability(CONTROLLED_LOYALTY_TWICE_CAPABILITY) is not None else ()
     equip_handlers = tuple(
         StaticActionPermissionHandler(
             handler_id=handler_id, permission=permission, rule_references=rules,
@@ -655,6 +667,7 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
             *mana_spending_handlers(),
             *(tap_mana_multiplier_handlers() if capabilities.capability(TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY) is not None else ()),
             *loyalty_handlers,
+            *repeated_loyalty,
             *equip_handlers,
             OpeningHandBattlefieldPermissionHandler(),
             OpeningHandLuckPermissionHandler(),
@@ -700,6 +713,7 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
 
 class ActionPermissionHost(Protocol):
     active_seats: Sequence[str]
+    card_db: CardDatabase
     state: Any
     semantics: Any
 
@@ -739,14 +753,20 @@ def controller_action_permissions(
             or source.phased_out
         ):
             continue
-        record = host.card_record(source)
-        if record is None:
+        oracle_id = copiable_oracle_id(source)
+        if oracle_id.startswith(("custom-token:", "custom-copy:", "custom-emblem:")):
             continue
         programs = host.semantics.runtime_handler_programs_for_oracle(
-            copiable_oracle_id(source),
+            oracle_id,
             active_zone="battlefield",
             event=ACTION_PERMISSION_EVENT,
         )
+        if not programs:
+            host.card_db.require_oracle_id(oracle_id)
+            continue
+        record = host.card_record(source)
+        if record is None:
+            continue
         for program in programs:
             if (
                 not host.semantic_program_is_current_trusted(program)
@@ -797,6 +817,16 @@ def controller_has_action_permission(
         permission.kind is kind and permission.player == player
         for permission in controller_action_permissions(host, player)
     )
+
+
+def controlled_planeswalker_loyalty_use_limit(host: ActionPermissionHost, player: str, source: Any) -> int:
+    """Read the current ceiling shared by the receiver's loyalty abilities."""
+    if (getattr(host, "semantics", None) is not None and source.zone == "battlefield"
+            and not source.phased_out and source.controller == player
+            and "planeswalker" in host._public_object_query_result(source).types
+            and controller_has_action_permission(host, player, ActionPermissionKind.ACTIVATE_CONTROLLED_LOYALTY_TWICE)):
+        return 2
+    return 1
 
 
 def source_has_instant_loyalty_permission(host: ActionPermissionHost, player: str, source: Any) -> bool:

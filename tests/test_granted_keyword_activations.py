@@ -58,12 +58,13 @@ class FixedKeywordActivationCompilerTests(unittest.TestCase):
 
     def equip_identity(self):
         from types import SimpleNamespace
+        from quorune.ability_fragments import canonical_ability_fragments
         from quorune.rules.activation.query import _typed_granted_abilities
         ir=self.compile('Equipment you control have equip {1}.')
         self.assertEqual('exact',ir.status,ir.material_residuals)
         outer,child=ir.faces[0].nodes
-        ability,=_typed_granted_abilities(SimpleNamespace(),
-            {'ability_fragments':outer.handlers[0]['modifier']['add_ability_fragments']})
+        fragments = canonical_ability_fragments(outer.handlers[0]['modifier']['add_ability_fragments'])
+        ability, = _typed_granted_abilities(SimpleNamespace(), fragments)
         program=SimpleNamespace(provenance={'granted_only':True},event=child.event,
             active_zone=child.active_zone,handlers=child.handlers,cost_schema=child.cost,
             target_schema=child.target_schema,effects=child.effects)

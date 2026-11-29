@@ -119,12 +119,16 @@ def exiled_spell_any_type_payer(spend_context: str | None) -> str | None:
     return parts[0] if parts and _context_facts(parts[1])[0] == "spell" else None
 
 
-def exile_play_mana_spend_context(spend_context: str, caster: str, *, color_only: bool = False) -> str:
-    """Scope one color or type payment policy to the caster holding the grant."""
+def granted_spell_mana_spend_context(spend_context: str, caster: str, *, color_only: bool = False) -> str:
+    """Scope a payment permission without changing the spell's origin facts."""
     if not caster or not spend_context.startswith(_CONTEXT_PREFIX + ";kind=spell;"):
-        raise ValueError("Exile play mana permission requires its original caster and spell context")
+        raise ValueError("Spell mana permission requires its original caster and spell context")
     field = _EXILE_PLAY_COLOR_CASTER_FIELD if color_only else _EXILE_PLAY_CASTER_FIELD
     return spend_context + field + caster.encode("utf-8").hex()
+
+
+def exile_play_mana_spend_context(spend_context: str, caster: str, *, color_only: bool = False) -> str:
+    return granted_spell_mana_spend_context(spend_context, caster, color_only=color_only)
 
 
 def _split_exile_play_caster(spend_context: str | None) -> tuple[str | None, str | None, ManaSpendingMode | None]:

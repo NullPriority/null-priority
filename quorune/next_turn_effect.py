@@ -3,6 +3,8 @@
 from collections.abc import Mapping
 from typing import Any
 
+from .resolution_characteristic_wire import DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION, RECIPIENT_MANA_VALUE
+
 
 NEXT_TURN_EFFECT_FIELD = "until_controller_next_turn"
 NEXT_TURN_EFFECT_CAPABILITY = "continuous.resolution.until_controller_next_turn"
@@ -12,7 +14,12 @@ def supports_next_turn_effect(effect: Mapping[str, Any]) -> bool:
     operation = effect.get("op")
     if operation == "apply_source_characteristics_until_end_of_turn":
         version = effect.get("schema_version")
-        return type(version) is int and version in {2, 6, 11} and "announced_target_count" not in effect
+        if type(version) is not int or "announced_target_count" in effect:
+            return False
+        if version == DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION:
+            characteristics = effect.get("characteristics")
+            return isinstance(characteristics, Mapping) and characteristics.get("quantity") == RECIPIENT_MANA_VALUE
+        return version in {2, 6, 11}
     if operation == "modify_all_matching_permanents_until_end_of_turn":
         return (isinstance(effect.get("predicate"), Mapping)
                 and type(effect.get("power")) is int and type(effect.get("toughness")) is int)
