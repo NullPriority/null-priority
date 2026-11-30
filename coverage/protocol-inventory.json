@@ -1216,50 +1216,6 @@
     },
     {
       "method": "GET",
-      "operation_id": "playgroups_api_v1_me_playgroups_get",
-      "path": "/api/v1/me/playgroups",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Playgroups"
-    },
-    {
-      "method": "POST",
-      "operation_id": "save_playgroup_api_v1_me_playgroups_post",
-      "path": "/api/v1/me/playgroups",
-      "request_schema": "#/components/schemas/_PlaygroupCreate",
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Save Playgroup"
-    },
-    {
-      "method": "DELETE",
-      "operation_id": "remove_playgroup_api_v1_me_playgroups__playgroup_id__delete",
-      "path": "/api/v1/me/playgroups/{playgroup_id}",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Remove Playgroup"
-    },
-    {
-      "method": "PATCH",
-      "operation_id": "update_playgroup_api_v1_me_playgroups__playgroup_id__patch",
-      "path": "/api/v1/me/playgroups/{playgroup_id}",
-      "request_schema": "#/components/schemas/_PlaygroupUpdate",
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Update Playgroup"
-    },
-    {
-      "method": "GET",
       "operation_id": "owner_practice_api_v1_me_practice_get",
       "path": "/api/v1/me/practice",
       "request_schema": null,
@@ -1869,17 +1825,6 @@
     },
     {
       "method": "POST",
-      "operation_id": "invite_playgroup_api_v1_rooms__room_id__playgroups__playgroup_id__invite_post",
-      "path": "/api/v1/rooms/{room_id}/playgroups/{playgroup_id}/invite",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Invite Playgroup"
-    },
-    {
-      "method": "POST",
       "operation_id": "replace_room_api_v1_rooms__room_id__replace_post",
       "path": "/api/v1/rooms/{room_id}/replace",
       "request_schema": "#/components/schemas/RoomRequest",
@@ -1910,17 +1855,6 @@
         "422"
       ],
       "summary": "Remove Room Seat"
-    },
-    {
-      "method": "PUT",
-      "operation_id": "update_spectator_delay_api_v1_rooms__room_id__spectator_delay_put",
-      "path": "/api/v1/rooms/{room_id}/spectator-delay",
-      "request_schema": "#/components/schemas/SpectatorDelaySettings",
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Update Spectator Delay"
     },
     {
       "method": "POST",
@@ -2602,7 +2536,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "3053bed26a52f45f715e7a3bc0cb4d4fd7fb72bbba6c882e26c3a0437607d4d9",
+  "source_fingerprint": "9071412db5e5c41e485864fa8ec7965c976a42e4a70a1b261ce92a940d949f7e",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "101abe2c3d2e2b36886a1abda31d76885059edadc2792b9904083e1a55586d8f"
+verified: "9a7a8d2ccb01f2a92540d3c94eb69f8007f926906f4f58aebe57e5cb34c7706c"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `3053bed26a52f45f715e7a3bc0cb4d4fd7fb72bbba6c882e26c3a0437607d4d9`
+Source fingerprint: `9071412db5e5c41e485864fa8ec7965c976a42e4a70a1b261ce92a940d949f7e`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `180`
+- HTTP operations: `174`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -140,10 +140,6 @@ Source fingerprint: `3053bed26a52f45f715e7a3bc0cb4d4fd7fb72bbba6c882e26c3a043760
 | `GET` | `/api/v1/me/games` | `recent_games_api_v1_me_games_get` |
 | `DELETE` | `/api/v1/me/invites/{invite_id}` | `dismiss_invite_api_v1_me_invites__invite_id__delete` |
 | `POST` | `/api/v1/me/invites/{invite_id}/accept` | `accept_invite_api_v1_me_invites__invite_id__accept_post` |
-| `GET` | `/api/v1/me/playgroups` | `playgroups_api_v1_me_playgroups_get` |
-| `POST` | `/api/v1/me/playgroups` | `save_playgroup_api_v1_me_playgroups_post` |
-| `DELETE` | `/api/v1/me/playgroups/{playgroup_id}` | `remove_playgroup_api_v1_me_playgroups__playgroup_id__delete` |
-| `PATCH` | `/api/v1/me/playgroups/{playgroup_id}` | `update_playgroup_api_v1_me_playgroups__playgroup_id__patch` |
 | `GET` | `/api/v1/me/practice` | `owner_practice_api_v1_me_practice_get` |
 | `POST` | `/api/v1/me/practice/setups` | `new_practice_setup_api_v1_me_practice_setups_post` |
 | `POST` | `/api/v1/me/practice/setups/{setup_id}/start` | `start_practice_api_v1_me_practice_setups__setup_id__start_post` |
@@ -200,11 +196,9 @@ Source fingerprint: `3053bed26a52f45f715e7a3bc0cb4d4fd7fb72bbba6c882e26c3a043760
 | `DELETE` | `/api/v1/rooms/{room_id}/membership` | `leave_room_api_v1_rooms__room_id__membership_delete` |
 | `GET` | `/api/v1/rooms/{room_id}/online-players` | `online_players_api_v1_rooms__room_id__online_players_get` |
 | `POST` | `/api/v1/rooms/{room_id}/player-invites` | `invite_player_api_v1_rooms__room_id__player_invites_post` |
-| `POST` | `/api/v1/rooms/{room_id}/playgroups/{playgroup_id}/invite` | `invite_playgroup_api_v1_rooms__room_id__playgroups__playgroup_id__invite_post` |
 | `POST` | `/api/v1/rooms/{room_id}/replace` | `replace_room_api_v1_rooms__room_id__replace_post` |
 | `PUT` | `/api/v1/rooms/{room_id}/rule-zero` | `update_rule_zero_api_v1_rooms__room_id__rule_zero_put` |
 | `DELETE` | `/api/v1/rooms/{room_id}/seats/{seat}` | `remove_room_seat_api_v1_rooms__room_id__seats__seat__delete` |
-| `PUT` | `/api/v1/rooms/{room_id}/spectator-delay` | `update_spectator_delay_api_v1_rooms__room_id__spectator_delay_put` |
 | `POST` | `/api/v1/rooms/{room_id}/start` | `start_game_api_v1_rooms__room_id__start_post` |
 | `GET` | `/api/v1/system` | `system_status_api_v1_system_get` |
 | `POST` | `/api/v1/system/refresh` | `refresh_system_api_v1_system_refresh_post` |

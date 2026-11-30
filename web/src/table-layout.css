@@ -125,10 +125,9 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-}
-@media (max-width: 520px) {
   .game-topbar > .turn-status:not(.terminal) {
     grid-template: "tools" auto "turn" auto "phases" auto / minmax(0, 1fr);
+    row-gap: .15rem;
   }
   .game-topbar .table-header-tools { justify-content: space-between; }
   .game-topbar .table-header-tools > .connection-group { flex: 0 0 auto; gap: .2rem; }

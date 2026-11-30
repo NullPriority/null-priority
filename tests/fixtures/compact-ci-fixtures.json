@@ -1273,21 +1273,6 @@
     },
     {
       "card_names": [
-        "Drown in Dreams"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/ability-source-counter-cards.json",
-        "tests/fixtures/commander-cast-both-modes-cards.json",
-        "tests/fixtures/drown-in-dreams-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned Drown in Dreams and exact native commander qualification, independent targets and copy controls.",
-      "source": "tests/test_commander_cast_x_draw_mill_modes.py",
-      "symbol": "CommanderCastXDrawMillModeTests.test_exact_mode_scope_and_runtime_dependency_fail_closed"
-    },
-    {
-      "card_names": [
         "Edric, Spymaster of Trest"
       ],
       "deck_files": [],
@@ -2425,22 +2410,6 @@
     },
     {
       "card_names": [
-        "Super State"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/bound-effect-program-cards.json",
-        "tests/fixtures/event-damage-source-cards.json",
-        "tests/fixtures/spree-mode-cost-cards.json",
-        "tests/fixtures/super-state-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned Super State and the exact native attachment, prevention, copy and departure controls.",
-      "source": "tests/test_enchanted_combat_damage_other_opponents.py",
-      "symbol": "EnchantedCombatDamageOtherOpponentsTests.test_exact_scope_keeps_original_attachment_dependency_and_rejects_broader_text"
-    },
-    {
-      "card_names": [
         "Greater Werewolf",
         "Kjeldoran Frostbeast"
       ],
@@ -2850,22 +2819,6 @@
       "rationale": "Source-pinned Sorcerer and the native paid-cast replay's exact support cards.",
       "source": "tests/test_first_exile_cascade.py",
       "symbol": "FirstExileCascadeTests.test_first_exile_codec_and_current_history_dependency_fail_closed"
-    },
-    {
-      "card_names": [
-        "Rain of Riches"
-      ],
-      "deck_files": [],
-      "fixture_files": [
-        "tests/fixtures/bound-effect-program-cards.json",
-        "tests/fixtures/enchanted-player-static-cards.json",
-        "tests/fixtures/rain-of-riches-cards.json",
-        "tests/fixtures/wild-magic-sorcerer-cards.json"
-      ],
-      "oracle_ids": [],
-      "rationale": "Pinned Rain of Riches and exact native Cascade, mana funding, and removal controls.",
-      "source": "tests/test_first_treasure_cascade.py",
-      "symbol": "FirstTreasureCascadeTests.test_exact_scope_and_independent_capability_dependency"
     },
     {
       "card_names": [

@@ -91,15 +91,21 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     const zonesBox = (await host.getByRole("group", { name: "Seat A card zones", exact: true }).boundingBox())!;
     expect(actionsBox.x).toBeGreaterThan(handBox.x + handBox.width);
     expect(actionsBox.y).toBeGreaterThanOrEqual(zonesBox.y + zonesBox.height);
-    expect(handBox.width / 1720).toBeCloseTo(.66, 1);
+    const lastCardBox = (await cards.last().boundingBox())!;
+    const unusedHandWidth = handBox.x + handBox.width - lastCardBox.x - lastCardBox.width;
+    expect(unusedHandWidth).toBeGreaterThanOrEqual(0);
+    expect(unusedHandWidth).toBeLessThanOrEqual(24);
+    expect(actionsBox.width).toBeGreaterThan(handBox.width);
     expect((await host.locator(".game-topbar").boundingBox())!.y).toBeLessThanOrEqual(2);
     expect((await stackToggle.boundingBox())!.y).toBeLessThan((await battlefield.boundingBox())!.y);
     expect((await passTurn.boundingBox())!.x).toBeGreaterThan(handBox.x + handBox.width);
-    expect((await passTurn.boundingBox())!.y).toBeLessThan(handBox.y + handBox.height);
+    await expect(passTurn).toBeInViewport({ ratio: 1 });
+    expect((await passTurn.boundingBox())!.y).toBeGreaterThanOrEqual(actionsBox.y + actionsBox.height);
     const desktop = await measureLayout("desktop-layout");
     expect(desktop.headerHeight).toBeLessThanOrEqual(45);
     expect(desktop.battlefieldTop).toBeLessThanOrEqual(78);
-    expect(desktop.dockHeight).toBeLessThanOrEqual(215);
+    expect(desktop.battlefieldHeight).toBeGreaterThanOrEqual(500);
+    expect(desktop.dockHeight).toBeLessThanOrEqual(Math.ceil(desktop.viewport[1] * .27));
     expect(820 - desktop.dockBottom).toBeLessThanOrEqual(8);
     await host.screenshot({ path: info.outputPath("desktop.png"), animations: "disabled" });
 
@@ -123,7 +129,10 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     await host.getByTestId("open-game-menu").click();
     await expect.poll(async () => (await opponent.boundingBox())!.width).toBeGreaterThan(initialWidth);
     await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeGreaterThan(initialRailWidth + 50);
-    await expect.poll(async () => (await hand.boundingBox())!.width).toBeLessThan(handBox.width);
+    await expect.poll(async () => {
+      const dock = (await host.locator(".table-bottom-dock").boundingBox())!;
+      return (await hand.boundingBox())!.width / dock.width;
+    }).toBeLessThanOrEqual(.55);
     await expect.poll(async () => (await hand.boundingBox())!.height).toBeGreaterThan(handBox.height);
     await expect(hand.locator(".hand-scroll")).not.toHaveClass(/art-focused/);
 
