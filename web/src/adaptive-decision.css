@@ -117,8 +117,49 @@
   border-block-start: 1px solid var(--line);
 }
 
+/* Expanded pickers spend the extra space on readable cards and a full preview. */
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) > .decision-panel:has(.card-choice-layout) {
+  max-inline-size: 112rem;
+}
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-layout {
+  grid-template-columns: minmax(0, 1fr) clamp(18rem, 26%, 29rem);
+  gap: clamp(.65rem, 1.4vw, 1.5rem);
+  align-items: start;
+}
 .game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-options {
-  max-block-size: min(60dvh, 37rem);
+  --picker-card-height: clamp(160px, calc(29dvh * var(--picker-card-scale, 1)), 360px);
+  block-size: min(68dvh, 52rem);
+  max-block-size: none;
+  gap: .6rem;
+}
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-button {
+  inline-size: min(100%, calc(var(--picker-card-height) * 63 / 88 + .85rem));
+  block-size: calc(var(--picker-card-height) + 2.2rem);
+  padding: .3rem;
+}
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-button .card-tile.has-loaded-art .card-copy strong {
+  display: none;
+}
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-preview .inspector-art img {
+  block-size: min(44dvh, 430px);
+  max-block-size: none;
+  object-fit: contain;
+}
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-preview .inspector-text p {
+  font-size: clamp(.88rem, 1.1vw, 1.06rem);
+}
+@media (max-width: 750px) {
+  .game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-options {
+    --picker-card-height: clamp(100px, 29dvh, min(208px, calc(52vw - 28px)));
+    block-size: min(52dvh, 25rem);
+    gap: .35rem;
+  }
+  .game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-preview .inspector-art img {
+    block-size: min(20dvh, 145px);
+  }
 }
 
 .game-shell .adaptive-decision-surface[data-measuring] {

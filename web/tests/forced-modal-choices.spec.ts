@@ -221,3 +221,56 @@ test("land cards use available room before shrinking a crowded row", async ({ pa
   const last = (await cards.last().boundingBox())!;
   expect(Math.abs(first.y - last.y)).toBeLessThanOrEqual(1);
 });
+
+test("many priority actions keep the main control and organize spells and abilities", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const fixture = await table(page);
+  const spells = Array.from({ length: 10 }, (_, index) => ({
+    id: `cast:${index}`, action: "cast", label: `Cast playable card ${index + 1}`,
+  }));
+  await fixture.publish({
+    id: "busy-priority", kind: "priority", actor: "A", sim: 0,
+    allow: ["pass", "cast", "activate"], cap: "cap:busy-priority", ctx: {},
+    legal_actions: [{ id: "pass", action: "pass" }, ...spells, { id: "activate", action: "activate", label: "Activate Zimone and Dina" }],
+  });
+  const menu = page.getByTestId("decision-panel");
+  await expect(menu.getByRole("group", { name: "Priority controls" }).getByTestId("action-pass")).toBeVisible();
+  const choices = menu.getByRole("region", { name: "Cast spells" });
+  await expect(choices.getByRole("button")).toHaveCount(10);
+  await expect(menu.getByRole("region", { name: "Activate abilities" }).getByRole("button")).toHaveCount(1);
+  const firstRow = await choices.getByRole("button").evaluateAll((buttons) =>
+    buttons.slice(0, 2).map((button) => button.getBoundingClientRect().y));
+  expect(firstRow[0]).toBe(firstRow[1]);
+  await page.setViewportSize({ width: 390, height: 700 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await choices.getByRole("button", { name: "Cast playable card 10" }).click();
+  await expect.poll(() => fixture.commands.map((command) => command.action_id)).toEqual(["cast:9"]);
+});
+
+test("expanded card chooser uses larger cards while keeping confirmation available", async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 960 });
+  const fixture = await table(page);
+  const cards = Array.from({ length: 9 }, (_, index) => ({
+    id: `A${index + 1}`, n: `Playable card ${index + 1}`, t: "Creature",
+  }));
+  await fixture.publish({ ...modal("discard-many", [{
+    name: "cards", label: "Cards", control: "refs", required: true, minimum: 2, maximum: 2,
+    options: cards.map(({ id, n }) => ({ label: n, value: id })),
+  }], "discard_cards"), kind: "cleanup.discard" }, "active", [], cards);
+  const tray = page.getByTestId("decision-panel");
+  const expand = tray.getByRole("button", { name: "Expand choice", exact: true });
+  if (await expand.isVisible()) await expand.click();
+  const dialog = page.locator(".adaptive-decision-surface:modal");
+  await expect(dialog).toBeVisible();
+  const first = dialog.getByRole("button", { name: "Playable card 1", exact: true });
+  expect((await first.boundingBox())!.width).toBeGreaterThan(140);
+  expect((await dialog.locator(".card-choice-preview").boundingBox())!.width).toBeGreaterThan(285);
+  await first.click();
+  await dialog.getByRole("button", { name: "Playable card 2", exact: true }).click();
+  const confirm = dialog.getByTestId("submit-choice");
+  await expect(confirm).toBeInViewport();
+  await page.setViewportSize({ width: 390, height: 760 });
+  await expect(confirm).toBeInViewport();
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(confirm).toBeEnabled();
+});

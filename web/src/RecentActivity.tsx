@@ -157,7 +157,11 @@ export function RecentActivity({ events, cards, describeEvent, seatTurns, latest
         <h2 id={titleId}>Complete game log</h2>
         <div>
           {filterControl}
-            <button ref={back} type="button" className="secondary-button"
+          {history && <button type="button" className="link-button" data-testid="refresh-public-log"
+            onClick={() => { fullFeed.current?.scrollTo({ top: 0 }); history.refresh(); }}>
+            {history.loading === "newer" ? "Refreshing…" : "Refresh"}
+          </button>}
+          <button ref={back} type="button" className="secondary-button"
             onClick={() => onFullScreenChange(false)}>Back to table</button>
         </div>
       </header>

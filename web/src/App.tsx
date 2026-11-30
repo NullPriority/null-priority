@@ -38,6 +38,7 @@ import { type OpenTableZone, ZoneBrowser, ZonePiles } from "./TableZones";
 import { TurnStatus } from "./TurnStatus";
 import { TurnClockControls, TurnClockReadout } from "./TurnClock";
 import { PriorityControls } from "./PriorityControls";
+import { PriorityActionMenu } from "./PriorityActionMenu";
 import { TableResizeHandle } from "./TableResizeHandle";
 import { useTablePriorityLoop } from "./useTablePriority";
 import { attachedBattlefieldCards, PlayerBoard } from "./PlayerBoard";
@@ -1412,8 +1413,11 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
                 <h2>{awaitingProjection ? "Updating the table…" : submitting ? "Sending move…" : decisionHeading(view.decision)}</h2>
                 {currentChoiceDetail && <p>{currentChoiceDetail}</p>}
               </div>
-              {choiceMinimized ? <button type="button" onClick={() => setMinimizedChoice(null)}>Show choice</button> :
-              <div className="action-tools">
+              {choiceMinimized ? <button type="button" onClick={() => setMinimizedChoice(null)}>Show choice</button>
+                : view.decision.kind === "priority" ? <PriorityActionMenu actions={displayActions} window={actionWindow}
+                  disabled={actionDisabled} manualMana={manualMana} showMana={manaActions.length > 0}
+                  onToggleMana={() => setTablePreference("autoMana", manualMana)} onChoose={chooseAction} />
+                : <div className="action-tools">
                 {manaActions.length > 0 && (
                   <button
                     type="button"
