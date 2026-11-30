@@ -48,6 +48,7 @@ type ContextualDecisionProps = {
   view: ProjectedView;
   disabled: boolean;
   submitting: boolean;
+  autoPass: boolean;
   labelFor: (ref: string) => string;
   onInspect?: (card: JsonValue) => void;
   presentation?: DecisionPresentation;
@@ -65,7 +66,7 @@ export function ContextualDecision(props: ContextualDecisionProps) {
 }
 
 function StandardDecision({
-  action, view, disabled, submitting, labelFor, onSubmit, onInspect, onBlockDraft, presentation,
+  action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onBlockDraft, presentation,
 }: ContextualDecisionProps) {
   const decision = view.decision!;
   const form = action.form!;
@@ -141,7 +142,7 @@ function StandardDecision({
     onSubmit(action, next);
   }, [action, disabled, form, minimized, onSubmit, submitting, view]);
   useEffect(() => {
-    if (disabled || submitting || minimized || automated.current || (!optionalPayment && !optionalDraw)) return;
+    if (!autoPass || disabled || submitting || minimized || automated.current || (!optionalPayment && !optionalDraw)) return;
     const saved = preferenceKey ? sessionStorage.getItem(preferenceKey) : null;
     const answer = optionalValues.find((value) => JSON.stringify(value) === saved);
     if (answer === undefined) return;
@@ -149,7 +150,7 @@ function StandardDecision({
     if (validateChoices(form, next).length) return;
     automated.current = true;
     onSubmit(action, executableChoices(form, next));
-  }, [action, disabled, field, form, minimized, onSubmit, optionalDraw, optionalPayment, optionalValues, preferenceKey, submitting]);
+  }, [action, autoPass, disabled, field, form, minimized, onSubmit, optionalDraw, optionalPayment, optionalValues, preferenceKey, submitting]);
   const save = (next: ChoiceValues) => {
     setValues(next);
     setErrors([]);
@@ -230,7 +231,7 @@ function StandardDecision({
       {submitting && isOptional && <small role="status">Submitting…</small>}
       {!minimized && preferenceKey && optionalValues.length > 1 && <label className="remember-choice">
         <input type="checkbox" checked={remember} disabled={submitting} onChange={(event) => setRemember(event.target.checked)} />
-        Remember for this trigger this game
+        Remember for this trigger this game{!autoPass && " · Applies with Auto-pass"}
       </label>}
     </footer>
   </form>;

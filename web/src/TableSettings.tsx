@@ -86,9 +86,6 @@ export function TableSettings({
           aria-valuetext={`${value.handPanelHeight} pixels`} type="range"
           min={MIN_HAND_PANEL_HEIGHT} max={MAX_HAND_PANEL_HEIGHT} step={10} value={value.handPanelHeight}
           onChange={(event) => onChange("handPanelHeight", Number(event.target.value))} /></label>
-        <label>Hand width <output>{value.handWidth}%</output><input aria-label="Hand width"
-          type="range" min={35} max={76} value={value.handWidth}
-          onChange={(event) => onChange("handWidth", Number(event.target.value))} /></label>
         <label className="check-setting"><input type="checkbox" checked={value.handArtFocused}
           onChange={(event) => onChange("handArtFocused", event.target.checked)} /> Use art crops at medium hand height</label>
         <label>Right rail width <input aria-label="Right rail width" type="range" min={260} max={520} step={10} value={value.rightRailWidth} onChange={(event) => onChange("rightRailWidth", Number(event.target.value))} /></label>

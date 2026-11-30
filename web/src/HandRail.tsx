@@ -53,6 +53,64 @@ function HandResizeHandle({ onResize }: { onResize: (height: number) => void }) 
     }} />;
 }
 
+export function HandWidthDivider({ width, onResize }: {
+  width: number;
+  onResize: (width: number) => void;
+}) {
+  const drag = useRef<{ dock: HTMLElement; startX: number; handWidth: number; width: number; value: number } | null>(null);
+  const property = "--table-hand-manual-width";
+
+  function bounded(next: number) {
+    return Math.round(Math.max(35, Math.min(76, next)));
+  }
+
+  return <div className="hand-width-divider" role="separator" tabIndex={0}
+    aria-label="Resize hand and action panels" aria-orientation="vertical"
+    aria-valuemin={35} aria-valuemax={76} aria-valuenow={width}
+    title="Drag left or right to resize the hand and action panels"
+    onPointerDown={(event) => {
+      const hand = event.currentTarget.parentElement;
+      const dock = hand?.parentElement;
+      if (event.button !== 0 || !hand || !dock || drag.current) return;
+      const handWidth = hand.getBoundingClientRect().width;
+      const width = dock.getBoundingClientRect().width;
+      if (!width) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      drag.current = { dock, startX: event.clientX, handWidth, width, value: bounded(100 * handWidth / width) };
+    }}
+    onPointerMove={(event) => {
+      const current = drag.current;
+      if (!current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      current.value = bounded(100 * (current.handWidth + event.clientX - current.startX) / current.width);
+      current.dock.style.setProperty(property, current.value + "%");
+    }}
+    onPointerUp={(event) => {
+      const current = drag.current;
+      if (!current || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      drag.current = null;
+      current.dock.style.removeProperty(property);
+      event.currentTarget.releasePointerCapture(event.pointerId);
+      if (event.clientX !== current.startX) {
+        onResize(bounded(100 * (current.handWidth + event.clientX - current.startX) / current.width));
+      }
+    }}
+    onLostPointerCapture={() => {
+      drag.current?.dock.style.removeProperty(property);
+      drag.current = null;
+    }}
+    onKeyDown={(event) => {
+      const hand = event.currentTarget.parentElement;
+      const dockWidth = hand?.parentElement?.getBoundingClientRect().width;
+      if (!hand || !dockWidth) return;
+      const current = 100 * hand.getBoundingClientRect().width / dockWidth;
+      const next = event.key === "ArrowLeft" ? current - 3 : event.key === "ArrowRight" ? current + 3
+        : event.key === "Home" ? 35 : event.key === "End" ? 76 : undefined;
+      if (next === undefined) return;
+      event.preventDefault();
+      onResize(bounded(next));
+    }} />;
+}
+
 export function HandRail({
   cards, zoneOffers, view, selection, selectedRef, actionsForCard, onIntent, onInspect, onDrag, onDrop, artFocused, onResize,
 }: {

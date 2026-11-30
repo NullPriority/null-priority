@@ -55,7 +55,7 @@ import { projectedPublicEvents, TableMotion } from "./TableMotion";
 import { Lobby, Welcome } from "./Lobby";
 import type { SavedDeckSelection } from "./PlayLibrary";
 import { handZoneOffers, type HandZoneOffer } from "./handZoneOffers";
-import { HandRail } from "./HandRail";
+import { HandRail, HandWidthDivider } from "./HandRail";
 import { ManaText } from "./ManaText";
 import { useDecisionInteraction } from "./useDecisionInteraction";
 import type { ObservedTableAction } from "./useTableLoop";
@@ -628,7 +628,20 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     setTablePreference("priorityStops", PRIORITY_STOPS.filter(({ id }) => selected.has(id)).map(({ id }) => id));
   }
 
+  const handWidthKey = "null-priority:hand-width-manual:" + guest.guest_id;
+  const [manualHandWidth, setManualHandWidth] = useState(() => {
+    try { return localStorage.getItem(handWidthKey) === "true"; } catch { return false; }
+  });
+
+  function resizeHandWidth(width: number) {
+    setManualHandWidth(true);
+    try { localStorage.setItem(handWidthKey, "true"); } catch { /* Browser storage can be unavailable. */ }
+    setTablePreference("handWidth", width);
+  }
+
   function resetTablePreferences() {
+    setManualHandWidth(false);
+    try { localStorage.removeItem(handWidthKey); } catch { /* Browser storage can be unavailable. */ }
     priorityAutomation.resetYield();
     setHandManuallyCollapsed(false);
     setTablePreferences((current) => ({
@@ -1307,7 +1320,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           {tablePreferences.rightRailOrder.filter((panel) => panel !== "stack" || showRail).map(railPanel)}
         </aside>
       </div>
-      <div ref={bottomDockRef} className={`table-bottom-dock${isSpectator ? " spectator" : ""}`} data-testid="table-bottom-dock">
+      <div ref={bottomDockRef} className={`table-bottom-dock${isSpectator ? " spectator" : ""}`} data-testid="table-bottom-dock"
+        data-manual-hand-width={manualHandWidth && !handCollapsed ? "true" : undefined}>
       {!isSpectator && <div className="hand-and-zones">
       {!isSpectator && handCollapsed && (
         <section className="hand-panel-collapsed" data-testid="hand-panel-collapsed">
@@ -1343,11 +1357,13 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           onResize={(height) => setTablePreference("handPanelHeight", Math.max(MIN_HAND_PANEL_HEIGHT, Math.min(MAX_HAND_PANEL_HEIGHT, height)))}
           onInspect={setInspectedCard} onDrag={(ref) => { draggedCardRef.current = ref ?? ""; }} onDrop={handleCardDrop} />
       </section>}
+      {!handCollapsed && lifecycle?.status !== "complete" &&
+        <HandWidthDivider width={tablePreferences.handWidth} onResize={resizeHandWidth} />}
       </div>}
       {!isSpectator && <ZonePiles localDock seat={ownSeat} player={ownPlayer} hidden={false} selection={publicSelection}
         highlightedTargets={stackTargets} onOpen={(seat, zone) => setZoneBrowser({ seat, zone })}
         yourDeck={view.principal.startsWith("pilot:") && connection !== "STOPPED" && (!lifecycle || lifecycle.seat === ownSeat)
-          ? <SubmittedDeckViewer key={`${gameId}:${guest.guest_id}:${view.principal}`} gameId={gameId} /> : undefined} />}
+          ? <SubmittedDeckViewer key={`${gameId}:${guest.guest_id}:${view.principal}`} gameId={gameId} view={view} seat={ownSeat} /> : undefined} />}
       {!isSpectator && pendingRetry && (
         <section className="retry-panel" role="alert" data-testid="command-retry">
           <div><strong>Command delivery is uncertain</strong><span>Retry “{pendingRetry.label}” to recover its result.</span></div>
@@ -1398,7 +1414,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
               detached={detached} onInspect={setInspectedCard} />
           ) : showStagedForm && !confirmConcession ? renderStagedChoice(presentation) : contextualAction ? (
             <ContextualDecision key={view.decision?.id} action={contextualAction} view={view}
-              disabled={actionDisabled} submitting={submitting} labelFor={labelFor} presentation={presentation}
+              autoPass={tablePreferences.autoPass} disabled={actionDisabled} submitting={submitting} labelFor={labelFor} presentation={presentation}
               onInspect={setInspectedCard} onBlockDraft={(decision, blocks) => setBlockDraft({ decision, blocks })}
               onSubmit={(action, choices) => { void act(action, choices); }} />
           ) : view.decision ? (

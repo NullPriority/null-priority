@@ -88,8 +88,10 @@ test("@browser-lifecycle opponents can be focused and crowded card groups page w
     await openGameMenu(observer);
     await settings.locator("summary").first().click();
     await settings.getByRole("slider", { name: "Hand panel height" }).fill("220");
-    await settings.getByRole("slider", { name: "Hand width" }).fill("45");
     await observer.getByTestId("open-game-menu").click();
+    const divider = observer.getByRole("separator", { name: "Resize hand and action panels" });
+    await divider.press("Home");
+    for (let step = 0; step < 4; step++) await divider.press("ArrowRight");
 
     const hand = observer.getByTestId("own-hand");
     const firstCard = hand.locator(".card-tile").first();

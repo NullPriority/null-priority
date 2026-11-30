@@ -116,7 +116,6 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     await openGameMenu(host);
     await settings.locator("summary").first().click();
     await settings.getByLabel("Use art crops at medium hand height").check();
-    await settings.getByRole("slider", { name: "Hand width" }).fill("55");
     const handHeight = settings.getByRole("slider", { name: "Hand panel height" });
     await handHeight.fill("140");
     await expect(hand.locator(".hand-scroll")).toHaveClass(/art-focused/);
@@ -129,10 +128,13 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     await host.getByTestId("open-game-menu").click();
     await expect.poll(async () => (await opponent.boundingBox())!.width).toBeGreaterThan(initialWidth);
     await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeGreaterThan(initialRailWidth + 50);
+    const divider = host.getByRole("separator", { name: "Resize hand and action panels" });
+    await divider.press("Home");
+    await expect(divider).toHaveAttribute("aria-valuenow", "35");
     await expect.poll(async () => {
       const dock = (await host.locator(".table-bottom-dock").boundingBox())!;
       return (await hand.boundingBox())!.width / dock.width;
-    }).toBeLessThanOrEqual(.55);
+    }).toBeCloseTo(.35, 2);
     await expect.poll(async () => (await hand.boundingBox())!.height).toBeGreaterThan(handBox.height);
     await expect(hand.locator(".hand-scroll")).not.toHaveClass(/art-focused/);
 

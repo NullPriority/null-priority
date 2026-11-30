@@ -1,11 +1,12 @@
 .game-shell .table-bottom-dock:not(.spectator) {
   --table-hand-cap: var(--hand-share, 66%);
+  --table-hand-preferred-width: min(var(--table-hand-cap), var(--table-hand-occupied-width, var(--table-hand-cap)));
   --table-dock-content-height: max(4rem, calc(var(--table-dock-measured-cap, 56dvh) - var(--table-bottom-controls-height, 2rem) - .5rem));
   --decision-inline-height: max(3.25rem, min(
     calc(var(--table-hand-panel-height, 19dvh) - var(--table-local-zones-height, 2rem) - .25rem),
     calc(var(--table-dock-content-height) - var(--table-local-zones-height, 2rem) - .25rem)
   ));
-  grid-template-columns: minmax(0, min(var(--table-hand-cap), var(--table-hand-occupied-width, var(--table-hand-cap)))) minmax(0, 1fr);
+  grid-template-columns: minmax(0, min(var(--table-hand-limit, min(76%, calc(100% - 19rem))), var(--table-hand-manual-width, var(--table-hand-preferred-width)))) minmax(0, 1fr);
 }
 
 .game-shell .table-bottom-dock:not(.spectator):has(> .decision-panel):has(.combat-decision, .card-choice, .trigger-order-decision) {
@@ -16,7 +17,34 @@
   --table-hand-cap: min(29%, 15rem);
 }
 
-.game-shell .table-bottom-dock:not(.spectator) > .hand-and-zones { grid-row: 1 / span 2; }
+.game-shell .table-bottom-dock[data-manual-hand-width="true"] {
+  --table-hand-preferred-width: var(--hand-share, 66%);
+}
+
+.game-shell .table-bottom-dock:not(.spectator) > .hand-and-zones {
+  position: relative;
+  grid-row: 1 / span 2;
+}
+
+.hand-width-divider {
+  position: absolute;
+  z-index: 2;
+  inset: 0 -.55rem 0 auto;
+  inline-size: .75rem;
+  display: grid;
+  place-items: center;
+  cursor: col-resize;
+  touch-action: none;
+  pointer-events: auto;
+}
+.hand-width-divider::after {
+  content: "";
+  inline-size: 3px;
+  block-size: min(75%, 5rem);
+  border-radius: 1rem;
+  background: var(--line-strong);
+}
+.hand-width-divider:is(:hover, :focus-visible, :active)::after { background: var(--accent); }
 .game-shell .table-bottom-dock:not(.spectator) > .hand-and-zones .hand-panel {
   max-height: min(var(--hand-viewport-limit), var(--table-dock-content-height));
 }
@@ -48,7 +76,12 @@
 }
 
 @media (max-width: 700px) {
-  .game-shell .table-bottom-dock:not(.spectator) { --table-hand-cap: min(var(--hand-share, 66%), 55%); }
+  .game-shell .table-bottom-dock:not(.spectator) {
+    --table-hand-cap: min(var(--hand-share, 66%), 55%);
+    --table-hand-limit: 55%;
+  }
+  .game-shell .table-bottom-dock:has(.decision-dock :is(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options))
+    .hand-width-divider { display: none; }
   .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock) > .hand-and-zones .hand-panel {
     --hand-viewport-limit: 33dvh;
   }

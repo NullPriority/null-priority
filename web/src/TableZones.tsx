@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, type RefObject, useState } from "react";
+import { type ReactNode, type RefObject, useState } from "react";
 import { asList, asRecord, cardImageUrl, cardName, CardInspector, CardTile, FloatingTablePreview } from "./CardSurface";
 import { CardPages } from "./CardPages";
 import type { JsonValue, LegalAction } from "./generated/protocol";
@@ -54,7 +54,7 @@ export function ZonePiles({ seat, player, hidden, selection, highlightedTargets,
           const ref = String(asRecord(card).id ?? "");
           return selection?.refs.includes(ref) || highlightedTargets.includes(ref);
         });
-        const pile = <button type="button" className={`zone-pile${targeted ? " zone-target" : ""}`}
+        const pile = <button key={zone} type="button" className={`zone-pile${targeted ? " zone-target" : ""}`}
           data-testid={`zone-${seat}-${title.toLowerCase()}`} data-target-zone={`${seat}-${zone}`}
           aria-label={`${title} ${count}`} aria-haspopup="dialog" disabled={zone !== "known_top" && count === 0}
           onMouseEnter={(event) => setPeek({ zone, anchor: event.currentTarget })}
@@ -73,7 +73,8 @@ export function ZonePiles({ seat, player, hidden, selection, highlightedTargets,
             {!collapsed && subtitle && <small>{subtitle}</small>}
           </span>
         </button>;
-        return <Fragment key={zone}>{pile}{localDock && zone === "known_top" && yourDeck}</Fragment>;
+        return localDock && zone === "known_top" && yourDeck
+          ? <div key={zone} className="library-pile-group">{pile}{yourDeck}</div> : pile;
       })}
     </div>
     {!localDock && <button type="button" className="zone-pile-toggle link-button" aria-controls={container}

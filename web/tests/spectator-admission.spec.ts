@@ -77,7 +77,7 @@ test("@browser-lifecycle an invite-only Games row requires host approval and rev
 
     await gameRow(approved).getByRole("button", { name: "Watch game", exact: true }).click();
     await expect(approved.getByTestId("watch-mode")).toBeVisible();
-    await expect(approved.getByRole("button", { name: "Your deck", exact: true })).toHaveCount(0);
+    await expect(approved.getByRole("button", { name: "Browse your library", exact: true })).toHaveCount(0);
     const packet = await projectedPacket(approved);
     expect(packet.principal).toBe("spectator");
     expect(packet.decision).toBe(null);

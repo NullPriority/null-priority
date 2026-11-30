@@ -180,20 +180,23 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const step = String(turn.step ?? "");
   const damageStep = Number(combat.damage_step ?? 0);
   const stopPoint = [number, phase, step, damageStep].join("/");
-  const stopLabel = selectedPriorityStop(phase, step, Boolean(combat.first_strike_step), damageStep, relevantStops,
-    turn.next_player === ownSeat, Object.keys(asRecord(combat.atk)).length > 0);
+  const stopLabel = holdingFirstMain ? "First main phase"
+    : selectedPriorityStop(phase, step, Boolean(combat.first_strike_step), damageStep, relevantStops,
+      turn.next_player === ownSeat, Object.keys(asRecord(combat.atk)).length > 0);
   const firstStrike = Boolean(combat.first_strike_step) && damageStep === 1;
   const visit = observePriorityStop(phaseVisit.current, stopLabel
     ? JSON.stringify([gameId, ownSeat, number, phase, step, firstStrike, stopLabel]) : null,
   priority ? decision.id : null);
-  const boundaryHold = priority && visit?.firstDecision === decision.id && !visit.released ? stopLabel : undefined;
+  // A phase stop holds the first empty-stack decision. Stack and graveyard holds are evaluated separately.
+  const boundaryHold = priority && !activity.stack.length && visit?.firstDecision === decision.id && !visit.released
+    ? stopLabel : undefined;
   useEffect(() => { phaseVisit.current = visit; }, [visit]);
 
   const activityHold = priorityActivityHold(acknowledged.current ?? activity, activity, {
     stack: preferences.holdNewStack && !sourcePassing, graveyard: preferences.holdGraveyard,
   });
   const configuredHold = (passingTurn && turnYield?.releasedPoint === stopPoint ? undefined : boundaryHold) ?? activityHold;
-  const ordinaryHold = (holdingFirstMain ? "First main phase" : returnedToPriority ? "Your turn" : undefined)
+  const ordinaryHold = (returnedToPriority ? "Your turn" : undefined)
     ?? (holdAfterCancel ? "Pass turn canceled" : stackInterruption || sourcePause || priorityPause
       || (!resolvingStack && ownSpellResponseHold(stack[0], ownSeat, offers) ? "Response to your spell" : undefined));
   const held = priority ? priorityHoldForScope(passingTurn, externalHold, ordinaryHold, configuredHold) : undefined;

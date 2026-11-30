@@ -41,18 +41,25 @@ test("@browser-lifecycle opens only the seated player's submitted deck and prese
     });
 
     const dock = host.getByRole("group", { name: "Seat A card zones" });
-    const openDeck = dock.getByRole("button", { name: "Your deck", exact: true });
+    const openDeck = dock.getByRole("button", { name: "Browse your library", exact: true });
     await expect(dock.getByRole("button", { name: "Library 92", exact: true })).toBeVisible();
-    await expect(dock.locator('[data-target-zone="A-known_top"] + button')).toHaveText("Your deck");
+    await expect(dock.locator('[data-target-zone="A-known_top"] + button')).toHaveAccessibleName("Browse your library");
     const response = host.waitForResponse((reply) => new URL(reply.url()).pathname.endsWith("/my-deck"));
-    const popupReady = host.waitForEvent("popup");
     await openDeck.click();
+    const library = host.getByRole("dialog", { name: "Your library", exact: true });
+    await expect(library.getByText("92 cards in library", { exact: true })).toBeVisible();
+    await expect(library.getByLabel("Sort by")).toHaveValue("type");
+    await library.getByLabel("Sort by").selectOption("name");
+    await expect(library.getByRole("heading", { name: /Possible cards/ })).toBeVisible();
+    const popupReady = host.waitForEvent("popup");
+    await library.getByRole("button", { name: "Open in window", exact: true }).click();
     const popup = await popupReady;
     await popup.route(cardImage, serveImage);
+    await popup.getByLabel("Show submitted deck").check();
     const deckReply = await response;
     expect(deckReply.request().method()).toBe("GET");
     expect(deckReply.headers()["cache-control"]).toBe("private, no-store");
-    await expect(popup.getByRole("heading", { name: "Your deck", exact: true })).toBeVisible();
+    await expect(popup.getByRole("heading", { name: "Your library", exact: true })).toBeVisible();
     await expect(popup.getByText("Playtest deck A", { exact: true })).toBeVisible();
     await expect(popup.getByRole("heading", { name: "Commander · 1" })).toBeVisible();
     await expect(popup.getByRole("heading", { name: "Main deck · 99" })).toBeVisible();
@@ -69,10 +76,10 @@ test("@browser-lifecycle opens only the seated player's submitted deck and prese
     await expect(popup.getByRole("button", { name: /Forest/ })).toBeVisible();
     await expect(popup.getByRole("button", { name: /Swamp/ })).toHaveCount(0);
 
-    await opponent.evaluate(() => { window.open = () => null; });
-    const fallbackTrigger = opponent.getByRole("button", { name: "Your deck", exact: true });
+    const fallbackTrigger = opponent.getByRole("button", { name: "Browse your library", exact: true });
     await fallbackTrigger.click();
-    const fallback = opponent.getByRole("dialog", { name: "Your deck", exact: true });
+    const fallback = opponent.getByRole("dialog", { name: "Your library", exact: true });
+    await fallback.getByLabel("Show submitted deck").check();
     await expect(fallback.getByText("Playtest deck B", { exact: true })).toBeVisible();
     await expect(fallback.getByRole("button", { name: /Plains/ })).toContainText("99 ×");
     const fallbackSearch = fallback.getByRole("searchbox", { name: "Search cards" });
@@ -89,7 +96,7 @@ test("@browser-lifecycle opens only the seated player's submitted deck and prese
     await spectator.getByTestId("create-guest").click();
     await spectator.getByRole("button", { name: "Watch game", exact: true }).click();
     await expect(spectator.getByTestId("watch-mode")).toBeVisible();
-    await expect(spectator.getByRole("button", { name: "Your deck", exact: true })).toHaveCount(0);
+    await expect(spectator.getByRole("button", { name: "Browse your library", exact: true })).toHaveCount(0);
 
     const activity = host.getByTestId("activity-panel");
     await expect(activity.getByRole("list", { name: "Recent activity" })).toBeVisible();

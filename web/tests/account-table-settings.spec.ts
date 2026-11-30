@@ -17,13 +17,14 @@ test("@browser-rules authenticated table preferences restore in a fresh browser 
     await expect(settingsOwner).toContainText("Playtester A");
     await expect(settingsOwner).toContainText("across games on this server");
     await evidence(owner, info, "table-settings-owner-desktop");
-    const width = settings.getByRole("slider", { name: "Hand width" });
-    await expect(width).toHaveValue("66");
+    await owner.getByTestId("open-game-menu").click();
+    const width = owner.getByRole("separator", { name: "Resize hand and action panels" });
+    await expect(width).toHaveAttribute("aria-valuenow", "66");
     const persisted = owner.waitForResponse((response) => response.ok()
       && response.request().method() === "PATCH" && response.url().endsWith("/me/table-preferences"), { timeout: 20_000 });
     await width.press("Home");
     await persisted;
-    await expect(width).toHaveValue("35");
+    await expect(width).toHaveAttribute("aria-valuenow", "35");
 
     const cookieState = await contexts[0].storageState();
     const tabIdentity = await owner.evaluate(() => ({
@@ -43,7 +44,7 @@ test("@browser-rules authenticated table preferences restore in a fresh browser 
     await fresh.getByTestId("open-game-menu").click({ timeout: 15_000 });
     const restored = fresh.getByTestId("table-settings");
     await restored.locator(":scope > summary").click();
-    await expect(restored.getByRole("slider", { name: "Hand width" })).toHaveValue("35");
+    await expect(fresh.getByRole("separator", { name: "Resize hand and action panels" })).toHaveAttribute("aria-valuenow", "35");
     const restoredOwner = restored.getByRole("region", { name: "Settings owner" });
     await expect(restoredOwner).toContainText("Playtester A");
     await expect(restoredOwner).toBeInViewport();
@@ -53,7 +54,7 @@ test("@browser-rules authenticated table preferences restore in a fresh browser 
     const otherSettings = opponent.getByTestId("table-settings");
     await otherSettings.locator(":scope > summary").click();
     await expect(otherSettings.getByRole("region", { name: "Settings owner" })).toContainText("Playtester B");
-    await expect(otherSettings.getByRole("slider", { name: "Hand width" })).toHaveValue("66");
+    await expect(opponent.getByRole("separator", { name: "Resize hand and action panels" })).toHaveAttribute("aria-valuenow", "66");
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }
