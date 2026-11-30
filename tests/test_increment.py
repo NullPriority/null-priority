@@ -311,7 +311,7 @@ class IncrementRuntimeTests(unittest.TestCase):
 
     def test_fresh_original_professor_kills_increment_condition_omission(self):
         method='test_original_professor_receives_one_counter_then_one_private_sibling_draw'
-        with patch('quorune.trigger_discovery.current_increment_condition',return_value=False):
+        with patch('quorune.rules.trigger_condition_values.current_increment_condition',return_value=False):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
 
     def test_actual_two_growth_responses_make_intervening_condition_false_at_resolution(self):

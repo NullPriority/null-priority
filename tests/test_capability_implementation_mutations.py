@@ -166,6 +166,13 @@ class PatchTargetIntegrityTests(unittest.TestCase):
                     or not isinstance(target.value, str)
                 ):
                     continue
+                # TestClient.patch takes an HTTP path and request data rather than a mock target.
+                if (
+                    isinstance(node.func, ast.Attribute)
+                    and target.value.startswith("/")
+                    and any(keyword.arg in {"headers", "json", "params"} for keyword in node.keywords)
+                ):
+                    continue
                 creates_target = any(
                     keyword.arg == "create"
                     and isinstance(keyword.value, ast.Constant)
