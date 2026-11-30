@@ -2,7 +2,7 @@
 title: "Compact CI card dependencies"
 status: "generated"
 authoritative_source: "tests/fixtures/compact-ci-fixtures.json and platform/test-shards.json"
-verified: "54758b492d5460a8d75157e4d342654b9820d5afdf50ebc76facd319eff5f044"
+verified: "7beaad974da58e2bebdadd30526d502b687a3924bde6318d04b43404b26a4aa2"
 audience: "maintainers and contributors"
 maintenance: "generated"
 ---
@@ -17,12 +17,12 @@ Overall closure: **closed**.
 
 | Measure | Value |
 | --- | ---: |
-| Fixture files | 1654 |
-| Cards | 9644 |
-| Rulings | 34191 |
-| Modules inspected | 2023 |
-| Static requirements | 156554 |
-| Declared dynamic requirements | 14025 |
+| Fixture files | 1729 |
+| Cards | 9773 |
+| Rulings | 35464 |
+| Modules inspected | 2108 |
+| Static requirements | 164654 |
+| Declared dynamic requirements | 14655 |
 | Unresolved dynamic sites | 0 |
 | Missing cards | 0 |
 | Missing deck dependencies | 0 |
@@ -39,17 +39,17 @@ Overall closure: **closed**.
 | counter-continuous-effects | 67 | closed |
 | deterministic-game-regressions | 6 | closed |
 | events-replacement-zone | 89 | closed |
-| functional-01 | 134 | closed |
-| functional-02 | 166 | closed |
-| functional-03 | 266 | closed |
-| functional-04 | 143 | closed |
-| functional-05 | 144 | closed |
-| functional-06 | 167 | closed |
-| functional-07 | 175 | closed |
-| functional-08 | 227 | closed |
-| functional-09 | 141 | closed |
-| functional-10 | 169 | closed |
-| functional-11 | 111 | closed |
+| functional-01 | 139 | closed |
+| functional-02 | 172 | closed |
+| functional-03 | 276 | closed |
+| functional-04 | 151 | closed |
+| functional-05 | 165 | closed |
+| functional-06 | 173 | closed |
+| functional-07 | 181 | closed |
+| functional-08 | 236 | closed |
+| functional-09 | 142 | closed |
+| functional-10 | 178 | closed |
+| functional-11 | 115 | closed |
 | functional-12 | 146 | closed |
 | generated-validation | 34 | closed |
 | main-integration-smoke | 3 | closed |
@@ -57,7 +57,7 @@ Overall closure: **closed**.
 | merge-core | 9 | closed |
 | multiplayer-commander | 19 | closed |
 | nightly-property | 3 | closed |
-| server-replay-privacy | 73 | closed |
+| server-replay-privacy | 74 | closed |
 | state-actions-damage | 23 | closed |
 | targets-choices-continuations | 89 | closed |
 | triggers-turns-exact-decks | 22 | closed |

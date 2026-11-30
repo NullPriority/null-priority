@@ -2,7 +2,7 @@
 title: "Complex card composition benchmark"
 status: "generated"
 authoritative_source: "coverage/complex-card-composition.json"
-verified: "71b5e1a01d3680b993bb2d999b569914b6d163056ee5ff6b8974929c123eb241"
+verified: "cb0e70b958cc11d011d38d1e3c2f35280c4220940d978a5bcd3fa56162eaea40"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -14,7 +14,6 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Card | Score | Pieces | Systems | Abilities | Blockers | Rulings | Status |
 |---|---:|---:|---:|---:|---:|---:|---|
 | Valki, God of Lies // Tibalt, Cosmic Impostor | 245 | 33 | 6 | 6 | 11 | 22 | `blocked` |
-| Sheoldred // The True Scriptures | 233 | 43 | 6 | 6 | 9 | 4 | `blocked` |
 | Esper Origins // Summon: Esper Maduin | 232 | 28 | 7 | 5 | 10 | 20 | `blocked` |
 | Kytheon, Hero of Akros // Gideon, Battle-Forged | 223 | 32 | 5 | 5 | 11 | 18 | `blocked` |
 | Ral, Monsoon Mage // Ral, Leyline Prodigy | 222 | 48 | 4 | 6 | 0 | 17 | `exact` |
@@ -22,10 +21,10 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Sorin of House Markov // Sorin, Ravenous Neonate | 217 | 34 | 4 | 7 | 7 | 19 | `blocked` |
 | Jugan Defends the Temple // Remnant of the Rising Star | 214 | 43 | 6 | 7 | 0 | 9 | `exact` |
 | Emet-Selch, Unsundered // Hades, Sorcerer of Eld | 213 | 32 | 6 | 6 | 6 | 13 | `blocked` |
+| Sheoldred // The True Scriptures | 213 | 49 | 5 | 6 | 0 | 4 | `exact` |
 | Urabrask // The Great Work | 213 | 37 | 6 | 6 | 8 | 4 | `blocked` |
 | The Kami War // O-Kagachi Made Manifest | 207 | 44 | 6 | 6 | 0 | 6 | `exact` |
 | Blacksmith's Talent | 206 | 35 | 5 | 10 | 1 | 8 | `blocked` |
-| Fable of the Mirror-Breaker // Reflection of Kiki-Jiki | 206 | 36 | 6 | 5 | 3 | 13 | `blocked` |
 | Toggo, Goblin Weaponsmith | 205 | 36 | 6 | 5 | 0 | 11 | `exact` |
 | Gwen Stacy // Ghost-Spider | 203 | 38 | 5 | 5 | 5 | 13 | `blocked` |
 | Garruk Relentless // Garruk, the Veil-Cursed | 202 | 30 | 6 | 6 | 11 | 6 | `blocked` |
@@ -43,6 +42,7 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Origin of Captain America | 194 | 36 | 7 | 5 | 3 | 0 | `blocked` |
 | Conceited Witch // Price of Beauty | 191 | 29 | 6 | 4 | 0 | 20 | `exact` |
 | Minsc & Boo, Timeless Heroes | 191 | 35 | 5 | 4 | 13 | 2 | `blocked` |
+| Druid Class | 190 | 32 | 5 | 9 | 0 | 12 | `exact` |
 | Extus, Oriq Overlord // Awaken the Blood Avatar | 190 | 43 | 5 | 4 | 0 | 10 | `exact` |
 | Jace, Vryn's Prodigy // Jace, Telepath Unbound | 187 | 36 | 4 | 5 | 0 | 15 | `exact` |
 | Kaito, Dancing Shadow | 187 | 36 | 6 | 5 | 4 | 2 | `blocked` |
@@ -58,9 +58,9 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Optimus Prime, Hero // Optimus Prime, Autobot Leader | 183 | 25 | 5 | 6 | 5 | 16 | `blocked` |
 | Thornbite Staff | 183 | 36 | 5 | 5 | 0 | 6 | `exact` |
 | Commodore Guff | 182 | 38 | 6 | 5 | 0 | 1 | `exact` |
+| Kumano Faces Kakkazan // Etching of Kumano | 182 | 23 | 7 | 5 | 6 | 6 | `blocked` |
+| Tergrid, God of Fright // Tergrid's Lantern | 182 | 34 | 5 | 4 | 0 | 15 | `exact` |
 | Diviner's Wand | 181 | 37 | 4 | 5 | 0 | 6 | `exact` |
 | Joshua, Phoenix's Dominant // Phoenix, Warden of Fire | 181 | 30 | 5 | 6 | 3 | 10 | `blocked` |
 | Ojer Axonil, Deepest Might // Temple of Power | 181 | 28 | 7 | 5 | 6 | 6 | `blocked` |
-| Huatli, Poet of Unity // Roar of the Fifth People | 180 | 29 | 6 | 6 | 6 | 1 | `blocked` |
-| The Rise of Sozin // Fire Lord Sozin | 180 | 23 | 6 | 5 | 9 | 5 | `blocked` |
 | Animate Dead | 118 | 18 | 4 | 4 | 0 | 5 | `exact` |
