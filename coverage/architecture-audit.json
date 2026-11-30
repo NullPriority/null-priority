@@ -35540,7 +35540,7 @@
           "visibility": "public"
         }
       ],
-      "logical_lines": 569466,
+      "logical_lines": 569470,
       "methods": {
         "dunder": 1493,
         "private": 1285,
@@ -35948,18 +35948,18 @@
           "physical_lines": 1329
         },
         {
+          "file": "web/src/table-layout.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 1212,
+          "physical_lines": 1226
+        },
+        {
           "file": "quorune/compiler/activated_mana_nodes.py",
           "functions_and_methods": 17,
           "language": "python",
           "logical_lines": 1210,
           "physical_lines": 1298
-        },
-        {
-          "file": "web/src/table-layout.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 1208,
-          "physical_lines": 1222
         },
         {
           "file": "quorune/characteristic_fragments.py",
@@ -60400,7 +60400,7 @@
           "physical_lines": 1738
         }
       ],
-      "physical_lines": 645928,
+      "physical_lines": 645932,
       "python_file_count": 3412,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -114251,7 +114251,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "f96a5fa4ab8d0a67f1d41963716259d8123776211b83fb0365be3fdd8a43772b",
+      "fingerprint": "a6fdc6b1f1f38ea1bbbaed2a8469e2789dab3fa5fe70599614acee09a08f833c",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {

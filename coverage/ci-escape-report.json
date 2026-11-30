@@ -2637,6 +2637,22 @@
       "resolution": "Keep the copy marker and actual scope validation, stop the resolver after a canceled instruction, and retain issued search order for the same authorized preview rows. Refresh current typed fixtures and preserve historical ordering, allowed targets, source identity restrictions and exact replay.",
       "run_id": 46179346757,
       "summary": "Python functional shard 08 exposed rolled-copy versus counter-token dispatch overlap, a null result passed to later binders, and unstable private search previews after restore. Additional fixtures referenced older program shapes or explicit trigger ordering."
+    },
+    {
+      "category": "browser_integration",
+      "deterministic": true,
+      "failed_surfaces": [
+        "PR / Browser / lifecycle (job 141509060616)"
+      ],
+      "head_sha": "032dc977f78dd3908da2a0e3c02d624195b339da",
+      "id": "ci-20261129-pr576-phone-header-wrap",
+      "impact_edge_status": "not_applicable",
+      "regressions": [
+        "web/tests/late-playtest-ui.spec.ts: table layout, companion windows and explicit first-main yield"
+      ],
+      "resolution": "Restore compact turn-summary spacing and single-line phase labels at the existing phone breakpoint. Keep the scrollable routine controls and verify the original live and reconnecting layout assertions.",
+      "run_id": 46314029378,
+      "summary": "The Linux browser lifecycle journey measured a 115 pixel live phone header against its 105 pixel limit. The turn summary and the main-phase labels wrapped after the header styles were consolidated."
     }
   ],
   "known_flaky_tests": [],
@@ -2697,13 +2713,13 @@
   ],
   "repository": "NullPriority/quorune",
   "schema_version": 2,
-  "source_fingerprint": "062424321928c36d9a5cad0eef77100ae3abda0cc4e51f45f77ec11bc949c920",
+  "source_fingerprint": "8be169b23835903d53079b9098fee88b790da28e9eccb7129e8cc026e7d0666d",
   "summary": {
     "average_critical_path_seconds": 181.25,
     "average_pushes_per_merged_pr": null,
     "average_slot_b_inactive_seconds": null,
     "category_counts": {
-      "browser_integration": 5,
+      "browser_integration": 6,
       "flaky_test": 12,
       "generated_artifact_drift": 11,
       "infrastructure": 1,
@@ -2712,8 +2728,8 @@
       "windows_compatibility": 4
     },
     "current_missing_impact_edges": [],
-    "deterministic_escape_count": 121,
-    "escape_count": 132,
+    "deterministic_escape_count": 122,
+    "escape_count": 133,
     "eventual_final_head_certification_pass_rate": 1.0,
     "eventual_final_head_certification_sample_size": 4,
     "first_eligible_head_certification_pass_rate": null,

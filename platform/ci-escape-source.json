@@ -2462,6 +2462,18 @@
       ],
       "impact_edge_status": "not_applicable",
       "resolution": "Keep the copy marker and actual scope validation, stop the resolver after a canceled instruction, and retain issued search order for the same authorized preview rows. Refresh current typed fixtures and preserve historical ordering, allowed targets, source identity restrictions and exact replay."
+    },
+    {
+      "id": "ci-20261129-pr576-phone-header-wrap",
+      "run_id": 46314029378,
+      "head_sha": "032dc977f78dd3908da2a0e3c02d624195b339da",
+      "category": "browser_integration",
+      "deterministic": true,
+      "summary": "The Linux browser lifecycle journey measured a 115 pixel live phone header against its 105 pixel limit. The turn summary and the main-phase labels wrapped after the header styles were consolidated.",
+      "failed_surfaces": ["PR / Browser / lifecycle (job 141509060616)"],
+      "regressions": ["web/tests/late-playtest-ui.spec.ts: table layout, companion windows and explicit first-main yield"],
+      "impact_edge_status": "not_applicable",
+      "resolution": "Restore compact turn-summary spacing and single-line phase labels at the existing phone breakpoint. Keep the scrollable routine controls and verify the original live and reconnecting layout assertions."
     }
   ],
   "recent_pull_requests": [

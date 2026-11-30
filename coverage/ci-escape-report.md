@@ -2,7 +2,7 @@
 title: "CI escape report"
 status: "generated"
 authoritative_source: "platform/ci-escape-source.json"
-verified: "062424321928c36d9a5cad0eef77100ae3abda0cc4e51f45f77ec11bc949c920"
+verified: "8be169b23835903d53079b9098fee88b790da28e9eccb7129e8cc026e7d0666d"
 audience: "maintainers and contributors"
 maintenance: "generated"
 ---
@@ -15,8 +15,8 @@ This report classifies observed deterministic failures that escaped the local qu
 
 - Observation window: 2026-08-25T03:52:06Z through 2026-08-25T20:56:41Z
 - Observed population: tracked recent pull requests (n=4)
-- Escapes: 132
-- Deterministic escapes: 121
+- Escapes: 133
+- Deterministic escapes: 122
 - Current missing impact edges: 0
 - Known flaky tests: 0
 - Average pushes per merged PR: null
@@ -161,6 +161,7 @@ This report classifies observed deterministic failures that escaped the local qu
 | `ci-20261128-pr576-windows-functional-10-current-contracts` | [46179346757](https://github.com/NullPriority/quorune/actions/runs/46179346757) | `source_correctness` | `not_applicable` | Retain precision of public P/T and exact card closure, populate the scheduled program contract, and patch the relocated self-exile binding owner. Update the inserted postcombat-main and scoped history encoding expectations. Exercise historical private trigger ordering and new automatic ordering independently, keeping multiplicity, exact replay, capability withdrawal and privacy assertions. |
 | `ci-20261128-pr576-windows-functional-09-lifecycle-contracts` | [46179346757](https://github.com/NullPriority/quorune/actions/runs/46179346757) | `source_correctness` | `not_applicable` | Bind test doubles to the real activation and cast contracts. Retain negative and supported attachment cases, exact card bindings, numeric presentation and both priority flags. Require a measured legacy delivery outcome above the unchanged floor. Preserve the historical red-pool marker through phase changes and verify existing current mana and cleanup behavior. |
 | `ci-20261128-pr576-python-functional-08-retained-runtime-and-fixtures` | [46179346757](https://github.com/NullPriority/quorune/actions/runs/46179346757) | `source_correctness` | `not_applicable` | Keep the copy marker and actual scope validation, stop the resolver after a canceled instruction, and retain issued search order for the same authorized preview rows. Refresh current typed fixtures and preserve historical ordering, allowed targets, source identity restrictions and exact replay. |
+| `ci-20261129-pr576-phone-header-wrap` | [46314029378](https://github.com/NullPriority/quorune/actions/runs/46314029378) | `browser_integration` | `not_applicable` | Restore compact turn-summary spacing and single-line phase labels at the existing phone breakpoint. Keep the scrollable routine controls and verify the original live and reconnecting layout assertions. |
 
 ## Measurement limitations
 
