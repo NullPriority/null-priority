@@ -196,9 +196,31 @@
 .table-workspace { flex: 1 1 auto; min-height: 0; min-width: 0; margin: 0; gap: .45rem; grid-template-columns: minmax(0, 1fr); }
 .table-workspace.has-stack-rail { grid-template-columns: minmax(0, 1fr) clamp(184px, calc(var(--table-unit) * 18), var(--right-rail-width, 320px)); }
 .game-shell .main-table-workspace {
+  position: relative;
+  --table-rail-width: min(var(--right-rail-preview-width, var(--right-rail-width, 270px)), 48vw);
   grid-template: "board-controls sidebar" auto "boards sidebar" minmax(0, 1fr)
-    / minmax(0, 1fr) min(var(--right-rail-width, 270px), 28vw);
+    / minmax(0, 1fr) var(--table-rail-width);
   gap: .27rem .4rem;
+}
+.table-resize-handle {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  touch-action: none;
+  pointer-events: auto;
+}
+.table-resize-handle::before { content: ""; border-radius: 1rem; background: var(--line-strong); }
+.table-resize-handle:is(:hover, :focus-visible, :active)::before { background: var(--accent); }
+.main-table-workspace > .table-resize-x {
+  inset: 0 calc(var(--table-rail-width) - .16rem) 0 auto;
+  width: .75rem;
+  cursor: col-resize;
+}
+.main-table-workspace > .table-resize-x::before { width: 3px; height: min(65%, 5rem); }
+.main-table-workspace:not(:has(.table-sidebar :is(.stack-panel, .activity-panel > ol, .card-inspector-panel))) > .table-resize-x { display: none; }
+@media (max-width: 950px) {
+  .main-table-workspace > .table-resize-x { display: none; }
 }
 .main-table-workspace > .board-view-bar { grid-area: board-controls; }
 .main-table-workspace > .boards-grid { grid-area: boards; }
@@ -735,6 +757,14 @@
 .inspector-text { flex: 0 0 auto; padding: .5rem; }
 .inspector-text small { color: var(--muted); font: 500 .74rem/1.4 system-ui, sans-serif; }
 .inspector-text p { font-size: .875rem; line-height: 1.46; }
+.oracle-rules { display: grid; gap: .55rem; }
+.inspector-text .oracle-rules p { margin: 0; }
+.oracle-loyalty-ability { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: start; gap: .4rem; }
+.oracle-loyalty-ability > .ms::before {
+  color: #34463c;
+  text-shadow: 1px 0 var(--line-strong), -1px 0 var(--line-strong), 0 1px var(--line-strong), 0 -1px var(--line-strong);
+}
+
 .card-inspector-empty { min-height: 0; }
 .card-inspector-panel .inspector-art:has(.inspector-art-fallback) {
   flex: 0 0 auto;

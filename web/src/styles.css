@@ -562,7 +562,6 @@ p { line-height: 1.65; }
 .stack-items .card-tile { width: 100%; }
 .activity-panel > header { flex-wrap: wrap; gap: .35rem .7rem; }
 .activity-panel ol { max-height: 22vh; display: grid; gap: .65rem; margin: .7rem 0 0; padding: 0; overflow: auto; list-style: none; }
-.activity-panel-expanded ol { max-height: 48vh; }
 .activity-panel li { display: grid; gap: .15rem; padding-bottom: .6rem; border-bottom: 1px solid #222f27; color: #b9c4bb; font-size: .68rem; line-height: 1.4; }
 .activity-panel li span { color: var(--accent); font: 500 .55rem var(--mono); }
 .activity-panel li.empty-activity { color: var(--faint); }

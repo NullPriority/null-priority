@@ -20,11 +20,14 @@ const faces = [
     o: "Westvale Cult Leader's power and toughness are each equal to the number of creatures you control." },
 ];
 
-export function mountCardConditionSurface(mode: "viewer" | "hover" | "face-down" | "printing") {
+export function mountCardConditionSurface(mode: "viewer" | "hover" | "face-down" | "printing" | "loyalty") {
   const value = mode === "face-down" ? { id: "A1", cid: card.cid, n: "?", fd: true, p: 2, q: 2,
     ctr: { vigilance: 1 } } : mode === "printing"
       ? { ...card, printing: { set_code: "soi", collector_number: "21", language: "en", finish: "foil" } }
-      : card;
+      : mode === "loyalty" ? {
+        id: "A2", n: "Test planeswalker", t: "Legendary Planeswalker",
+        o: "+1: Untap target land. / 0: Add {U}. / −7: Create an emblem.",
+      } : card;
   const view = { definitions: { "2d8eba16": { faces } } } as unknown as ProjectedView;
   const node = document.createElement("div");
   document.body.appendChild(node);

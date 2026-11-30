@@ -283,7 +283,12 @@ export function PlayerBoard({
     if (group === "lands") {
       return <div className="card-pages battlefield-lane lane-lands" role="group" aria-label={label} style={style}>
         <div className="card-page-heading">{heading}</div>
-        <div className={`card-page-track ${trackClass} battlefield-land-grid`}>{items.map(render)}</div>
+        <div className={`card-page-track ${trackClass} battlefield-land-grid`} style={{
+          "--land-card-count": items.length,
+          "--land-card-gaps": Math.max(0, items.length - 1),
+          "--land-width-weight": items.reduce((weight, stack) => weight
+            + (stack.cards.some((card) => Boolean(asRecord(card).tap)) ? 1 : 63 / 88), 0),
+        } as CSSProperties}>{items.map(render)}</div>
       </div>;
     }
     return <CardPages items={items} label={label} heading={heading} className={`battlefield-lane lane-${group}`}

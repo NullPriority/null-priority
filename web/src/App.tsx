@@ -38,6 +38,7 @@ import { type OpenTableZone, ZoneBrowser, ZonePiles } from "./TableZones";
 import { TurnStatus } from "./TurnStatus";
 import { TurnClockControls, TurnClockReadout } from "./TurnClock";
 import { PriorityControls } from "./PriorityControls";
+import { TableResizeHandle } from "./TableResizeHandle";
 import { useTablePriorityLoop } from "./useTablePriority";
 import { attachedBattlefieldCards, PlayerBoard } from "./PlayerBoard";
 import { StackPanel } from "./StackPanel";
@@ -46,10 +47,9 @@ import { GameMenu } from "./GameMenu";
 import { DecisionBookmarkAction } from "./DecisionBookmarks";
 import { MatchArtworkMenu, MatchArtworkProvider } from "./MatchArtwork";
 import { SetupScreen } from "./SetupScreen";
-import { isRoutineActivity, RecentActivity } from "./RecentActivity";
-import { ActivityEventText } from "./ActivityEventText";
+import { RecentActivity } from "./RecentActivity";
 import { projectedActivityEvents } from "./activityPresentation";
-import { activityHistoryEvents, nearOlderLogEntries, useOlderLogFooter, usePublicEventHistory } from "./usePublicEventHistory";
+import { usePublicEventHistory } from "./usePublicEventHistory";
 import { PinnedTableViewer, TableCardViewer, usePinnedTableViewer } from "./TableCardViewer";
 import { projectedPublicEvents, TableMotion } from "./TableMotion";
 import { Lobby, Welcome } from "./Lobby";
@@ -158,14 +158,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const [lifecycle, setLifecycle] = useState<GameLifecycle | null>(null);
   const [stopReason, setStopReason] = useState("Pause for a table break");
   const [showInspection, setShowInspection] = useState(false);
-  const [showPublicLog, setShowPublicLog] = useState(false);
-  const [showRoutineLog, setShowRoutineLog] = useState(false);
-  const logHistory = usePublicEventHistory(gameId, showPublicLog || activityFullscreen);
+  const logHistory = usePublicEventHistory(gameId, activityFullscreen);
   const { refresh: refreshLogHistory } = logHistory;
-  const publicLogList = useRef<HTMLOListElement>(null);
-  const publicLogFooter = useOlderLogFooter(
-    publicLogList, showPublicLog && logHistory.hasOlder && !logHistory.loading, logHistory.loadOlder,
-  );
   const [controlling, setControlling] = useState(false);
   const [preparingRematch, setPreparingRematch] = useState(false);
   const [leavingRoom, setLeavingRoom] = useState(false);
@@ -176,7 +170,6 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const actionPickerRef = useRef<HTMLElement | null>(null);
   const zoneDialogRef = useRef<HTMLElement | null>(null);
   const previewDialogRef = useRef<HTMLElement | null>(null);
-  const publicLogDialogRef = useRef<HTMLElement | null>(null);
   const activityDialogHost = useRef<HTMLElement | null>(null);
   const stackToggleRef = useRef<HTMLButtonElement | null>(null);
   const draggedCardRef = useRef("");
@@ -218,9 +211,6 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const compatibilityErrors = choiceCompatibilityErrors(selectedAction?.form, choiceValues);
   const commitBlocked = compatibilityErrors.length > 0;
   const choiceErrors = commitBlocked ? compatibilityErrors : draft?.errors ?? [];
-  useEffect(() => {
-    if (showPublicLog) publicLogList.current?.scrollTo({ top: 0 });
-  }, [showPublicLog]);
   useEffect(() => {
     const query = window.matchMedia("(max-height: 520px), (max-width: 650px)");
     const update = () => setCompactBoards(query.matches);
@@ -319,8 +309,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
             viewRef.current = null;
             setView(null);
             setLifecycle(null);
-            setShowPublicLog(false);
-            setActivityFullscreen(false);
+                setActivityFullscreen(false);
           }
           stream.close();
           return;
@@ -402,12 +391,12 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   }, [hasStack, selectedAction?.id, stackTargetStep]);
 
   useEffect(() => {
-    if (activityFullscreen || (!confirmConcession && actionChoices.length === 0 && !zoneBrowser && !pinnedCardRef && !showPublicLog)) return;
+    if (activityFullscreen || (!confirmConcession && actionChoices.length === 0 && !zoneBrowser && !pinnedCardRef)) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const oldOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const focusFrame = window.requestAnimationFrame(() => {
-      const dialog = choiceDialogRef.current ?? actionPickerRef.current ?? zoneDialogRef.current ?? previewDialogRef.current ?? publicLogDialogRef.current;
+      const dialog = choiceDialogRef.current ?? actionPickerRef.current ?? zoneDialogRef.current ?? previewDialogRef.current;
       dialog?.querySelector<HTMLElement>("input:not(:disabled), select:not(:disabled), button:not(:disabled)")?.focus({ preventScroll: true });
     });
     function keydown(event: KeyboardEvent) {
@@ -423,10 +412,9 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         }
         dismissChoice();
         setActionChoices([]);
-        setShowPublicLog(false);
         return;
       }
-      const dialog = choiceDialogRef.current ?? actionPickerRef.current ?? zoneDialogRef.current ?? previewDialogRef.current ?? publicLogDialogRef.current;
+      const dialog = choiceDialogRef.current ?? actionPickerRef.current ?? zoneDialogRef.current ?? previewDialogRef.current;
       if (event.key !== "Tab" || !dialog) return;
       const controls = [...dialog.querySelectorAll<HTMLElement>("input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not(:disabled), [tabindex]:not([tabindex='-1'])")];
       if (!controls.length) return;
@@ -447,7 +435,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       document.body.style.overflow = oldOverflow;
       previous?.focus({ preventScroll: true });
     };
-  }, [confirmConcession, actionChoices, view?.decision?.id, zoneBrowser, pinnedCardRef, showPublicLog, activityFullscreen]);
+  }, [confirmConcession, actionChoices, view?.decision?.id, zoneBrowser, pinnedCardRef, activityFullscreen]);
 
   async function stopMatch() {
     setControlling(true);
@@ -735,7 +723,6 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   };
   const describeEvent = (event: PublicGameEvent) => publicEventSummary(event, (ref) => labels.get(ref));
   const latestPublicEvent = logHistory.events[0] ?? projectedPublicEvents(currentView).at(-1);
-  const shownLogEvents = showRoutineLog ? logHistory.events : logHistory.events.filter((event) => !isRoutineActivity(event.code));
   const logStartLabel = lifecycle?.spectator_delay_seconds ? "Oldest released event" : "Beginning of game";
   const legalActions = (isSpectator ? [] : view.decision?.legal_actions ?? []).map((action) => {
     if (action.action !== "undo_mana" || typeof action.source !== "string") return action;
@@ -902,7 +889,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     if (panel === "stack") return activityFullscreen ? null : renderStack(false);
     if (panel === "activity") {
       const recent = projectedActivityEvents(currentView);
-      const events = activityFullscreen ? activityHistoryEvents(logHistory.events, recent) : recent;
+      const events = activityFullscreen ? logHistory.events : recent;
       return <RecentActivity key={panel} events={events} history={activityFullscreen ? { ...logHistory, startLabel: logStartLabel } : undefined}
         cards={visibleCards} describeEvent={describeEvent} seatTurns={players} latestTurn={Number(turn.seq)}
         onInspect={(card, wasPublic) => setInspectedCard(wasPublic ? { ...asRecord(card), activity: true } : card)}
@@ -910,11 +897,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         onToggle={() => setActivityCollapsed((value) => !value)}
         showPanel={tablePreferences.activityVisible} fullScreen={activityFullscreen}
         onFullScreenChange={setActivityFullscreen} dialogHost={activityDialogHost.current}
-        stack={activityFullscreen && hasStack ? renderStack(true) : undefined}
-        onOpenLog={() => {
-          setActivityFullscreen(false);
-          setShowPublicLog(true);
-        }} />;
+        stack={activityFullscreen && hasStack ? renderStack(true) : undefined} />;
     }
     return <TableCardViewer key={panel} value={inspectionTarget} view={currentView} collapsed={tablePreferences.inspectorCollapsed}
       onToggle={() => setTablePreference("inspectorCollapsed", !tablePreferences.inspectorCollapsed)}
@@ -946,8 +929,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         else setRailOpen(true);
         window.requestAnimationFrame(() => stackToggleRef.current?.focus({ preventScroll: true }));
       } },
-      { id: "activity", group: "Panels", label: "Open recent activity", select: () => setActivityFullscreen(true) },
-      { id: "public-log", group: "Panels", label: "Open public log", select: () => setShowPublicLog(true) },
+      { id: "activity", group: "Panels", label: "Open game log", select: () => setActivityFullscreen(true) },
     ];
     if (!isSpectator && reviewCurrentChoice && view?.decision) {
       entries.push({ id: "current-choice", group: "Panels", label: "Open current choice",
@@ -973,7 +955,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     return entries;
   }
 
-  const paletteBlocked = Boolean(activityFullscreen || zoneBrowser || pinnedCardRef || showPublicLog || actionChoices.length
+  const paletteBlocked = Boolean(activityFullscreen || zoneBrowser || pinnedCardRef || actionChoices.length
     || confirmConcession || separateLibraryLook);
   const toolbar = (
     <div className="table-header-tools">
@@ -1033,8 +1015,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
             onClick={() => setShowInspection((value) => !value)}
           >Inspect match</button>
           <button type="button" className="secondary-button" data-testid="open-recent-activity" aria-haspopup="dialog"
-            onClick={() => setActivityFullscreen(true)}>Recent activity</button>
-          <button type="button" className="secondary-button" data-testid="open-public-log" onClick={() => setShowPublicLog(true)}>Public log</button>
+            onClick={() => setActivityFullscreen(true)}>Game log</button>
           {lifecycle?.status === "complete" && <ReplayClipPanel gameId={gameId} spectator={isSpectator}
             publicTable={lifecycle.visibility === "public"} />}
           {lifecycle?.status === "complete" && lifecycle.visibility === "public" && (lifecycle.owner || lifecycle.seat) &&
@@ -1319,6 +1300,9 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         <aside className="table-sidebar" aria-label="Stack, card viewer and game activity">
           {tablePreferences.rightRailOrder.filter((panel) => panel !== "stack" || showRail).map(railPanel)}
         </aside>
+        <TableResizeHandle label="Resize the right column" axis="x" value={tablePreferences.rightRailWidth}
+          minimum={260} maximum={520} property="--right-rail-preview-width"
+          onResize={(width) => setTablePreference("rightRailWidth", width)} />
       </div>
       <div ref={bottomDockRef} className={`table-bottom-dock${isSpectator ? " spectator" : ""}`} data-testid="table-bottom-dock"
         data-manual-hand-width={manualHandWidth && !handCollapsed ? "true" : undefined}>
@@ -1360,10 +1344,15 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       {!handCollapsed && lifecycle?.status !== "complete" &&
         <HandWidthDivider width={tablePreferences.handWidth} onResize={resizeHandWidth} />}
       </div>}
-      {!isSpectator && <ZonePiles localDock seat={ownSeat} player={ownPlayer} hidden={false} selection={publicSelection}
+      {!isSpectator && <div className="table-dock-toolbar">
+      {!isSpectator && lifecycle?.status === "active" && <PriorityControls priority={priorityAutomation}
+        preferences={tablePreferences} activations={optionalActivations} onToggleStop={togglePriorityStop}
+        onChange={setTablePreference} loopControls={<LoopControls controller={loop} />} opponentSeats={opponents.map(([seat]) => seat)} />}
+      <ZonePiles localDock seat={ownSeat} player={ownPlayer} hidden={false} selection={publicSelection}
         highlightedTargets={stackTargets} onOpen={(seat, zone) => setZoneBrowser({ seat, zone })}
         yourDeck={view.principal.startsWith("pilot:") && connection !== "STOPPED" && (!lifecycle || lifecycle.seat === ownSeat)
-          ? <SubmittedDeckViewer key={`${gameId}:${guest.guest_id}:${view.principal}`} gameId={gameId} view={view} seat={ownSeat} /> : undefined} />}
+          ? <SubmittedDeckViewer key={`${gameId}:${guest.guest_id}:${view.principal}`} gameId={gameId} view={view} seat={ownSeat} /> : undefined} />
+      </div>}
       {!isSpectator && pendingRetry && (
         <section className="retry-panel" role="alert" data-testid="command-retry">
           <div><strong>Command delivery is uncertain</strong><span>Retry “{pendingRetry.label}” to recover its result.</span></div>
@@ -1453,51 +1442,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           ) : <div className="waiting-decision"><span className="status-dot muted" /><div><strong>Waiting for the table</strong><p>Waiting for another player’s decision.</p></div></div>}
         </section>}
       </AdaptiveDecisionSurface>}
-      {!isSpectator && lifecycle?.status === "active" && <PriorityControls priority={priorityAutomation}
-        preferences={tablePreferences} activations={optionalActivations} onToggleStop={togglePriorityStop}
-        onChange={setTablePreference} loopControls={<LoopControls controller={loop} />} opponentSeats={opponents.map(([seat]) => seat)} />}
       </div>
-      {showPublicLog && (
-        <div className="choice-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowPublicLog(false); }}>
-          <section ref={publicLogDialogRef} className="choice-dialog public-log-dialog" role="dialog" aria-modal="true" aria-labelledby="public-log-title" data-testid="public-game-log">
-            <header>
-              <div><h2 id="public-log-title">Complete game log</h2><p>Newest first</p></div>
-              <div className="dialog-actions">
-                <button type="button" className="quiet-button" data-testid="refresh-public-log" disabled={Boolean(logHistory.loading)}
-                  onClick={() => { publicLogList.current?.scrollTo({ top: 0 }); refreshLogHistory(); }}>
-                  {logHistory.loading === "newer" ? "Refreshing…" : "Refresh"}
-                </button>
-                <button type="button" className="secondary-button" onClick={() => setShowPublicLog(false)}>Close</button>
-              </div>
-            </header>
-            <label className="log-routine-toggle">
-              <input type="checkbox" checked={showRoutineLog} onChange={(event) => setShowRoutineLog(event.target.checked)} />
-              Show routine entries
-            </label>
-            {logHistory.problem && <p role="alert">{logHistory.problem}</p>}
-            <ol ref={publicLogList} className="public-log-list" aria-label="Public events" tabIndex={0}
-              onScroll={(event) => { if (nearOlderLogEntries(event.currentTarget)) logHistory.loadOlder(); }}>
-              {shownLogEvents.map((event) => (
-                <li key={event.id} data-testid="public-log-entry" data-event-id={event.id}>
-                  <div>{tableSeat(event.actor) ? <SeatLabel seat={event.actor} /> : <strong>Game</strong>}
-                    <p><ActivityEventText text={describeEvent(event)} cards={event.cards}
-                      onInspect={(card) => setInspectedCard({ ...asRecord(card), activity: true })} /></p>
-                  </div>
-                </li>
-              ))}
-              {!shownLogEvents.length && <li className="empty-activity">{logHistory.loading
-                ? "Loading public events…" : logHistory.events.length ? "Show routine entries to see this page."
-                  : logHistory.ready ? "No public events have been recorded." : ""}</li>}
-              {logHistory.hasOlder && <li ref={publicLogFooter} className="log-history-end">
-                <button type="button" className="link-button" disabled={Boolean(logHistory.loading)}
-                  onClick={logHistory.loadOlder}>{logHistory.loading === "older" ? "Loading older events…" : "Load older events"}</button>
-              </li>}
-              {logHistory.ready && !logHistory.hasOlder && logHistory.events.length > 0 &&
-                <li className="log-history-end">{logStartLabel}</li>}
-            </ol>
-          </section>
-        </div>
-      )}
       {zoneBrowser && <ZoneBrowser key={`${zoneBrowser.seat}-${zoneBrowser.zone}`} opened={zoneBrowser}
         player={asRecord(players[zoneBrowser.seat])} dialogRef={zoneDialogRef} view={view}
         selection={publicSelection} selectedCardRef={selectedCardRef} actionsForCard={actionsForCard}

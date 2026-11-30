@@ -19,7 +19,7 @@ function scrollToOlder(log: Locator, suppressScrollEvent = false) {
   }, suppressScrollEvent);
 }
 
-test("@browser-lifecycle opens public and expanded activity logs newest-first and scrolls to the beginning", async ({ browser }) => {
+test("@browser-lifecycle opens the full game log newest-first and scrolls to the beginning", async ({ browser }) => {
   test.setTimeout(120_000);
   const deck = { commander: "Yargle and Multani", cards: "99 Swamp" };
   const { contexts, pages: [host] } = await startPlaytestPod(browser, [deck, deck], 92117);
@@ -43,9 +43,9 @@ test("@browser-lifecycle opens public and expanded activity logs newest-first an
     });
 
     await openGameMenu(host);
-    await host.getByTestId("open-public-log").click();
+    await host.getByTestId("open-recent-activity").click();
     const dialog = host.getByTestId("public-game-log");
-    const fullLog = dialog.getByRole("list", { name: "Public events" });
+    const fullLog = dialog.getByRole("list", { name: "Game events" });
     const publicRows = fullLog.getByTestId("public-log-entry");
     await expect(publicRows.first()).toHaveAttribute("data-event-id", "150");
     await expect(publicRows.last()).toHaveAttribute("data-event-id", "51");
@@ -58,29 +58,26 @@ test("@browser-lifecycle opens public and expanded activity logs newest-first an
     hasNew = true;
     await dialog.getByTestId("refresh-public-log").click();
     await expect(publicRows.first()).toHaveAttribute("data-event-id", "151");
-    await expect(publicRows).toHaveCount(150);
-    await expect(fullLog.getByText("Routine pass")).toHaveCount(0);
-    const routine = dialog.getByRole("checkbox", { name: "Show routine entries" });
-    await routine.check();
     await expect(fullLog.getByText("Routine pass")).toBeVisible();
     await expect(publicRows).toHaveCount(151);
+    const routine = dialog.getByRole("checkbox", { name: "Show routine entries" });
     await routine.uncheck();
-    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(fullLog.getByText("Routine pass")).toHaveCount(0);
+    await expect(publicRows).toHaveCount(150);
+    await dialog.getByRole("button", { name: "Back to table", exact: true }).click();
     await openGameMenu(host);
-    await host.getByTestId("open-public-log").click();
+    await host.getByTestId("open-recent-activity").click();
     await expect(publicRows.first()).toHaveAttribute("data-event-id", "151");
     await expect.poll(() => fullLog.evaluate((scroller) => scroller.scrollTop)).toBe(0);
-    await dialog.getByRole("button", { name: "Close", exact: true }).click();
+    await dialog.getByRole("button", { name: "Back to table", exact: true }).click();
 
     await openGameMenu(host);
     await host.getByTestId("open-recent-activity").click();
-    const expanded = host.getByRole("dialog", { name: "Recent activity" });
-    const activity = expanded.getByRole("list", { name: "Recent activity" });
-    await expect(activity.locator("[data-event-id]").first()).toHaveAttribute("data-event-id", "151");
-    await expect.poll(() => activity.evaluate((scroller) => scroller.scrollTop)).toBe(0);
-    await scrollToOlder(activity);
-    await expect(activity.getByText("Beginning of game")).toBeVisible();
-    await expect(activity.locator('[data-event-id="1"]')).toContainText("Recorded play 1");
+    await expect(publicRows.first()).toHaveAttribute("data-event-id", "151");
+    await expect.poll(() => fullLog.evaluate((scroller) => scroller.scrollTop)).toBe(0);
+    await scrollToOlder(fullLog);
+    await expect(fullLog.getByText("Beginning of game")).toBeVisible();
+    await expect(fullLog.locator('[data-event-id="1"]')).toContainText("Recorded play 1");
   } finally {
     await Promise.all(contexts.map((context) => context.close()));
   }

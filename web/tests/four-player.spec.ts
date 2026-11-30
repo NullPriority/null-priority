@@ -651,7 +651,7 @@ test("@browser-lifecycle an invited spectator receives a read-only projection an
     );
 
     await openGameMenu(spectator);
-    await spectator.getByTestId("open-public-log").click();
+    await spectator.getByTestId("open-recent-activity").click();
     await expect(spectator.getByTestId("public-game-log")).toBeVisible();
     await expect(spectator.getByTestId("public-log-entry").first()).toBeVisible();
     const beforeLogCount = await spectator.getByTestId("public-log-entry").count();
@@ -668,7 +668,7 @@ test("@browser-lifecycle an invited spectator receives a read-only projection an
     await expect(spectator.getByTestId("watch-mode")).toBeVisible();
     await expect(spectator.getByTestId("own-hand")).toHaveCount(0);
     await openGameMenu(spectator);
-    await spectator.getByTestId("open-public-log").click();
+    await spectator.getByTestId("open-recent-activity").click();
     await expect(spectator.getByTestId("public-log-entry").first()).toBeVisible();
   } finally {
     await annotateJourneyMetrics(
@@ -1385,7 +1385,7 @@ test("@browser-rules @combat a duel declares an attacker in the browser and appl
     await expect(host.getByTestId("player-B").getByLabel("37 life")).toBeVisible();
     await expect(opponent.getByTestId("player-B").getByLabel("37 life")).toBeVisible();
     await openGameMenu(host);
-    await host.getByTestId("open-public-log").click();
+    await host.getByTestId("open-recent-activity").click();
     const log = host.getByTestId("public-game-log");
     await expect(log).toContainText("Attacked with Zimone and Dina toward Seat B.");
     await expect(log).toContainText("Zimone and Dina dealt 3 combat damage to Seat B.");
@@ -1686,7 +1686,7 @@ test("@browser-soak @natural-winner @persistence a trusted browser duel reaches 
       });
     }
     await openGameMenu(host);
-    await host.getByTestId("open-public-log").click();
+    await host.getByTestId("open-recent-activity").click();
     await expect(host.getByTestId("public-game-log")).toContainText(
       "Lost the game after taking 36 commander damage from Yargle and Multani.",
       { timeout: durableTransitionTimeout },

@@ -105,3 +105,15 @@ test("@browser-rules card viewer warms the alternate face of its exact printing 
     resolve();
   }
 });
+
+test("@browser-rules Oracle text puts loyalty symbols and abilities on separate lines", async ({ page }) => {
+  await mount(page, "loyalty");
+  const rules = page.getByRole("region", { name: "Oracle text", exact: true });
+  const abilities = rules.locator(".oracle-loyalty-ability");
+  await expect(abilities).toHaveCount(3);
+  await expect(abilities.nth(0).getByRole("img", { name: "Plus 1 loyalty" })).toHaveClass(/ms-loyalty-up/);
+  await expect(abilities.nth(1).getByRole("img", { name: "Zero loyalty" })).toHaveClass(/ms-loyalty-zero/);
+  await expect(abilities.nth(1).getByRole("img", { name: "blue mana" })).toBeVisible();
+  await expect(abilities.nth(2).getByRole("img", { name: "Minus 7 loyalty" })).toHaveClass(/ms-loyalty-down/);
+  await expect(rules).not.toContainText(" / ");
+});

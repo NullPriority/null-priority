@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import type { AttackDropHandlers, AttackSourceDrag } from "./BattlefieldAttacks";
-import { ManaText, spokenMana } from "./ManaText";
+import { ManaText, OracleText, spokenMana } from "./ManaText";
 import { CardConditions } from "./CardConditions";
 import { ArtworkCardFace } from "./ArtworkCardFace";
 import { useMatchArtwork, useMatchArtworkCrop } from "./MatchArtwork";
@@ -572,7 +572,7 @@ export function CardInspector({
         {printingLabel(value) && <small className="printing-label">{printingLabel(value)}</small>}
         {isCurrentFace && <CardConditions stats={stats} damage={card.dmg} tapped={Boolean(card.tap)}
           counters={asRecord(card.ctr)} temporaryStats={asRecord(card.temp_pt)} compact={previewOnly} />}
-        <p><ManaText text={oracle} /></p>
+        <OracleText text={oracle} loyalty={/\bPlaneswalker\b/.test(typeLine)} />
       </div>
     </section>
   );

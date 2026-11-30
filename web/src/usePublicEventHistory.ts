@@ -1,7 +1,6 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { api, type PublicGameEvent } from "./api";
-import type { ActivityEvent } from "./activityPresentation";
 
 type Load = "latest" | "older" | "newer";
 
@@ -140,9 +139,4 @@ export function useOlderLogFooter(
     return () => observer.disconnect();
   }, [list, enabled, loadOlder]);
   return footer;
-}
-
-export function activityHistoryEvents(history: PublicGameEvent[], recent: ActivityEvent[]) {
-  const replaced = new Set(recent.flatMap((event) => event.replaces == null ? [] : [event.replaces]));
-  return mergeEvents(recent, history.filter((event) => !replaced.has(event.id))).reverse();
 }

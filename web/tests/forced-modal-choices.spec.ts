@@ -57,11 +57,12 @@ async function table(page: Page) {
   await expect.poll(() => Boolean(stream)).toBe(true);
   return {
     commands,
-    async publish(decision: Decision | null, nextStatus: GameLifecycle["status"] = "active") {
+    async publish(decision: Decision | null, nextStatus: GameLifecycle["status"] = "active",
+      stack: Record<string, JsonValue>[] = [], battlefield: Record<string, JsonValue>[] = []) {
       status = nextStatus;
       revision++;
-      const state = { game: { id: gameId }, players: { A: { life: 40, in: 1 }, B: { life: 40, in: 1 } },
-        stack: [], turn: { active: "A", phase: "precombat_main", priority: "A", seq: 1, step: "main" } };
+      const state = { game: { id: gameId }, players: { A: { life: 40, in: 1, bf: battlefield }, B: { life: 40, in: 1 } },
+        stack, turn: { active: "A", phase: "precombat_main", priority: "A", seq: 1, step: "main" } };
       const canonical = JSON.stringify(state, (_key, value: unknown) => {
         if (value === null || typeof value !== "object" || Array.isArray(value)) return value;
         const row = value as Record<string, unknown>;
@@ -135,4 +136,88 @@ test("defaults a single required choice but leaves unfinished, optional, and for
   await fixture.publish(modal("next-forced", [singletonCard], "move_permanent"));
   await expect.poll(() => fixture.commands.length).toBe(2);
   expect(fixture.commands.map((command) => command.decision_id)).toEqual(["mixed", "next-forced"]);
+});
+
+test("auto-pass resumes after a remembered draw interrupts Pass turn", async ({ page }) => {
+  const fixture = await table(page);
+  const tutor = { id: "S1", kind: "spell", ctl: "B", label: "Enlightened Tutor" };
+  const trigger = { id: "S2", kind: "triggered_ability", ctl: "A", cid: "rhystic", label: "Rhystic Study" };
+  const priority = (id: string, otherActions: Decision["legal_actions"] = []): Decision => ({
+    id, kind: "priority", actor: "A", sim: 0, allow: ["pass"], cap: `cap:${id}`, ctx: {},
+    legal_actions: [{ id: "pass", action: "pass", label: "Pass" }, ...otherActions],
+  });
+  const offer = {
+    ...modal("rhystic-draw", [{ name: "choice", control: "select", required: true, options: [
+      { label: "Draw", value: "draw" }, { label: "Decline", value: "decline" },
+    ] }], "offer_draw"),
+    ctx: { operation: "offer_draw", stack: trigger.id },
+  };
+  await page.evaluate(({ game, source }) => {
+    const scope = ["pilot:A", "A", source.cid, source.ctl, source.label, "offer_draw", null];
+    sessionStorage.setItem(`quorune:trigger-response:${game}:${JSON.stringify(scope)}`, JSON.stringify("draw"));
+  }, { game: gameId, source: trigger });
+
+  await fixture.publish(priority("before-trigger", [{ id: "cast", action: "cast", label: "Respond" }]), "active", [trigger, tutor]);
+  await page.getByRole("button", { name: "Pass turn", exact: true }).click();
+  await expect.poll(() => fixture.commands.length).toBe(1);
+  await fixture.publish(offer, "active", [trigger, tutor]);
+  await expect.poll(() => fixture.commands.length).toBe(2);
+  expect(fixture.commands[1]).toMatchObject({ decision_id: "rhystic-draw", choices: { choice: "draw" } });
+  await fixture.publish(priority("after-trigger"), "active", [tutor]);
+  await expect.poll(() => fixture.commands.length).toBe(3);
+  expect(fixture.commands[2]).toMatchObject({ decision_id: "after-trigger", action_id: "pass", choices: {} });
+  await expect(page.getByText("Priority held · Required choice", { exact: true })).toHaveCount(0);
+});
+
+test("shares the dock toolbar and resizes the right column and activity independently", async ({ page }) => {
+  await page.setViewportSize({ width: 1500, height: 900 });
+  const fixture = await table(page);
+  await fixture.publish(null);
+  const toolbar = page.getByTestId("table-bottom-dock").locator(".table-dock-toolbar");
+  await expect(toolbar.getByText("Loop shortcut", { exact: true })).toBeVisible();
+  await expect(toolbar.getByText("Priority stops", { exact: true })).toBeVisible();
+  await expect(toolbar.getByRole("button", { name: "Pass turn", exact: true })).toBeVisible();
+  const zones = toolbar.getByRole("group", { name: "Seat A card zones" });
+  await expect(zones.getByRole("button", { name: "Library 0", exact: true })).toBeVisible();
+  expect((await zones.boundingBox())!.width).toBeLessThan(330);
+  const panel = page.getByTestId("activity-panel");
+  await expect(panel.getByRole("button", { name: "Compact", exact: true })).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Full log", exact: true })).toHaveCount(0);
+
+  const sidebar = page.getByRole("complementary", { name: "Stack, card viewer and game activity" });
+  const width = (await sidebar.boundingBox())!.width;
+  await page.getByRole("separator", { name: "Resize the right column" }).press("ArrowLeft");
+  await expect.poll(async () => (await sidebar.boundingBox())!.width).toBeGreaterThan(width);
+  const height = (await panel.boundingBox())!.height;
+  await panel.getByRole("separator", { name: "Resize recent activity" }).press("ArrowDown");
+  await expect.poll(async () => (await panel.boundingBox())!.height).toBeGreaterThan(height);
+  await panel.getByRole("button", { name: "Full screen", exact: true }).click();
+  const log = page.getByRole("dialog", { name: "Complete game log" });
+  await expect(log.getByRole("list", { name: "Game events" })).toBeVisible();
+  await expect(log.getByRole("button", { name: "Full log", exact: true })).toHaveCount(0);
+  await log.getByRole("button", { name: "Back to table" }).click();
+
+  await page.setViewportSize({ width: 390, height: 700 });
+  await expect(toolbar.getByRole("button", { name: "Pass turn", exact: true })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test("land cards use available room before shrinking a crowded row", async ({ page }) => {
+  await page.setViewportSize({ width: 850, height: 750 });
+  const fixture = await table(page);
+  const lands = (count: number) => Array.from({ length: count }, (_, index) => ({
+    id: `A${index + 1}`, n: `Test land ${index + 1}`, t: "Land",
+  }));
+  await fixture.publish(null, "active", [], lands(2));
+  const row = page.getByTestId("player-A").getByRole("group", { name: "Lands", exact: true });
+  const cards = row.locator(".battlefield-card");
+  await expect(cards).toHaveCount(2);
+  const roomy = (await cards.first().boundingBox())!.width;
+  expect(roomy).toBeGreaterThan(44);
+  await fixture.publish(null, "active", [], lands(22));
+  await expect(cards).toHaveCount(22);
+  await expect.poll(async () => (await cards.first().boundingBox())!.width).toBeLessThan(roomy);
+  const first = (await cards.first().boundingBox())!;
+  const last = (await cards.last().boundingBox())!;
+  expect(Math.abs(first.y - last.y)).toBeLessThanOrEqual(1);
 });

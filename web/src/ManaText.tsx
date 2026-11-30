@@ -38,6 +38,23 @@ export function ManaText({ text, className = "" }: { text: string; className?: s
   </span>;
 }
 
+export function OracleText({ text, loyalty }: { text: string; loyalty: boolean }) {
+  const paragraphs = text.split(/\r?\n| \/ /).map((line) => line.trim()).filter(Boolean);
+  return <section className="oracle-rules" aria-label="Oracle text">
+    {paragraphs.map((line, index) => {
+      const cost = loyalty ? /^([+−-]?)(0|[1-9]|1[0-9]|20|25|X):[ \t]*(.*)$/.exec(line) : null;
+      if (!cost || (!cost[1] && cost[2] !== "0")) return <p key={index}><ManaText text={line} /></p>;
+      const [, sign, amount, rule] = cost;
+      const direction = !sign ? "zero" : sign === "+" ? "up" : "down";
+      const label = sign === "+" ? `Plus ${amount} loyalty` : sign ? `Minus ${amount} loyalty` : "Zero loyalty";
+      return <p key={index} className="oracle-loyalty-ability">
+        <i className={`ms ms-loyalty-${direction} ms-loyalty-${amount.toLowerCase()}`} role="img" aria-label={label} />
+        <ManaText text={rule} />
+      </p>;
+    })}
+  </section>;
+}
+
 export function spokenMana(text: string): string {
   return text.replace(/\{([^{}]+)\}/g, (symbol, code: string) => ` ${glyphFor(code.toUpperCase())?.[1] ?? symbol} `)
     .replace(/\s+/g, " ").trim();

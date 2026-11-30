@@ -137,8 +137,8 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     && (returned.decisionId === null || returned.decisionId === decision?.id));
   const stackInScope = stackYield !== null && stackYield.turn === number && stackFacts.length > 0
     && remainsOfCapturedStack(stackYield.stack, stackFacts);
-  const stackInterruption = stackYield && (decision && !priority ? "Required choice"
-    : stackFacts.length > 0 && !stackInScope ? "Stack changed"
+  const pendingChoice = Boolean(decision && !priority);
+  const stackInterruption = stackYield && !pendingChoice && (stackFacts.length > 0 && !stackInScope ? "Stack changed"
     : stackInScope && priority && [...priorityResponseSignatures(offers)].some((item) => !stackYield.responses.has(item))
       ? "Response available"
     : undefined);
@@ -156,7 +156,6 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const sourcePassing = sourceStatus === "ready";
   const sourcePause = sourceStatus === "targeted" ? "Source became a target"
     : sourceStatus === "response" ? "Response available"
-    : sourceStatus === "choice" ? "Required choice"
     : sourceStatus === "changed" ? "Stack changed" : undefined;
   const canYieldSource = !blocked && !externalHold && !activelyPassing && !resolvingStack
     && sourcePriorityYieldStatus(sourceYieldOffer?.id, sourceYieldOffer, decision?.kind, offers) === "ready";
@@ -223,19 +222,20 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     } else if (returned && returned.decisionId === null && priority && decision) {
       setReturned({ turn: number, decisionId: decision.id });
     }
-    if (passingTurn && decision && !priority && !emptyAttack) {
+    // A required decision interrupts the explicit yield. The decision itself keeps
+    // priority automation stopped until the server offers priority again.
+    if (passingTurn && pendingChoice && !emptyAttack) {
       setTurnYield(null);
-      setPriorityPause("Required choice");
       return;
     }
     if (firstMainTurn !== null && (!firstMainRequested || !beforeFirstMain && !holdingFirstMain)) setFirstMainTurn(null);
     if (sourceYield && sourceYield.gameId !== gameId) setSourceYield(null);
-    if (sourcePause) {
+    if (sourceStatus === "choice" || sourcePause) {
       setSourceYield(null);
-      setPriorityPause(sourcePause);
+      if (sourcePause) setPriorityPause(sourcePause);
       return;
     }
-    if (stackYield && (!stackInScope || stackInterruption)) {
+    if (stackYield && (pendingChoice || !stackInScope || stackInterruption)) {
       setStackYield(null);
       if (stackInterruption) setPriorityPause(stackInterruption);
       return;

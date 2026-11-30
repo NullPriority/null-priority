@@ -57,7 +57,7 @@ test("recent activity filters authorized events and preserves reduced-motion out
   await expect(activity).toContainText("No recent activity matches these filters.");
   await seat.selectOption("C");
   await action.selectOption("movement");
-  await expect(activity).toContainText("Drew 1 card.");
+  await expect(activity).toContainText(/drew 1 card/i);
 
   const outcome = page.locator(".table-move-notice").getByText("Seat B lost the game after reaching 0 life.");
   await page.getByRole("button", { name: "Apply public outcome" }).click();
@@ -148,22 +148,21 @@ test("full-screen recent activity fits short desktop and phone views and hosts o
   await expect(discardRow.getByRole("button", { name: "Wit's End" })).toBeVisible();
   await expect(recent.getByRole("listitem").filter({ hasText: "Revealed their hand" })
     .getByRole("button", { name: "Ash Barrens" })).toBeVisible();
-  await side.getByRole("button", { name: "Compact", exact: true }).click();
-  await expect(side.getByRole("button", { name: "Enlarge", exact: true })).toBeVisible();
+  await expect(side.getByRole("separator", { name: "Resize recent activity" })).toBeVisible();
   await expect(sideFilters).toHaveAttribute("aria-expanded", "false");
   await sideFilters.click();
   await side.getByRole("combobox", { name: "Seat" }).selectOption("B");
   await sideFilters.click();
   await open.click();
-  const full = page.getByRole("dialog", { name: "Recent activity" });
+  const full = page.getByRole("dialog", { name: "Complete game log" });
   const fullFilters = full.getByRole("button", { name: "Filters", exact: true });
-  const activity = full.getByRole("list", { name: "Recent activity" });
+  const activity = full.getByRole("list", { name: "Game events" });
   await expect(full).toBeVisible();
   await expect(full.getByRole("button", { name: "Back to table" })).toBeFocused();
   await expect(full.getByTestId("activity-fullscreen-stack")).toHaveCount(0);
   await fullFilters.click();
   await expect(full.getByRole("combobox", { name: "Seat" })).toHaveValue("B");
-  await expect(activity).toContainText("Drew 1 card.");
+  await expect(activity).toContainText(/drew 1 card/i);
 
   publish(2, [card]);
   const stack = full.getByTestId("stack-panel");
@@ -186,7 +185,7 @@ test("full-screen recent activity fits short desktop and phone views and hosts o
   await page.keyboard.press("Escape");
   await expect(full).toHaveCount(0);
   await expect(open).toBeFocused();
-  await expect(side.getByRole("button", { name: "Enlarge", exact: true })).toBeVisible();
+  await expect(side.getByRole("separator", { name: "Resize recent activity" })).toBeVisible();
   await expect(side.getByRole("combobox", { name: "Seat" })).toHaveValue("B");
   await page.setViewportSize({ width: 390, height: 580 });
   await page.getByTestId("open-game-menu").click();
@@ -197,13 +196,12 @@ test("full-screen recent activity fits short desktop and phone views and hosts o
   await expect(full).toHaveCount(0);
   await expect(menuEntry).toBeFocused();
   await menuEntry.click();
-  await full.getByRole("button", { name: "Full log", exact: true }).click();
-  await expect(full).toHaveCount(0);
-  const durableLog = page.getByRole("dialog", { name: "Complete game log" });
+  await expect(full.getByRole("button", { name: "Full log", exact: true })).toHaveCount(0);
+  const durableLog = full;
   await expect(durableLog.getByRole("button", { name: "Wit's End" })).toBeVisible();
   await expect(durableLog.getByRole("button", { name: "Ash Barrens" })).toHaveCount(2);
   await expect(durableLog).not.toContainText("looked privately");
-  await durableLog.getByRole("button", { name: "Close", exact: true }).click();
+  await durableLog.getByRole("button", { name: "Back to table", exact: true }).click();
   await expect(durableLog).toHaveCount(0);
 
   await page.getByTestId("open-game-menu").click();

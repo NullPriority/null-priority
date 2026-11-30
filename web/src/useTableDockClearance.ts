@@ -59,11 +59,10 @@ export function useTableDockClearance(): [DockRef, CSSProperties | undefined] {
     function update() {
       frame = 0;
       const hand = activeDock.querySelector<HTMLElement>(":scope > .hand-and-zones > .hand-panel");
-      const zones = activeDock.querySelector<HTMLElement>(":scope > .local-zone-dock");
-      const controls = activeDock.querySelector<HTMLElement>(":scope > .turn-yield-dock");
+      const toolbar = activeDock.querySelector<HTMLElement>(":scope > .table-dock-toolbar");
       const tracks = hand ? [...hand.querySelectorAll<HTMLElement>(".hand-cards")] : [];
       const tiles = tracks.flatMap((track) => [...track.querySelectorAll<HTMLElement>(":scope > .card-tile:first-child")]);
-      const regions = [hand, zones, controls].filter((node): node is HTMLElement => node !== null);
+      const regions = [hand, toolbar].filter((node): node is HTMLElement => node !== null);
       const targets = new Set<Element>([activeDock, ...regions, ...tracks, ...tiles]);
       for (const target of observed) if (!targets.has(target)) observer.unobserve(target);
       for (const target of targets) if (!observed.has(target)) observer.observe(target);
@@ -71,14 +70,12 @@ export function useTableDockClearance(): [DockRef, CSSProperties | undefined] {
 
       const handWidth = hand ? handContentWidth(hand, tracks) : undefined;
       const handHeight = hand?.getBoundingClientRect().height;
-      const zoneHeight = zones?.getBoundingClientRect().height;
-      const controlHeight = controls?.getBoundingClientRect().height;
+      const toolbarHeight = toolbar?.getBoundingClientRect().height;
       const totalHeight = activeDock.getBoundingClientRect().height;
       const maxHeight = px(getComputedStyle(activeDock).maxHeight);
       writePixels(activeDock, "--table-hand-occupied-width", handWidth);
       writePixels(activeDock, "--table-hand-panel-height", handHeight);
-      writePixels(activeDock, "--table-local-zones-height", zoneHeight);
-      writePixels(activeDock, "--table-bottom-controls-height", controlHeight);
+      writePixels(activeDock, "--table-local-zones-height", toolbarHeight);
       writePixels(activeDock, "--table-dock-measured-cap", maxHeight || undefined);
       setClearance(Math.ceil(totalHeight + 16));
     }

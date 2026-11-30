@@ -49,8 +49,8 @@ test("@browser-rules the command palette opens real choices and respects project
     await observerSearch.fill("Duress");
     await expect(observerPalette).toContainText("No matching commands.");
     await expect(observerPalette.getByRole("group", { name: "Actions" })).toHaveCount(0);
-    await observerSearch.fill("public log");
-    const openLog = observerPalette.getByRole("button", { name: "Open public log" });
+    await observerSearch.fill("game log");
+    const openLog = observerPalette.getByRole("button", { name: "Open game log" });
     await expect(openLog).toBeInViewport({ ratio: 1 });
     await evidence(observer, info, "mobile-public-command-palette");
     await openLog.click();
