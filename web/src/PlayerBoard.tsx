@@ -50,6 +50,7 @@ export function PlayerBoard({
   priority,
   mine,
   hidden,
+  reconnecting,
   view,
   labelFor,
   cardActions,
@@ -76,6 +77,7 @@ export function PlayerBoard({
   priority: boolean;
   mine: boolean;
   hidden: boolean;
+  reconnecting?: boolean;
   view: ProjectedView;
   labelFor: (ref: string) => string;
   cardActions: LegalAction[];
@@ -298,6 +300,7 @@ export function PlayerBoard({
         <span className="seat-letter small">{seat}</span>
         <div className="player-name">
           <strong>Seat {seat}</strong>{mine && <span className="you-chip">You</span>}
+          {reconnecting && !mine && Number(player.in ?? 1) !== 0 && <small role="status">Reconnecting</small>}
           <CommanderDamage seat={seat} value={player.cmd_dmg ?? []} />
           <small>{String(player.hand_n ?? 0)} in hand</small>
           {!mine && onOpenZone && asList(player.known_hand).length > 0 && <button type="button" className="link-button"

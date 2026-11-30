@@ -18,6 +18,7 @@ from ..entry_copy import (EntryCopySpec, ENTRY_COPY_HANDLER, ENTRY_COPY_CAPABILI
     FACE_UP_OR_ENTRY_COPY_HANDLER, FACE_UP_OR_ENTRY_COPY_CAPABILITIES,
     GRAVEYARD_PAIR_COPY_HANDLER, GRAVEYARD_PAIR_COPY_CAPABILITIES,
     TEMPORARY_HASTE_COPY_VERSION, TEMPORARY_HASTE_COPY_HANDLER, TEMPORARY_HASTE_COPY_CAPABILITIES,
+    NAMED_LEGENDARY_ENTRY_COPY_VERSION, NAMED_LEGENDARY_ENTRY_COPY_HANDLER, NAMED_LEGENDARY_ENTRY_COPY_CAPABILITIES,
     COPIABLE_ORACLE_FIELD, COPIABLE_FACE_FIELD, copiable_oracle_id)
 from ..object_query import object_matches_query, object_query_result
 from ..replacement_effects import CreateAffectedObjectCounter, ReplacementClass, ReplacementEffect, SetField
@@ -35,7 +36,8 @@ _COPY_VERSIONS = {ENTRY_COPY_HANDLER: 1, ENTRY_COPY_QUERY_HANDLER: 2, ENTRY_COPY
     CONTROLLED_COPY_SHIELD_HANDLER: 7, ANNOUNCED_X_COPY_COUNTER_HANDLER: 8, TYPE_DIRECTED_COPY_COUNTER_HANDLER: 9,
     LEGENDARY_SNOW_COPY_HANDLER: 10, CONDITIONAL_VANISHING_COPY_HANDLER: 11, FACE_UP_OR_ENTRY_COPY_HANDLER: 12,
     GRAVEYARD_PAIR_COPY_HANDLER: 13, RETAINED_COLOR_ENTRY_HANDLER: 14,
-    TEMPORARY_HASTE_COPY_HANDLER: TEMPORARY_HASTE_COPY_VERSION}
+    TEMPORARY_HASTE_COPY_HANDLER: TEMPORARY_HASTE_COPY_VERSION,
+    NAMED_LEGENDARY_ENTRY_COPY_HANDLER: NAMED_LEGENDARY_ENTRY_COPY_VERSION}
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +131,12 @@ def entry_copy_handler(version):
             handler_id=TEMPORARY_HASTE_COPY_HANDLER, schema_version=TEMPORARY_HASTE_COPY_VERSION,
             capability_dependencies=TEMPORARY_HASTE_COPY_CAPABILITIES,
             rule_references=(*EntryCopyHandler().rule_references, '514.2', '702.10', '707.9a'),
+        )
+    if version == NAMED_LEGENDARY_ENTRY_COPY_VERSION:
+        return EntryCopyHandler(
+            handler_id=NAMED_LEGENDARY_ENTRY_COPY_HANDLER, schema_version=NAMED_LEGENDARY_ENTRY_COPY_VERSION,
+            capability_dependencies=NAMED_LEGENDARY_ENTRY_COPY_CAPABILITIES,
+            rule_references=(*EntryCopyHandler().rule_references, '201.5', '603.7a', '707.9a'),
         )
     raise SemanticNodeError('Copy selector version is unsupported')
 
@@ -445,6 +453,28 @@ def _graveyard_pair_replacement(host, subject, occurrence, form_key):
     )
 
 
+def validate_named_legendary_copy_child(program, spec, lookup):
+    """Bind the offered copy's paid return to its independently compiled child."""
+    from ..ability_fragments import ability_fragment_from_dict
+    from ..delayed_object_model import delayed_source_owner_hand_effect
+    from ..replacement.immutable import FrozenMap
+
+    fragment = ability_fragment_from_dict(spec.exception.add_ability_fragments[0])
+    child = lookup(fragment.semantic_key)
+    cost = (child.cost_schema or {}) if child is not None else {}
+    if (child is None or child.oracle_id != program.oracle_id or child.ability_id != fragment.ability_id
+            or child.provenance.get("granted_only") is not True
+            or (child.event, child.active_zone) != ("activate", "battlefield")
+            or child.target_schema is not None or child.event_condition is not None
+            or cost.get("text") != fragment.cost_text or cost.get("tap_source") is not False
+            or cost.get("sorcery_speed", False) is not False
+            or {color: count for color, count in cost.get("mana", {}).items() if count} != fragment.mana_bundle
+            or FrozenMap({"effects": child.effects}) != FrozenMap({"effects": [delayed_source_owner_hand_effect()]})):
+        raise SemanticNodeError("A named legendary copy requires its exact granted delayed return")
+    return child
+
+
+
 def entry_copy_replacement_effects(host, subject, *, prospective_objects=None, simultaneous_departures=(),initial_form=None):
     """Capture the finite graph of acquired copy forms before mutation.
 
@@ -472,6 +502,10 @@ def entry_copy_replacement_effects(host, subject, *, prospective_objects=None, s
             for index,descriptor in enumerate(program.handlers):
                 if descriptor.get('handler_id') not in _COPY_VERSIONS:continue
                 spec=entry_copy_handler(descriptor.get('schema_version')).validate(descriptor)
+                if spec.schema_version == NAMED_LEGENDARY_ENTRY_COPY_VERSION:
+                    child = validate_named_legendary_copy_child(program, spec, host.semantics.get)
+                    if not host.semantic_program_is_current_trusted(child):
+                        raise SemanticNodeError("A named legendary copy lost its trusted granted return")
                 occurrence=f'entry-copy-occurrence:{subject.object_ref}:{program.key}:{index}'
                 if spec.graveyard_pair:
                     effect=_graveyard_pair_replacement(host,subject,occurrence,form_key)

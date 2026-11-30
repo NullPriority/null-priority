@@ -39,6 +39,10 @@ class _DeckExportBody(BytesIO):
         self.read_sizes.append(size)
         return super().read(size)
 
+    def read1(self, size: int = -1) -> bytes:
+        self.read_sizes.append(size)
+        return super().read1(size)
+
 
 class _DeckExportTransport(HTTPSHandler, HTTPHandler):
     def __init__(self, *responses):
@@ -200,7 +204,8 @@ class PublicDeckImportTests(unittest.TestCase):
 
     def test_moxfield_caps_export_bytes_before_decoding_and_keeps_fallback(self):
         oversized = _DeckExportBody(b" " * 128 + b"\xff")
-        valid = _DeckExportBody(b'{"mainboard":{"forest":{"quantity":1,"card":{"name":"Forest"}}}}')
+        valid_payload = b'{"mainboard":{"forest":{"quantity":1,"card":{"name":"Forest"}}}}'
+        valid = _DeckExportBody(valid_payload)
         transport = _DeckExportTransport(
             (200, {"Content-Type": "application/json"}, oversized),
             (200, {"Content-Type": "application/json"}, valid),
@@ -208,8 +213,79 @@ class PublicDeckImportTests(unittest.TestCase):
         with transport.install(), patch("quorune.deck._MAX_DECK_EXPORT_BYTES", 128):
             self.assertEqual(["Forest"], fetch_moxfield_deck("fixture-deck-001").expanded())
         self.assertEqual([129], oversized.read_sizes)
-        self.assertEqual([129], valid.read_sizes)
+        self.assertEqual([129, 129 - len(valid_payload)], valid.read_sizes)
         self.assertEqual(2, transport.requested.call_count)
+
+    def test_moxfield_redirect_shares_budget_and_prevents_expired_fallback(self):
+        from urllib.error import HTTPError
+
+        clock = Mock(return_value=100.0)
+        opener = Mock()
+        intermediate = _DeckExportBody(b"inert redirect")
+        unavailable = _DeckExportBody(b"inert unavailable")
+        target = "https://api.moxfield.com/v2/decks/all/fixture-deck-001"
+
+        def open(request, *, timeout):
+            if request.full_url == target:
+                clock.return_value = 108.0
+                raise HTTPError(target, 503, "Unavailable", {}, unavailable)
+            self.assertEqual(1, opener.open.call_count)
+            clock.return_value = 107.0
+            raise HTTPError(request.full_url, 302, "Found", {"Location": target}, intermediate)
+
+        opener.open.side_effect = open
+        with (
+            patch("quorune.https_fetch.monotonic", clock),
+            patch("quorune.https_fetch.urllib.request.build_opener", return_value=opener),
+            self.assertRaisesRegex(MoxfieldFetchError, "exceeded its time budget"),
+        ):
+            fetch_moxfield_deck("fixture-deck-001", timeout=2)
+        self.assertEqual([2, 1], [call.kwargs["timeout"] for call in opener.open.call_args_list])
+        self.assertTrue(intermediate.closed and unavailable.closed)
+        self.assertEqual([[], []], [intermediate.read_sizes, unavailable.read_sizes])
+
+    def test_archidekt_late_body_and_serialization_keep_existing_cache(self):
+        source = "https://archidekt.com/decks/12/"
+        row = {"quantity": 1, "categories": ["Main"], "card": {"oracleCard": {"name": "Island"}}}
+        original = parse_archidekt({"name": "Prior", "cards": [row]}, source=source)
+        raw = json.dumps({"name": "New", "cards": [row]}).encode()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            cache = root / "archidekt-12.json"
+            baseline = json.dumps(original.to_dict()).encode()
+            for late_phase in ("body", "serialization"):
+                with self.subTest(late_phase=late_phase):
+                    cache.write_bytes(baseline)
+                    clock = Mock(return_value=100.0)
+                    opener = Mock()
+                    body = _DeckExportBody(raw)
+                    body.headers = {}
+                    opener.open.return_value = body
+                    read = body.read1
+
+                    def read_body(size):
+                        chunk = read(size)
+                        if late_phase == "body":
+                            clock.return_value = 120.0
+                        return chunk
+
+                    def serialize(payload):
+                        clock.return_value = 120.0
+                        return json.dumps(payload)
+
+                    with (
+                        patch.object(body, "read1", side_effect=read_body),
+                        patch("quorune.deck.stable_json", side_effect=serialize),
+                        patch("quorune.https_fetch.monotonic", clock),
+                        patch("quorune.https_fetch.urllib.request.build_opener", return_value=opener),
+                        self.assertRaises(DeckImportError),
+                    ):
+                        fetch_public_deck(source, cache_dir=root, force_refresh=True)
+                    opener.open.assert_called_once()
+                    self.assertTrue(body.closed)
+                    self.assertEqual(baseline, cache.read_bytes())
+                    self.assertEqual([cache], list(root.iterdir()))
+                    self.assertEqual("Prior", fetch_public_deck(source, cache_dir=root).name)
 
     def test_archidekt_and_tappedout_retain_their_own_redirect_hosts(self):
         cases = (

@@ -9,6 +9,10 @@ from .delayed_triggers import (
     materialize_delayed_trigger, turn_creature_cast_draw_matches, turn_creature_cast_draw_occurrence_context,
 )
 from .turn_creature_cast_draw_model import TURN_CREATURE_CAST_DRAW_FIELD
+from .rules.next_creature_cast_entry import (
+    FIELD as NEXT_CREATURE_CAST_ENTRY, bind_next_creature_cast_entry_occurrence,
+    next_creature_cast_entry_matches,
+)
 from .errors import GameRuleError, StateInvariantError
 from .model import CardInstance, DelayedTrigger, StackItem
 from .trigger_participation import WardSpec
@@ -215,6 +219,8 @@ class TriggerProcessingOwner:
                 return next_cast_library_matches(trigger, context)
             if TURN_CREATURE_CAST_DRAW_FIELD in trigger.condition:
                 return turn_creature_cast_draw_matches(trigger, context)
+            if NEXT_CREATURE_CAST_ENTRY in trigger.condition:
+                return next_creature_cast_entry_matches(trigger, context)
             return NEXT_CAST_COPY_FIELD in trigger.condition and next_cast_copy_matches(trigger, context)
         for key, original_expected in trigger.condition.items():
             expected = original_expected
@@ -264,6 +270,9 @@ class TriggerProcessingOwner:
             stack_id=self.host._stable_runtime_id("stack", ref),
             visibility=self.host.seats,
         )
+        from .linked_exile_return import owner_linked_return_occurrence
+
+        item.context.update(owner_linked_return_occurrence(trigger, item, event_context))
         if TURN_CREATURE_CAST_DRAW_FIELD in trigger.condition:
             item.context.update(turn_creature_cast_draw_occurrence_context(self.state, trigger, event_context))
         elif trigger.event_kind == "spell.cast":
@@ -277,6 +286,8 @@ class TriggerProcessingOwner:
                 binder = bind_same_turn_cast_keyword_occurrence
             elif NEXT_CAST_LIBRARY_ACCESS in trigger.condition:
                 binder = bind_next_cast_library_occurrence
+            elif NEXT_CREATURE_CAST_ENTRY in trigger.condition:
+                binder = bind_next_creature_cast_entry_occurrence
             else:
                 binder = bind_next_cast_copy_occurrence
             binder(self.host, trigger, item, event_context)
@@ -601,7 +612,7 @@ def pin_same_turn_cast_keyword_source_departures(host, departures):
 def trigger_occurrence_observations(host, program, event, context):
     from .token_copy_references import triggered_copy_reference_context
     from .target_controller_information import occurrence_controller_context
-    from .rules.entry_type_return import shared_entry_return_trigger_context
+    from .rules.entry_type_return import landfall_return_trigger_context, shared_entry_return_trigger_context
     from .rules.entry_creature_type_mana import entry_creature_type_trigger_context
     from .rules.entrant_power_branch import entrant_power_trigger_context
     from .rules.entrant_name_absence import entrant_name_trigger_context
@@ -611,12 +622,14 @@ def trigger_occurrence_observations(host, program, event, context):
     from .saga_lifecycle import final_saga_life_drain_context
     from .rules.combat_receiving_life import combat_receiving_life_trigger_context
     from .rules.event_player_result_shapes import damaged_player_artifact_treasure_context
+    from .rules.combat_damaged_player_metrics import trigger_context as combat_damage_metric_context
 
     try:
         return {
             **triggered_copy_reference_context(host, program, event, context),
             **occurrence_controller_context(host, program, event, context),
             **shared_entry_return_trigger_context(program, event, context),
+            **landfall_return_trigger_context(program, event, context),
             **entry_creature_type_trigger_context(program, event, context),
             **entrant_power_trigger_context(program, event, context),
             **entrant_name_trigger_context(program, event, context),
@@ -626,6 +639,7 @@ def trigger_occurrence_observations(host, program, event, context):
             **final_saga_life_drain_context(program, event, context, host.state.cards.values()),
             **combat_receiving_life_trigger_context(host, program, event, context),
             **damaged_player_artifact_treasure_context(program, event, context),
+            **combat_damage_metric_context(program, event, context),
         }
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
@@ -715,12 +729,14 @@ def pin_zone_departure_trigger_facts(host, cards: Sequence[CardInstance], *, err
     from .rules.event_counter_threshold import pin_event_counter_threshold_departures
     from .rules.evolve_entrant import pin_evolve_entrant_departures
     from .rules.opposing_owner_entry_life import pin_graveyard_quest_source_departures
+    from .rules.linked_exile_return_shapes import pin_counter_end_step_blink_departures
     from .rules.trigger_source_information import pin_untapped_damage_source_departures
     from .rules.attack_recipient_continuity import pin_attack_recipient_departures
 
     pin_attack_recipient_departures(host, cards, error_type=error_type)
     pin_event_counter_threshold_departures(host, cards, error_type=error_type)
     pin_graveyard_quest_source_departures(host, cards, error_type=error_type)
+    pin_counter_end_step_blink_departures(host, cards, error_type=error_type)
     pin_entry_type_return_departures(host, cards, error_type=error_type)
     pin_entry_creature_type_departures(host, cards, error_type=error_type)
     pin_entrant_power_departures(host, cards, error_type=error_type)
@@ -737,9 +753,11 @@ def pin_player_departure_trigger_facts(host, departing: Sequence[str]) -> None:
     from .rules.entrant_power_branch import pin_entrant_power_departures
     from .rules.entry_type_return import pin_entry_type_return_departures
     from .rules.entry_creature_type_mana import pin_entry_creature_type_departures
+    from .rules.entrant_endure import pin_entrant_endure_departures
     from .rules.entry_control_exchange import pin_entry_exchange_departures
     from .rules.event_counter_threshold import pin_event_counter_threshold_departures
     from .rules.opposing_owner_entry_life import pin_graveyard_quest_source_departures
+    from .rules.linked_exile_return_shapes import pin_counter_end_step_blink_departures
 
     from .rules.trigger_source_information import pin_untapped_damage_source_departures
     from .rules.attack_recipient_continuity import pin_attack_recipient_departures
@@ -748,10 +766,12 @@ def pin_player_departure_trigger_facts(host, departing: Sequence[str]) -> None:
     departing_cards = tuple(card for card in host.state.cards.values() if card.owner in departing)
     pin_attack_recipient_departures(host, departing_cards, error_type=StateInvariantError)
     pin_graveyard_quest_source_departures(host, departing_cards, error_type=StateInvariantError)
+    pin_counter_end_step_blink_departures(host, departing_cards, error_type=StateInvariantError)
     pin_entry_type_return_departures(host, departing_cards, error_type=StateInvariantError)
     pin_entry_creature_type_departures(host, departing_cards, error_type=StateInvariantError)
     pin_entrant_power_departures(host, departing_cards, error_type=StateInvariantError)
     pin_entrant_names_before_departure(host, departing_cards, error_type=StateInvariantError)
+    pin_entrant_endure_departures(host, departing_cards, error_type=StateInvariantError)
     pin_entry_exchange_departures(host, departing_cards, error_type=StateInvariantError)
     pin_untapped_damage_source_departures(host, (
         card for card in host.state.cards.values() if card.owner in departing
@@ -762,8 +782,10 @@ def pin_player_departure_trigger_facts(host, departing: Sequence[str]) -> None:
     ), error_type=StateInvariantError)
     pin_paid_cast_power_source_departures(host, departing_cards, error_type=StateInvariantError)
     from .rules.event_player_result_shapes import pin_damaged_player_artifact_treasure_departures
+    from .rules.combat_damaged_player_metrics import pin_departing_players as pin_damage_metric_departures
 
     pin_damaged_player_artifact_treasure_departures(host, departing)
+    pin_damage_metric_departures(host, departing)
 
 
 def enqueue_trigger_batch(
@@ -1225,7 +1247,7 @@ def expire_same_turn_spell_cast_triggers(host: TriggerProcessingHost) -> None:
     from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
 
     for trigger in host.state.delayed_triggers:
-        if (trigger.active and ({NEXT_CAST_COPY_FIELD, NEXT_CAST_LIBRARY_ACCESS, TURN_CREATURE_CAST_DRAW_FIELD} & trigger.condition.keys())
+        if (trigger.active and ({NEXT_CAST_COPY_FIELD, NEXT_CAST_LIBRARY_ACCESS, TURN_CREATURE_CAST_DRAW_FIELD, NEXT_CREATURE_CAST_ENTRY} & trigger.condition.keys())
                 and trigger.expires_turn_sequence < host.state.turn_sequence):
             trigger.active = False
 

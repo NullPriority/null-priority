@@ -147,6 +147,7 @@ def cast_copy_runtime_dependencies(program):
     from .targeted_return_spell_copy import targeted_return_copy_runtime_dependencies
 
     return (*event_spell_copy_runtime_dependencies(program), *cast_target_copy_runtime_dependencies(program),
+            *next_cast_commander_copy_runtime_dependencies(program),
             *targeted_discard_copy_runtime_dependencies(program), *targeted_return_copy_runtime_dependencies(program))
 
 
@@ -285,15 +286,44 @@ def event_spell_copy_runtime_dependencies(program):
 
 
 def next_cast_copy_node_capabilities(*, effects, target_schema, mechanic_ids):
-    from ..event_spell_copy_model import NEXT_CAST_COPY_CAPABILITY, NEXT_CAST_COPY_MECHANIC, next_cast_copy_payload
+    from ..event_spell_copy_model import NEXT_CAST_COPY_MECHANIC, next_cast_copy_payload
 
     if target_schema is not None or len(effects) != 1 or NEXT_CAST_COPY_MECHANIC not in mechanic_ids:
         return ()
     try:
-        next_cast_copy_payload(effects[0])
+        return next_cast_copy_payload(effects[0]).capability_dependencies
     except (TypeError, ValueError):
         return ()
-    return (NEXT_CAST_COPY_CAPABILITY,)
+
+
+def next_cast_commander_copy_runtime_dependencies(program):
+    """The count-and-copy scope comes from one closed paid source activation."""
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..event_spell_copy_model import NEXT_CAST_COMMANDER_COPY_CAPABILITY, NEXT_CAST_COPY_FIELD
+    from ..replacement.immutable import FrozenMap
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+    if (NEXT_CAST_COMMANDER_COPY_CAPABILITY not in program.capability_dependencies
+            and not any(isinstance(effect.get(NEXT_CAST_COPY_FIELD), Mapping)
+                        and effect[NEXT_CAST_COPY_FIELD].get("schema_version") == 2 for effect in program.effects)):
+        return ()
+    required = next_cast_copy_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if (NEXT_CAST_COMMANDER_COPY_CAPABILITY not in required
+            or (program.event, program.active_zone) != ("activate", "battlefield")
+            or program.event_condition is not None or len(program.handlers) != 1):
+        raise ValueError("Commander-count next-cast copying requires its original activated ability")
+    ability = ActivatedAbilityCatalogHandler().validate(thaw_value(program.handlers[0]))
+    if (ability.builtin_semantic_key != program.key or ability.mana_ability or not ability.sacrifice_source
+            or {symbol: amount for symbol, amount in ability.mana.items() if amount} != {"GENERIC": 2, "U": 1}
+            or ability.sorcery_speed or ability.tap_source or ability.untap_source or ability.activation_conditions
+            or ability.discard_source or ability.exile_source or ability.life_payment or ability.energy_payment
+            or ability.loyalty_delta is not None or ability.source_counter_removal_cost is not None
+            or ability.complex_symbols or ability.uncompiled_costs or ability.choices
+            or FrozenMap(activated_ability_cost(ability)) != FrozenMap(program.cost_schema or {})):
+        raise ValueError("Commander-count next-cast copying needs the ordinary {2}{U} and source sacrifice")
+    return required
 
 
 def is_closed_next_cast_copy_program(program):
@@ -312,6 +342,18 @@ def schedule_next_cast_copy(host, effect, *, actor):
     source = ResolutionEffectSource.from_effect(effect)
     if source.object_id is None or source.logical_object_id is None:
         raise ValueError("Next-cast copy requires its resolving source incarnation")
+    if spec.uses_commander_count:
+        item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+        program = host.semantics.get(item.semantic_key) if item is not None else None
+        required = next_cast_commander_copy_runtime_dependencies(program) if program is not None else ()
+        if (item is None or item.kind not in {"activated_ability", "activated_ability_copy"}
+                or item.controller != actor or item.source_object_id != source.object_id
+                or item.context.get("source_logical_object_id") != source.logical_object_id
+                or item.context.get("currently_resolving") is not True
+                or not required or not set(required) <= set(program.capability_dependencies)
+                or not host.semantic_program_is_current_trusted(program)
+                or thaw_value(program.effects[0]["next_cast_copy"]) != spec.to_dict()):
+            raise ValueError("Commander-count next-cast copying needs its original resolving paid activation")
     return schedule_delayed_trigger(
         host, controller=actor, label="Copy the next qualifying spell this turn", event_kind="spell.cast",
         condition={NEXT_CAST_COPY_FIELD: spec.to_dict()}, stack_template={}, source_object_id=source.object_id,
@@ -348,11 +390,13 @@ def bind_next_cast_copy_occurrence(host, trigger, item, context):
     source = capture_event_spell_copy_source(host, target)
     if source.logical_object_id != cast.logical_object_id:
         raise ValueError("Next-cast copy occurrence changed its spell incarnation")
-    item.context.update({
-        "stack": target.ref,
-        EVENT_SPELL_COPY_CONTEXT: source.to_dict(),
-        "dynamic_effects": [event_spell_copy_effect() for _ in range(spec.copies)],
-    })
+    item.context.update({"stack": target.ref, EVENT_SPELL_COPY_CONTEXT: source.to_dict()})
+    if spec.uses_commander_count:
+        from ..commander_cast_copies import bind_delayed_commander_copy_trigger
+
+        bind_delayed_commander_copy_trigger(item, source)
+    else:
+        item.context["dynamic_effects"] = [event_spell_copy_effect() for _ in range(spec.copies)]
 
 
 def same_turn_cast_keyword_node_capabilities(*, effects, target_schema, mechanic_ids, **_):

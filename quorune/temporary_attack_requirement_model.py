@@ -1,10 +1,26 @@
 """Closed resolved attack-if-able rule on one battlefield incarnation."""
 from collections.abc import Mapping
 from dataclasses import dataclass
+from .continuous_effect_model import ContinuousObjectIdentity
 from .declaration_fragments import DeclarationRequirementTemplate
 
 TEMPORARY_ATTACK_REQUIREMENT_KIND = 'attack_each_combat_this_turn'
 TEMPORARY_ATTACK_REQUIREMENT_CAPABILITY = 'combat.requirement.resolved_attack_this_turn'
+CREATED_TOKEN_COMBAT_ATTACK_FIELD = "created_token_attack_this_combat"
+CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY = "token.creation.fixed_attack_this_combat"
+CREATED_TOKEN_COMBAT_ATTACK_TEMPLATE = "created-token-haste-and-attack-this-combat-v1"
+
+
+def normalize_combat_attack_requirements(values):
+    if not isinstance(values, (tuple, list)):
+        raise ValueError("Combat attack requirements must be an array")
+    identities = tuple(value if isinstance(value, ContinuousObjectIdentity)
+                       else ContinuousObjectIdentity.from_dict(value) for value in values)
+    if any(value.logical_object_id.rpartition("@")[0] != value.object_id for value in identities):
+        raise ValueError("Combat attack requirements need each original physical incarnation")
+    if len({value.object_id for value in identities}) != len(identities):
+        raise ValueError("Combat attack requirements need distinct physical objects")
+    return identities
 
 
 @dataclass(frozen=True, slots=True)

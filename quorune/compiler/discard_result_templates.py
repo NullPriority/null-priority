@@ -64,7 +64,12 @@ def discard_result_draw_template(text):
     if variable is not None:
         return 'variable-subset-discard-draw-v3', ({'op':'discard_draw_up_to','schema_version':3,
             'maximum':'hand_size','draw_offset':int(bool(variable['extra']))},), None, (VARIABLE_SUBSET_DISCARD_DRAW_MECHANIC,)
-    subset = re.fullmatch(rf'(?:You )?discard up to (?P<maximum>{FIXED_COUNT_PATTERN}) cards?, then draw that many cards\.', body, re.I)
+    subset = re.fullmatch(
+        rf'(?:You )?discard up to (?P<maximum>{FIXED_COUNT_PATTERN}) cards?, then draw that many cards\.', body, re.I,
+    ) or re.fullmatch(
+        rf'You may discard up to (?P<maximum>{FIXED_COUNT_PATTERN}) cards?\. If you do, draw that many cards\.',
+        body, re.I,
+    )
     if subset is not None:
         maximum = fixed_number(subset['maximum'])
         if maximum > 0:

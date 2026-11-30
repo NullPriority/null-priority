@@ -45,3 +45,24 @@ def experience_pump_template(body, source_name):
     ):
         return None
     return EXPERIENCE_PUMP_TEMPLATE, (experience_pump_effect(),), None, (EXPERIENCE_MECHANIC,)
+
+
+
+def experience_graveyard_return_template(binding, body):
+    from ..rules.additional_end_step import controller_end_step_condition
+    from ..rules.experience_results import (
+        EXPERIENCE_GRAVEYARD_TEMPLATE, experience_graveyard_effect, experience_graveyard_target_schema,
+    )
+    from .reanimation_templates import FIXED_TARGET_REANIMATION_MECHANIC
+
+    if (
+        (binding.event.value, binding.active_zone, binding.variant) != ("step.begin", "battlefield", "your end step")
+        or binding.event_condition != controller_end_step_condition() or body != binding.body
+        or " ".join(body.casefold().replace("’", "'").split()) != (
+            "choose target creature card in your graveyard. if that card's mana value is less than or equal to "
+            "the number of experience counters you have, return it to the battlefield. otherwise, put it into your hand."
+        )
+    ):
+        return None
+    return (EXPERIENCE_GRAVEYARD_TEMPLATE, (experience_graveyard_effect(),), experience_graveyard_target_schema(),
+            (FIXED_TARGET_REANIMATION_MECHANIC, "cr-115-targets"))

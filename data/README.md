@@ -39,3 +39,8 @@ data/scryfall-current.sqlite3
 
 Managed snapshots, compressed bulk files and card images are local cache data.
 They are ignored by Git and are not packaged in the wheel.
+
+Projected Oracle prefixes use the existing card-image index for local art
+lookups. Matching is case-insensitive, and ambiguous prefixes fail closed.
+Catalogs created before the image table was introduced still return no local
+image references.

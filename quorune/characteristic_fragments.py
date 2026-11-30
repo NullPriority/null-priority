@@ -46,6 +46,7 @@ class CharacteristicQuantityScope(str, Enum):
     DEFINING_LIFE_TOTAL = "defining_life_total"
     DEFINING_HALF_MAXIMUM_OPPONENT_LIFE = "defining_half_maximum_opponent_life"
     CONTROLLER_TRANSFORMED_PERMANENTS = "controller_transformed_permanents"
+    CONTROLLED_CREATURE_AURAS = "controlled_creature_auras"
     OPPONENT_POISON_COUNTERS = "opponent_poison_counters"
     OPPONENTS_BELOW_HALF_STARTING_LIFE = "opponents_below_half_starting_life"
     PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE = "players_at_or_below_half_starting_life"
@@ -77,6 +78,7 @@ DEFINING_LIFE_SCOPES = frozenset({
     CharacteristicQuantityScope.DEFINING_HALF_MAXIMUM_OPPONENT_LIFE,
 })
 CONTROLLER_GREEN_MANA_CAPABILITY = "quantity_expression.controller_unspent_green_mana"
+CONTROLLED_CREATURE_AURAS_CAPABILITY = "quantity_expression.controlled_creature_auras"
 CONTROLLER_TURN_LIFE_LOSS_MODIFIER_TEMPLATE = "continuous-self-controller-turn-life-loss-v1"
 SOURCE_LINKED_EXILE_QUANTITY_VERSION = 13
 SOURCE_LINKED_EXILE_MODIFIER_TEMPLATE = "continuous-source-linked-exile-count-v1"
@@ -184,8 +186,9 @@ class CharacteristicQuantitySpec:
                 CharacteristicQuantityScope.OPPONENTS_BELOW_HALF_STARTING_LIFE,
                 CharacteristicQuantityScope.PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE}:
             raise CharacteristicFragmentError('Current player and attached-object values require version 4')
-        if self.scope is CharacteristicQuantityScope.CONTROLLER_TRANSFORMED_PERMANENTS:
-            raise CharacteristicFragmentError("Transformed-permanent counts require version 4")
+        if self.scope in {CharacteristicQuantityScope.CONTROLLER_TRANSFORMED_PERMANENTS,
+                          CharacteristicQuantityScope.CONTROLLED_CREATURE_AURAS}:
+            raise CharacteristicFragmentError("Current battlefield counts require version 4")
         if self.schema_version == 3:
             self._validate_sum_terms()
             return
@@ -329,9 +332,10 @@ class CharacteristicQuantitySpec:
                 CharacteristicQuantityScope.PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE}:
             if self.reduction is not CharacteristicQuantityReduction.OBJECT_COUNT:
                 raise CharacteristicFragmentError('Player values cannot carry an object reduction')
-        elif self.scope is CharacteristicQuantityScope.CONTROLLER_TRANSFORMED_PERMANENTS:
+        elif self.scope in {CharacteristicQuantityScope.CONTROLLER_TRANSFORMED_PERMANENTS,
+                            CharacteristicQuantityScope.CONTROLLED_CREATURE_AURAS}:
             if self.reduction is not CharacteristicQuantityReduction.OBJECT_COUNT:
-                raise CharacteristicFragmentError("Transformed permanents require an unscaled object count")
+                raise CharacteristicFragmentError("A current battlefield count requires an unscaled object count")
         elif self.scope is CharacteristicQuantityScope.ATTACHED_OBJECT:
             if self.reduction not in {CharacteristicQuantityReduction.DISTINCT_COLORS,
                                       CharacteristicQuantityReduction.MAXIMUM_MANA_VALUE,
@@ -1231,6 +1235,11 @@ def characteristic_quantity_capabilities(value: Any) -> tuple[str, ...]:
 
                     own = (*own, COUNTER_TOTAL_CAPABILITY)
         scope = value.get("scope")
+        if scope == CharacteristicQuantityScope.CONTROLLED_CREATURE_AURAS.value and {
+            "query", "counter_name", "exclude_source",
+        } <= set(value):
+            CharacteristicQuantitySpec.from_dict(value)
+            own = (*own, CONTROLLED_CREATURE_AURAS_CAPABILITY)
         if scope == CharacteristicQuantityScope.CONTROLLER_GREEN_MANA.value and {
             "query", "counter_name", "exclude_source",
         } <= set(value):

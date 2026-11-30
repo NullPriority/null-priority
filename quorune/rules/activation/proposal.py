@@ -276,8 +276,11 @@ def _validate_activation_timing_costs(
             status="unpayable",
             reason="summoning_sickness",
         )
+    from .selected_untap_payment import source_tap_can_follow_untap
+
     if ability.tap_source and (
         source.zone != "battlefield" or source.tapped
+        and not source_tap_can_follow_untap(host, request.actor, source, ability)
     ):
         message = (
             "Tap costs require a battlefield permanent"
@@ -584,7 +587,9 @@ def _activation_choice_schema(host, seat, source, ability, hint):
 
     cost_type = str(host._effective_card_data(source).get("type_line") or "")
     fields = artifact_hand_mana_payment_fields(
-        host, seat, spend_context=ability_mana_spend_context(cost_type, source_zone=source.zone),
+        host, seat, spend_context=ability_mana_spend_context(
+            cost_type, source_zone=source.zone, activation_id=ability.ability_id, payer=seat,
+        ),
         exclude_sources={source.object_id} if ability.tap_source or ability.untap_source else set(),
     )
     return {**(choices or {}), **fields} if fields else choices

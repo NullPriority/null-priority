@@ -9,10 +9,11 @@ const sections = [
     ["commander_damage_dealt", "Commander damage dealt"], ["commander_damage_received", "Commander damage received"],
     ["attack_declarations", "Attack declarations"], ["block_declarations", "Block declarations"],
     ["creatures_declared_attacking", "Creatures declared attacking"], ["creatures_declared_blocking", "Creatures declared blocking"],
-    ["damage_prevented", "Damage to you prevented"], ["battle_damage_dealt", "Damage dealt to battles"],
+    ["damage_prevented", "Incoming damage prevented"], ["battle_damage_dealt", "Damage dealt to battles"],
   ] },
   { title: "Spells", stats: [
     ["spells_cast", "Spells cast"], ["commander_casts", "Commanders cast"], ["creatures_cast", "Creatures cast"],
+    ["mana_paid_for_cast_spells", "Mana paid for spells cast"],
     ["spells_cast_from_hand", "Spells cast from hand"], ["spells_cast_from_graveyard", "Spells cast from graveyard"],
     ["spells_cast_from_exile", "Spells cast from exile"], ["spells_cast_from_library", "Spells cast from library"],
     ["stack_copies", "Recorded stack copies"],
@@ -22,10 +23,18 @@ const sections = [
     ["abilities_activated", "Abilities activated"], ["mana_abilities_activated", "Mana abilities activated"],
     ["battle_protector_assignments", "Times assigned as battle protector"],
   ] },
+  { title: "Turn timing", stats: [
+    ["spells_cast_precombat_main", "Spells in your first main phase"],
+    ["spells_cast_postcombat_main", "Spells in your second main phase"],
+    ["spells_cast_on_other_turns", "Spells on other players’ turns"],
+    ["cards_drawn_in_own_draw_step", "Cards drawn in your draw step"],
+    ["cards_drawn_outside_own_draw_step", "Cards drawn outside your draw step"],
+  ] },
   { title: "Play", stats: [
     ["turns_played", "Turns played"], ["extra_turns_played", "Extra turns played"], ["cards_drawn", "Cards drawn"],
     ["mulligans_taken", "Mulligans taken"], ["opening_cards_bottomed", "Opening cards put on bottom"], ["concessions", "Concessions"],
-    ["life_gained_by_logged_effects", "Life gained from logged effects"], ["life_lost_by_logged_effects", "Life lost from logged effects"],
+    ["life_gained_by_logged_effects", "Life gained from logged effects"],
+    ["life_lost_by_logged_effects", "Life lost from logged effects"],
   ] },
 ];
 
@@ -58,7 +67,7 @@ export function ProfileActivityView({ activity, checking, onCheckMore }: {
         {pending_games > 0 && " · " + number.format(pending_games) + " pending"}
         {unavailable_games > 0 && " · " + number.format(unavailable_games) + " unavailable"}
       </p>
-      {analyzed_games > 0 && <p>Some older records lack details. Damage totals cover players unless labeled as battle damage.</p>}
+      {analyzed_games > 0 && <p>Available totals depend on the details in each analyzed game. Battle damage is listed separately.</p>}
       {analyzed_games === 0 ? <p>Activity appears after a completed game is analyzed.</p> : <div className="profile-stat-groups">
         {sections.map(({ title, stats }) => {
           const available = stats.filter(([key]) => typeof totals[key] === "number" && Number.isFinite(totals[key]));

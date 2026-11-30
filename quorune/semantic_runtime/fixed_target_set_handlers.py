@@ -297,16 +297,20 @@ class ReanimateFixedTargetSetHandler:
         from ..public_zone_moves import PublicBattlefieldController
         from ..rules.announced_mana_value_target import DISTINCT_REANIMATION_RESULT_VERSION
         from ..rules.reanimation_followup import RETURNED_CREATURE_COUNTER_VERSION
+        from ..rules.rolled_graveyard_reanimation import RESULT_VERSION as ROLLED_REANIMATION_VERSION
+        from .zone_move_intent import MultiownerFrontFaceGraveyardReturnIntent
         from .zone_move_intent import ReturnedCreatureCounterIntent
 
         version = effect.get("schema_version")
         returned_counters = type(version) is int and version == RETURNED_CREATURE_COUNTER_VERSION
         announced = version == DISTINCT_REANIMATION_RESULT_VERSION
+        rolled = version == ROLLED_REANIMATION_VERSION
+        variable = announced or rolled
         if (
-            type(version) is not int or version not in (1, DISTINCT_REANIMATION_RESULT_VERSION, RETURNED_CREATURE_COUNTER_VERSION)
+            type(version) is not int or not (version in (1, RETURNED_CREATURE_COUNTER_VERSION) or variable)
             or type(effect.get("battlefield_tapped")) is not bool
-            or announced != ("announced_target_count" in effect)
-            or announced and (effect["announced_target_count"] is not True
+            or variable != ("announced_target_count" in effect)
+            or variable and (effect["announced_target_count"] is not True
                               or effect.get("battlefield_controller") != "actor" or effect["battlefield_tapped"])
         ):
             raise SemanticNodeError("Reanimation target sets require their closed entry instruction")
@@ -314,7 +318,7 @@ class ReanimateFixedTargetSetHandler:
         except (ValueError,TypeError) as exc:raise SemanticNodeError('Reanimation entry controller is unsupported') from exc
         cards,maximum,reason,selections=_fixed_target_fields(effect,context,operation=self.operation,
             replacements=True,additional_fields=('schema_version','battlefield_controller','battlefield_tapped'))
-        if not announced and maximum < 2:
+        if not variable and maximum < 2:
             raise SemanticNodeError("One-target reanimation retains its scalar owner")
         context.query.require_known_seat(context.actor)
         if returned_counters:
@@ -326,7 +330,8 @@ class ReanimateFixedTargetSetHandler:
                 reason=reason, owned_only=True, replacement_selections=selections, battlefield_controller=controller,
                 source_ref=context.source.card_ref or context.source.stack_ref,
             ))
-        intent = FrontFaceGraveyardCreatureReturnIntent if announced else MoveObjectsSimultaneouslyIntent
+        intent = (MultiownerFrontFaceGraveyardReturnIntent if rolled else
+                  FrontFaceGraveyardCreatureReturnIntent if announced else MoveObjectsSimultaneouslyIntent)
         return _target_set_plan(self.operation,self.handler_id,cards,intent(
             actor=context.actor,object_refs=cards,expected_zones=('graveyard',),destination='battlefield',reason=reason,
             replacement_selections=selections,battlefield_controller=controller,

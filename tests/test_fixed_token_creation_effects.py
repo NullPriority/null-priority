@@ -1481,6 +1481,75 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
         self.assertEqual("3", golem_data["power"])
         self.assertEqual("3", golem_data["toughness"])
 
+    def test_token_art_is_stable_under_buffs_and_filtered_by_each_projection(self):
+        import asyncio
+        from unittest.mock import patch
+
+        from quorune.counter_placement import place_counters_on_refs
+        from quorune.match_artwork_subject import public_token_art_keys
+        from quorune.record import authoritative_state_hash
+        from quorune.runtime import GameActor
+        from quorune.service import GameService
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        session = self.session(470174)
+        engine = session.engine
+
+        def create(text, seed):
+            before = set(engine.state.cards)
+            self._resolve_compiled_program(engine, text, seed)
+            card, = (card for key, card in engine.state.cards.items() if key not in before and card.is_token)
+            return card
+
+        flying = create("Create a 1/1 white Spirit creature token with flying.", 470175)
+        vanilla = create("Create a 2/2 white Spirit creature token.", 470176)
+        hidden = create("Create a 3/3 green Beast creature token.", 470177)
+        food = create("Create a Food token.", 470178)
+        treasure = create("Create a Treasure token.", 470179)
+        original = public_token_art_keys(session)
+        self.assertNotEqual(original[flying.ref], original[vanilla.ref])
+        self.assertTrue(ZoneTransitionOwner(engine).turn_face_down(hidden))
+        place_counters_on_refs(
+            engine, actor="A", object_refs=(flying.ref,), counter_name="+1/+1", amount=1, reason="fixture buff",
+        )
+        self.assertEqual(1, flying.counters.get("+1/+1"))
+        self.assertNotIn(hidden.ref, public_token_art_keys(session))
+        expected = {card.ref: original[card.ref] for card in (flying, vanilla)}
+        after_actions = authoritative_state_hash(session.state)
+
+        async def observe():
+            actor = GameActor(GameService(session))
+            try:
+                # Include the old hidden candidate to exercise the recipient filter
+                # independently from creation of the epoch cache.
+                with patch("quorune.runtime.public_token_art_keys", return_value=original) as make_keys:
+                    for principal in ("pilot:A", "pilot:B", "spectator"):
+                        with self.subTest(principal=principal):
+                            ordinary = await actor.observe(principal, full=True, cursor_key=f"plain:{principal}")
+                            projected = await actor.observe(
+                                principal, full=True, cursor_key=f"art:{principal}",
+                                include_lifecycle=True, include_token_art=True,
+                            )
+                            self.assertEqual(ordinary["view"], projected["packet"]["view"])
+                            self.assertEqual(ordinary["state"], projected["packet"]["state"])
+                            self.assertNotIn("token_art", projected["packet"])
+                            battlefield = {row["id"]: row for row in projected["packet"]["state"]["players"]["A"]["bf"]}
+                            self.assertEqual((2, 2), (battlefield[flying.ref]["p"], battlefield[flying.ref]["q"]))
+                            self.assertEqual(1, battlefield[hidden.ref]["fd"])
+                            self.assertEqual(expected, projected["token_art"])
+                            self.assertTrue(all(card.ref not in projected["token_art"] for card in (hidden, food, treasure)))
+                            delta = await actor.observe(
+                                principal, cursor_key=f"art:{principal}", include_lifecycle=True, include_token_art=True,
+                            )
+                            self.assertEqual("delta", delta["packet"]["mode"])
+                            self.assertEqual(expected, delta["token_art"])
+                    make_keys.assert_called_once_with(session)
+            finally:
+                await actor.close()
+
+        asyncio.run(observe())
+        self.assertEqual(after_actions, authoritative_state_hash(session.state))
+
     def test_typed_token_abilities_execute_across_spell_trigger_and_activation_contexts(self):
         fixtures = (
             (
@@ -4845,11 +4914,8 @@ class EventReferentCopyNativeTests(EventReferentCopyNativeFixture,unittest.TestC
         original = runtime.copy_reference_snapshot
         seen = []
 
-        def substitute(host, item, recipe, *, target_index=None, use_phased_lki=False, paid_attachment=False):
-            bound = original(
-                host, item, recipe, target_index=target_index,
-                use_phased_lki=use_phased_lki, paid_attachment=paid_attachment,
-            )
+        def substitute(host, item, recipe, *, target_index=None, use_phased_lki=False):
+            bound = original(host, item, recipe, target_index=target_index, use_phased_lki=use_phased_lki)
             if recipe.origin != "event_object":
                 return bound
             current = host.state.cards[bound["object_id"]]

@@ -538,11 +538,14 @@ def fixed_library_selection_node_capabilities(
     from ..library_battlefield_model import (
         LAND_COUNT_CREATURE_ENTRY_VERSION, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION,
         PRIVATE_TOP_LAND_VERSIONS, library_battlefield_payload_dependencies,
-        RANDOM_REVEALED_CREATURE_ENTRY_VERSION,
+        RANDOM_REVEALED_CREATURE_ENTRY_VERSION, PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
+        REVEALED_CREATURE_AND_LAND_ENTRY_VERSION,
     )
     if type(effect.get('schema_version')) is int and effect['schema_version'] in (
         3, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, *PRIVATE_TOP_LAND_VERSIONS,
         RANDOM_REVEALED_CREATURE_ENTRY_VERSION, LAND_COUNT_CREATURE_ENTRY_VERSION,
+        PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
+        REVEALED_CREATURE_AND_LAND_ENTRY_VERSION,
     ):
         try:required=library_battlefield_payload_dependencies(effect)
         except (TypeError,ValueError,KeyError):return ()

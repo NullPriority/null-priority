@@ -12,6 +12,7 @@ PUBLIC_STAT_AGGREGATE_CAPABILITY='quantity_expression.public_characteristic_aggr
 DISTINCT_PUBLIC_CHARACTERISTIC_COUNT_CAPABILITY = 'quantity_expression.distinct_public_characteristic_count'
 OTHER_PERMANENT_MANA_VALUE_SUM_CAPABILITY = "quantity_expression.other_controlled_permanent_mana_value_sum"
 PUBLIC_POWER_THRESHOLD_CAPABILITY = "condition.characteristics.public_power_aggregate"
+CONTROLLED_CREATURE_POWER_COUNT_CAPABILITY = "quantity_expression.controlled_creature_power_count"
 CONTROLLED_CREATURES_POWER_QUERY = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
 
 
@@ -35,8 +36,17 @@ class PublicCharacteristicAggregateSpec:
     controller_relation: str
     query: ObjectQuerySpec
     schema_version: int=1
+    minimum_value: int | None = None
 
     def __post_init__(self):
+        if type(self.schema_version) is int and self.schema_version == 4:
+            if ((self.characteristic, self.reduction, self.controller_relation, self.query) !=
+                    ("power", "count_at_least", "source_controller", CONTROLLED_CREATURES_POWER_QUERY)
+                    or type(self.minimum_value) is not int or self.minimum_value < 0):
+                raise ValueError("Threshold counts require a fixed minimum on controlled battlefield creature power")
+            return
+        if self.minimum_value is not None:
+            raise ValueError("This public stat aggregate does not support a minimum value")
         if type(self.schema_version) is int and self.schema_version == 3:
             if (self.characteristic, self.reduction, self.controller_relation, self.query) != (
                 "mana_value", "sum", "source_controller", ObjectQuerySpec(zones=("battlefield",)),
@@ -64,6 +74,8 @@ class PublicCharacteristicAggregateSpec:
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
+        if self.schema_version == 4:
+            return (PUBLIC_STAT_AGGREGATE_CAPABILITY, CONTROLLED_CREATURE_POWER_COUNT_CAPABILITY)
         if self.schema_version == 3:
             return (PUBLIC_STAT_AGGREGATE_CAPABILITY, OTHER_PERMANENT_MANA_VALUE_SUM_CAPABILITY)
         if self.schema_version == 2:
@@ -71,12 +83,20 @@ class PublicCharacteristicAggregateSpec:
         return (PUBLIC_STAT_AGGREGATE_CAPABILITY,)
 
     def to_dict(self):
-        return {'schema_version':self.schema_version,'characteristic':self.characteristic,'reduction':self.reduction,
-            'controller_relation':self.controller_relation,'query':self.query.to_dict()}
+        fields = {'schema_version':self.schema_version,'characteristic':self.characteristic,'reduction':self.reduction,
+                  'controller_relation':self.controller_relation,'query':self.query.to_dict()}
+        if self.schema_version == 4:
+            fields["minimum_value"] = self.minimum_value
+        return fields
 
     @classmethod
     def from_dict(cls,value:Mapping[str,Any]):
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','characteristic','reduction','controller_relation','query'}:
+        if not isinstance(value, Mapping):
             raise ValueError('Public stat aggregate fields are incomplete or unknown')
-        return cls(value['characteristic'],value['reduction'],value['controller_relation'],
-            ObjectQuerySpec.from_dict(value['query']),value['schema_version'])
+        fields = {'schema_version', 'characteristic', 'reduction', 'controller_relation', 'query'}
+        if value.get("schema_version") == 4:
+            fields.add("minimum_value")
+        if set(value) != fields:
+            raise ValueError('Public stat aggregate fields are incomplete or unknown')
+        return cls(value['characteristic'], value['reduction'], value['controller_relation'],
+                   ObjectQuerySpec.from_dict(value['query']), value['schema_version'], value.get("minimum_value"))

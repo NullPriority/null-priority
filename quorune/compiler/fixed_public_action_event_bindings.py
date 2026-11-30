@@ -947,8 +947,10 @@ def _public_attack_spec(
 ) -> FixedPublicEventBindingSpec | None:
     match = _PUBLIC_ATTACK_BATCH_TRIGGER.fullmatch(material_line)
     if match is None:
+        from .attack_event_results import other_attack_draw_binding
         from .qualified_attack_batches import qualified_attack_batch_binding_spec
-        return qualified_attack_batch_binding_spec(material_line)
+
+        return other_attack_draw_binding(material_line) or qualified_attack_batch_binding_spec(material_line)
     minimum = {"two": 2, "three": 3}.get(
         str(match.group("count") or "").casefold()
     )
@@ -1149,6 +1151,49 @@ def _equipment_unattachment_spec(material_line):
         capabilities=(UNATTACHMENT_TRIGGER_CAPABILITY,))
 
 
+def _threshold_body_matches(body, minimum, *, card_name):
+    normalized = " ".join(body.casefold().split())
+    if minimum == 3:
+        return normalized == "you draw a card."
+    if minimum != 5:
+        return False
+    match = re.fullmatch(
+        r"(?P<source>.+?) deals 3 damage to each of your opponents and you gain 3 life\.",
+        normalized, re.IGNORECASE,
+    )
+    return match is not None and _source_subject(match["source"], card_name=card_name)
+
+
+def _player_attack_threshold_binding(text, *, card_name):
+    from ..rules.attack_declaration_thresholds import DEPENDENCIES, EVENT, TEMPLATE, VARIANT, threshold_condition
+
+    match = re.fullmatch(
+        r"Whenever a player attacks with (?P<minimum>three|five) or more creatures, (?P<body>.+)", text, re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    minimum = {"three": 3, "five": 5}[match["minimum"].casefold()]
+    if not _threshold_body_matches(match["body"], minimum, card_name=card_name):
+        return None
+    return _spec(EVENT, VARIANT, match["body"], TEMPLATE, "trigger-event-normalized-public-action",
+                 condition=threshold_condition(minimum), capabilities=DEPENDENCIES)
+
+
+def player_attack_threshold_result(binding, body, *, card_name):
+    from ..rules.attack_declaration_thresholds import EVENT, TEMPLATE, VARIANT, threshold_effects
+
+    if ((binding.event.value, binding.variant, binding.active_zone) != (EVENT, VARIANT, "battlefield")
+            or body != binding.body):
+        return None
+    minimum = binding.event_condition.get("value")
+    if not _threshold_body_matches(body, minimum, card_name=card_name):
+        return None
+    mechanics = ("cr-121-drawing-a-card",) if minimum == 3 else (
+        "fixed-effect-clause-sequence", "cr-120-damage", "cr-119-life",
+    )
+    return TEMPLATE, threshold_effects(minimum), None, mechanics
+
+
 def fixed_public_action_event_binding_spec(
     material_line: str,
     *,
@@ -1163,6 +1208,7 @@ def fixed_public_action_event_binding_spec(
         or day_night_counter_binding(material_line, card_name=card_name)
         or _equipment_unattachment_spec(material_line)
         or player_attack_combat_mana_binding(material_line)
+        or _player_attack_threshold_binding(material_line, card_name=card_name)
         or _public_attack_spec(material_line)
         or _public_land_play_spec(material_line)
         or _controller_life_loss_draw_spec(material_line)

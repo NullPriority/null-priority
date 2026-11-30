@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type DragEvent } from "react";
 import { CardChoiceGrid, projectedChoiceCards } from "./CardChoiceGrid";
-import { CardInspector, FloatingTablePreview, cardImageUrl } from "./CardSurface";
+import { CardInspector, CardTile, FloatingTablePreview, cardImageUrl } from "./CardSurface";
 import { CombatAssignment } from "./CombatAssignment";
 import { ManaText, spokenMana } from "./ManaText";
 import type { ChoiceForm, JsonValue } from "./generated/protocol";
@@ -195,13 +195,14 @@ function TriggerOrderCards({ field, value, onValue, labelFor, previews }: {
   </fieldset>;
 }
 
-function OrderedPartition({
+export function OrderedPartition({
   field,
   value,
   onValue,
   labelFor,
   view,
   onInspect,
+  visual = false,
 }: {
   field: ChoiceField;
   value: JsonValue | undefined;
@@ -209,6 +210,7 @@ function OrderedPartition({
   labelFor: (value: string) => string;
   view?: ProjectedView;
   onInspect?: Props["onInspect"];
+  visual?: boolean;
 }) {
   const draggedCard = useRef("");
   const [preview, setPreview] = useState<{ ref: string; anchor: HTMLElement } | null>(null);
@@ -286,8 +288,8 @@ function OrderedPartition({
   }
 
   function dropCard(event: DragEvent<HTMLElement>, group: string, rowRef?: string) {
-    const ref = event.dataTransfer.getData(orderedCardDragType);
-    if (!ref || ref !== draggedCard.current || !optionLabels.has(ref)) return;
+    const ref = draggedCard.current;
+    if (!ref || !optionLabels.has(ref) || event.dataTransfer.getData(orderedCardDragType) !== "card") return;
     event.preventDefault();
     event.stopPropagation();
     draggedCard.current = "";
@@ -327,11 +329,15 @@ function OrderedPartition({
               onDragStart={(event) => {
                 draggedCard.current = ref;
                 event.dataTransfer.effectAllowed = "move";
-                event.dataTransfer.setData(orderedCardDragType, ref);
+                event.dataTransfer.setData(orderedCardDragType, "card");
               }}
               onDragEnd={() => { draggedCard.current = ""; }}
               onDrop={(event) => dropCard(event, group, ref)} {...previewEvents(ref)}>
-              <span>{cardLabel(ref)}</span>
+              <span className={visual ? "library-look-pile-card" : undefined}>
+                {visual && view && visible?.has(ref)
+                  ? <CardTile value={visible.get(ref)!} view={view} compact previewOnHover={false} />
+                  : cardLabel(ref)}
+              </span>
               <button
                 type="button"
                 aria-label={`Move ${cardLabel(ref)}, item ${index + 1} of ${refs.length}, earlier in ${label}`}
@@ -419,6 +425,43 @@ function ManaPoolPayment({ field, value, onValue }: {
       })}
     </details>
   );
+}
+
+function offeredManaColors(field: ChoiceField, view?: ProjectedView): string[] {
+  const decision = view?.decision;
+  if (decision?.kind !== "semantic.choice" || decision.ctx.operation !== "choose_mana"
+    || decision.ctx.selection !== "one_color") return [];
+  const colors = list(decision.ctx.colors);
+  const options = list(field.options).map((option) => record(option).value);
+  const matches = options.length === colors.length && options.every((option, index): option is string =>
+    typeof option === "string" && /^[WUBRG]$/.test(option) && option === colors[index],
+  );
+  return matches ? options : [];
+}
+
+function ManaColorChoice({ colors, value, onValue }: {
+  colors: string[];
+  value: JsonValue | undefined;
+  onValue: (value: string) => void;
+}) {
+  const group = useId();
+  return <fieldset className="choice-field">
+    <legend>Mana color</legend>
+    <div className="mana-color-options">
+      {colors.map((color) => {
+        const symbol = `{${color}}`;
+        const name = spokenMana(symbol);
+        return <label key={color} className="choice-option" title={name}>
+          <input type="radio" name={group} value={color} aria-label={name}
+            checked={value === color} onChange={() => onValue(color)} />
+          <span className="mana-color-label" aria-hidden="true">
+            <ManaText text={symbol} />
+            <span className="mana-color-name">{name}</span>
+          </span>
+        </label>;
+      })}
+    </div>
+  </fieldset>;
 }
 
 function ManaModes({
@@ -560,8 +603,8 @@ export function TargetControl({
         if (tableTargetGroups?.has(id)) return null;
         const selected = list(targets[id]).map(String);
         const maximum = Number(group.max ?? 1);
-        const full = maximum === 0
-          || group.maximum_from === "x" && maximum > 1 && selected.length >= maximum;
+        const full = maximum === 0 || (maximum > 1 && selected.length >= maximum
+          && (group.maximum_from === "x" || group.min === 0));
         const mode = targetModes.get(id);
         const targetLabel = text(group.label || "Targets");
         const label = mode ? `${text(modeLabels[mode]) || modeLabel(mode, legalModes.indexOf(mode))} · ${targetLabel}` : targetLabel;
@@ -1078,6 +1121,10 @@ function ChoiceControl({
       </label>
     );
   }
+  if (control === "select" && name === "choice" && field.required === true) {
+    const colors = offeredManaColors(field, view);
+    if (colors.length) return <ManaColorChoice colors={colors} value={value} onValue={set} />;
+  }
   if (control === "select" || control === "ref") {
     return (
       <label className="choice-field"><FieldLabel field={field} />
@@ -1161,30 +1208,9 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
         if (name === "replacement" && list(field.options).some((raw) => entryTypes[text(record(raw).value)])) {
           return <EntryCreatureTypePicker key={name} field={field} value={values[name]} onValue={onValue} types={entryTypes} />;
         }
-        if (name === "choice" && field.control === "select" && view?.decision?.ctx.operation === "choose_mana"
-            && view.decision.ctx.selection === "one_color") {
-          const options = list(field.options).map(record);
-          if (options.length && options.every((option) => /^(?:[WUBRGC]|decline)$/.test(text(option.value)))) {
-            return <fieldset key={name} className="choice-field" data-testid="choice-mana-color">
-              <legend>Mana color</legend>
-              <div className="choice-options">
-                {options.map((option) => {
-                  const value = text(option.value);
-                  const symbol = `{${value}}`;
-                  const decline = value === "decline";
-                  return <label key={value} className="choice-option">
-                    <input type="radio" name={`${costGroup}-mana-color`} value={value} checked={text(values[name]) === value}
-                      aria-label={decline ? "Decline" : spokenMana(symbol)} onChange={() => onValue(value)} />
-                    {decline ? "Decline" : <ManaText text={symbol} />}
-                  </label>;
-                })}
-              </div>
-            </fieldset>;
-          }
-        }
         if (view && cards && cardPicker(field)) {
           return <CardChoiceGrid key={name} field={field} value={values[name]}
-            onValue={onValue} labelFor={labelFor} view={view} cards={cards} />;
+            onValue={onValue} labelFor={labelFor} view={view} cards={cards} onInspect={onInspect} />;
         }
         if (view && field.control === "assignment_map" && (name === "attackers" || name === "blocks")) {
           return <CombatAssignment key={name} field={field} value={values[name]} onValue={onValue}

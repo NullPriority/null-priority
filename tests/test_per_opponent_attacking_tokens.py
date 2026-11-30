@@ -683,3 +683,275 @@ class PerOpponentTokenRegistrationTests(PerOpponentTokenNativeFixture,unittest.T
             self.assertEqual('exact',ordinary.status,ordinary.material_residuals)
             old=compile_oracle_card(self.db.lookup('Leonin Warleader'),capability_registry=registry,capability_profile='commander_review')
             self.assertEqual(cap=='token.creation.fixed_per_opponent_attacking_definition',old.status=='exact')
+
+
+class AinokStrikeLeaderNativeTests(InheritedNativeFixture, unittest.TestCase):
+    NAME = "Ainok Strike Leader"
+
+    @classmethod
+    def setUpClass(cls):
+        from os import environ
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        fixtures = ROOT / "tests/fixtures"
+        chosen = Path(environ.get("QUORUNE_AINOK_FIXTURE", fixtures / "ainok-strike-leader-cards.json"))
+        path = Path(cls.temporary.name) / "source-commander-attacks.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", chosen], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Physical commander declarations", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def world(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, self.NAME, zone="hand")
+        private = self.add(game.engine, "Memnite", seat="D", zone="hand", ref="ainok-fourth-seat-private")
+        self.assertEqual("8c1fda45-09f1-4b58-a487-e11c868e1357", source.oracle_id)
+        self.assert_closed(game, source)
+        self.add(game.engine, "Fervor")
+        return game, source, private
+
+    def prepare_main(self, game):
+        self.prepare(game, mana={"C": 10, "W": 5, "R": 2, "U": 1})
+        self.checkpoint(game)
+
+    def current(self, game, card):
+        return game.state.cards[card.object_id]
+
+    def commander(self, game, seat):
+        object_id, = game.state.players[seat].zones["command"]
+        return game.state.cards[object_id]
+
+    def cast_resolve(self, game, seat, spell, targets=()):
+        self.cast_for(game, seat, spell, targets)
+        self.resolve_top(game)
+
+    def act_ok(self, game, actor, action):
+        result = game.act("pilot:" + actor, action)
+        self.assertTrue(result.ok, result.summary)
+
+    def reject(self, game, actor, action):
+        from quorune.projection import StateProjector
+        from quorune.record import authoritative_state_hash
+
+        before = authoritative_state_hash(game.state)
+        views = {seat: StateProjector(self.db, game.state)._snapshot("pilot:" + seat) for seat in "ABCD"}
+        rejected = game.act("pilot:" + actor, action)
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        for seat, view in views.items():
+            self.assertEqual(view, StateProjector(self.db, game.state)._snapshot("pilot:" + seat))
+
+    def private(self, game, private):
+        import json
+
+        for seat in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.assertIn(private.ref, json.dumps(game.packet("pilot:D", full=True)))
+
+    def creature_tokens(self, game, actor):
+        return [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"
+                and card.controller == actor and "creature" in game.engine._effective_type_parts(card)[0]]
+
+    def goblins(self, game):
+        return [card for card in self.creature_tokens(game, "A")
+                if "goblin" in game.engine._effective_type_parts(card)[1]]
+
+    def assert_goblins(self, game, declaration_originals):
+        tokens = self.goblins(game)
+        self.assertEqual(3, len(tokens))
+        self.assertEqual({"B", "C", "D"}, {game.state.combat.attackers[card.object_id] for card in tokens})
+        for token in tokens:
+            data = game.engine._effective_card_data(token)
+            self.assertEqual(("Goblin Token", True, "A", "A"), (data["name"], token.tapped, token.owner, token.controller))
+            self.assertEqual(["R"], data["colors"])
+            self.assertEqual((1, 1), tuple(game.engine._numeric_stat(token.object_id, key) for key in ("power", "toughness")))
+        declared = {event.object_incarnation for event in game.state.turn_history.events if event.kind == "creature_attacked"}
+        self.assertEqual({self.current(game, card).logical_object_id for card in declaration_originals}, declared)
+        return tokens
+
+    def test_actual_ainok_groups_source_commander_or_both_and_uses_all_opponents(self):
+        for index, mode in enumerate(("source", "commander", "both")):
+            with self.subTest(mode=mode):
+                game, source, private = self.world(50803021 + index)
+                commander = self.commander(game, "A")
+                ordinary = self.add(game.engine, "Grizzly Bears", ref="ainok-earlier-ordinary-attacker")
+                walker = self.add(game.engine, "Jace Beleren", seat="C")
+                walker.counters["loyalty"] = 3
+                bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand") if mode == "commander" else None
+                if bounce is not None:
+                    self.add(game.engine, "Island", seat="B")
+                self.prepare_main(game)
+                self.cast_resolve(game, "A", source)
+                attackers = [(ordinary, "B")]
+                if mode in {"source", "both"}:
+                    attackers.append((source, "B"))
+                if mode in {"commander", "both"}:
+                    self.cast_resolve(game, "A", commander)
+                    attackers.append((commander, walker.ref))
+                self.attack(game, attackers)
+                triggers = [item for item in game.state.stack if item.source_object_id == source.object_id]
+                self.assertEqual(1, len(triggers))
+                trigger, = triggers
+                self.assertEqual(("A", []), (trigger.controller, trigger.targets))
+                self.assertEqual(len(attackers), len(trigger.context["attack_transition"]["assignments"]))
+                if bounce is not None:
+                    self.cast_resolve(game, "B", bounce, [source.ref])
+                    self.assertEqual("hand", self.current(game, source).zone)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assert_goblins(game, [card for card, _ in attackers])
+                self.assertEqual(0, self.trigger_count(game, source))
+                self.private(game, private)
+                self.replay(game, load=True)
+
+    def test_actual_ainok_excludes_borrowed_commander_and_suppressed_printed_ability(self):
+        for index, mode in enumerate(("ordinary", "borrowed", "suppressed")):
+            with self.subTest(mode=mode):
+                game, source, private = self.world(50803025 + index)
+                own = self.commander(game, "A")
+                opponent = self.commander(game, "B")
+                body = self.add(game.engine, "Grizzly Bears", ref="ainok-noncommander-attacker")
+                reply = None
+                if mode == "borrowed":
+                    # The fixture begins with the real B commander already on the battlefield.
+                    game.engine.move_card(opponent.object_id, "battlefield", controller="B", log=False)
+                    reply = self.add(game.engine, "Act of Treason", zone="hand")
+                elif mode == "suppressed":
+                    reply = self.add(game.engine, "Humble", zone="hand")
+                self.prepare_main(game)
+                self.cast_resolve(game, "A", source)
+                attacker = body
+                if mode == "borrowed":
+                    self.cast_resolve(game, "A", reply, [opponent.ref])
+                    self.assertEqual(("B", "A", True), (self.current(game, opponent).owner,
+                        self.current(game, opponent).controller, self.current(game, opponent).is_commander))
+                    self.assertEqual(own.oracle_id, self.current(game, opponent).oracle_id)
+                    attacker = opponent
+                elif mode == "suppressed":
+                    self.cast_resolve(game, "A", own)
+                    self.cast_resolve(game, "A", reply, [source.ref])
+                    attacker = own
+                self.attack(game, [(attacker, "C")])
+                self.assertEqual(0, self.trigger_count(game, source))
+                self.assertIsNone(self.resolve(game))
+                self.assertFalse(self.goblins(game))
+                self.private(game, private)
+                self.replay(game, load=True)
+
+    def test_opponents_attack_with_our_stolen_commander_does_not_trigger_ainok(self):
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+
+        game, source, private = self.world(50803028)
+        commander = self.commander(game, "A")
+        theft = self.add(game.engine, "Act of Treason", seat="B", zone="hand")
+        for index in range(3):
+            self.add(game.engine, "Mountain", seat="B", ref=f"ainok-theft-mountain-{index}")
+        self.prepare_main(game)
+        self.cast_resolve(game, "A", source)
+        self.cast_resolve(game, "A", commander)
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        self.assertEqual("B", game.state.active_player)
+        self.until(game, lambda session: session.state.phase == "precombat_main"
+                   and session.state.pending_decision is not None
+                   and session.state.pending_decision.kind == "priority"
+                   and session.pending_principals() == ["pilot:B"])
+        self.cast_resolve(game, "B", theft, [commander.ref])
+        controlled = self.current(game, commander)
+        self.assertEqual(("A", "B", True), (controlled.owner, controlled.controller, controlled.is_commander))
+        self.until(game, lambda session: session.state.pending_decision.kind == "combat.attackers")
+        self.assertEqual(["pilot:B"], game.pending_principals())
+        attack = {"action_id": "attack", "attackers": {controlled.ref: "C"}}
+        self.reject(game, "A", attack)
+        self.act_ok(game, "B", attack)
+        game = self.replay(game, load=True)
+        self.assertEqual("A", self.current(game, source).controller)
+        self.assertEqual("battlefield", self.current(game, source).zone)
+        self.assertEqual("C", game.state.combat.attackers[controlled.object_id])
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.assertFalse(self.goblins(game))
+        self.private(game, private)
+
+    def test_actual_ainok_sacrifice_keeps_current_creature_tokens_and_expires_at_cleanup(self):
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+
+        game, source, private = self.world(50803029)
+        ally = self.add(game.engine, "Grizzly Bears")
+        first = self.add(game.engine, "Raise the Alarm", seat="B", zone="hand", ref="ainok-foreign-soldiers")
+        later = self.add(game.engine, "Raise the Alarm", zone="hand", ref="ainok-later-soldiers")
+        sweep = self.add(game.engine, "Day of Judgment", zone="hand")
+        for seat, count in (("A", 8), ("B", 2)):
+            for ordinal in range(count):
+                self.add(game.engine, "Plains", seat=seat, ref=f"ainok-mana-{seat}-{ordinal}")
+        self.prepare_main(game)
+        self.cast_resolve(game, "B", first)
+        enemy = self.creature_tokens(game, "B")
+        self.assertEqual(2, len(enemy))
+        self.cast_resolve(game, "A", source)
+        self.attack(game, [(source, "B")])
+        self.assertIsNone(self.resolve(game))
+        goblins = self.assert_goblins(game, [source])
+        self.priority(game, "A")
+        choices = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        option, = [row for row in choices if row["id"].startswith("activate:" + source.ref + ":")]
+        command = {"action_id": option["id"], "pay": "auto"}
+        self.reject(game, "C", command)
+        self.act_ok(game, "A", command)
+        self.assertEqual("graveyard", self.current(game, source).zone)
+        self.assertFalse(game.state.stack[-1].targets)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.cast_resolve(game, "A", later)
+        protected = {card.object_id for card in goblins}
+        self.assertEqual(5, len(self.creature_tokens(game, "A")))
+        for card in (*self.creature_tokens(game, "A"), *self.creature_tokens(game, "B"), self.current(game, ally)):
+            self.assertEqual(card.object_id in protected, "indestructible" in game.engine._combat_keywords(card))
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.cast_resolve(game, "A", sweep)
+        self.assertEqual(protected, {card.object_id for card in self.creature_tokens(game, "A")})
+        self.assertFalse(self.creature_tokens(game, "B"))
+        self.assertEqual("graveyard", self.current(game, ally).zone)
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        for card in goblins:
+            self.assertNotIn("indestructible", game.engine._combat_keywords(self.current(game, card)))
+        self.private(game, private)
+        self.replay(game, load=True)
+
+    def test_ainok_scope_and_group_capability_fail_closed(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.source_commander_attack import CAPABILITY, source_commander_attack_runtime_dependencies
+
+        card = self.db.lookup(self.NAME)
+        def compiled(row):
+            return compile_oracle_card(row, capability_registry=self.registry, capability_profile="commander_review")
+
+        ir = compiled(card)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        for old, mutated in (("your commander", "an opponent's commander"),
+                             ("this creature", "a creature"),
+                             ("attacking that player.", "attacking that player or a planeswalker they control.")):
+            with self.subTest(phrase=mutated):
+                other = replace(card, oracle_text=card.oracle_text.replace(old, mutated))
+                self.assertNotEqual("exact", compiled(other).status)
+        with patch("quorune.compiler.qualified_attack_batches.source_commander_attack_node", return_value=None):
+            self.assertNotEqual("exact", compiled(card).status)
+        game, source, _ = self.world(50803032)
+        program, = [p for p in game.engine.semantics.programs_for_oracle(source.oracle_id) if CAPABILITY in p.capability_dependencies]
+        self.assertIn(CAPABILITY, source_commander_attack_runtime_dependencies(program))
+        for changed in (replace(program, event="creature.attacks.self"), replace(program, event_condition=None),
+                        replace(program, coverage=tuple(c for c in program.coverage if c != "one_or_more_event_batch"))):
+            with self.assertRaises(ValueError):
+                source_commander_attack_runtime_dependencies(changed)

@@ -20,7 +20,7 @@ export function TableCardViewer({ value, view, collapsed, onToggle, onExpand, on
       <button type="button" className="link-button" aria-expanded={!collapsed} onClick={onToggle}>
         {collapsed ? "Open card viewer" : "Collapse viewer"}
       </button>
-      <button type="button" className="link-button" onClick={() => { if (open() && !host) onPopOut(); }}>Pop out viewer</button>
+      <button type="button" className="link-button" onClick={() => { if (open() && !host) onPopOut(); }}>Open in window</button>
     </div>
     {!collapsed && !host && <CardInspector value={value} view={view} onExpand={onExpand} />}
     {host && createPortal(<main className="popped-card-viewer"><CardInspector value={value} view={view} expanded /></main>, host)}
@@ -40,7 +40,7 @@ export function usePinnedTableViewer(view: ProjectedView | null, visible: Map<st
 
   useEffect(() => {
     let plainAlt = false;
-    const modalOpen = () => Boolean(document.querySelector("dialog[open], [aria-modal='true']"));
+    const modalOpen = () => Boolean(document.querySelector("dialog:modal, [aria-modal='true']"));
     function keydown(event: KeyboardEvent) {
       if (event.key === "Escape" && ref && !modalOpen()) {
         event.preventDefault();

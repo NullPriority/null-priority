@@ -629,11 +629,12 @@ class SemanticRegistry:
             if not isinstance(serialized_card_programs, Mapping):
                 raise ValueError("card_programs must be an object")
             from .card_programs import CardProgram
+            from .rules.effect_shape_walkers import decoded_effect_shapes
 
-            parsed = {
-                str(oracle_id): CardProgram.from_dict(value)
-                for oracle_id, value in serialized_card_programs.items()
-            }
+            parsed = {}
+            for oracle_id, value in serialized_card_programs.items():
+                with decoded_effect_shapes():
+                    parsed[str(oracle_id)] = CardProgram.from_dict(value)
             for oracle_id, card_program in parsed.items():
                 if oracle_id != card_program.oracle_id:
                     raise ValueError(

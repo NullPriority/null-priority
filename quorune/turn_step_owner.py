@@ -515,7 +515,7 @@ class TurnStepOwner:
         if skip is not None:
             self.consume_skip(skip)
         else:
-            expire_next_turn_continuous_effects(self.state, seat)
+            expire_next_turn_continuous_effects(self.state, seat, departed_turn=True)
             if self.state.departed_turn_boundary_version == 1:
                 self._host._expire_goad_designations(seat, departed_turn=True)
             self.retire_departed_turns(seat)
@@ -610,6 +610,8 @@ class TurnStepOwner:
         if entry is None:
             return
 
+        from .compensated_turn_control import ACTIVE_GRANTS, PENDING_GRANTS, read_turn_control_grants
+
         previous_active_player = (
             self.state.current_turn.player
             if self.state.current_turn is not None
@@ -617,6 +619,7 @@ class TurnStepOwner:
         )
         if previous_active_player in self.state.players:
             previous_stats = self.state.players[previous_active_player].stats
+            previous_stats.pop(ACTIVE_GRANTS, None)
             if read_turn_control_lifetime_version(previous_stats) is not None:
                 previous_stats.pop(TURN_CONTROL_LIFETIME_VERSION_FIELD)
                 previous_stats.pop("turn_controlled_by", None)
@@ -659,6 +662,13 @@ class TurnStepOwner:
                 player.stats[TURN_CONTROL_LIFETIME_VERSION_FIELD] = lifetime
         else:
             player.stats.pop("turn_controlled_by", None)
+        pending_grants = read_turn_control_grants(player.stats, PENDING_GRANTS)
+        if pending_grants:
+            player.stats.pop(PENDING_GRANTS)
+            player.stats[ACTIVE_GRANTS] = [grant.to_dict() for grant in pending_grants]
+            for grant in pending_grants:
+                if grant.compensation_source is not None:
+                    self.schedule_extra_turn(entry.player, source=grant.compensation_source)
         player.turns_begun += 1
         self._host._expire_goad_designations(entry.player)
         player.land_plays_remaining = 1
@@ -785,9 +795,12 @@ class TurnStepOwner:
         )
 
     def enter_draw_step(self, active: str) -> None:
-        """Perform CR 504's turn-based draw for the retained active player."""
+        """Perform CR 504's turn-based draws before the ordinary priority boundary."""
+        from .drawing import DrawError, DrawResume, QueuedDraw, begin_draw_batch
+        from .semantic_runtime.command_step_emblems import command_draw_step_participants
 
-        if active not in self._host.active_seats:
+        active_in_game = active in self._host.active_seats
+        if not active_in_game:
             self._host._log(
                 active,
                 "draw.skip",
@@ -795,8 +808,6 @@ class TurnStepOwner:
                 {"reason": "active_player_left_game"},
                 importance=0,
             )
-            self._host._complete_draw_step_entry(active)
-            return
         extra = self.state.additional_beginning_phases
         first_turn = self.state.turn_sequence == 1 and not (extra is not None and extra.active)
         should_draw = (
@@ -806,14 +817,26 @@ class TurnStepOwner:
             )
         )
         if self.state.config.auto_draw and should_draw:
-            self._host._begin_draw_sequence(
-                active,
-                1,
-                reason="turn-based draw",
-                continuation={"kind": "turn_draw", "seat": active},
-            )
-            return
-        if not should_draw:
+            extra_draws = command_draw_step_participants(self._host, active)
+            if extra_draws:
+                active_draw = (QueuedDraw(active, 1, "turn-based draw"),) if active_in_game else ()
+                try:
+                    begin_draw_batch(
+                        self._host, (*active_draw, *extra_draws),
+                        continuation=DrawResume(kind="turn_draw", seat=active).to_dict(),
+                    )
+                except DrawError as exc:
+                    raise GameRuleError(str(exc)) from exc
+                return
+            if active_in_game:
+                self._host._begin_draw_sequence(
+                    active,
+                    1,
+                    reason="turn-based draw",
+                    continuation={"kind": "turn_draw", "seat": active},
+                )
+                return
+        if active_in_game and not should_draw:
             self._host._log(
                 active,
                 "draw.skip",

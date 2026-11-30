@@ -116,7 +116,7 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
     def test_fabled_passage_witness_kills_omitting_reached_untap(self):
         from unittest.mock import patch
 
-        owner = "quorune.selection.searching.untap_searched_land"
+        owner = "quorune.selection.searching.untap_search_result_after_shuffle"
         with patch(owner, return_value=None), self.assertRaisesRegex(AssertionError, "Reached land threshold"):
             self.assert_fabled_passage_search_result(3, True)
 
@@ -125,8 +125,8 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
         from quorune.card_programs import bind_card_program_runtime
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.library_search_model import (
-            SEARCHED_LAND_UNTAP_CAPABILITY, SEARCHED_LAND_UNTAP_VERSION,
-            SearchedLandUntapSearch, counted_search_bound_dependencies,
+            CONDITIONAL_UNTAP_SEARCH_CAPABILITY, CONDITIONAL_UNTAP_SEARCH_FIELD,
+            FixedCountedLibrarySearchTemplate, counted_search_bound_dependencies,
         )
         from quorune.oracle_ir import compile_oracle_card
         from quorune.rules.capabilities import CapabilityRegistry
@@ -140,19 +140,18 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
         ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=profile)
         self.assertEqual("exact", ir.status, ir.material_residuals)
         node, = (node for face in ir.faces for node in face.nodes if node.effects)
-        raw = SearchedLandUntapSearch.from_effect(node.effects[0]).effect()
-        self.assertEqual(SEARCHED_LAND_UNTAP_VERSION, raw["schema_version"])
-        self.assertIn(SEARCHED_LAND_UNTAP_CAPABILITY, counted_search_bound_dependencies(raw))
+        raw = FixedCountedLibrarySearchTemplate.from_effect(node.effects[0]).effect()
+        self.assertEqual(4, raw[CONDITIONAL_UNTAP_SEARCH_FIELD])
         for changed in (
-            {key: value for key, value in raw.items() if key != "schema_version"},
-            {**raw, "schema_version": True},
+            {key: value for key, value in raw.items() if key != CONDITIONAL_UNTAP_SEARCH_FIELD},
+            {**raw, CONDITIONAL_UNTAP_SEARCH_FIELD: True},
             {**raw, "enters_tapped_override": False},
             {**raw, "shuffle_after": False},
             {**raw, "schema_version": 2},
             {**raw, "selector": {"types": ["land"]}},
         ):
             with self.subTest(changed=changed), self.assertRaises(ValueError):
-                SearchedLandUntapSearch.from_effect(changed)
+                counted_search_bound_dependencies(changed)
 
         program = compile_best_available_card_program(
             self.db, record, capability_registry=self.registry, capability_profile=profile,
@@ -164,7 +163,7 @@ class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase)
         registry_source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
         contracted = deepcopy(registry_source)
         next(row for row in contracted["capabilities"]
-             if row["id"] == SEARCHED_LAND_UNTAP_CAPABILITY).update(
+             if row["id"] == CONDITIONAL_UNTAP_SEARCH_CAPABILITY).update(
                  status="blocked", blockers=["Withdraw the reached search untap owner"],
              )
         withdrawn = CapabilityRegistry(contracted)

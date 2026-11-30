@@ -9,7 +9,12 @@ import traceback
 from typing import Any, Callable, Literal, Mapping, Protocol
 
 from .characteristic_read_frames import characteristic_read_frame
-from .match_artwork_subject import MatchArtworkSubject, visible_match_artwork_subject
+from .decision_bookmark_boundary import DecisionBookmarkBoundary, DecisionBookmarkRequest, capture_decision_bookmark
+from .game_response_time import GameResponseTime, GameResponseWindowClock, ReceivedResponse, ResponseTimeOrigin
+from .match_artwork_subject import (
+    MatchArtworkSubject, projected_token_art_keys, public_token_art_keys, visible_match_artwork_subject,
+)
+from .match_hand_display import HandDisplayCard, match_hand_display
 from .service import CommandEnvelope, CommandReceipt, GameService
 from .turn_priority_model import PriorityWindowHolds
 
@@ -29,18 +34,35 @@ class GameLifecycleConflict(ValueError):
     """Raised when an administrative lifecycle transition is not allowed."""
 
 GamePauseKind = Literal["administrative_stop", "codex_call_budget"]
+_CODEX_PILOT_PAUSE_KIND = "codex_pilot"
+BROWSER_RESUMABLE_PAUSE_KINDS = frozenset({
+    "administrative_stop", "codex_call_budget", _CODEX_PILOT_PAUSE_KIND,
+})
 
 
 class GamePersistence(Protocol):
     def save(self, service: GameService) -> Mapping[str, float] | None: ...
 
 
+@dataclass(frozen=True, slots=True)
+class GameTurnBoundary:
+    game_id: str
+    state_revision: int
+    turn_sequence: int
+    active_player: str | None
+    status: str
+    committed: bool
+
+
 @dataclass(slots=True)
 class _ActorMessage:
     kind: Literal[
         "observe",
+        "spectator_delay_capture",
         "public_events",
         "artwork_subject",
+        "hand_display",
+        "decision_bookmark",
         "drop_cursor",
         "command",
         "poll",
@@ -54,14 +76,22 @@ class _ActorMessage:
     full: bool = False
     cursor_key: str | None = None
     include_lifecycle: bool = False
+    include_token_art: bool = False
     envelope: CommandEnvelope | None = None
     reason: str | None = None
     pause_kind: GamePauseKind = "administrative_stop"
+    codex_pause_boundary: tuple[str, int, str | None] | None = None
     after_event: int = 0
     limit: int = 100
+    newest: bool = False
+    before: int | None = None
     artwork_ref: str = ""
     artwork_face: int = 0
+    display_seat: str = ""
+    bookmark_request: DecisionBookmarkRequest | None = None
     enqueued_at: float = field(default_factory=time.perf_counter)
+    response_received_ns: int | None = None
+    response_guest_id: str | None = None
 
 
 class GameActor:
@@ -74,7 +104,11 @@ class GameActor:
         persistence: GamePersistence | None = None,
         queue_limit: int = 256,
         publish_command_change: Callable[[str], None] | None = None,
+        publish_turn_boundary: Callable[[GameTurnBoundary], None] | None = None,
         priority_window_holds: Mapping[str, PriorityWindowHolds] | None = None,
+        record_response_time: Callable[[str, GameResponseTime], None] | None = None,
+        response_time_recovered: bool = False,
+        response_time_clock: Callable[[], int] = time.perf_counter_ns,
     ) -> None:
         if queue_limit < 1:
             raise ValueError("queue_limit must be positive")
@@ -82,6 +116,13 @@ class GameActor:
         self.game_id = service.session.state.game_id
         self.persistence = persistence
         self._publish_command_change = publish_command_change
+        self._publish_turn_boundary = publish_turn_boundary
+        self._record_response_time = record_response_time
+        self._response_time_recovered = response_time_recovered
+        self._response_windows = (
+            GameResponseWindowClock(response_time_clock)
+            if record_response_time is not None and persistence is not None else None
+        )
         self._priority_window_holds = dict(priority_window_holds or {})
         self._mailbox: asyncio.Queue[_ActorMessage] = asyncio.Queue(
             maxsize=queue_limit
@@ -99,6 +140,8 @@ class GameActor:
         self._last_derived_review_seconds: float | None = None
         self._last_command_by_principal: dict[str, dict[str, str | float | int | bool]] = {}
         self._observation_epoch = object()
+        self._token_art_epoch: object | None = None
+        self._token_art: dict[str, str] = {}
 
     @property
     def queue_depth(self) -> int:
@@ -129,6 +172,8 @@ class GameActor:
             self._worker = asyncio.create_task(
                 self._run(), name=f"game-actor:{self.game_id}"
             )
+            self._notify_turn_boundary(committed=False)
+            self._refresh_response_windows("recovered" if self._response_time_recovered else "decision")
 
     async def _request(self, message: _ActorMessage) -> Any:
         async with self._admission_lock:
@@ -143,6 +188,7 @@ class GameActor:
         full: bool = False,
         cursor_key: str | None = None,
         include_lifecycle: bool = False,
+        include_token_art: bool = False,
     ) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         return await self._request(
@@ -153,6 +199,7 @@ class GameActor:
                 full=full,
                 cursor_key=cursor_key,
                 include_lifecycle=include_lifecycle,
+                include_token_art=include_token_art,
             )
         )
 
@@ -166,6 +213,13 @@ class GameActor:
             )
         )
 
+    async def capture_delayed_spectator(self) -> dict[str, Any]:
+        loop = asyncio.get_running_loop()
+        return await self._request(_ActorMessage(
+            kind="spectator_delay_capture", future=loop.create_future(), principal="spectator",
+            cursor_key="network:delayed-spectator-capture", full=True, include_lifecycle=True, include_token_art=True,
+        ))
+
     async def artwork_subject(self, reference: str, face: int) -> MatchArtworkSubject | None:
         loop = asyncio.get_running_loop()
         return await self._request(
@@ -173,11 +227,25 @@ class GameActor:
                           artwork_ref=reference, artwork_face=face)
         )
 
+    async def hand_display(self, seat: str) -> tuple[HandDisplayCard, ...] | None:
+        loop = asyncio.get_running_loop()
+        return await self._request(
+            _ActorMessage(kind="hand_display", future=loop.create_future(), display_seat=seat)
+        )
+
+    async def decision_bookmark(self, request: DecisionBookmarkRequest) -> DecisionBookmarkBoundary:
+        loop = asyncio.get_running_loop()
+        return await self._request(
+            _ActorMessage(kind="decision_bookmark", future=loop.create_future(), bookmark_request=request)
+        )
+
     async def public_events(
         self,
         *,
         after: int = 0,
         limit: int = 100,
+        newest: bool = False,
+        before: int | None = None,
     ) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         return await self._request(
@@ -187,11 +255,13 @@ class GameActor:
                 principal="spectator",
                 after_event=after,
                 limit=limit,
+                newest=newest,
+                before=before,
             )
         )
 
     async def command(
-        self, principal: str, envelope: CommandEnvelope
+        self, principal: str, envelope: CommandEnvelope, *, response_guest_id: str | None = None,
     ) -> CommandReceipt:
         loop = asyncio.get_running_loop()
         return await self._request(
@@ -200,6 +270,11 @@ class GameActor:
                 future=loop.create_future(),
                 principal=principal,
                 envelope=envelope,
+                response_received_ns=(
+                    self._response_windows.now()
+                    if response_guest_id is not None and self._response_windows is not None else None
+                ),
+                response_guest_id=response_guest_id,
             )
         )
 
@@ -209,20 +284,33 @@ class GameActor:
             _ActorMessage(kind="poll", future=loop.create_future())
         )
 
+    def _game_status(self) -> str:
+        session = self.service.session
+        if session.state.game_over:
+            return "complete"
+        return "active" if session.record_status in {"created", "in_progress"} else session.record_status
+
+    def _notify_turn_boundary(self, *, committed: bool) -> None:
+        if self._publish_turn_boundary is None:
+            return
+        state = self.service.session.state
+        try:
+            self._publish_turn_boundary(GameTurnBoundary(
+                state.game_id, state.revision, state.turn_sequence, state.active_player, self._game_status(), committed,
+            ))
+        except Exception:
+            LOG.warning("The informational turn clock could not read a game boundary", exc_info=True)
+
     def _lifecycle_summary(self) -> dict[str, Any]:
         session = self.service.session
         state = session.state
         pause_reason = session.pause_reason or {}
-        status = (
-            "complete"
-            if state.game_over
-            else "active"
-            if session.record_status in {"created", "in_progress"}
-            else session.record_status
-        )
+        pause_kind = pause_reason.get("kind") or "paused"
+        if pause_kind == "administrative_stop" and pause_reason.get("source") == _CODEX_PILOT_PAUSE_KIND:
+            pause_kind = _CODEX_PILOT_PAUSE_KIND
         return {
             "game_id": state.game_id,
-            "status": status,
+            "status": self._game_status(),
             "state_revision": state.revision,
             "turn_sequence": state.turn_sequence,
             "active_player": state.active_player,
@@ -234,7 +322,7 @@ class GameActor:
             "draw": state.draw,
             "pause_reason": (
                 {
-                    "kind": str(pause_reason.get("kind") or "paused"),
+                    "kind": str(pause_kind),
                     "label": str(pause_reason.get("label") or "Game paused"),
                 }
                 if session.pause_reason is not None
@@ -294,6 +382,7 @@ class GameActor:
                     if derived is not None
                     else None
                 )
+            self._notify_turn_boundary(committed=True)
         finally:
             if self._persistence_started_at is not None:
                 self._last_persistence_seconds = round(
@@ -320,16 +409,59 @@ class GameActor:
             )
         )
 
+    async def pause_codex(
+        self, reason: str, *, principal: str, revision: int, decision_id: str | None,
+    ) -> dict[str, Any]:
+        if not principal.startswith("pilot:"):
+            raise ValueError("Codex recovery requires a pilot principal")
+        loop = asyncio.get_running_loop()
+        return await self._request(
+            _ActorMessage(
+                kind="pause",
+                future=loop.create_future(),
+                reason=reason,
+                codex_pause_boundary=(principal, revision, decision_id),
+            )
+        )
+
     async def resume(self) -> dict[str, Any]:
         loop = asyncio.get_running_loop()
         return await self._request(
             _ActorMessage(kind="resume", future=loop.create_future())
         )
 
+    def _refresh_response_windows(self, origin: ResponseTimeOrigin = "decision") -> None:
+        if self._response_windows is not None:
+            try:
+                self._response_windows.refresh(
+                    self.service.session, active=self._game_status() == "active", origin=origin,
+                )
+            except Exception:
+                self._response_windows.clear()
+                LOG.warning("A private game response window could not be observed", exc_info=True)
+
+    def _finish_response_window(
+        self, received: ReceivedResponse | None, state_revision: int, guest_id: str | None,
+    ) -> None:
+        if (received is not None and guest_id is not None
+                and self._response_windows is not None and self._record_response_time is not None):
+            try:
+                sample = self._response_windows.accepted(self.service.session, received, state_revision)
+                if sample is not None:
+                    self._record_response_time(guest_id, sample)
+            except Exception:
+                LOG.warning("A private game response time could not be captured", exc_info=True)
+        self._refresh_response_windows()
+
     async def _handle_command(self, message: _ActorMessage) -> CommandReceipt:
         if message.envelope is None:
             raise RuntimeError("Command message is missing envelope")
         principal = str(message.principal)
+        received = None
+        if self._response_windows is not None and message.response_received_ns is not None:
+            received = self._response_windows.receive(
+                principal, message.envelope.decision_id, message.response_received_ns, len(self.service.session.commands),
+            )
         started = time.perf_counter()
         result = await asyncio.to_thread(
             self.service.command,
@@ -340,12 +472,8 @@ class GameActor:
         )
         executed = time.perf_counter()
         persistence_ms = 0.0
-        if (
-            result.ok
-            and result.state_changed
-            and not result.replayed
-            and self.persistence is not None
-        ):
+        accepted_update = result.ok and result.state_changed and not result.replayed
+        if accepted_update and self.persistence is not None:
             await self._persist()
             persistence_ms = (time.perf_counter() - executed) * 1000
         if not result.replayed and result.code not in {"invalid_envelope", "idempotency_conflict"}:
@@ -363,12 +491,26 @@ class GameActor:
             "persistence_ms": round(persistence_ms, 2),
             "actor_ms": round((time.perf_counter() - started) * 1000, 2),
         }
-        if self._publish_command_change and result.ok and result.state_changed and not result.replayed:
-            self._publish_command_change(self.game_id)
+        if accepted_update:
+            self._finish_response_window(received, result.state_revision, message.response_guest_id)
+            if self._publish_command_change:
+                self._publish_command_change(self.game_id)
         return result
 
-    async def _pause_match(self, reason: str | None, kind: GamePauseKind) -> dict[str, Any]:
+    async def _pause_match(
+        self, reason: str | None, kind: GamePauseKind, *,
+        codex_boundary: tuple[str, int, str | None] | None,
+    ) -> dict[str, Any]:
         session = self.service.session
+        if codex_boundary is not None:
+            principal, revision, decision_id = codex_boundary
+            decision = session.state.pending_decision
+            if (
+                session.state.revision != revision
+                or principal not in session.pending_principals()
+                or decision_id is not None and (decision is None or decision.decision_id != decision_id)
+            ):
+                return {**self._lifecycle_summary(), "changed": False}
         if session.state.game_over or session.record_status not in {"created", "in_progress", "paused"}:
             raise GameLifecycleConflict(
                 "A finished, aborted, or corrupt game cannot be stopped"
@@ -383,8 +525,11 @@ class GameActor:
             {
                 "kind": kind,
                 "label": str(reason or "Match stopped")[:500],
+                # Older readers can resume the existing administrative pause.
+                **({"source": _CODEX_PILOT_PAUSE_KIND} if codex_boundary is not None else {}),
             }
         )
+        self._refresh_response_windows()
         if self.persistence is not None:
             await self._persist()
         return {**self._lifecycle_summary(), "changed": True}
@@ -404,8 +549,27 @@ class GameActor:
             observation_epoch=self._observation_epoch,
         )
         if message.include_lifecycle:
-            return {"packet": packet, "lifecycle": self._lifecycle_summary()}
+            capture = {"packet": packet, "lifecycle": self._lifecycle_summary()}
+            if message.include_token_art:
+                if self._token_art_epoch is not self._observation_epoch:
+                    self._token_art = public_token_art_keys(self.service.session)
+                    self._token_art_epoch = self._observation_epoch
+                cursor = self.service.session.cursors.get(message.cursor_key or principal)
+                if cursor is not None and cursor.snapshot is not None:
+                    capture["token_art"] = projected_token_art_keys(cursor.snapshot, self._token_art)
+            return capture
         return packet
+
+    def _capture_delayed_spectator(self, message: _ActorMessage) -> dict[str, Any]:
+        if message.cursor_key is None:
+            raise RuntimeError("Delayed spectator capture requires a fresh projection cursor")
+        self.service.drop_projection_cursor(message.cursor_key)
+        try:
+            capture = self._observe_message(message)
+            capture["history"] = self.service.event_page("spectator", newest=True, limit=200)["events"]
+            return capture
+        finally:
+            self.service.drop_projection_cursor(message.cursor_key)
 
     async def _run(self) -> None:
         with ExitStack() as observation_reads:
@@ -447,11 +611,20 @@ class GameActor:
                         "spectator",
                         after=message.after_event,
                         limit=message.limit,
+                        **({"newest": True, "before": message.before} if message.newest else {}),
                     )
+                elif message.kind == "spectator_delay_capture":
+                    result = self._capture_delayed_spectator(message)
                 elif message.kind == "artwork_subject":
                     result = visible_match_artwork_subject(
                         self.service.session, message.artwork_ref, message.artwork_face,
                     )
+                elif message.kind == "hand_display":
+                    result = match_hand_display(self.service.session.state, message.display_seat)
+                elif message.kind == "decision_bookmark":
+                    if message.bookmark_request is None:
+                        raise RuntimeError("Decision bookmark message is missing its boundary")
+                    result = capture_decision_bookmark(self.service.session, message.bookmark_request)
                 elif message.kind == "drop_cursor":
                     if message.cursor_key is None:
                         raise RuntimeError("Projection cursor key is missing")
@@ -461,10 +634,13 @@ class GameActor:
                     result = await self._handle_command(message)
                 elif message.kind == "poll":
                     result = self.service.poll()
+                    self._refresh_response_windows()
                 elif message.kind == "inspect":
                     result = self._lifecycle_summary()
                 elif message.kind == "pause":
-                    result = await self._pause_match(message.reason, message.pause_kind)
+                    result = await self._pause_match(
+                        message.reason, message.pause_kind, codex_boundary=message.codex_pause_boundary,
+                    )
                 elif message.kind == "resume":
                     session = self.service.session
                     if session.state.game_over or session.record_status in {
@@ -480,16 +656,14 @@ class GameActor:
                             "changed": False,
                         }
                     else:
-                        if (session.pause_reason or {}).get("kind") != (
-                            "administrative_stop"
-                        ):
+                        if (session.pause_reason or {}).get("kind") not in BROWSER_RESUMABLE_PAUSE_KINDS:
                             raise GameLifecycleConflict(
-                                "Only an administrative stop can be resumed "
-                                "from the browser"
+                                "This pause cannot be resumed from the browser"
                             )
                         session.resume()
                         if self.persistence is not None:
                             await self._persist()
+                        self._refresh_response_windows("resumed")
                         result = {
                             **self._lifecycle_summary(),
                             "changed": True,
@@ -576,7 +750,11 @@ class GameManager:
         *,
         persistence: GamePersistence | None = None,
         publish_command_change: Callable[[str], None] | None = None,
+        publish_turn_boundary: Callable[[GameTurnBoundary], None] | None = None,
         priority_window_holds: Mapping[str, PriorityWindowHolds] | None = None,
+        record_response_time: Callable[[str, GameResponseTime], None] | None = None,
+        response_time_recovered: bool = False,
+        response_time_clock: Callable[[], int] = time.perf_counter_ns,
     ) -> GameActor:
         game_id = service.session.state.game_id
         async with self._lock:
@@ -584,7 +762,9 @@ class GameManager:
                 raise ValueError(f"Game {game_id} already has an actor")
             actor = GameActor(
                 service, persistence=persistence, publish_command_change=publish_command_change,
-                priority_window_holds=priority_window_holds,
+                publish_turn_boundary=publish_turn_boundary,
+                priority_window_holds=priority_window_holds, record_response_time=record_response_time,
+                response_time_recovered=response_time_recovered, response_time_clock=response_time_clock,
             )
             self._actors[game_id] = actor
         await actor.start()

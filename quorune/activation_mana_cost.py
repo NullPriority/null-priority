@@ -318,6 +318,7 @@ def payable_activation_mana_options(
     )
     spend_context = ability_mana_spend_context(
         str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
+        activation_id=ability.ability_id, payer=seat,
     )
     from .life_state import available_life_for_payment
 

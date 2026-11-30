@@ -1,0 +1,24 @@
+.artwork-theme-guide {
+  padding: .6rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.artwork-theme-guide summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.artwork-theme-guide[open] > :not(summary) {
+  margin-block-start: .6rem;
+}
+
+.artwork-theme-guide textarea {
+  inline-size: 100%;
+  font: .77rem/1.55 var(--mono);
+}
+
+.artwork-theme-example {
+  max-inline-size: 75ch;
+  white-space: pre-wrap;
+}

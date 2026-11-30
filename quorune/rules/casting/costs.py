@@ -1492,7 +1492,9 @@ def _cast_cost_options_for_submission(host, seat, card, program, submission, *, 
     allocation = variable_damage_allocation(target_schema)
     announced_mana_value = has_announced_mana_value_limit(target_schema)
     from ..announced_x_modal import uses_announced_x_modal
+    from ..announced_x_ordered_modes import uses_ordered_x_modal
     from ..multikicker_target_shapes import TARGET_FIELD as MULTIKICKER_TARGET_FIELD
+    ordered_x_modal = uses_ordered_x_modal(target_schema)
     if not has_x and isinstance(target_schema, Mapping) and (
             "count_parameter" in target_schema or MULTIKICKER_TARGET_FIELD in target_schema
             or announced_mana_value or uses_announced_x_modal(target_schema)
@@ -1508,9 +1510,9 @@ def _cast_cost_options_for_submission(host, seat, card, program, submission, *, 
             source_grant_only=source_grant_only)
         if option is None:
             continue
-        from .target_cardinality import bind_target_count_option
+        from .target_cardinality import bind_target_count_option, quote_ordered_x_modal_option
         option = bind_target_count_option(program, option, submission, has_mana_x=target_mana_x,has_declared_cost_x=declared_cost_x,
-            target_limit=len(host.state.cards)+len(host.state.players)+len(host.state.stack))
+            target_limit=len(host.state.cards)+len(host.state.players)+len(host.state.stack), hint=hint)
         if option is None:
             continue
         if announced_mana_value:
@@ -1568,8 +1570,9 @@ def _cast_cost_options_for_submission(host, seat, card, program, submission, *, 
                 has_x=has_x,
                 cast_type_line=option_cast_type_line,
             )
-            if hint and announced_mana_value and finalized is not None:
-                finalized = quote_announced_mana_value_target(host, finalized, target_schema, declared_x=submission.get("x"))
+            if hint and finalized is not None and (announced_mana_value or ordered_x_modal):
+                quote = quote_announced_mana_value_target if announced_mana_value else quote_ordered_x_modal_option
+                finalized = quote(host, finalized, target_schema, declared_x=submission.get("x"))
             if finalized is not None:
                 result.append(finalized)
     from .targeted_costs import consolidate_target_cost_options

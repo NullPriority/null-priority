@@ -35,7 +35,7 @@ def compiled_land_play_permission(host: Any, seat: str, card: Any, *, include_so
         return False
     from .owned_graveyard_turn_play import owned_graveyard_turn_play_permission
 
-    if owned_graveyard_turn_play_permission(host, seat, card):
+    if owned_graveyard_turn_play_permission(host, seat, card, for_land=True):
         return True
     if include_source_grants:
         from .casting.turn_cast_grants import current_turn_cast_grants

@@ -6,7 +6,7 @@ from typing import Any, Mapping
 from ..graveyard_exile_token_model import (
     GRAVEYARD_EXILE_TOKEN_BASE_DEPENDENCIES,
     GRAVEYARD_EXILE_TOKEN_OPERATION,
-    GraveyardExileTokenSpec,
+    graveyard_exile_token_result,
 )
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .direct_target_fields import validate_direct_target_effect
@@ -30,7 +30,7 @@ class GraveyardExileTokenHandler:
         try:
             intent = GraveyardExileTokenIntent(
                 actor=context.actor, object_ref=fields.object_ref, reason=fields.reason,
-                replacement_selections=fields.replacement_selections, result=GraveyardExileTokenSpec.from_dict(effect['result']),
+                replacement_selections=fields.replacement_selections, result=graveyard_exile_token_result(effect['result']),
             )
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticNodeError(str(exc)) from exc

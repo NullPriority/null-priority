@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Mapping
 from ..replacement.model import ReplacementEffectError
 
-from ..activated_ability_descriptor import SOURCE_LIBRARY_BOTTOM_OFFER
+from ..activated_ability_descriptor import SOURCE_HAND_RETURN_OFFER, SOURCE_LIBRARY_BOTTOM_OFFER
 from ..additional_cost_vocabulary import FIXED_ZONE_CHANGE_COST_CONTRACTS
 from .announced_hand_discard import ANNOUNCED_HAND_DISCARD_KIND, announced_hand_discard_predicate
 from .announced_subtype_sacrifice import (
@@ -134,12 +134,12 @@ def activation_zone_change_cost_reference(
             return None
         source, creature = refs
         return object_ref if ((destination, object_ref) in {("hand", source), ("graveyard", creature)}) else None
-    if 'random_discard' in cost_summary and any(field in cost_summary for field in ('choose_cost','discard_self','exile_self','sac_self',SOURCE_LIBRARY_BOTTOM_OFFER)):
+    if 'random_discard' in cost_summary and any(field in cost_summary for field in ('choose_cost','discard_self','exile_self','sac_self',SOURCE_LIBRARY_BOTTOM_OFFER,SOURCE_HAND_RETURN_OFFER)):
         return None
     source_ref = response.get("source")
     source_flags = {
         field
-        for field in ("discard_self", "exile_self", "sac_self", SOURCE_LIBRARY_BOTTOM_OFFER)
+        for field in ("discard_self", "exile_self", "sac_self", SOURCE_LIBRARY_BOTTOM_OFFER, SOURCE_HAND_RETURN_OFFER)
         if field in cost_summary
     }
     if _source_activation_zone_cost_matches(
@@ -263,12 +263,8 @@ def _source_activation_zone_cost_matches(response, cost_summary, source_flags, *
                 and destination == "exile"
             )
             or (
-                source_flags == {SOURCE_LIBRARY_BOTTOM_OFFER}
-                and type(cost_summary[SOURCE_LIBRARY_BOTTOM_OFFER]) is int
-                and cost_summary[SOURCE_LIBRARY_BOTTOM_OFFER] == 1
-                and origin == "battlefield"
-                and destination == "library"
-                and set(cost_summary) == {SOURCE_LIBRARY_BOTTOM_OFFER, "m", "tap"}
+                origin == "battlefield"
+                and _fixed_source_destination_offer_matches(cost_summary, source_flags, destination)
                 and type(cost_summary["tap"]) is int and cost_summary["tap"] == 1
                 and isinstance(mana, Mapping) and bool(mana)
                 and all(key in {"GENERIC", "W", "U", "B", "R", "G", "C"}
@@ -282,6 +278,14 @@ def _source_activation_zone_cost_matches(response, cost_summary, source_flags, *
                 and destination == "graveyard"
             )
         )
+    )
+
+
+def _fixed_source_destination_offer_matches(cost_summary, source_flags, destination):
+    flag = {"library": SOURCE_LIBRARY_BOTTOM_OFFER, "hand": SOURCE_HAND_RETURN_OFFER}.get(destination)
+    return (
+        flag is not None and source_flags == {flag} and set(cost_summary) == {flag, "m", "tap"}
+        and type(cost_summary[flag]) is int and cost_summary[flag] == 1
     )
 
 

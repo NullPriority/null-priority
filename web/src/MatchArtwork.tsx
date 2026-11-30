@@ -1,13 +1,14 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { request } from "./api";
 import type { ArtworkFace } from "./ArtworkCardFace";
+import type { ArtworkCrop, ArtworkFrameSpec } from "./artwork-frame";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 
 type Status = { active: boolean; epoch: number };
 type Choice = { deck: string; id: string; name: string };
 type OwnChoices = { choices: Choice[]; selected: string | null };
-type Asset = { asset: string; src: string; card: ArtworkFace };
+type Asset = { asset: string; src: string; card: ArtworkFace; frame?: ArtworkFrameSpec };
 type ReadScope = {
   path: string;
   active: boolean;
@@ -69,9 +70,11 @@ export function MatchArtworkProvider({ gameId, view, children }: {
     const known = assets.current.get(identity);
     const query = new URLSearchParams({ reference, face: String(face) });
     if (known) query.set("known", known.asset);
-    const pending = request<{ png: string | null; asset?: string; card?: ArtworkFace }>(path + "/image?" + query).then((image) => {
+    const pending = request<{ png: string | null; asset?: string; card?: ArtworkFace; frame?: ArtworkFrameSpec; crop?: ArtworkCrop }>(
+      path + "/image?" + query,
+    ).then((image) => {
       if (image.png && image.asset && image.card) {
-        const asset = { asset: image.asset, src: "data:image/png;base64," + image.png, card: image.card };
+        const asset = { asset: image.asset, src: "data:image/png;base64," + image.png, card: { ...image.card, crop: image.crop }, frame: image.frame };
         assets.current.set(identity, asset);
         if (assets.current.size > 64) {
           const first = assets.current.keys().next();
@@ -113,9 +116,9 @@ export function useMatchArtwork(value: JsonValue | undefined, face: number): Ass
   return key && resolved?.key === key ? resolved.image : undefined;
 }
 
-export function useMatchArtworkCrop(value: JsonValue | undefined, face: number): string | undefined {
+export function useMatchArtworkCrop(value: JsonValue | undefined, face: number): Asset | undefined {
   const artwork = useMatchArtwork(value, face);
-  return artwork?.card.artwork_kind === "full_card" ? undefined : artwork?.src;
+  return artwork?.card.artwork_kind === "full_card" ? undefined : artwork;
 }
 
 export function MatchArtworkMenu() {

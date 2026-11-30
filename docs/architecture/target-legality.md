@@ -372,6 +372,17 @@ the characteristic snapshot, so represented positive and negative qualities,
 including the closed Outlaw exclusion and monocolored or multicolored forms,
 respond to copy and continuous characteristic changes without parsing Oracle
 text at runtime. Token and face-down status remain authoritative object facts.
+An optional artifact-or-creature loyalty target uses the normal public target
+offer and revalidation. Choosing zero still pays the loyalty cost. A committed
+exile creates a return only for an eligible card. The delayed condition uses
+that card's owner and retains its exact exile incarnation until that owner's
+next beginning of end step.
+
+The resolving controller can make one public keep choice from each nonempty
+creature domain. The choice does not target. Every unchosen creature in those
+domains is sacrificed by its own controller in one simultaneous batch after
+the complete choice sequence.
+
 A closed public exile target may require `face_down: false`, so a printed
 "face-up exiled card" instruction is offered, committed, and revalidated
 through the same target owner without exposing a face-down identity. The same
@@ -410,6 +421,19 @@ incarnations, qualified sources, blocking relationships, and damage to another
 player for dealt-to-you wording do not satisfy the predicate. Offer generation,
 submitted-command validation, and resolution revalidation consume the same
 typed history query.
+
+An optional group of distinct creature cards from public graveyards can
+carry a total mana-value budget. The target offer publishes the budget and
+the current values of the eligible public cards. Announcement and explicit
+retargeting check the sum. An individually unaffordable card is absent from
+the offer, and zero-mana cards do not consume budget. Resolution continues
+to revalidate the public zone, physical incarnation and other ordinary
+target predicates for each announced card.
+
+A combat-damage trigger can use the retained result of its own digitized die
+roll as that budget. The rolling parent finishes before the budgeted child
+announces targets. Surviving targets return simultaneously under that
+child's controller, using their printed front faces and retaining ownership.
 
 A target group may additionally require every selected public object to share
 one owner. The planner proves that a legal combination exists before it offers
@@ -802,6 +826,13 @@ existing source binding. Earlier records retain the prior shapes and their
 existing ability-source predicates. The new predicate requires complete
 commander and source identity facts.
 
+A controlled enchantment-source copy uses the same current-source or retained
+last-known classification. Its source can pay a battlefield departure or
+hand-zone cost, including Channel. It qualifies the stack ability by that
+ability's current controller and uses the version-three departure and phasing
+observations. The ordinary copy keeps the original source and paid choices and
+allows legal new targets.
+
 The paid battlefield commander return targets a permanent designated as a
 commander and checks its actual owner against the activating seat. It uses the
 regular priority and current-turn condition, including a nonempty stack. The
@@ -835,3 +866,17 @@ original battlefield incarnation and the selected graveyard creature before
 creating the source-bound Aura type and Enchant restriction. The shared return
 owner attaches only to the actual arrival and schedules the same departure
 sacrifice. Independent timing permissions remain with the casting owner.
+
+A face may grant instant timing for a cast with one legal commander target.
+The casting offer and proposal use the ordinary target matcher on that
+restricted announcement scope when the permission is needed. Once the
+spell is cast, its Enchant creature target shape governs later revalidation
+and target changes. The permission contributes no Flash keyword.
+
+A fixed selected-creature untap price retains the announced battlefield
+incarnations and the exact distinct count. Pay mana before judging the chosen
+creatures' tapped state, so a mana creature can fund the very ability for
+which it untaps. A stun replacement removes one counter and leaves that
+permanent tapped. It pays one attempted untap and cannot reuse that creature
+for another slot. The typed price reserves the source tap and uses the
+existing tap-state and game-result owners.

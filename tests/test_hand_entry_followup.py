@@ -292,3 +292,244 @@ class HandEntryFollowupNativeTests(unittest.TestCase):
             self.assertFalse(self.has_haste(session, card))
         self.assertFalse(session.state.delayed_triggers)
         self.replay(session, load=True)
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class AnticausalVestigeNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from os import environ
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        fixtures = ROOT / 'tests/fixtures'
+        path = Path(cls.temporary.name) / 'anticausal-vestige.sqlite3'
+        build_fixture_database([
+            fixtures / 'bound-effect-program-cards.json', fixtures / 'dealt-damage-recipient-cards.json',
+            Path(environ.get('QUORUNE_VESTIGE_TEST_FIXTURE', fixtures / 'anticausal-vestige-cards.json')),
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition('Departure draw and private permanent entry', [
+            DeckEntry('Isamaru, Hound of Konda', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
+        ], ['Isamaru, Hound of Konda'])
+
+    def session(self, seed):
+        game = super().session(seed)
+        game.state.config.semantic_policy = 'trusted_only'
+        return game
+
+    def advance(self, game, predicate):
+        for _ in range(400):
+            game.engine.pump()
+            if predicate(game):
+                return
+            decision = game.state.pending_decision
+            self.assertIsNotNone(decision)
+            principal = game.pending_principals()[0]
+            if decision.kind == 'priority':
+                command = {'action_id': 'pass'}
+            elif decision.kind == 'combat.attackers':
+                command = {'action_id': 'attack', 'attackers': {}}
+            elif decision.kind == 'combat.blockers':
+                command = {'action_id': 'block', 'blocks': {}}
+            elif decision.kind == 'cleanup.discard':
+                payload = game.packet(principal, full=True)['decision']['ctx']
+                command = {'action_id': 'discard', 'cards': [row['id'] for row in payload['hand'][:payload['count']]]}
+            else:
+                self.fail('Unexpected Vestige decision ' + decision.kind)
+            result = game.act(principal, command)
+            self.assertTrue(result.ok, result.summary)
+        self.fail('Vestige fixture did not reach the expected turn and step')
+
+    def actions(self, game, seat='A'):
+        return game.packet('pilot:' + seat, full=True)['decision']['ctx']['legal']['actions']
+
+    def warp_cast(self, game, card):
+        row = next(row for row in self.actions(game) if row['id'] == 'cast:' + card.ref)
+        self.assertIn('warp', [option['id'] for option in row['cost_options']])
+        result = game.act('pilot:A', {'action_id': row['id'], 'cost_option': 'warp', 'pay': 'auto'})
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        self.assertEqual('battlefield', game.state.cards[card.object_id].zone)
+
+    def offered_refs(self, game):
+        self.assertEqual('semantic.choice', game.state.pending_decision.kind)
+        self.assertEqual(['pilot:A'], list(game.pending_principals()))
+        ctx = game.packet('pilot:A', full=True)['decision']['ctx']
+        return {row['id'] for row in ctx['objects']}
+
+    def reject_choice(self, game, seat, card):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act('pilot:' + seat, {'action_id': 'choose', 'card': card.ref}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def choose(self, game, card=None):
+        command = {'action_id': 'choose', **({'card': card.ref} if card else {})}
+        result = game.act('pilot:A', command)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_actual_vestige_warp_exile_draw_then_tapped_later_cast_and_privacy(self):
+        game = self.session(70218501)
+        source = self.add(game.engine, 'Anticausal Vestige', zone='hand')
+        big = self.add(game.engine, 'Colossal Dreadmaw', zone='hand', ref='overbound-dreadmaw')
+        spell = self.add(game.engine, 'Counterspell', zone='hand', ref='nonpermanent-spell')
+        other = self.add(game.engine, 'Mind Stone', seat='D', zone='hand', ref='fourth-seat-private-stone')
+        commander, = (card for card in game.state.cards.values() if card.owner == 'A' and card.is_commander)
+        lands = [self.add(game.engine, 'Mountain', ref=f'vestige-original-land-{index}') for index in range(5)]
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+
+        turn = game.state.turn_sequence
+        self.warp_cast(game, source)
+        self.assertEqual(4, sum(game.state.cards[card.object_id].tapped for card in lands))
+        self.advance(game, lambda current: current.state.step == 'end_step' and bool(current.state.stack)
+                     and current.state.pending_decision.kind == 'priority')
+        self.resolve_top(game)
+        self.assertEqual('exile', game.state.cards[source.object_id].zone)
+        self.assertEqual('until_used', game.state.cards[source.object_id].annotations['temporary_play_permission']['duration'])
+        leave, = game.state.stack
+        self.assertEqual(('A', source.object_id, []), (leave.controller, leave.source_object_id, leave.targets))
+        hand_before = set(game.state.players['A'].zones['hand'])
+        self.resolve_top_until_entry_choice(game)
+        new, = set(game.state.players['A'].zones['hand']) - hand_before
+        drawn = game.state.cards[new]
+        offered = self.offered_refs(game)
+        self.assertIn(drawn.ref, offered)
+        self.assertTrue(offered.isdisjoint({big.ref, spell.ref, other.ref, commander.ref, source.ref}))
+        for seat in 'BCD':
+            token = json.dumps(game.packet('pilot:' + seat, full=True))
+            self.assertNotIn(drawn.ref, token)
+            self.assertNotIn(big.ref, token)
+        for seat in 'ABC':
+            self.assertNotIn(other.ref, json.dumps(game.packet('pilot:' + seat, full=True)))
+        self.reject_choice(game, 'D', drawn)
+        for rejected in (commander, other, spell, big):
+            self.reject_choice(game, 'A', rejected)
+        game = self.replay(game, load=True)
+        land_plays = game.state.players['A'].land_plays_remaining
+        self.choose(game, drawn)
+        landed = game.state.cards[drawn.object_id]
+        self.assertEqual(('battlefield', 'A', True), (landed.zone, landed.controller, landed.tapped))
+        self.assertEqual(land_plays, game.state.players['A'].land_plays_remaining)
+        self.advance(game, lambda current: current.state.turn_sequence > turn and current.state.active_player == 'A'
+                     and current.state.phase == 'precombat_main' and current.state.pending_decision.kind == 'priority')
+        row = next(row for row in self.actions(game) if row.get('card') == source.ref)
+        self.assertNotIn('warp', [option['id'] for option in row.get('cost_options', ())])
+        self.cast(game, 'A', source)
+        self.resolve_top(game)
+        self.assertEqual('battlefield', game.state.cards[source.object_id].zone)
+        self.assertEqual(6, sum(game.state.cards[card.object_id].tapped for card in (*lands, drawn)))
+        self.assertNotIn('temporary_play_permission', game.state.cards[source.object_id].annotations)
+        self.replay(game, load=True)
+
+    def resolve_top_until_entry_choice(self, game):
+        self.advance(game, lambda current: current.state.pending_decision.kind == 'semantic.choice')
+
+    def test_actual_vestige_borrowed_departure_reads_fewer_lands_at_resolution_and_can_decline(self):
+        game = self.session(70218502)
+        source = self.add(game.engine, 'Anticausal Vestige', seat='B')
+        steal = self.add(game.engine, 'Act of Treason', zone='hand')
+        kill = self.add(game.engine, 'Murder', seat='B', zone='hand')
+        bounce = self.add(game.engine, 'Boomerang', seat='C', zone='hand')
+        first = self.add(game.engine, 'Mountain', ref='only-remaining-vestige-land')
+        second = self.add(game.engine, 'Mountain', ref='land-removed-before-vestige-count')
+        strong = self.add(game.engine, 'Mind Stone', zone='hand', ref='not-affordable-after-removal')
+        eligible = self.add(game.engine, 'Sol Ring', zone='hand', ref='affordable-with-one-land')
+        for index in range(3):
+            self.add(game.engine, 'Mountain', seat='B', ref=f'owner-cannot-contribute-land-{index}')
+        for card in (source, steal, kill, bounce):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={'C': 2, 'R': 1})
+        game.state.players['B'].mana_pool.update({'C': 1, 'B': 2})
+        game.state.players['C'].mana_pool.update({'U': 2})
+        self.checkpoint(game)
+        self.cast(game, 'A', steal, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual('A', game.state.cards[source.object_id].controller)
+        self.cast(game, 'B', kill, [source.ref])
+        self.resolve_top(game)
+        self.assertIn(source.object_id, game.state.players['B'].zones['graveyard'])
+        leave, = game.state.stack
+        self.assertEqual('A', leave.controller)
+        self.cast(game, 'C', bounce, [second.ref])
+        self.resolve_top(game)
+        self.assertEqual('hand', game.state.cards[second.object_id].zone)
+        self.assertEqual('battlefield', game.state.cards[first.object_id].zone)
+        counts = {seat: len(game.state.players[seat].zones['hand']) for seat in 'ABCD'}
+        self.resolve_top_until_entry_choice(game)
+        self.assertEqual({**counts, 'A': counts['A'] + 1},
+                         {seat: len(game.state.players[seat].zones['hand']) for seat in 'ABCD'})
+        offered = self.offered_refs(game)
+        self.assertNotIn(strong.ref, offered)
+        self.assertIn(eligible.ref, offered)
+        self.assertIn(second.ref, offered)
+        self.reject_choice(game, 'A', strong)
+        game = self.replay(game, load=True)
+        self.choose(game)
+        self.assertEqual('hand', game.state.cards[eligible.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_actual_zero_land_x_is_zero_and_nonwarp_exile_never_creates_permission(self):
+        game = self.session(70218503)
+        source = self.add(game.engine, 'Anticausal Vestige', zone='hand')
+        x_card = self.add(game.engine, 'Endless One', zone='hand', ref='zero-land-eligible-x-card')
+        large = self.add(game.engine, 'Sol Ring', zone='hand', ref='zero-land-overbound-sol-ring')
+        exile = self.add(game.engine, 'Swords to Plowshares', seat='C', zone='hand')
+        self.assert_closed(game, source)
+        self.assert_closed(game, exile)
+        self.prepare(game, mana={'C': 4})
+        game.state.players['C'].mana_pool.update({'W': 1})
+        self.checkpoint(game)
+        self.warp_cast(game, source)
+        self.cast(game, 'C', exile, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual('exile', game.state.cards[source.object_id].zone)
+        self.assertNotIn('temporary_play_permission', game.state.cards[source.object_id].annotations)
+        self.resolve_top_until_entry_choice(game)
+        self.assertIn(x_card.ref, self.offered_refs(game))
+        self.assertNotIn(large.ref, self.offered_refs(game))
+        self.choose(game, x_card)
+        self.assertEqual('graveyard', game.state.cards[x_card.object_id].zone)
+        self.assertFalse(game.state.cards[x_card.object_id].counters)
+        self.advance(game, lambda current: current.state.active_player == 'B'
+                     and current.state.step == 'upkeep' and current.state.pending_decision.kind == 'priority')
+        self.assertNotIn('temporary_play_permission', game.state.cards[source.object_id].annotations)
+        self.assertEqual('exile', game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_source_departure_land_bounded_choice_rejects_mutated_programs_and_limits(self):
+        from dataclasses import replace
+        from quorune.hand_entry_queries import (
+            LAND_COUNT_PERMANENT_HAND_CAPABILITY, decode_hand_entry_queries, land_count_permanent_hand_query,
+        )
+        from quorune.rules.hand_entry_followup import departure_draw_land_bounded_hand_runtime_dependencies
+
+        row = self.db.lookup('Anticausal Vestige')
+        ir = compile_oracle_card(row, capability_registry=self.registry)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = (candidate for candidate in ir.faces[0].nodes if LAND_COUNT_PERMANENT_HAND_CAPABILITY in candidate.capability_dependencies)
+        payload = dict(event=node.event, active_zone=node.active_zone, event_condition=None, target_schema=None,
+                       cost_schema=None, handlers=(), effects=node.effects, capability_dependencies=node.capability_dependencies)
+        self.assertIn(LAND_COUNT_PERMANENT_HAND_CAPABILITY,
+                      departure_draw_land_bounded_hand_runtime_dependencies(SimpleNamespace(**payload)))
+        for mutation in ({'event': 'permanent.enter.self'}, {'effects': tuple(reversed(node.effects))},
+                         {'effects': (node.effects[0], {**node.effects[1], 'tapped': False})}):
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                departure_draw_land_bounded_hand_runtime_dependencies(SimpleNamespace(**{**payload, **mutation}))
+        descriptor = land_count_permanent_hand_query()
+        self.assertTrue(decode_hand_entry_queries({**descriptor, 'limit': 0}, resolved=True))
+        for wrong in (descriptor, {**descriptor, 'limit': True}, {**descriptor, 'limit': -1}):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                decode_hand_entry_queries(wrong, resolved=True)
+        for text in (row.oracle_text.replace('lands you control', 'lands an opponent controls'),
+                     row.oracle_text.replace('leaves the battlefield', 'enters'),
+                     row.oracle_text.replace('battlefield tapped.', 'battlefield.')):
+            other = compile_oracle_card(replace(row, oracle_text=text), capability_registry=self.registry)
+            self.assertFalse(any(LAND_COUNT_PERMANENT_HAND_CAPABILITY in expr.capability_dependencies
+                                 for face in other.faces for expr in face.nodes))
+        with patch('quorune.compiler.hand_entry_templates.source_departure_land_bounded_hand_node', return_value=None):
+            self.assertNotEqual('exact', compile_oracle_card(row, capability_registry=self.registry).status)

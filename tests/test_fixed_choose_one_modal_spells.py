@@ -607,5 +607,215 @@ class ControllerGraveyardManaTargetTests(InheritedNativeFixture, unittest.TestCa
 
 
 
+class PerplexingTestNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "perplexing-test.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/perplexing-test-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Perplexing Test owner return witness", [
+            DeckEntry("Sliver Hivelord", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Sliver Hivelord"])
+
+    def live(self, game, card):
+        return game.state.cards[card.object_id]
+
+    def act(self, game, seat, **command):
+        result = game.act("pilot:" + seat, command)
+        self.assertTrue(result.ok, result.summary)
+
+    def reject(self, game, seat, **command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + seat, command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def private_replay(self, game, secret):
+        import json
+
+        for seat in game.engine.active_seats:
+            packet = json.dumps(game.packet("pilot:" + seat, full=True))
+            if seat == secret.owner:
+                self.assertIn(secret.ref, packet)
+            else:
+                self.assertNotIn(secret.ref, packet)
+                self.assertNotIn(secret.object_id, packet)
+                self.assertNotIn(secret.printed_name, packet)
+        return self.replay(game, load=True)
+
+    def fixture_token(self, game, seat, *, treasure=False):
+        from quorune.fixed_token_production import treasure_token_effect
+
+        if treasure:
+            stock = treasure_token_effect(1)
+            name, data = stock["name"], stock["characteristics"]
+        else:
+            name = "Bear Token"
+            data = {"type_line": "Token Creature — Bear", "power": "2", "toughness": "2"}
+        ref, = game.engine.create_token(seat, name=name, characteristics=data)
+        return game.engine._resolve_object(seat, ref, zones={"battlefield"})
+
+    def cast_mode(self, game, card, choice, *, invalid_targets=()):
+        self.priority(game, "A")
+        option = self.action(game, "A", card)
+        schema = option["target_schema"]
+        self.assertEqual(["mode_1", "mode_2"], schema["legal_modes"])
+        self.assertTrue(all(not row["groups"] for row in schema["mode_schemas"].values()))
+        command = {"action_id": option["id"], "pay": "auto"}
+        self.reject(game, "B", **command, modes=[choice])
+        for modes in ([], ["mode_1", "mode_2"], [choice, choice], ["mode_3"]):
+            self.reject(game, "A", **command, modes=modes)
+        if invalid_targets:
+            self.reject(game, "A", **command, modes=[choice], targets=list(invalid_targets))
+        self.act(game, "A", **command, modes=[choice])
+        cast = game.state.stack[-1]
+        self.assertEqual(("spell", [choice], []), (cast.kind, cast.modes, cast.targets))
+        return cast
+
+    def public_move(self, game, expected):
+        move, = [event for event in game.state.events if event.code == "effect.public_zone_move_set"]
+        self.assertEqual((len(expected), "battlefield", "hand"),
+                         (move.details["affected_count"], move.details["origin"], move.details["requested_destination"]))
+        self.assertEqual({card.object_id for card in expected}, set(move.changed_objects))
+        self.assertEqual({card.owner for card in expected}, set(move.changed_players))
+        return move
+
+    def test_actual_token_mode_bounces_copies_and_then_tokens_cease_in_owner_hands(self):
+        game = self.session(70020481)
+        test = self.add(game.engine, "Perplexing Test", zone="hand", ref="token-mode-spell")
+        rite = self.add(game.engine, "Rite of Replication", zone="hand")
+        original = self.add(game.engine, "Grizzly Bears", seat="B", ref="nontoken-copy-model")
+        ripple = self.add(game.engine, "Reality Ripple", seat="B", zone="hand")
+        secret = self.add(game.engine, "Humble", seat="D", zone="hand", ref="private-token-control")
+        borrowed = self.fixture_token(game, "B")
+        game.engine.change_control(borrowed.object_id, "D", reason="fixture separates token owner and controller")
+        phased = self.fixture_token(game, "C")
+        artifact = self.fixture_token(game, "C", treasure=True)
+        for card in (test, rite, original, ripple):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 5, "U": 4})
+        game.state.players["B"].mana_pool.update(C=1, U=1)
+        self.checkpoint(game)
+        self.cast(game, "A", rite, [original.ref])
+        self.resolve_top(game)
+        copied, = [card for card in game.state.cards.values() if card.controller == "A" and card.is_token]
+        self.assertEqual("Grizzly Bears", game.engine.display_name(copied.object_id))
+        self.assertFalse(self.live(game, original).is_token)
+
+        self.cast_mode(game, test, "mode_1", invalid_targets=(original.ref,))
+        self.cast(game, "B", ripple, [phased.ref])
+        self.resolve_top(game)
+        self.assertTrue(self.live(game, phased).phased_out)
+        game = self.private_replay(game, secret)
+        self.assertEqual(["mode_1"], game.state.stack[-1].modes)
+        self.resolve_top(game)
+        moved = self.public_move(game, (borrowed, copied))
+        sba, = [event for event in game.state.events if event.code == "state.objects_ceased"
+                and set(event.changed_objects) & {borrowed.object_id, copied.object_id}]
+        self.assertGreater(sba.event_id, moved.event_id)
+        self.assertEqual({(borrowed.ref, "token", "hand"), (copied.ref, "token", "hand")},
+                         {(row["object"], row["kind"], row["zone"]) for row in sba.details["objects"]})
+        for card in (borrowed, copied):
+            self.assertEqual("outside", self.live(game, card).zone)
+            self.assertTrue(all(card.object_id not in player.zones["hand"] for player in game.state.players.values()))
+        for card in (original, artifact, phased):
+            self.assertEqual("battlefield", self.live(game, card).zone)
+        self.assertEqual("graveyard", self.live(game, test).zone)
+        self.private_replay(game, secret)
+
+    def test_actual_nontoken_mode_returns_the_animated_land_and_physical_copy_to_their_owners(self):
+        game = self.session(70020482)
+        test = self.add(game.engine, "Perplexing Test", zone="hand", ref="nontoken-mode-spell")
+        clone = self.add(game.engine, "Clone", zone="hand")
+        factory = self.add(game.engine, "Mishra's Factory", seat="B")
+        borrowed = self.add(game.engine, "Grizzly Bears", seat="C", ref="borrowed-physical-creature")
+        game.engine.change_control(borrowed.object_id, "B", reason="fixture separates owner and controller")
+        phased = self.add(game.engine, "Grizzly Bears", seat="D", ref="phased-physical-creature")
+        land = self.add(game.engine, "Plains", seat="D", ref="unanimated-land")
+        ripple = self.add(game.engine, "Reality Ripple", seat="B", zone="hand")
+        secret = self.add(game.engine, "Humble", seat="D", zone="hand", ref="private-nontoken-control")
+        model = self.fixture_token(game, "C")
+        for card in (test, clone, factory, ripple):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 6, "U": 3})
+        game.state.players["B"].mana_pool.update(C=2, U=1)
+        self.checkpoint(game)
+        self.cast(game, "A", clone)
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        copy_model, = [option for option in options if model.ref in option["id"] and not option["id"].startswith("decline:")]
+        self.act(game, "A", action_id="choose", replacement=copy_model["id"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("Bear Token", False), (game.engine.display_name(clone.object_id), self.live(game, clone).is_token))
+
+        self.cast_mode(game, test, "mode_2", invalid_targets=(model.ref,))
+        self.priority(game, "B")
+        ability, = (entry for entry in game.engine._activated_abilities(self.live(game, factory))
+                    if "becomes" in entry.effect_text.casefold())
+        animation, = [option for option in game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+                      if option["id"] == f"activate:{factory.ref}:{ability.ability_id}"]
+        self.act(game, "B", action_id=animation["id"])
+        self.resolve_top(game)
+        effective = game.engine._effective_card_data(self.live(game, factory))
+        self.assertIn("creature", game.engine._type_parts(effective["type_line"])[0])
+        self.cast(game, "B", ripple, [phased.ref])
+        self.resolve_top(game)
+        self.assertTrue(self.live(game, phased).phased_out)
+        game = self.private_replay(game, secret)
+        self.assertEqual(["mode_2"], game.state.stack[-1].modes)
+        self.resolve_top(game)
+        self.public_move(game, (clone, factory, borrowed))
+        for card in (clone, factory, borrowed):
+            self.assertIn(card.object_id, game.state.players[card.owner].zones["hand"])
+            self.assertFalse(self.live(game, card).is_token)
+        self.assertNotIn(borrowed.object_id, game.state.players["B"].zones["hand"])
+        self.assertEqual("Clone", game.engine.display_name(clone.object_id))
+        self.assertTrue(all(self.live(game, card).zone == "battlefield" for card in (model, phased, land)))
+        self.private_replay(game, secret)
+
+    def test_actual_empty_token_mode_can_be_cast_on_an_opponents_turn(self):
+        from dataclasses import replace
+
+        game = self.session(70020483)
+        test = self.add(game.engine, "Perplexing Test", zone="hand")
+        creature = self.add(game.engine, "Grizzly Bears", seat="B")
+        self.prepare(game, mana={"C": 3, "U": 2}, active="B", actor="A")
+        game.state.current_turn = replace(game.state.current_turn, player="B")
+        game.state.last_normal_turn_player = "B"
+        self.checkpoint(game)
+        self.cast_mode(game, test, "mode_1")
+        self.assertEqual("B", game.state.active_player)
+        self.resolve_top(game)
+        self.public_move(game, ())
+        self.assertEqual("battlefield", self.live(game, creature).zone)
+        self.replay(game, load=True)
+
+    def test_original_mode_shapes_use_the_same_public_move_and_opposite_token_filters(self):
+        from quorune.compiler.public_zone_move_templates import public_zone_move_effect_template
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup("Perplexing Test", fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text, node.text)
+        self.assertEqual(1, node.target_schema["mode_count"])
+        token, nontoken = node.target_schema["modes"].values()
+        for mode, expected in ((token, True), (nontoken, False)):
+            self.assertEqual([], mode["groups"])
+            effect, = mode["effects"]
+            self.assertEqual("move_public_zone_set", effect["op"])
+            self.assertEqual(("battlefield", "hand", "any"),
+                             (effect["set"]["origin"], effect["set"]["destination"], effect["set"]["seat_relation"]))
+            self.assertIs(expected, effect["set"]["query"]["token"])
+            self.assertEqual(["creature"], effect["set"]["query"]["types_all"])
+        admitted, _ = register_card(self.db, self.registry, card.name)
+        self.assertTrue(admitted["strict_capability_ready"], admitted["blockers"])
+        self.assertIsNone(public_zone_move_effect_template("Exile all creature tokens."))
+        canonical = public_zone_move_effect_template("Return all token creatures to their owners' hands.").compiled()
+        self.assertEqual(list(canonical[1]), token["effects"])
+
+
 if __name__ == "__main__":
     unittest.main()

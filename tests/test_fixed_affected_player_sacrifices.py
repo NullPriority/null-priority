@@ -16,7 +16,7 @@ from quorune.compiler.affected_player_sacrifice_templates import (
     fixed_affected_player_sacrifice_effect_template,
 )
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card
@@ -970,3 +970,116 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class GroupedSacrificePermanentReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tempfile import TemporaryDirectory
+
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "rise-stock-sacrifices.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "grouped-sacrifice-permanent-return-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Group sacrifice and own return", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def setup_game(self, seed, *, caster_has_creature):
+        session = self.session(seed)
+        spell = self.add(session.engine, "Rise of the Witch-king", zone="hand", ref="actual-rise-spell")
+        own = None
+        if caster_has_creature:
+            own = self.add(session.engine, "Generic Bound Body", ref="caster-sacrifice")
+        borrowed = self.add(session.engine, "Generic Bound Body", ref="borrowed-from-caster")
+        session.engine.change_control(borrowed.object_id, "B")
+        enemy = self.add(session.engine, "Generic Bound Body", seat="C", ref="other-sacrifice")
+        reserve = self.add(session.engine, "Generic Bound Plains", zone="graveyard", ref="existing-permanent")
+        hidden = self.add(session.engine, "Generic Bound Body", zone="hand", seat="D", ref="private-rise-control")
+        self.prepare(session, mana={"C": 2, "B": 1, "G": 1})
+        self.assert_closed(session, spell)
+        self.checkpoint(session)
+        self.cast(session, "A", spell)
+        return session, own, borrowed, enemy, reserve, hidden
+
+    def choose_sacrifice(self, session, seat, card):
+        self.assertEqual(["pilot:" + seat], list(session.pending_principals()))
+        choice = {"action_id": "choose", "cards": [card.ref]}
+        before = authoritative_state_hash(session.state)
+        self.assertFalse(session.act("pilot:D", choice).ok)
+        self.assertFalse(session.act("pilot:" + seat, {"action_id": "choose", "cards": []}).ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        accepted = session.act("pilot:" + seat, choice)
+        self.assertTrue(accepted.ok, accepted.summary)
+
+    def test_original_group_sacrifices_simultaneously_and_return_excludes_only_casters_creature(self):
+        session, own, borrowed, enemy, reserve, hidden = self.setup_game(594111, caster_has_creature=True)
+        self.resolve(session)
+        self.choose_sacrifice(session, "A", own)
+        self.assertEqual("battlefield", session.state.cards[own.object_id].zone)
+        self.assertEqual({"A": [own.ref]}, session.packet("pilot:B", full=True)["decision"]["ctx"]["prior_public_choices"])
+        session = self.replay(session, load=True)
+        self.choose_sacrifice(session, "B", borrowed)
+        self.assertEqual("battlefield", session.state.cards[borrowed.object_id].zone)
+        self.assertEqual({"A": [own.ref], "B": [borrowed.ref]},
+                         session.packet("pilot:C", full=True)["decision"]["ctx"]["prior_public_choices"])
+        self.choose_sacrifice(session, "C", enemy)
+        self.assertTrue(all(session.state.cards[card.object_id].zone == "graveyard"
+                            for card in (own, borrowed, enemy)))
+        self.assertEqual(["pilot:A"], list(session.pending_principals()))
+        self.assertNotIn(hidden.ref, json.dumps(session.packet("pilot:A", full=True)))
+        session = self.replay(session, load=True)
+        before = authoritative_state_hash(session.state)
+        for ref in (own.ref, enemy.ref):
+            rejected = session.act("pilot:A", {"action_id": "choose", "card": ref})
+            self.assertFalse(rejected.ok, rejected.summary)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        result = session.act("pilot:A", {"action_id": "choose", "card": borrowed.ref})
+        self.assertTrue(result.ok, result.summary)
+        returned = session.state.cards[borrowed.object_id]
+        self.assertEqual(("battlefield", "A"), (returned.zone, returned.controller))
+        self.assertEqual("graveyard", session.state.cards[reserve.object_id].zone)
+        self.replay(session, load=True)
+
+    def test_other_players_actual_sacrifices_do_not_grant_a_return_to_caster_without_payment(self):
+        session, _own, borrowed, enemy, reserve, _hidden = self.setup_game(594112, caster_has_creature=False)
+        self.resolve(session)
+        self.choose_sacrifice(session, "B", borrowed)
+        self.choose_sacrifice(session, "C", enemy)
+        self.assertEqual("priority", session.state.pending_decision.kind)
+        self.assertEqual("graveyard", session.state.cards[reserve.object_id].zone)
+        self.assertEqual("graveyard", session.state.cards[borrowed.object_id].zone)
+        self.replay(session, load=True)
+
+    def test_permanent_return_accepts_a_land_or_can_be_declined(self):
+        for return_land in (True, False):
+            with self.subTest(return_land=return_land):
+                session, own, borrowed, enemy, reserve, _hidden = self.setup_game(
+                    594113 + return_land, caster_has_creature=True,
+                )
+                self.resolve(session)
+                for seat, card in (("A", own), ("B", borrowed), ("C", enemy)):
+                    self.choose_sacrifice(session, seat, card)
+                choice = {"action_id": "choose", "card": reserve.ref if return_land else None}
+                result = session.act("pilot:A", choice)
+                self.assertTrue(result.ok, result.summary)
+                expected_zone = "battlefield" if return_land else "graveyard"
+                self.assertEqual(expected_zone, session.state.cards[reserve.object_id].zone)
+                self.replay(session, load=True)
+
+    def test_group_return_depends_on_the_complete_printed_group_sacrifice(self):
+        card = self.db.lookup("Rise of the Witch-king", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        self.assertEqual("exact", compile_oracle_card(card, **options).status)
+        with patch("quorune.compiler.resolution_effect_templates.any_number_sacrifice_template",
+                   return_value=None):
+            changed = compile_oracle_card(card, **options)
+        self.assertNotEqual("exact", changed.status)
+        self.assertTrue(changed.material_residuals)

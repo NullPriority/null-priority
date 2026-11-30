@@ -61,6 +61,7 @@ from . import menace
 from .combat_damage_assignment import CombatDamageAssignmentError
 from .combat_damage_engine_adapter import (
     EngineCombatDamageQuery,
+    current_combat_damage_actors,
     current_combat_damage_proposal,
 )
 from .combat_damage_sequence import (
@@ -293,6 +294,7 @@ from .rules.protected_attack_payments import (
 )
 from .cast_event_type_model import physical_card_event_context
 from .rules.event_subscriptions import LAND_PLAY_EVENT
+from .rules.reflexive_triggers import dynamic_reflexive_effects
 from .rules.land_play_permissions import (
     consume_land_play_permission,
     land_play_face_type_line,
@@ -640,6 +642,7 @@ class CommanderEngine(
         token: bool | None = None,
         rules_names: tuple[str, ...] | None = None,
         spell_colors: tuple[str, ...] | None = None,
+        treasure_mana_spent: int | None = None,
     ) -> None:
         """Append one authoritative current-turn look-back fact.
 
@@ -665,6 +668,7 @@ class CommanderEngine(
                 types=tuple(sorted({str(value).casefold() for value in types})),
                 creature_subtypes=creature_subtypes,
                 token=token, rules_names=rules_names, spell_colors=spell_colors,
+                treasure_mana_spent=treasure_mana_spent,
                 amount=max(0, int(amount)),
             )
         )
@@ -1245,6 +1249,7 @@ class CommanderEngine(
         putting_player: str | None = None,
         discard_batch_member: bool = False,
         origin_copy_snapshot: Mapping[str, Any] | None = None,
+        discard_was_revealed: bool = False,
     ) -> None:
         """Game Record v3 compatibility facade for normalized zone events."""
 
@@ -1272,6 +1277,7 @@ class CommanderEngine(
                 history_pre_recorded=history_pre_recorded,
                 discard_effect_origin=discard_effect_origin,
                 discard_batch_member=discard_batch_member,
+                discard_was_revealed=discard_was_revealed,
             )
         )
         origin_types, _, _ = self._type_parts(
@@ -3630,7 +3636,7 @@ class CommanderEngine(
         if item.context.get("dynamic_effects") is not None:
             self._begin_resolve_item(
                 item,
-                list(item.context.get("dynamic_effects") or []),
+                dynamic_reflexive_effects(self, item),
                 item.default_destination,
                 note=item.notes,
             )
@@ -5063,6 +5069,7 @@ class CommanderEngine(
         requirements, selected, _, _ = lock_declaration_payment(costs, declaration, payer=payer)
         return requirements, selected
 
+    @characteristic_read_method
     def _attack_declaration_components(
         self,
         active: str,
@@ -5743,11 +5750,13 @@ class CommanderEngine(
         defender = decision.actors[0]
         response = decision.responses[defender]
         from .rules.block_declaration import validate_block_assignments, committed_block_mapping
-        chosen,canonical = validate_block_assignments(self,defender,response.get('blocks'))
-
-        problem, costs, unresolved, _ = self._block_declaration_components(
-            defender
-        )
+        with characteristic_read_frame(self):
+            chosen, canonical = validate_block_assignments(
+                self, defender, response.get("blocks"),
+            )
+            problem, costs, unresolved, _ = self._block_declaration_components(
+                defender
+            )
         if unresolved:
             raise GameRuleError(
                 "The block declaration has unresolved restriction or cost semantics"
@@ -5809,14 +5818,8 @@ class CommanderEngine(
 
     def _begin_combat_damage(self) -> None:
         self._initialize_combat_damage_steps()
-        with characteristic_read_frame(self):
-            actors = [
-                seat
-                for seat in self.apnap_order()
-                if self._combat_damage_source_options(seat)
-            ]
         self._continue_combat_damage_assignments(
-            CombatDamageAssignmentSequence(actors=tuple(actors))
+            CombatDamageAssignmentSequence(actors=current_combat_damage_actors(self))
         )
 
     def _continue_combat_damage_assignments(

@@ -26,7 +26,7 @@ from ..library_search_model import (
     EXILED_TARGET_SEARCH_VERSION,
     FETCH_ENTRY_PLACEMENT_VERSION, QUERY_BOUND_SEARCH_VERSION, FIXED_CREATURE_GROUP_BATTLEFIELD_SEARCH_VERSION, PAID_ARTIFACT_SEARCH_VERSION, PAID_CREATURE_SEARCH_VERSION,
     CAST_X_ZONE_SEARCH_VERSION, COMMITTED_ATTACKING_EXILE_SEARCH_VERSION, COMMITTED_LAND_SEARCH_VERSION,
-    LINKED_ARTIFACT_SEARCH_VERSION, LINKED_SAGA_LIBRARY_SEARCH_VERSION,
+    LINKED_ARTIFACT_SEARCH_VERSION,
     CREATURE_SUBSET_MANA_VALUE_FIELD, CREATURE_SUBSET_MANA_VALUE_SEARCH_VERSION,
     RECRUITING_LIBRARY_SEARCH_VERSION,
     SEARCHED_LAND_UNTAP_VERSION,
@@ -121,7 +121,10 @@ _REPLACEMENT_BATTLEFIELD_SEARCH_VERSIONS = (
 
 
 def _battlefield_search_can_resume(effect):
-    return (effect.get("schema_version") in _REPLACEMENT_BATTLEFIELD_SEARCH_VERSIONS
+    from ..library_search_model import is_repeat_plains_search
+
+    return (is_repeat_plains_search(effect)
+            or effect.get("schema_version") in _REPLACEMENT_BATTLEFIELD_SEARCH_VERSIONS
             or is_up_to_two_forest_search(effect) or is_artifact_or_dragon_battlefield_search(effect))
 
 
@@ -623,6 +626,14 @@ class HiddenSearchOwnerMixin:
         note: str,
         instruction_pointer: int,
     ) -> None:
+        from ..library_search_model import is_repeat_plains_search
+        from ..rules.library_search_rules import require_repeat_plains_search_resolution
+
+        if is_repeat_plains_search(effect):
+            try:
+                require_repeat_plains_search_resolution(self, item, effect)
+            except (ValueError, TypeError, KeyError) as exc:
+                raise GameRuleError(str(exc)) from exc
         if begin_exile_land_search(self, item, effect, remaining=remaining,
                                    destination=destination, note=note, instruction_pointer=instruction_pointer):
             return
@@ -1171,6 +1182,11 @@ class HiddenSearchOwnerMixin:
             }
         )
         remaining = [dict(value) for value in context.continuation.get("remaining", [])]
+        from ..library_search_model import is_repeat_plains_search
+        from ..rules.library_search_rules import defer_repeat_plains_search_shuffle
+
+        if is_repeat_plains_search(effect):
+            defer_repeat_plains_search_shuffle(context, remaining)
         if exile_life:
             remaining = targeted_library_exile_life_followups(self, context, moved) + remaining
         if is_bargain_search_effect(effect):

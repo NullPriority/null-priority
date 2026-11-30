@@ -26,6 +26,10 @@ uses the current attached creature or the source's departure attachment.
 The resolving controller can decline or choose the available state change.
 An absent creature produces no decision.
 
+A fixed source stat modification and keyword grant can read its shared
+until-end-of-turn duration at the beginning or end of the clause. Both
+wordings produce the same incarnation-bound source instruction.
+
 `damage_fixed_set` can carry a version-one `fixed_target_controller_damage`
 descriptor with positive `target_amount` and `controller_amount`. Resolution
 binds one revalidated target and the ability controller to the existing typed
@@ -69,12 +73,24 @@ as an explicit event-object reference. Resolution uses that incarnation's
 current copiable values or immediate departure information. Spell-cast
 references and unbound pronouns remain outside this production.
 
+A nontoken creature's own death can create an untargeted copy with artifact
+added to its copiable types. The trigger reads the original battlefield
+incarnation, token status, and copiable values from the committed death.
+The resolving controller creates the token even if the departed card is
+elsewhere. The copy enters through the ordinary token creation owner.
+
 A fixed artifact, instant, or sorcery cast predicate checks the committed
 spell types and distinguishes the source controller from every opponent. A
 printed once-per-turn clause limits each ability separately at trigger time.
 The cast-event spell copy uses the original spell's current or departure
 information and allows target changes when printed. The cast-event counter
 uses the exact original stack reference without announcing a target.
+
+A source-or-commander attack condition qualifies one committed declaration by
+its original attacking object incarnations and the attacker's physical
+Commander designations. Its per-opponent result puts the fixed tokens
+directly into combat against their assigned players.
+
 
 Enchanted-creature token copies use recipe version three with an explicit
 version-two source attachment reference. The resolving ability controller
@@ -84,12 +100,39 @@ actual departure pins the last relation. Simultaneous Aura and creature
 departure retains that creature's copiable values. A creature leaving first
 can leave the Aura unattached, so its later departure creates no copy.
 Reentered incarnations never substitute for either original binding.
+
+A fixed creature-Aura transformation can set one printed literal name in
+layer 3 before its type, color, ability and base-stat changes. The layers
+share the current attachment and its timestamp. The resulting battlefield
+name does not add an entry to the Oracle card-name reference.
+
+An immediate linked return carries each returning Aura's selected legal
+attachment with its captured exile incarnation.
+
+The beginning-of-combat attachment choice binds one announced permanent or
+player. During resolution, the controller may move any number of their
+eligible Auras and Equipment to that target. The choice uses the ordinary
+enchant and equip restrictions and retains the selected attachment
+incarnations. The attachments move during the same resolution. The controller
+sets their relative timestamps with the order of the submitted selection.
+
 Current entry-copy results preserve a real card's physical face. Copied
 program provenance stays in the copied values; it does not turn that physical
 face into the copied program's face identifier. Historical entry contexts and
 created-token face transport retain their recorded behavior.
 Historical recipes keep their existing encoding and meaning; equipped
 origins and separate cleanup or keyword grants remain outside this recipe.
+
+A departing permanent can draw a card before offering one private hand entry
+with mana value bounded by the resolving controller's current land count.
+The choice reads the hand after the draw and fixes the public land count
+when it is offered. The normal private movement owner revalidates the chosen
+incarnation and puts it onto the battlefield tapped.
+
+The nonlegendary artifact-creature Myriad grant uses a live controlled
+battlefield query. The predicate requires both card types and excludes the
+Legendary supertype. An eligible source receives its own grant. Each grant
+schedules the ordinary Myriad program independently when its bearer attacks.
 
 Private top-card creature-type conditions use the resolving controller's own
 library and two distinct optional choices. Looking grants information only
@@ -98,6 +141,13 @@ already public; a real chosen reveal enables the complete closed child
 instruction list. The card stays in its library unless a child instruction
 moves it. Current source types or the canonical immediate last known source
 binding determine the comparison, independently of the source's owner.
+
+An own-entry trigger can offer a Plains search when an opponent controls
+more lands. The intervening condition is checked again on resolution. After
+the first opportunity, the next optional search uses the current land
+counts. A completed search schedules one shuffle after both opportunities.
+A declined or prohibited search schedules no shuffle. The ordinary search
+owner handles private candidates, replacements, and the tapped entry.
 
 Non-targeted fixed changes to all other creatures exclude the original source
 incarnation through the existing battlefield reference. A departing source
@@ -364,6 +414,12 @@ Saga, meld, and other structural reminders remain source-spanned residuals
 until their complete card-form owners exist. Mixed or unbalanced text also
 fails closed, and the runtime never interprets reminder prose.
 
+An own-door Room trigger can grant spell casting from the ability
+controller's graveyard for the current turn and redirect that controller's
+physical cards to exile when they would enter their graveyard. The spell-only
+grant uses the ordinary casting rules, including timing and payment. The
+other door's static land permission follows the Room's current open doors.
+
 ## Status meanings
 
 - `exact`: every material span is represented by validated typed constructs for
@@ -429,6 +485,11 @@ damage, token-entry, and graveyard-departure subscriptions use the same event
 and condition fields. Unsupported attachment, tap-state, first-time,
 once-per-turn, ambiguous, linked, chosen, or dynamic event forms remain
 residual.
+An attached creature's death can return its exact graveyard arrivals under
+their owners' control and schedule the original Aura for the next end step.
+The delayed attachment uses the actual returned battlefield incarnations
+and their current Aura-entry legality. When a departure returns multiple
+components, the delayed ability's controller chooses among those still legal.
 A closed creature-cast return binds the public names of the original stack
 incarnation. It reads the spell’s current names while that incarnation is on the
 stack and uses its captured public names after departure. Matching cards in
@@ -525,3 +586,12 @@ capabilities, authoring/review provenance, and deterministic assurance. See the
 Use [compiler architecture](../architecture/compiler.md),
 [CardProgram architecture](../architecture/card-programs.md), and
 [rules assurance](../rules/assurance-model.md) when extending the pipeline.
+
+
+An untargeted self-entry power and toughness reduction can create a repeating
+creature-death trigger for the current turn. The entry and each delayed
+resolution lock their own current creature recipients and exclude the exact
+battlefield object that caused the entry trigger. Each committed creature
+death after installation supplies a separate trigger for the entry ability's
+controller. The normal state-based check occurs after the entry has installed
+its delayed trigger.

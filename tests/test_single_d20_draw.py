@@ -826,3 +826,172 @@ class CombatD20TokenCountTests(InheritedNativeFixture, unittest.TestCase):
     def assert_pinned_amount(self, game, expected):
         self.assertIsNone(self.resolve(game))
         self.assertEqual(expected, len(self.tokens(game)))
+
+
+class CombatD20GraveyardReanimationTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Ancient Brass Dragon"
+
+    @classmethod
+    def setUpClass(cls):
+        temporary = TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        database = Path(temporary.name) / "combat-d20-graveyard.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/ancient-brass-dragon-cards.json"], database)
+        cls.db = CardDatabase(database)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        commander = "Sliver Hivelord"
+        cls.deck = DeckDefinition("Reflexive combat d20 return", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    @classmethod
+    def tearDownClass(cls):
+        pass
+
+    def scene(self, *, extra=False):
+        seed = next(seed for seed in range(136300, 140000)
+                    if roll_fixed_die(20, seed=seed, instruction_key="S1|0", seat="A") == (2 if extra else 5)
+                    and (not extra or roll_fixed_die(20, seed=seed, instruction_key="S1|0|die:2", seat="A") == 5))
+        game = self.session(seed)
+        dragon = self.add(game.engine, self.source_name, ref="brass-attacker")
+        dragon.acquired_control_turn_count = -1
+        own = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="brass-own-two")
+        foreign = self.add(game.engine, "Centaur Courser", seat="B", zone="graveyard", ref="brass-foreign-three")
+        zero = self.add(game.engine, "Ornithopter", seat="D", zone="graveyard", ref="brass-foreign-zero")
+        four = self.add(game.engine, "Rumbling Baloth", seat="C", zone="graveyard", ref="brass-foreign-four")
+        high = self.add(game.engine, "Ancient Brass Dragon", seat="C", zone="graveyard", ref="brass-foreign-seven")
+        wrong_type = self.add(game.engine, "Island", seat="B", zone="graveyard", ref="brass-not-creature")
+        hidden = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand", ref="brass-hidden-hand")
+        crypt = self.add(game.engine, "Tormod's Crypt", seat="B", ref="brass-answer")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="brass-bounce")
+        self.add(game.engine, "Island", seat="B")
+        for card in (dragon, crypt, bounce):
+            self.assert_closed(game, card)
+        if extra:
+            self.assert_closed(game, self.add(game.engine, "Pixie Guide"))
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game)
+        self.checkpoint(game)
+        self.assertIn("flying", game.engine._combat_keywords(dragon))
+        self.assertEqual((7, 6), tuple(game.engine._numeric_stat(dragon.object_id, stat) for stat in ("power", "toughness")))
+        self.attack(game, [(dragon, "B")])
+        self.assertEqual(0, self.trigger_count(game, dragon))
+        self.until(game, lambda current: self.trigger_count(current, dragon) == 1)
+        parent, = game.state.stack
+        self.assertEqual(("S1", "A", "B", []), (parent.ref, parent.controller, parent.context["target"], parent.targets))
+        self.assertFalse(any(event.code == "die.roll" for event in game.state.events))
+        return game, dragon, parent, own, foreign, zero, four, high, wrong_type, hidden, crypt, bounce
+
+    def open_reflexive(self, game, parent):
+        self.resolve_top(game)
+        decision = game.state.pending_decision
+        self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
+        child, = game.state.stack
+        self.assertNotEqual(parent.ref, child.ref)
+        self.assertEqual((parent.ref, "A"), (child.context["reflexive_parent"], child.controller))
+        roll, = [event for event in game.state.events if event.code == "die.roll"]
+        self.assertEqual(("A", 20, 5, parent.ref),
+                         (roll.actor, roll.details["sides"], roll.details["result"], roll.details["stack"]))
+        return child
+
+    def test_actual_retained_combat_die_seals_cross_owner_targets_and_partial_revalidation(self):
+        game, dragon, parent, own, foreign, zero, four, high, wrong, hidden, crypt, bounce = self.scene(extra=True)
+        self.cast(game, "B", bounce, [dragon.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[dragon.object_id].zone)
+        game = self.replay(game, load=True)
+        child = self.open_reflexive(game, parent)
+        game = self.replay(game, load=True)
+        projection = game.packet("pilot:A", full=True)["decision"]
+        action, = [row for row in projection["legal_actions"] if row["id"] == "choose"]
+        group, = action["target_schema"]["groups"]
+        self.assertEqual({"maximum": 5, "values": {own.ref: 2, foreign.ref: 3, zero.ref: 0, four.ref: 4}},
+                         group["mana_value_budget"])
+        for seat in "ABC":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
+        initial = authoritative_state_hash(game.state)
+        for seat, targets in (("B", [own.ref]), ("A", [own.ref, four.ref]), ("A", [high.ref]), ("A", [wrong.ref]),
+                              ("A", [hidden.ref]), ("A", [own.ref, own.ref])):
+            denied = game.act(f"pilot:{seat}", {"action_id": "choose", "targets": targets})
+            self.assertFalse(denied.ok, denied.summary)
+            self.assertEqual(initial, authoritative_state_hash(game.state))
+        accepted = game.act("pilot:A", {"action_id": "choose", "targets": [own.ref, foreign.ref, zero.ref]})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        answer, = [row for row in actions if row["id"].startswith(f"activate:{crypt.ref}:")]
+        result = game.act("pilot:B", {"action_id": answer["id"], "targets": ["B"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[foreign.object_id].zone)
+        self.assertEqual(child.ref, game.state.stack[-1].ref)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        for selected, owner in ((own, "A"), (zero, "D")):
+            current = game.state.cards[selected.object_id]
+            self.assertEqual(("battlefield", owner, "A", False), (current.zone, current.owner, current.controller, current.tapped))
+        self.assertEqual("graveyard", game.state.cards[four.object_id].zone)
+        self.assertEqual(1, sum(event.code == "die.roll" for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_actual_reflexive_accepts_zero_and_does_not_repeat_the_roll(self):
+        game, _, parent, *_ = self.scene()
+        self.open_reflexive(game, parent)
+        game = self.replay(game, load=True)
+        before = {seat: tuple(game.state.players[seat].zones["graveyard"]) for seat in "ABCD"}
+        result = game.act("pilot:A", {"action_id": "choose", "targets": []})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before, {seat: tuple(game.state.players[seat].zones["graveyard"]) for seat in "ABCD"})
+        self.assertEqual(1, sum(event.code == "die.roll" for event in game.state.events))
+        self.replay(game, load=True)
+
+    def test_printed_d20_scope_and_typed_target_consequence_fail_closed(self):
+        from quorune.rules.rolled_graveyard_reanimation import (
+            CAPABILITY, MECHANIC, die_graveyard_reanimation_effect, die_graveyard_reanimation_node_capabilities,
+            rolled_reanimation_consequence,
+        )
+
+        card = self.db.lookup(self.source_name, fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trigger, = [node for node in ir.faces[0].nodes if node.event == "damage.dealt.self"]
+        self.assertIn(CAPABILITY, trigger.capability_dependencies)
+        self.assertIsNone(trigger.target_schema)
+        self.assertEqual((die_graveyard_reanimation_effect(),), trigger.effects)
+        for altered in (card.oracle_text.replace("d20", "d6"),
+                        card.oracle_text.replace("total mana value", "mana value"),
+                        card.oracle_text.replace("from graveyards", "from your graveyard")):
+            result = compile_oracle_card(replace(card, oracle_text=altered),
+                                         capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertNotEqual("exact", result.status)
+        with patch("quorune.compiler.die_roll_draw_templates.combat_die_graveyard_reanimation_result", return_value=None):
+            result = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual((trigger.span,), tuple(residual.span for residual in result.material_residuals))
+        bad = {**die_graveyard_reanimation_effect(), "result": 20}
+        self.assertEqual((), die_graveyard_reanimation_node_capabilities((bad,), None, (MECHANIC,), None))
+        for value, maximum in ((-1, 0), (0, 0), (24, 24)):
+            child = rolled_reanimation_consequence(value)
+            self.assertEqual(maximum, child.target_schema["mana_value_total_max"])
+            self.assertEqual(value < 0, "up_to" in child.target_schema)
+
+    def test_cross_owner_front_face_move_preserves_legacy_owner_and_new_actor_codecs(self):
+        from quorune.public_zone_moves import PublicBattlefieldController
+        from quorune.semantic_choices.intent_replacement import semantic_intent_identity, validate_semantic_intent_identity
+        from quorune.semantic_choices.model import SemanticChoiceError
+        from quorune.semantic_runtime.zone_move_intent import MultiownerFrontFaceGraveyardReturnIntent
+
+        for controller, version in ((PublicBattlefieldController.OWNER, 1),
+                                    (PublicBattlefieldController.ACTOR, 2)):
+            intent = MultiownerFrontFaceGraveyardReturnIntent(
+                actor="A", object_refs=("public-A", "public-B"), expected_zones=("graveyard",),
+                destination="battlefield", reason="Reflexive graveyard movement",
+                battlefield_controller=controller, owned_only=False,
+            )
+            kind, identity = semantic_intent_identity(intent)
+            self.assertEqual(version, identity["multiowner_graveyard_creature_return"])
+            self.assertEqual(identity, validate_semantic_intent_identity(kind, identity))
+            for malformed in (True, 0, 3, "2"):
+                with self.subTest(malformed=malformed), self.assertRaises(SemanticChoiceError):
+                    validate_semantic_intent_identity(kind, {**identity, "multiowner_graveyard_creature_return": malformed})

@@ -1,0 +1,18 @@
+.artwork-direction-editor fieldset {
+  display: grid;
+  gap: .6rem;
+  min-inline-size: 0;
+  margin-top: .65rem;
+}
+
+.artwork-direction-editor small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.artwork-direction-editor img {
+  width: min(100%, 12rem);
+  max-height: 12rem;
+  object-fit: contain;
+  object-position: left;
+}

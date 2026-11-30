@@ -23,6 +23,7 @@ from quorune.projection import StateProjector
 from quorune.record import (
     authoritative_state_hash,
     checkpoint_envelope,
+    load_record_state,
     replay_record,
 )
 from quorune.rules.capabilities import (
@@ -410,12 +411,18 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
             self.assertTrue(accepted.ok, accepted.summary)
         self.fail("Hand-inspection resolution did not complete")
 
-    def assert_replays(self, session, label: str) -> None:
+    def assert_replays(self, session, label: str, *, log_codes=(), principal="spectator") -> None:
         expected = authoritative_state_hash(session.state)
         with tempfile.TemporaryDirectory() as temporary:
             record_dir = Path(temporary) / label
             session.save(record_dir)
             replay = replay_record(record_dir, self.db, verify=True)
+            if log_codes:
+                def narrative(state):
+                    page = StateProjector(self.db, state).event_page(principal, limit=200)
+                    return [row for row in page["events"] if row["code"] in log_codes]
+                self.assertTrue(narrative(session.state))
+                self.assertEqual(narrative(session.state), narrative(load_record_state(record_dir)))
         self.assertTrue(replay["ok"], replay)
         self.assertEqual(expected, replay["final_state_hash"])
 
@@ -424,6 +431,7 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
         engine = session.engine
         self.promote(engine, "Generic Hand Discard Fixture")
         land, selected = self.hand_pair(engine, "B")
+        revealed_names = {engine.state.cards[object_id].printed_name for object_id in engine.state.players["B"].zones["hand"]}
         source, action = self.ready_spell(
             session, "Generic Hand Discard Fixture", {"B": 1}
         )
@@ -464,7 +472,19 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
         self.assertEqual("graveyard", selected.zone)
         self.assertEqual("hand", land.zone)
         self.assertEqual("graveyard", source.zone)
-        self.assert_replays(session, "trusted-hand-discard")
+        projector = StateProjector(self.db, engine.state)
+        for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator"):
+            page = projector.event_page(principal, limit=200)["events"]
+            (reveal,) = [row for row in page if row["code"] == "hand.reveal"]
+            (discard,) = [row for row in page if row["code"] == "card.discard"]
+            self.assertIn("Seat B revealed their hand", reveal["summary"])
+            self.assertIn("because of Generic Hand Discard Fixture controlled by Seat A", reveal["summary"])
+            self.assertEqual(revealed_names | {source.printed_name},
+                             {card["n"] for card in reveal["cards"]})
+            self.assertEqual("B", discard["actor"])
+            self.assertIn(f"discarded {selected.printed_name}", discard["summary"])
+            self.assertIn("because of Generic Hand Discard Fixture controlled by Seat A", discard["summary"])
+        self.assert_replays(session, "trusted-hand-discard", log_codes=("hand.reveal", "card.discard"))
 
     def test_public_reveal_private_look_projection_and_exact_replay(self):
         session = self.session(402302, "Generic Hand Look Fixture")
@@ -500,7 +520,18 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
         for card in (land, nonland):
             self.assertIn(card.ref, authorized)
             self.assertNotIn(card.ref, unauthorized)
-        self.assert_replays(session, "private-target-hand-look")
+        projector = StateProjector(self.db, engine.state)
+        (look,) = [row for row in projector._events("pilot:A", 0) if row["c"] == "hand.look"]
+        self.assertEqual(
+            "Seat A looked privately at Seat B’s hand because of Generic Hand Look Fixture controlled by Seat A.",
+            look["s"],
+        )
+        self.assertNotIn("pub", look)
+        self.assertNotIn("cards", look)
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            page = projector.event_page(principal, limit=200)["events"]
+            self.assertFalse(any(row["code"] in {"hand.reveal", "hand.look"} for row in page))
+        self.assert_replays(session, "private-target-hand-look", principal="pilot:A", log_codes=("hand.look",))
 
     def test_illegal_target_and_stale_selection_reject_without_hidden_leak_or_mutation(
         self,

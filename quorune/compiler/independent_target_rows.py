@@ -23,6 +23,7 @@ def prepare_target_clause_context(material_rows,*,spell,oracle_id,face_id,oracle
     """Prepare source rows before their shared modal block classification."""
     distinct_spans=set()
     if spell:
+        material_rows = grouped_terminal_spell_rows(material_rows, source_name=card_name, oracle_text=oracle_text)
         material_rows,distinct_spans=independent_target_source_rows(material_rows,
             source_name=card_name,compile_effect=effect_template)
     from .modal_context_nodes import fixed_nonrepeating_modal_context_blocks
@@ -38,6 +39,24 @@ def prepare_target_clause_context(material_rows,*,spell,oracle_id,face_id,oracle
             capability_registry=capability_registry, capability_profile=capability_profile,
         )
     return material_rows,distinct_spans,blocks
+
+
+def grouped_terminal_spell_rows(rows, *, source_name, oracle_text):
+    from .counter_templates import is_intrinsically_uncounterable_spell
+    from .multisentence_effect_components import grouped_destroy_draw_turn_clauses
+    from .spell_self_exile import terminal_self_exile_body
+
+    if len(rows) not in (2, 3) or len(rows) == 3 and not is_intrinsically_uncounterable_spell(rows[0][1]):
+        return rows
+    (_, body, first), (_, terminal, last) = rows[-2:]
+    if grouped_destroy_draw_turn_clauses(body) is None:
+        return rows
+    material = f"{body} {terminal}"
+    if terminal_self_exile_body(material, source_name=source_name) is None:
+        return rows
+    span = SourceSpan(first.start, last.end, first.line)
+    original = oracle_text[span.start:span.end]
+    return [*rows[:-2], (original, material, span)]
 
 
 def _closed_grouped_target_component(effects, schema, mechanics):

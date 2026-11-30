@@ -1,0 +1,88 @@
+.ai-history-header,
+.ai-history-pages,
+.system-account-search {
+  display: flex;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  align-items: end;
+}
+
+.ai-history-header {
+  justify-content: space-between;
+}
+
+.ai-history-header h2 {
+  margin: 0;
+}
+
+.ai-result-numbers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  margin-block: 1.5rem 0.7rem;
+  gap: 0.65rem;
+}
+
+.ai-result-numbers > div {
+  padding: 0.8rem 0.95rem;
+  border-radius: 0.7rem;
+  background: var(--surface-2, rgba(255, 255, 255, 0.035));
+}
+
+.ai-result-numbers dt,
+.ai-result-numbers small,
+.ai-history-coverage,
+.ai-model-table td {
+  color: var(--muted);
+}
+
+.ai-result-numbers dd {
+  margin: 0.2rem 0 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+}
+
+.ai-result-numbers small {
+  font-size: 0.76rem;
+}
+
+.ai-history-coverage:empty {
+  display: none;
+}
+
+.ai-model-table {
+  max-width: 100%;
+  overflow: auto;
+}
+
+.ai-model-table table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.ai-model-table th,
+.ai-model-table td {
+  padding: 0.5rem 0.65rem;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+
+.ai-match-history .community-table-list li {
+  align-items: center;
+  gap: 0.65rem 1rem;
+  flex-wrap: wrap;
+}
+
+.ai-history-pages,
+.system-accounts {
+  margin-top: 1.2rem;
+}
+
+.system-account-search > label {
+  flex: 1 1 14rem;
+}
+
+.system-accounts summary {
+  font-weight: 700;
+  cursor: pointer;
+}

@@ -38,7 +38,7 @@ def prepare_bounded_hand_cast(effect, context):
         rows = _inspected_hand(context.query, owner)
         preparation = (InspectHandIntent(
             actor=context.actor, player=owner, refs=tuple(row.ref for row in rows),
-            reason=context.stack_label, public=False,
+            reason=context.stack_label, public=False, source_stack_ref=context.stack_ref,
         ),)
         continuation["_inspected_hand_identities"] = _hand_identities(rows)
         private_context.update(

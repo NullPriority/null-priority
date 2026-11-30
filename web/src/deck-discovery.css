@@ -1,0 +1,96 @@
+.deck-workspace-name-settings { display: grid; gap: .35rem; }
+.deck-workspace-name-settings .deck-workspace-visibility {
+  display: flex;
+  align-items: center;
+  gap: .45rem;
+}
+.deck-workspace-visibility input {
+  inline-size: 1rem;
+  block-size: 1rem;
+  min-block-size: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.deck-workspace-name-settings p {
+  margin: 0;
+  color: var(--muted);
+  font-size: .8rem;
+}
+
+.deck-discovery {
+  display: grid;
+  gap: 1rem;
+  padding: clamp(1.1rem, 3vw, 1.8rem);
+  overflow-wrap: anywhere;
+}
+
+.deck-discovery h2,
+.deck-discovery h3,
+.deck-discovery p { margin: 0; }
+.deck-discovery-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: .55rem;
+}
+
+.deck-discovery-results,
+.deck-discovery-board ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.deck-discovery-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: .55rem;
+}
+.deck-discovery-results li,
+.deck-discovery-board {
+  min-width: 0;
+  padding: .7rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+.deck-discovery-results a { font-weight: 700; }
+.deck-discovery-results p,
+.deck-discovery-counts,
+.deck-discovery-copy p,
+.deck-discovery-board small { color: var(--muted); }
+
+.deck-discovery-pagination,
+.deck-discovery-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
+}
+.deck-discovery-back { justify-self: start; }
+.deck-discovery-board h3 { font-size: 1rem; }
+.deck-discovery-board li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: .55rem;
+  padding: .35rem 0;
+}
+.deck-discovery-board li + li { border-top: 1px solid var(--line); }
+.deck-discovery-board li > span:first-child { color: var(--accent); }
+.deck-discovery-board small { display: block; }
+
+.deck-discovery-artwork {
+  padding: .7rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+.deck-discovery-artwork summary { cursor: pointer; font-weight: 700; }
+.deck-discovery-artwork-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
+  gap: .75rem;
+  margin-top: .75rem;
+}
+.deck-discovery-artwork-grid figure { min-width: 0; margin: 0; }
+.deck-discovery-artwork-grid figure > img { display: block; width: 100%; aspect-ratio: 5 / 7; object-fit: contain; }
+.deck-discovery-artwork-grid figcaption { margin-top: .35rem; color: var(--muted); }

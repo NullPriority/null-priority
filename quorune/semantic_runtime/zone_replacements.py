@@ -62,7 +62,7 @@ from .entry_choices import ReadAheadEntryChoiceHandler, RiotEntryChoiceHandler, 
 from .tribute import TributeEntryHandler
 from .entry_designations import (
     CountedCreatureTypeEntryDesignationHandler, EntryCardNameHandler, EntryDesignationHandler,
-    LimitedCreatureTypeEntryDesignationHandler, LinkedCardTypeEntryHandler,
+    EntryNumberDesignationHandler, LimitedCreatureTypeEntryDesignationHandler, LinkedCardTypeEntryHandler,
     LinkedProtectionCardTypeEntryHandler,
     CountedEntryOpponentHandler, EntryOpponentDesignationHandler, EntryPlayerDesignationHandler,
     EntryControlOpponentHandler, SelfChosenSubtypeEntryHandler,
@@ -482,6 +482,7 @@ def default_zone_change_replacement_registry(
             ExternalNontokenEntryCounterHandler(),
             FixedEntryConditionReplacementHandler(),
             EntryDesignationHandler(),
+            EntryNumberDesignationHandler(),
             LinkedCardTypeEntryHandler(),
             LinkedProtectionCardTypeEntryHandler(),
             EntryCardNameHandler(),
@@ -509,6 +510,7 @@ def default_zone_change_replacement_registry(
             entry_copy_handler(13),
             entry_copy_handler(14),
             entry_copy_handler(15),
+            entry_copy_handler(16),
             LinkedGraveyardEntryHandler(),
             EntryRevealHandler(),
             DayNightEntryHandler(),
@@ -655,6 +657,10 @@ def collect_zone_change_replacement_effects(
             for descriptor_index, descriptor in enumerate(program.handlers):
                 if descriptor.get('handler_id') in SELF_GRAVEYARD_REPLACEMENT_HANDLERS:
                     continue
+                elif descriptor.get('handler_id') == GraveyardExileTokenTriggerHandler().handler_id:
+                    from ..rules.zone_replacement_token_trigger import ReplacementTokenSource
+
+                    source_context = ReplacementTokenSource.from_card(source)
                 effects.extend(registry.source_replacement_effects(
                         descriptor,
                         source_ref=source.ref,

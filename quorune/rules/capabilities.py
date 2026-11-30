@@ -279,6 +279,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "fixed-untap-and-counted-creature-phasing-hold": ("permanent.phasing.untap_creature_set_until_battlefield_departure",),
     "fixed-spell-target-occurrence-phase-out": ("trigger.effect.spell_target_occurrence_phase_out",),
     "target-graveyard-flashback-until-cleanup": ("casting.flashback.target_graveyard_until_cleanup",),
+    "optional-whole-hand-fixed-redraw": ("choice.hand.optional_apnap_whole_hand_redraw",),
     'fixed-target-color-scope': ('zone.object.fixed_resolution_color_scope',),
     'fixed-compound-target-set': ('resolution.effect.fixed_compound_target_set',),
     'fixed-target-role-damage': ('damage.batch.fixed_target_roles',),
@@ -304,6 +305,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     **TERMINAL_SPELL_MOVE_CAPABILITIES,
     'mana-announced-target-set': ('target.cardinality.mana_announced_x',),
     'announced-x-destroy-or-life-modal': ('choice.modal.announced_x_destroy_or_life',),
+    'announced-x-ordered-player-and-exile-modes': ('choice.modal.announced_x_ordered_player_and_exile',),
     'any-number-target-set': ('target.cardinality.any_number',),
     'selected-player-result-set': ('resolution.target_set.selected_player_results',),
     'emblem-then-tapped-land-type-search': ('activation.loyalty.emblem_then_land_search',),
@@ -349,6 +351,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'second-cast-copy-and-suspend': ('stack.copy.second_cast_suspend_original',),
     'controlled-subtype-opponents-damage-batch': ('trigger.event.controlled_subtype_damaged_opponents',),
     'controlled-subtype-combat-player-damage-batch': ('trigger.event.controlled_subtype_combat_damage_player',),
+    'controlled-trample-combat-player-damage-total': ('trigger.event.controlled_trample_combat_damage_player_total',),
     'fixed-public-event-set-counter':('counter.producer.fixed_public_set_event',),
     ENTRY_PERMANENT_RESULT_MECHANIC: (ENTRY_PERMANENT_RESULT_CAPABILITY,),
     **RESOLUTION_STAT_MECHANIC_CAPABILITIES,
@@ -656,13 +659,15 @@ def _strings(
     field: str,
     required: bool = False,
 ) -> tuple[str, ...]:
-    if not isinstance(value, list) or any(
-        not isinstance(item, str) or not item.strip() for item in value
-    ):
+    try:
+        valid = isinstance(value, list) and all(map(str.strip, value))
+    except TypeError:
+        valid = False
+    if not valid:
         raise CapabilityRegistryError(
             f"{field} must be a list of nonempty strings"
         )
-    result = tuple(str(item) for item in value)
+    result = tuple(map(str, value))
     if required and not result:
         raise CapabilityRegistryError(f"{field} must not be empty")
     if len(result) != len(set(result)):
@@ -714,6 +719,7 @@ class CapabilityRegistry:
         raw = dict(value)
         if not _owns_document:
             raw = json.loads(json.dumps(raw))
+        # Both paths own their decoded document, including nested applicability.
         _require_exact_fields(raw, _REGISTRY_FIELDS, field="registry")
         schema_version = raw.get("schema_version")
         if type(schema_version) is not int or schema_version != CAPABILITY_REGISTRY_SCHEMA_VERSION:
@@ -915,7 +921,6 @@ class CapabilityRegistry:
                     applicability.get(field),
                     field=f"{prefix}.applicability.{field}",
                 )
-        row["applicability"] = json.loads(json.dumps(applicability))
         if status == "trusted":
             _validate_trusted_capability(
                 capability_id,
@@ -1276,6 +1281,7 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
         EVENT_PLAYER_CHOICE_CAPABILITY: EVENT_PLAYER_CHOICE_MECHANIC,
         "permanent.return.owner_hand": FIXED_SELF_RETURN_MECHANIC,
         "continuous.resolution.temporary_target_interactions": "temporary-target-interaction",
+        "continuous.resolution.chosen_land_count_target_modifier": "chosen-land-count-target-modifier",
         "continuous.resolution.chosen_color_target_grants": "chosen-color-temporary-target-grants",
         "continuous.resolution.source_keyword_choice": "temporary-source-keyword-choice",
         'damage.batch.fixed_target_and_controller': 'fixed-target-controller-damage',

@@ -13,8 +13,8 @@ test("private results, discoverability and public follows stay in their own view
     totals: {
       combat_damage_dealt: 1234, commander_damage_dealt: 23, spells_cast: 72, lands_played: 38,
       turns_played: 19, cards_drawn: 37, never_render_this: 999,
-      damage_prevented: 0, battle_damage_dealt: 11, stack_copies: 2, mana_abilities_activated: 65,
-      spells_cast_from_graveyard: 7, battle_protector_assignments: 2, life_gained_by_logged_effects: 8,
+      damage_prevented: 0, battle_damage_dealt: 11, stack_copies: 2, mana_paid_for_cast_spells: 156,
+      battle_protector_assignments: 2, life_gained_by_logged_effects: 8,
     },
     analyzed_games: 8, pending_games: 2, unavailable_games: 1,
     progression: { level: 3, xp: 140, level_start_xp: 100, next_level_xp: 180 },
@@ -51,7 +51,7 @@ test("private results, discoverability and public follows stay in their own view
       return route.fulfill({ json: { guest_id: guest.guest_id, preferences: {}, colors: null } });
     }
     if (path === "/api/v1/me/profile") {
-      profileReads++;
+      if (url.searchParams.get("availability") !== "summary") profileReads++;
       return route.fulfill({ json: profileReads > 1
         ? { ...profile, activity: { ...ownerActivity, analyzed_games: 10, pending_games: 0 } }
         : profile });
@@ -97,16 +97,19 @@ test("private results, discoverability and public follows stay in their own view
   await expect(personal.getByRole("region", { name: "Lifetime results" })).toContainText("4 wins");
   await expect(personal.getByRole("region", { name: "Progression" })).toContainText("Level 3");
   await expect(personal.getByRole("progressbar")).toHaveAttribute("value", "40");
-  const combat = personal.getByRole("region", { name: "Combat" });
-  await expect(combat).toContainText("1,234");
-  await expect(combat.getByText("Damage to you prevented").locator("..")).toHaveText("Damage to you prevented0");
-  await expect(combat.getByText("Damage dealt to battles").locator("..")).toHaveText("Damage dealt to battles11");
-  await expect(personal.getByRole("region", { name: "Spells" })).toContainText("Recorded stack copies");
-  await expect(personal.getByRole("region", { name: "Spells" })).toContainText("Spells cast from graveyard");
-  await expect(personal.getByRole("region", { name: "Board" })).toContainText("Mana abilities activated");
-  await expect(personal.getByRole("region", { name: "Board" })).toContainText("Times assigned as battle protector");
-  await expect(personal.getByRole("region", { name: "Play" })).toContainText("Life gained from logged effects");
-  await expect(personal.getByText("Life lost from logged effects")).toHaveCount(0);
+  await expect(personal.getByRole("region", { name: "Combat" })).toContainText("1,234");
+  for (const [section, label, value] of [
+    ["Combat", "Incoming damage prevented", "0"],
+    ["Combat", "Damage dealt to battles", "11"],
+    ["Spells", "Recorded stack copies", "2"],
+    ["Spells", "Mana paid for spells cast", "156"],
+    ["Board", "Times assigned as battle protector", "2"],
+    ["Play", "Life gained from logged effects", "8"],
+  ]) {
+    const metric = personal.getByRole("region", { name: section }).getByText(label, { exact: true });
+    await expect(metric.locator("..").locator("dd")).toHaveText(value);
+  }
+  await expect(personal.getByText("Life lost from logged effects", { exact: true })).toHaveCount(0);
   await expect(personal.getByRole("region", { name: "Spells" })).toContainText("Creatures cast");
   await expect(personal.getByRole("region", { name: "Board" })).toContainText("Lands played");
   await expect(personal.getByRole("region", { name: "Play" })).toContainText("Turns played");
@@ -137,6 +140,7 @@ test("private results, discoverability and public follows stay in their own view
   await expect(directory.getByRole("link", { name: guest.display_name })).toHaveCount(0);
   await directory.getByRole("link", { name: peer.display_name }).click();
   const publicProfile = page.getByRole("region", { name: peer.display_name });
+  await expect(publicProfile.getByRole("region", { name: "Combat" }).getByText("Incoming damage prevented", { exact: true })).toBeVisible();
   await expect(publicProfile.getByRole("region", { name: "Spells" }).getByText("Creatures cast")).toHaveCount(0);
   await expect(publicProfile.getByText(privateDeck)).toHaveCount(0);
   await publicProfile.getByRole("button", { name: "Follow", exact: true }).click();

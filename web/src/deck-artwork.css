@@ -36,6 +36,11 @@
   font-size: .98rem;
 }
 
+.deck-artwork-group progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
 .deck-artwork-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -162,4 +167,22 @@
   .deck-artwork-review:is([data-kind="full_card"], [data-kind="named"]) .deck-artwork-preview {
     grid-template-columns: minmax(0, 22rem) minmax(0, 1fr);
   }
+}
+.deck-artwork-feedback,
+.deck-artwork-earlier {
+  inline-size: min(100%, 30rem);
+  margin-block-start: .65rem;
+}
+
+.deck-artwork-feedback textarea {
+  inline-size: 100%;
+  margin-block-end: .5rem;
+}
+
+.deck-artwork-earlier img {
+  display: block;
+  inline-size: 100%;
+  max-block-size: 12rem;
+  object-fit: contain;
+  margin-block-start: .45rem;
 }

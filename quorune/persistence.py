@@ -172,6 +172,11 @@ CREATE TABLE IF NOT EXISTS games (
     updated_at TEXT NOT NULL,
     FOREIGN KEY(room_id) REFERENCES rooms(room_id)
 );
+CREATE TABLE IF NOT EXISTS game_room_departures (
+    game_id TEXT NOT NULL REFERENCES games(game_id),
+    guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id),
+    PRIMARY KEY(game_id, guest_id)
+);
 CREATE TABLE IF NOT EXISTS idempotency_records (
     game_id TEXT NOT NULL,
     principal TEXT NOT NULL,
@@ -244,6 +249,13 @@ _REPLAY_CLIP_MIGRATION = (
 
 
 _DECK_LIBRARY_MIGRATION = "ALTER TABLE decks ADD COLUMN library_removed_at TEXT"
+_PUBLIC_DECKS_MIGRATION = (
+    "ALTER TABLE decks ADD COLUMN library_public INTEGER NOT NULL DEFAULT 0 CHECK(library_public IN (0, 1))",
+    """
+    CREATE INDEX public_decks_by_recency ON decks(created_at DESC, deck_id DESC)
+    WHERE library_public = 1 AND library_removed_at IS NULL
+    """,
+)
 _DECK_SHARE_MIGRATION = """
 CREATE TABLE IF NOT EXISTS deck_share_links (
     deck_id TEXT PRIMARY KEY REFERENCES decks(deck_id) ON DELETE CASCADE,
@@ -271,6 +283,52 @@ CREATE TABLE room_codex_seats (
 )
 """
 
+_CODEX_SESSION_GENERATIONS_TABLE = """
+    CREATE TABLE room_codex_seats (
+        room_id TEXT NOT NULL,
+        seat TEXT NOT NULL CHECK (seat IN ('B', 'C', 'D')),
+        model TEXT NOT NULL,
+        reasoning_effort TEXT NOT NULL,
+        ultrafast INTEGER NOT NULL CHECK (ultrafast IN (0, 1)),
+        call_limit INTEGER NOT NULL CHECK (call_limit BETWEEN 1 AND 1000),
+        instructions TEXT NOT NULL,
+        calls_used INTEGER NOT NULL DEFAULT 0 CHECK (calls_used >= 0),
+        thread_id TEXT UNIQUE,
+        ultrafast_available INTEGER NOT NULL DEFAULT 0,
+        thread_generation INTEGER NOT NULL DEFAULT 0 CHECK (thread_generation >= 0),
+        PRIMARY KEY (room_id, seat),
+        FOREIGN KEY (room_id, seat) REFERENCES room_seats(room_id, seat) ON DELETE CASCADE
+    )
+    """
+
+_CODEX_SESSION_GENERATIONS_MIGRATION = (
+    "ALTER TABLE room_codex_seats RENAME TO legacy_room_codex_seats",
+    _CODEX_SESSION_GENERATIONS_TABLE,
+    """
+    INSERT INTO room_codex_seats(room_id, seat, model, reasoning_effort, ultrafast, call_limit,
+                                 instructions, calls_used, thread_id, ultrafast_available)
+    SELECT room_id, seat, model, reasoning_effort, ultrafast, call_limit,
+           instructions, calls_used, thread_id, ultrafast_available
+    FROM legacy_room_codex_seats
+    """,
+    "DROP TABLE legacy_room_codex_seats",
+)
+
+
+_CODEX_ALL_SEATS_MIGRATION = (
+    "ALTER TABLE room_codex_seats RENAME TO legacy_room_codex_seats",
+    _CODEX_SESSION_GENERATIONS_TABLE.replace("('B', 'C', 'D')", "('A', 'B', 'C', 'D')"),
+    """
+    INSERT INTO room_codex_seats(room_id, seat, model, reasoning_effort, ultrafast, call_limit,
+                                 instructions, calls_used, thread_id, ultrafast_available, thread_generation)
+    SELECT room_id, seat, model, reasoning_effort, ultrafast, call_limit,
+           instructions, calls_used, thread_id, ultrafast_available, thread_generation
+    FROM legacy_room_codex_seats
+    """,
+    "DROP TABLE legacy_room_codex_seats",
+)
+
+
 _PROFILE_OUTCOMES_MIGRATION = (
     """
     CREATE TABLE IF NOT EXISTS profile_game_outcomes (
@@ -281,6 +339,46 @@ _PROFILE_OUTCOMES_MIGRATION = (
     )
     """,
     "CREATE INDEX IF NOT EXISTS profile_room_seats_by_guest ON room_seats(guest_id, room_id)",
+)
+
+
+_PUBLIC_DECK_FOLLOWS_MIGRATION = (
+    """
+    CREATE TABLE public_deck_follows (
+        guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+        lineage_id TEXT NOT NULL REFERENCES decks(deck_id) ON DELETE CASCADE,
+        followed_at TEXT NOT NULL,
+        PRIMARY KEY (guest_id, lineage_id)
+    )
+    """,
+    "CREATE INDEX public_deck_follows_by_lineage ON public_deck_follows(lineage_id)",
+    """
+    CREATE TABLE public_deck_views (
+        lineage_id TEXT NOT NULL REFERENCES decks(deck_id) ON DELETE CASCADE,
+        guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+        PRIMARY KEY (lineage_id, guest_id)
+    )
+    """,
+    """
+    CREATE INDEX deck_draft_successor ON decks(
+        owner_guest_id,
+        json_extract(preflight_json, '$.library_draft.previous_id'),
+        json_extract(preflight_json, '$.library_draft.revision')
+    )
+    """,
+)
+
+
+_SYSTEM_ACCOUNTS_AND_AI_HISTORY_MIGRATION = (
+    """ALTER TABLE guest_sessions ADD COLUMN is_system_account INTEGER NOT NULL DEFAULT 0
+       CHECK (is_system_account IN (0, 1))""",
+    """
+    UPDATE guest_sessions SET is_system_account = 1 WHERE guest_id IN (
+        SELECT s.guest_id FROM room_seats s JOIN room_codex_seats c USING (room_id, seat)
+        WHERE s.guest_id IS NOT NULL
+    )
+    """,
+    "ALTER TABLE room_codex_seats ADD COLUMN source_deck_id TEXT REFERENCES decks(deck_id) ON DELETE SET NULL",
 )
 
 
@@ -308,6 +406,11 @@ def initialize_sqlite(path: str | Path) -> None:
                     "ALTER TABLE room_codex_seats ADD COLUMN ultrafast_available INTEGER NOT NULL DEFAULT 0",
                     "UPDATE room_codex_seats SET ultrafast_available = ultrafast",
                 )),
+                (11, _CODEX_SESSION_GENERATIONS_MIGRATION),
+                (12, _CODEX_ALL_SEATS_MIGRATION),
+                (13, _PUBLIC_DECKS_MIGRATION),
+                (14, _PUBLIC_DECK_FOLLOWS_MIGRATION),
+                (15, _SYSTEM_ACCOUNTS_AND_AI_HISTORY_MIGRATION),
             ):
                 if connection.execute(
                     "SELECT 1 FROM server_schema_migrations WHERE version = ?", (version,)
@@ -466,6 +569,7 @@ class DirectoryGamePersistence:
         *,
         idempotency: IdempotencyRepository | None = None,
         verify_rules: bool = False,
+        service_type: type[GameService] = GameService,
     ) -> GameService:
         directory = self.game_directory(game_id)
         with self._record_lock(game_id):
@@ -479,7 +583,7 @@ class DirectoryGamePersistence:
             with self._trust_lock:
                 if self._runtime_trust is None:
                     self._runtime_trust = deepcopy(session._verified_runtime_trust)
-        return GameService(session, idempotency=idempotency)
+        return service_type(session, idempotency=idempotency)
 
     def game_ids(self) -> tuple[str, ...]:
         return tuple(

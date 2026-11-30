@@ -242,6 +242,7 @@ class ZoneChangeOccurrence:
     paid_alternative_entry_information: Mapping[str,Any] | None = None
     discard_effect_origin: DiscardEffectOrigin | None = None
     putting_player: str | None = None
+    discard_was_revealed: bool = False
 
     def __post_init__(self) -> None:
         for field in (
@@ -265,6 +266,10 @@ class ZoneChangeOccurrence:
                 raise ZoneTriggerEventError(
                     f"zone_occurrence.{field} must be a boolean"
                 )
+        if type(self.discard_was_revealed) is not bool or (self.discard_was_revealed and (
+            self.transition_kind is not ZoneTransitionKind.DISCARD or self.origin != "hand"
+        )):
+            raise ZoneTriggerEventError("A public replacement reveal must belong to an actual hand discard")
         if type(self.cause) is not str:
             raise ZoneTriggerEventError("zone_occurrence.cause must be a string")
         if not isinstance(self.transition_kind, ZoneTransitionKind):
@@ -416,6 +421,8 @@ class ZoneChangeOccurrence:
             result["discard_effect_origin"] = self.discard_effect_origin.to_dict()
         if self.putting_player is not None:
             result["putting_player"] = self.putting_player
+        if self.discard_was_revealed:
+            result["discard_was_revealed"] = True
         return result
 
     @property

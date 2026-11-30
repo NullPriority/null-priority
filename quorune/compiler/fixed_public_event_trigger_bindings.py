@@ -756,11 +756,24 @@ def _attachment_attack_or_damage_spec(
         recipient = (damage.group("recipient") or "").casefold()
         relation = damage.group("relation").casefold()
         combat = damage.group("combat") is not None
+        body = damage.group("body")
+        if (relation == "enchanted" and combat and recipient == "an opponent"
+                and body.casefold() == "it deals that much damage to each other opponent."):
+            from ..rules.event_damage_sources import (
+                ATTACHED_COMBAT_DAMAGE_BINDING, ATTACHED_COMBAT_DAMAGE_RESULT, attached_combat_damage_condition,
+            )
+
+            return _spec(
+                "damage.dealt", ATTACHED_COMBAT_DAMAGE_RESULT, body,
+                ATTACHED_COMBAT_DAMAGE_BINDING, "trigger-event-normalized-damage",
+                condition=attached_combat_damage_condition(),
+                capabilities=("attachment.reference.current_or_lki",),
+            )
         return _spec(
             "damage.dealt",
             f"{relation}_creature_{'combat_' if combat else ''}"
             f"damage{('_' + recipient.replace(' ', '_')) if recipient else ''}",
-            damage.group("body"),
+            body,
             "fixed-counter-public-damage-trigger-v1",
             "trigger-event-normalized-damage",
             condition=_all_conditions(
@@ -987,7 +1000,8 @@ def _public_zone_spec(
         return entry_return
     from .qualified_entry_effects import qualified_entry_result_binding
 
-    closed = qualified_entry_result_binding(material_line, spec=_spec) or _closed_public_zone_event_spec(material_line)
+    closed = (qualified_entry_result_binding(material_line, spec=_spec, card_name=card_name)
+              or _closed_public_zone_event_spec(material_line))
     if closed is not None:
         return closed
     parsers: tuple[Callable[[str], FixedPublicEventBindingSpec | None], ...] = (
@@ -1129,6 +1143,14 @@ _FIRST_ATTACK_EXTRA_COMBAT = re.compile(
 
 
 def _public_attack_spec(material_line: str, *, card_name: str | None = None) -> FixedPublicEventBindingSpec | None:
+    from ..rules.event_damage_sources import GOADED_ATTACK_VARIANT, goaded_attack_condition
+
+    if material_line.casefold() == "whenever a goaded creature attacks, it deals 1 damage to its controller.":
+        return _spec(
+            "creature.attacks", GOADED_ATTACK_VARIANT, "it deals 1 damage to its controller.",
+            "fixed-counter-goaded-attacker-damage-trigger-v1", "trigger-event-normalized-public-action",
+            condition=goaded_attack_condition(),
+        )
     first_attack = _FIRST_ATTACK_EXTRA_COMBAT.fullmatch(material_line)
     if first_attack is not None and _source_subject(first_attack["source"], card_name=card_name):
         from ..rules.qualified_attacks import (

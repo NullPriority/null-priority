@@ -182,6 +182,8 @@ def available_mana_sources(
     include_unspendable: bool = False,
 ) -> list[ManaSource]:
     """Discover legal mana modes, optionally including typed outputs that cannot fund this payment."""
+    from .spell_mana_counts import is_treasure_mana_source
+
 
     sources: list[ManaSource] = []
     recordless_sources: set[str] = set()
@@ -191,9 +193,10 @@ def available_mana_sources(
         if card.controller != seat or card.phased_out:
             continue
         data = host._effective_card_data(card)
-        card_types, _, supertypes = host._type_parts(
+        card_types, subtypes, supertypes = host._type_parts(
             str(data.get("type_line") or "")
         )
+        treasure = is_treasure_mana_source(host.state, card_types, subtypes)
         record = host.card_record(card)
         if not record:
             if card.tapped or ('creature' in card_types and summoning_sickness_prohibits_tap_or_untap_cost(
@@ -211,6 +214,7 @@ def available_mana_sources(
                         host.display_name(object_id),
                         compiled_modes,
                         snow="snow" in supertypes,
+                        treasure=treasure,
                     )
                 )
             continue
@@ -236,6 +240,7 @@ def available_mana_sources(
                     host.display_name(object_id),
                     modes,
                     snow="snow" in supertypes,
+                    treasure=treasure,
                 )
             )
     for object_id in host.state.players[seat].zones["hand"]:

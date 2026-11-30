@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from ..temporary_cast_timing import consume_temporary_play_timing
-from ...spell_mana_counts import capture_spell_mana_counts
+from ...spell_mana_counts import capture_spell_mana_counts, treasure_mana_spent
+from ...cast_origin_replacement import MAIN_PHASE_CAST_CONTEXT, MainPhaseCastFact, needs_own_main_phase_cast_fact
 from .spell_context import (
     PAID_SACRIFICE_FACT_FIELDS, declared_spell_context,
 )
@@ -211,7 +212,7 @@ class _AdditionalCostCommit:
     pre_recorded_zone_history_ids: set[str] = field(default_factory=set)
     paid_sacrifice_mana_value: PaidSacrificeManaValueSnapshot | None = None
     paid_sacrifice_characteristics: PaidSacrificeCharacteristics | None = None
-    paid_discard_reveals: set[str] | None = None
+    paid_discard_reveals: set[str] = field(default_factory=set)
     beheld_linked_exile: tuple[str, Any] | None = None
 
 
@@ -563,10 +564,6 @@ def _commit_additional_costs(
 ) -> _AdditionalCostCommit:
     result = _AdditionalCostCommit([], [], {}, {}, [], [])
     capabilities = program.capability_dependencies if program is not None else ()
-    from ..paid_discard_damage import PAID_NONLAND_DAMAGE_CAPABILITY
-
-    if PAID_NONLAND_DAMAGE_CAPABILITY in capabilities:
-        result.paid_discard_reveals = set()
     required_paid_facts = PAID_SACRIFICE_FACT_FIELDS.keys() & set(capabilities)
     if commit_whole_zone_costs(host, proposal, response, card, selected_option, program, result, required_paid_facts):
         return result
@@ -961,38 +958,7 @@ def _prior_controller_spell_count(
     )
 
 
-def _dispatch_cast_events(
-    host: CastCommitHost,
-    proposal: CastProposal,
-    card: Any,
-    item: StackItem,
-    program: Any,
-    costs: _AdditionalCostCommit,
-    *,
-    prior_spell_count: int,
-    prior_controller_spell_count: int,
-    payment_triggers: list[StackItem],
-    mana_allocations: Sequence[ManaPoolAllocation],
-    graveyard_departure,
-) -> None:
-    trigger_batch = [*payment_triggers, *(
-        cascade_trigger_items(host, spell=item, card=card)
-    )]
-    trigger_batch.extend(replicate_trigger_items(host, spell=item, card=card, program=program))
-    trigger_batch.extend(conspire_trigger_items(host, spell=item, card=card, program=program))
-    trigger_batch.extend(sacrifice_cast_copy_trigger_items(host, spell=item, card=card, program=program, committed_costs=costs))
-    from ...commander_cast_copies import commander_cast_copy_trigger_items
-    trigger_batch.extend(commander_cast_copy_trigger_items(host, spell=item, card=card, program=program))
-    trigger_batch.extend(
-        storm_trigger_items(
-            host,
-            spell=item,
-            card=card,
-            program=program,
-            prior_spell_count=prior_spell_count,
-        )
-    )
-    collect_graveyard_cast_departure(host, card, graveyard_departure, trigger_batch)
+def _dispatch_paid_zone_change_events(host, card, costs, trigger_batch):
     for (
         paid,
         origin,
@@ -1020,7 +986,48 @@ def _dispatch_cast_events(
             transition_kind=transition_kind,
             trigger_batch=trigger_batch,
             history_pre_recorded=paid.object_id in costs.pre_recorded_zone_history_ids,
+            **({"discard_was_revealed": True} if transition_kind is ZoneTransitionKind.DISCARD
+               and logical_id in costs.paid_discard_reveals else {}),
         )
+
+
+def _dispatch_cast_events(
+    host: CastCommitHost,
+    proposal: CastProposal,
+    card: Any,
+    item: StackItem,
+    program: Any,
+    costs: _AdditionalCostCommit,
+    *,
+    prior_spell_count: int,
+    prior_controller_spell_count: int,
+    payment_triggers: list[StackItem],
+    mana_allocations: Sequence[ManaPoolAllocation],
+    graveyard_departure,
+) -> None:
+    treasure_spent = treasure_mana_spent(host.state, mana_allocations)
+    recorded_treasure_spent = (
+        treasure_spent if getattr(host.state.turn_history, "treasure_cast_history_version", None) == 1 else None
+    )
+    trigger_batch = [*payment_triggers, *cascade_trigger_items(
+        host, spell=item, card=card, treasure_spent=recorded_treasure_spent,
+    )]
+    trigger_batch.extend(replicate_trigger_items(host, spell=item, card=card, program=program))
+    trigger_batch.extend(conspire_trigger_items(host, spell=item, card=card, program=program))
+    trigger_batch.extend(sacrifice_cast_copy_trigger_items(host, spell=item, card=card, program=program, committed_costs=costs))
+    from ...commander_cast_copies import commander_cast_copy_trigger_items
+    trigger_batch.extend(commander_cast_copy_trigger_items(host, spell=item, card=card, program=program))
+    trigger_batch.extend(
+        storm_trigger_items(
+            host,
+            spell=item,
+            card=card,
+            program=program,
+            prior_spell_count=prior_spell_count,
+        )
+    )
+    collect_graveyard_cast_departure(host, card, graveyard_departure, trigger_batch)
+    _dispatch_paid_zone_change_events(host, card, costs, trigger_batch)
     effective_spell = host._effective_card_data(card)
     cast_type_line = cast_event_type_line(
         getattr(host.state, CAST_EVENT_TYPE_SNAPSHOT_VERSION_FIELD, None), proposal.type_line, effective_spell,
@@ -1032,14 +1039,17 @@ def _dispatch_cast_events(
     )
     cast_colors = tuple(effective_spell.get("colors") or ())
     mana_cost = str(effective_spell.get("mana_cost") or "")
+    cast_mana_value = mana_value_of_cost(mana_cost, x_value=int(item.x_value or 0))
     host._record_turn_history(
         "spell_cast",
         actor=proposal.seat,
         object_incarnation=card.logical_object_id,
         types=cast_types,
+        amount=cast_mana_value if getattr(host.state.turn_history, "spell_cast_value_history_version", None) == 1 else 0,
         origin=proposal.origin if getattr(host.state.turn_history,'spell_origin_history_version',None)==1 else None,
         spell_colors=(_colors(cast_colors)
                       if getattr(host.state.turn_history, "spell_color_history_version", None) == 1 else None),
+        treasure_mana_spent=recorded_treasure_spent,
     )
     from ...spell_cast_names import record_spell_cast_names
 
@@ -1063,10 +1073,7 @@ def _dispatch_cast_events(
         subtypes=tuple(cast_subtypes),
         supertypes=tuple(cast_supertypes),
         colors=cast_colors,
-        mana_value=mana_value_of_cost(
-            mana_cost,
-            x_value=int(item.x_value or 0),
-        ),
+        mana_value=cast_mana_value,
         owner=card.owner,
         active_player=host.state.active_player,
         caster_spell_number=prior_controller_spell_count + 1,
@@ -1079,10 +1086,9 @@ def _dispatch_cast_events(
         targets=proposal.targets,
         creature_target_controllers=cast_creature_target_controllers(host, item),
         mana_spent_total=item.context.get('mana_spent_total'),
+        treasure_mana_spent=treasure_spent,
         **card_fact,
     )
-    from ...cast_origin_replacement import MAIN_PHASE_CAST_CONTEXT, MainPhaseCastFact, needs_own_main_phase_cast_fact
-
     if program is not None and any(needs_own_main_phase_cast_fact(effect) for effect in program.effects):
         item.context[MAIN_PHASE_CAST_CONTEXT] = MainPhaseCastFact.from_event(cast_event).to_dict()
     from .mana_spend_entry import bind_paid_commander_entry

@@ -1,13 +1,20 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { ApiError, api, beginGuestSession, type Guest, type Room, type SystemStatus, type TableVisibility } from "./api";
+import { ApiError, api, beginGuestSession, roomJoinRequestPending, type Guest, type Room, type SystemStatus, type TableVisibility } from "./api";
+import { AiMatchHistory } from "./AiMatchHistory";
+import { Clubs } from "./Clubs";
 import { PlayerProfileView, PublicTables } from "./CommunityLobby";
 import { DiscordSignIn } from "./DiscordSignIn";
+import { DeckDiscovery } from "./DeckDiscovery";
 import { ProfileDirectory, PublicPlayerProfile } from "./ProfileCommunity";
 import { InvitationInbox } from "./RoomSocial";
 import { PublicRooms } from "./RoomSocialViews";
 import { BuildIdentity } from "./GameMenu";
 import { parseLobbyRoute, readInviteCode } from "./lobbyRoutes";
 import { PlayLibrary, type SavedDeckSelection } from "./PlayLibrary";
+import { ReplayChapterPage } from "./ReplayClipPanel";
+import { ReplayPlaylists, SharedReplayPlaylist } from "./ReplayPlaylists";
+import { PostgameRecapPage } from "./PostgameRecap";
+import { SoloPractice } from "./SoloPractice";
 import "./lobby.css";
 
 export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
@@ -18,17 +25,22 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
 }) {
   const [route, setRoute] = useState(() => parseLobbyRoute(window.location.hash));
   const [invite, setInvite] = useState(() => route.kind === "invite" ? route.code : "");
-  const [visibility, setVisibility] = useState<TableVisibility>("invite");
+  const [visibility, setVisibility] = useState<TableVisibility>("public");
   const [seat, setSeat] = useState("B");
   const [playerCount, setPlayerCount] = useState<2 | 4>(4);
   const [error, setError] = useState("");
   const [inviteProblem, setInviteProblem] = useState("");
+  const [inviteNotice, setInviteNotice] = useState("");
   const [opening, setOpening] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutProblem, setSignOutProblem] = useState("");
   const pending = useRef(false);
   const invited = route.kind === "invite";
   const browsing = route.kind === "public" || route.kind === "watch";
+  const showingAi = route.kind === "ai-games";
+  const showingPlaylists = route.kind === "replay-playlists" || route.kind === "shared-replay-playlist";
+  const showingClub = route.kind === "clubs" || route.kind === "club" || route.kind === "club-invite";
+  const browsingDecks = route.kind === "decks" || route.kind === "deck";
   const tables = invited || route.kind === "lobby";
 
   useEffect(() => {
@@ -36,6 +48,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
       const next = parseLobbyRoute(window.location.hash);
       setInvite(next.kind === "invite" ? next.code : "");
       setInviteProblem("");
+      setInviteNotice("");
       setError("");
       setRoute(next);
     };
@@ -49,12 +62,14 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
     setOpening(true);
     setError("");
     setInviteProblem("");
+    setInviteNotice("");
     try {
       const result = await request();
       onRoom(result.room, result.invite_code);
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "Couldn’t open the table. Try again.";
-      if (fromInvite) setInviteProblem(message);
+      if (fromInvite && roomJoinRequestPending(caught)) setInviteNotice(message);
+      else if (fromInvite) setInviteProblem(message);
       else setError(message);
     } finally {
       pending.current = false;
@@ -108,27 +123,47 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
       </header>
       <nav aria-label="Lobby" className="lobby-tabs">
         <a href="#" aria-current={tables ? "page" : undefined}>Tables</a>
-        <a href="#/public" aria-current={browsing ? "page" : undefined}>Public games</a>
+        <a href="#/public" aria-current={browsing || showingAi || showingPlaylists ? "page" : undefined}>Games</a>
+        <a href="#/decks" aria-current={browsingDecks ? "page" : undefined}>Public decks</a>
+        <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
+        <a href="#/clubs" aria-current={showingClub ? "page" : undefined}>Clubs</a>
         <a href="#/profile" aria-current={route.kind === "profile" ? "page" : undefined}>Your profile</a>
         <a href="#/profiles" aria-current={route.kind === "profiles" || route.kind === "player" ? "page" : undefined}>Find players</a>
       </nav>
+      {browsingDecks && <DeckDiscovery deckId={route.kind === "deck" ? route.deckId : undefined} />}
+      {route.kind === "practice" && <SoloPractice onGame={onGame} />}
       {route.kind === "profile" && <PlayerProfileView onGame={onGame} />}
       {route.kind === "profiles" && <ProfileDirectory />}
       {route.kind === "player" && <PublicPlayerProfile key={route.id} id={route.id} />}
+      {(route.kind === "public" || showingAi || showingPlaylists) && <nav className="lobby-tabs" aria-label="Game lists">
+        <a href="#/public" aria-current={route.kind === "public" ? "page" : undefined}>All games</a>
+        <a href="#/games/ai" aria-current={showingAi ? "page" : undefined}>AI games</a>
+        <a href="#/replay-playlists" aria-current={route.kind === "replay-playlists" ? "page" : undefined}>Replay playlists</a>
+      </nav>}
       {route.kind === "public" && <PublicRooms onRoom={onRoom} />}
+      {showingAi && <AiMatchHistory onGame={onGame} />}
+      {showingClub && <Clubs clubId={route.kind === "club" ? route.clubId : undefined}
+        inviteCode={route.kind === "club-invite" ? route.code : undefined} />}
+      {route.kind === "recap" && <PostgameRecapPage key={route.gameId} gameId={route.gameId} />}
+      {route.kind === "replay-chapter" && <ReplayChapterPage key={route.gameId + "/" + route.chapterId}
+        gameId={route.gameId} chapterId={route.chapterId} />}
+      {route.kind === "replay-playlists" && <ReplayPlaylists key={route.chapterLink ?? ""} chapterLink={route.chapterLink} />}
+      {route.kind === "shared-replay-playlist" && <SharedReplayPlaylist key={route.token} token={route.token} />}
       {browsing && <PublicTables
         key={route.kind === "watch" ? route.gameId : ""}
         gameId={route.kind === "watch" ? route.gameId : undefined} onGame={onGame} />}
       {tables && <div className={"lobby-entry" + (invited ? " lobby-entry-invited" : "")}>
         <section className="panel lobby-entry-panel" aria-labelledby="join-table-title">
           <h2 id="join-table-title">Join a table</h2>
-          <p>{invited ? "Choose a seat to play, or watch the table without taking a seat." : "Have an invite? Use the link or code to play or watch."}</p>
+          <p>{invited ? "Choose a seat to join the table." : "Have an invite? Use the link or code to play or watch."}</p>
+          {!invited && <a href="#/public">Browse open tables</a>}
           <form onSubmit={(event) => { event.preventDefault(); openInvite(false); }} className="stack-form">
             <label>
               Invite link or code
               <input data-testid="invite-code" value={invite} onChange={(event) => {
                 setInvite(event.target.value);
                 setInviteProblem("");
+                setInviteNotice("");
               }} autoComplete="off" autoCapitalize="none" spellCheck={false} required
                 aria-describedby={inviteProblem ? "invite-problem" : undefined} />
             </label>
@@ -139,6 +174,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
               </select>
             </label>
             {inviteProblem && <p id="invite-problem" className="error-banner" role="alert">{inviteProblem}</p>}
+            {inviteNotice && <p role="status">{inviteNotice}</p>}
             <div className="lobby-entry-actions">
               <button data-testid="join-room" type="submit" disabled={opening}>Take seat</button>
               <button data-testid="watch-room" className="secondary-button" type="button" disabled={opening || !invite.trim()}
@@ -162,12 +198,12 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
               <select value={visibility} aria-describedby="table-visibility-details"
                 onChange={(event) => setVisibility(event.target.value as TableVisibility)}>
                 <option value="invite">Invite only</option>
-                <option value="public">Public spectators</option>
+                <option value="public">Public lobby and spectators</option>
               </select>
             </label>
             <p id="table-visibility-details" className="lobby-field-help">{visibility === "public"
-              ? "Guests can find and watch the game after it starts. Players still need an invite."
-              : "Players and spectators need the invite link or code."}</p>
+              ? "Guests can join open seats without an invite and watch after the game starts."
+              : "Players join with an invite link or code."}</p>
             <div className="lobby-entry-actions">
               <button data-testid="create-room" type="button" disabled={opening}
                 onClick={() => void openRoom(() => api.createRoom(playerCount, visibility))}>Create room</button>
@@ -189,7 +225,10 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
 export function Welcome({ onReady }: { onReady: (guest: Guest) => void }) {
   const route = parseLobbyRoute(window.location.hash);
   const invite = route.kind === "invite";
-  const watch = route.kind === "watch" || route.kind === "public";
+  const watch = route.kind === "watch" || route.kind === "public" || route.kind === "ai-games";
+  const decks = route.kind === "decks" || route.kind === "deck";
+  const recap = route.kind === "recap";
+  const playlist = route.kind === "shared-replay-playlist";
   const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [joining, setJoining] = useState(false);
@@ -215,12 +254,16 @@ export function Welcome({ onReady }: { onReady: (guest: Guest) => void }) {
     }
   }
   return (
-    <main className={"welcome-shell" + (invite || watch ? " routed-welcome" : "")}>
+    <main className={"welcome-shell" + (invite || watch || decks || recap || playlist ? " routed-welcome" : "")}>
       <section className="hero-card">
         <div className="hero-copy">
           <div className="brand-mark" aria-hidden="true">Q</div>
-          <h1>{invite ? "You’re invited" : watch ? "Watch Commander games" : "Null Priority"}</h1>
-          <p>{invite ? "Join a Commander table on Null Priority." : watch ? "Watch public games on Null Priority."
+          <h1>{invite ? "You’re invited" : watch ? "Watch Commander games" : decks ? "Public decks" : recap ? "Postgame recap"
+            : playlist ? "Replay playlist" : "Null Priority"}</h1>
+          <p>{invite ? "Join a Commander table on Null Priority." : watch ? "Watch a game on Null Priority."
+            : decks ? "Browse Commander decks and save a copy to your library."
+            : recap ? "Sign in to read the shared match recap."
+            : playlist ? "Sign in to open the shared replay playlist."
             : "Play a Commander duel or invite three friends to a table."}</p>
         </div>
         <div className="stack-form entry-form">
@@ -242,7 +285,8 @@ export function Welcome({ onReady }: { onReady: (guest: Guest) => void }) {
               />
             </label>
             <button data-testid="create-guest" type="submit" disabled={joining || openingDiscord || !name.trim()}>
-              {joining ? "Joining…" : invite ? "Continue with invite" : watch ? "Continue to public games" : "Continue as guest"}
+              {joining ? "Joining…" : invite ? "Continue with invite" : watch ? "Continue to Games"
+                : decks ? "Continue to public decks" : "Continue as guest"}
             </button>
             {error && <div className="error-banner" role="alert">{error}</div>}
           </form>

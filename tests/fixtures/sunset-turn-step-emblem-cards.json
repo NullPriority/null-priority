@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "cards": [
+    {
+      "oracle_id": "98c389ed-b960-42e2-9c76-a062f77c9a78",
+      "name": "Teferi, Who Slows the Sunset",
+      "mana_cost": "{2}{W}{U}",
+      "cmc": 4.0,
+      "type_line": "Legendary Planeswalker — Teferi",
+      "oracle_text": "+1: Choose up to one target artifact, up to one target creature, and up to one target land. Untap the chosen permanents you control. Tap the chosen permanents you don't control. You gain 2 life.\n−2: Look at the top three cards of your library. Put one of them into your hand and the rest on the bottom of your library in any order.\n−7: You get an emblem with \"Untap all permanents you control during each opponent's untap step\" and \"You draw a card during each opponent's draw step.\"",
+      "power": null,
+      "toughness": null,
+      "loyalty": "4",
+      "defense": null,
+      "colors": [
+        "U",
+        "W"
+      ],
+      "color_identity": [
+        "U",
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2021-09-24",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "98c389ed-b960-42e2-9c76-a062f77c9a78",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "If one or more targets are illegal as the first ability resolves, but at least one target is still legal, the ability will affect only the remaining legal targets and you'll gain 2 life."
+    },
+    {
+      "oracle_id": "98c389ed-b960-42e2-9c76-a062f77c9a78",
+      "published_at": "2021-09-24",
+      "source": "wotc",
+      "comment": "If you create an emblem with the last ability, your permanents will untap at the same time as your opponent's permanents during their untap step. They will draw a card during their draw step and then you will draw a card during their draw step. No player gets priority to cast spells or activate abilities between those card draws."
+    }
+  ]
+}

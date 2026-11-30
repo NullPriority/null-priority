@@ -1,0 +1,39 @@
+.library-look-dialog {
+  box-sizing: border-box;
+  width: min(52rem, calc(100vw - 1rem));
+  max-width: none;
+  max-height: calc(100dvh - 1rem);
+  padding: clamp(.65rem, 2vw, 1.15rem);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+}
+
+.library-look-dialog::backdrop { background: rgb(2 6 4 / 80%); }
+
+.library-look-form {
+  display: flex;
+  flex-direction: column;
+  gap: .55rem;
+  max-height: calc(100dvh - 2.5rem);
+  min-width: 0;
+}
+.library-look-form h2 { margin: .15rem 0; font-size: 1.15rem; }
+.library-look-form header p { margin: 0; color: var(--muted); }
+.library-look-form footer { display: flex; flex-wrap: wrap; gap: .45rem; }
+.library-look-body { overflow: auto; min-height: 0; overscroll-behavior: contain; }
+.library-look-form .choice-partition { margin: 0; min-width: 0; }
+.library-look-form .choice-partition .choice-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); }
+.library-look-form .choice-partition-orders { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.library-look-form .choice-partition-group { background: var(--surface-raised); }
+.library-look-form .choice-order { margin-block: .45rem 0; }
+.library-look-pile-card { min-width: 0; overflow-wrap: anywhere; }
+.library-look-pile-card .card-tile { width: min(100%, 7.5rem); }
+.library-look-single { padding: .25rem; }
+.library-look-single .card-tile { width: min(9rem, 100%); }
+
+@media (max-height: 460px) {
+  .library-look-form { gap: .35rem; }
+  .library-look-form footer > button { min-height: 2rem; padding-block: .25rem; }
+}

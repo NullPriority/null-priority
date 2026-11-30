@@ -10,9 +10,10 @@ from ..announced_artifact_sacrifice_return import announced_power_return_schema
 from .x_costs import activation_requirements
 
 
-def _spend_context(host, source):
+def _spend_context(host, seat, source, ability):
     return ability_mana_spend_context(
         str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
+        activation_id=ability.ability_id, payer=seat,
     )
 
 
@@ -34,7 +35,7 @@ def artifact_sacrifice_x_offer(host, seat, source, ability):
     if not artifact_refs:
         return None
     artifact_ids = {host._target_snapshot(ref)["object_id"] for ref in artifact_refs}
-    spend_context = _spend_context(host, source)
+    spend_context = _spend_context(host, seat, source, ability)
     mana_sources = tuple(host.available_mana_sources(seat, spend_context=spend_context))
     acting = ability_targeting_source(host, source)
     views = {}
@@ -84,6 +85,6 @@ def validate_announced_artifact_payment(host, seat, source, ability, response, r
     )
     if not host._cost_is_affordable(
         seat, requirements, exclude_sources={card.object_id for card in cards},
-        spend_context=_spend_context(host, source),
+        spend_context=_spend_context(host, seat, source, ability),
     ):
         raise GameRuleError("The selected artifacts cannot also pay mana for the activation")

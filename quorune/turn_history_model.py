@@ -11,6 +11,8 @@ from .death_history_name_model import (validate_event_rules_names, decode_event_
 TurnHistoryEventKind = Literal[
     "first_venture",
     "first_equip_activation",
+    "planeswalker_loyalty_paid",
+    "additional_loyalty_granted",
     "card_drawn",
     "permanent_exerted",
     "trigger_optional_result_used",
@@ -51,6 +53,8 @@ TurnHistoryEventKind = Literal[
 
 LAND_PLAY_HISTORY_EVENT = "land_played"
 FIRST_EQUIP_ACTIVATION = "first_equip_activation"
+PLANESWALKER_LOYALTY_PAID = "planeswalker_loyalty_paid"
+ADDITIONAL_LOYALTY_GRANTED = "additional_loyalty_granted"
 DRAWN_HAND_CARD_EVENT = "card_drawn"
 EXERTED_PERMANENT_EVENT = "permanent_exerted"
 CAST_CREATURE_COUNTERED_EVENT = "cast_creature_spell_countered"
@@ -78,6 +82,18 @@ def _validate_counter_placement_fact(event):
                 event.target, event.target_kind, event.target_object_incarnation, event.origin,
             ))):
         raise ValueError("Counter placement history requires its actor, current permanent and committed amount")
+
+
+def _validate_loyalty_permission_occurrences(loyalty_version, events):
+    if loyalty_version is not None and (type(loyalty_version) is not int or loyalty_version != 1):
+        raise ValueError("Unsupported loyalty permission history version")
+    if loyalty_version is None and any(
+        event.kind in {PLANESWALKER_LOYALTY_PAID, ADDITIONAL_LOYALTY_GRANTED} for event in events
+    ):
+        raise ValueError("Loyalty facts require complete payment and permission history")
+    grants = [event.target for event in events if event.kind == ADDITIONAL_LOYALTY_GRANTED]
+    if len(grants) != len(set(grants)):
+        raise ValueError("One resolution cannot record multiple grants of additional loyalty use")
 
 
 def _validate_plus_one_placement_history(version, events):
@@ -117,10 +133,25 @@ class TurnHistoryEvent:
     token: bool | None = None
     rules_names: tuple[str, ...] | None = None
     spell_colors: tuple[str, ...] | None = None
+    treasure_mana_spent: int | None = None
 
     def __post_init__(self):
         validate_event_rules_names(self.kind, self.rules_names)
         _validate_counter_placement_fact(self)
+        if self.kind == PLANESWALKER_LOYALTY_PAID and (
+            any(type(value) is not str or not value for value in (self.actor, self.object_incarnation))
+            or self.origin is not None or self.target is not None or self.target_kind is not None
+            or self.target_object_incarnation is not None
+            or self.types or type(self.amount) is not int or self.amount not in (0, 1)
+        ):
+            raise ValueError("Paid planeswalker loyalty requires its actor, incarnation, and permission")
+        if self.kind == ADDITIONAL_LOYALTY_GRANTED and (
+            any(type(value) is not str or not value for value in (self.actor, self.target))
+            or self.target_kind != "stack_object" or self.object_incarnation is not None
+            or self.target_object_incarnation is not None or self.origin is not None
+            or self.types or type(self.amount) is not int or self.amount != 0
+        ):
+            raise ValueError("Additional loyalty permission requires its resolving stack identity and controller")
         if self.kind == PERMANENT_COUNTER_RECEIVED_EVENT and (
             type(self.object_incarnation) is not str or not self.object_incarnation
             or any(value is not None for value in (self.actor, self.target, self.target_kind,
@@ -135,6 +166,13 @@ class TurnHistoryEvent:
             or type(self.object_incarnation) is not str or not self.object_incarnation
         ):
             raise ValueError("As-cast spell colors require their canonical cast identity")
+        if self.treasure_mana_spent is not None and (
+            self.kind != "spell_cast" or type(self.treasure_mana_spent) is not int
+            or self.treasure_mana_spent < 1
+            or type(self.actor) is not str or not self.actor
+            or type(self.object_incarnation) is not str or not self.object_incarnation
+        ):
+            raise ValueError("Treasure mana expenditure requires an exact completed cast")
         if self.kind == "permanent_died":
             if (type(self.actor) is not str or not self.actor
                 or type(self.object_incarnation) is not str or not self.object_incarnation
@@ -270,6 +308,8 @@ class TurnHistoryEvent:
             payload.pop("spell_colors")
         else:
             payload["spell_colors"] = list(self.spell_colors)
+        if self.treasure_mana_spent is None:
+            payload.pop("treasure_mana_spent")
         return payload
 
     @classmethod
@@ -301,6 +341,29 @@ class TurnHistoryEvent:
         return cls(**payload)
 
 
+def _validate_spell_cast_value_history(version, events):
+    if version is not None and (type(version) is not int or version != 1):
+        raise ValueError("Unsupported as-cast mana-value history version")
+    for event in events:
+        if event.kind != "spell_cast":
+            continue
+        if (type(event.amount) is not int or event.amount < 0 or (version is None and event.amount != 0)
+                or (version == 1 and (type(event.actor) is not str or not event.actor
+                                      or type(event.object_incarnation) is not str or not event.object_incarnation))):
+            raise ValueError("A spell cast requires its versioned mana value and casting incarnation")
+
+
+def _validate_serialized_spell_cast_values(data):
+    key = "spell_cast_value_history_version"
+    if key not in data:
+        return
+    if type(data[key]) is not int or data[key] != 1:
+        raise ValueError("Unsupported as-cast mana-value history version")
+    for entry in data.get("events", ()):
+        if entry.get("kind") == "spell_cast" and "amount" not in entry:
+            raise ValueError("A versioned cast is missing its recorded mana value")
+
+
 @dataclass(slots=True)
 class TurnHistory:
     """Versioned current-turn facts used by deterministic rules queries."""
@@ -322,6 +385,8 @@ class TurnHistory:
     mill_history_version: int | None = None
     spell_origin_history_version: int | None = None
     spell_color_history_version: int | None = None
+    spell_cast_value_history_version: int | None = None
+    treasure_cast_history_version: int | None = None
     creature_spell_counter_history_version: int | None = None
     graveyard_type_history_version: int | None = None
     spell_mana_history_version: int | None = None
@@ -336,6 +401,7 @@ class TurnHistory:
     draw_identity_history_version: int | None = None
     exert_occurrence_history_version: int | None = None
     equip_activation_history_version: int | None = None
+    loyalty_permission_history_version: int | None = None
     plus_one_counter_placement_history_version: int | None = None
     controlled_creature_counter_history_version: int | None = None
     creature_counter_placement_history_version: int | None = None
@@ -357,6 +423,11 @@ class TurnHistory:
         if self.mill_history_version is not None and (type(self.mill_history_version) is not int or self.mill_history_version!=1):raise ValueError('Unsupported mill-history version')
         for mode in (self.spell_origin_history_version,self.graveyard_type_history_version,self.spell_mana_history_version,self.crime_history_version):
             if mode is not None and (type(mode) is not int or mode!=1):raise ValueError('Unsupported qualified history version')
+        treasure_cast_version = self.treasure_cast_history_version
+        if treasure_cast_version is not None and (type(treasure_cast_version) is not int or treasure_cast_version != 1):
+            raise ValueError("Unsupported Treasure cast history version")
+        if treasure_cast_version is None and any(event.treasure_mana_spent is not None for event in self.events):
+            raise ValueError("Treasure cast facts require complete paid-cast history")
         land_play_version = self.land_play_history_version
         if land_play_version is not None and (type(land_play_version) is not int or land_play_version != 1):
             raise ValueError("Unsupported land-play history version")
@@ -395,6 +466,7 @@ class TurnHistory:
             type(self.spell_color_history_version) is not int or self.spell_color_history_version != 1
         ):
             raise ValueError("Unsupported as-cast spell-color history version")
+        _validate_spell_cast_value_history(self.spell_cast_value_history_version, self.events)
         _validate_plus_one_placement_history(self.plus_one_counter_placement_history_version, self.events)
         token_entry_version = self.permanent_entry_token_history_version
         if token_entry_version is not None and (type(token_entry_version) is not int or token_entry_version != 1):
@@ -442,6 +514,7 @@ class TurnHistory:
         equip_actors = [event.actor for event in self.events if event.kind == FIRST_EQUIP_ACTIVATION]
         if equip_actors and (equip_version is None or len(equip_actors) != len(set(equip_actors))):
             raise ValueError("First Equip activations require versioned history and distinct actors")
+        _validate_loyalty_permission_occurrences(self.loyalty_permission_history_version, self.events)
         validate_death_name_history(self.death_name_history_version, death_version, self.events)
         first_gainers = [event.target for event in self.events if event.kind == 'first_life_gain']
         if first_gainers and (life_gain_version is None or len(first_gainers) != len(set(first_gainers))):
@@ -493,7 +566,9 @@ class TurnHistory:
             **({"arrival_history_version":1} if self.arrival_history_version is not None else {}),
             **({"mill_history_version":1} if self.mill_history_version is not None else {}),
             **({"spell_origin_history_version":1} if self.spell_origin_history_version is not None else {}),
+            **({"spell_cast_value_history_version": 1} if self.spell_cast_value_history_version is not None else {}),
             **({"spell_color_history_version": 1} if self.spell_color_history_version is not None else {}),
+            **({"treasure_cast_history_version": 1} if self.treasure_cast_history_version is not None else {}),
             **({"plus_one_counter_placement_history_version": 1}
                if self.plus_one_counter_placement_history_version is not None else {}),
             **({"controlled_creature_counter_history_version": 1}
@@ -524,6 +599,8 @@ class TurnHistory:
             **({"draw_identity_history_version": 1} if self.draw_identity_history_version is not None else {}),
             **({"exert_occurrence_history_version": 1} if self.exert_occurrence_history_version is not None else {}),
             **({"equip_activation_history_version": 1} if self.equip_activation_history_version is not None else {}),
+            **({"loyalty_permission_history_version": 1}
+               if self.loyalty_permission_history_version is not None else {}),
             **({"departure_history_version": self.departure_history_version}
                if self.departure_history_version is not None else {}),
             **(
@@ -544,10 +621,13 @@ class TurnHistory:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "TurnHistory":
         previous = data.get("previous_turn")
+        _validate_serialized_spell_cast_values(data)
         if "land_play_history_version" in data and data["land_play_history_version"] is None:
             raise ValueError("Unsupported land-play history version")
         if "exert_occurrence_history_version" in data and data["exert_occurrence_history_version"] is None:
             raise ValueError("Unsupported Exert occurrence history version")
+        if "loyalty_permission_history_version" in data and data["loyalty_permission_history_version"] is None:
+            raise ValueError("Unsupported loyalty permission history version")
         if "equip_activation_history_version" in data and data["equip_activation_history_version"] is None:
             raise ValueError("Unsupported Equip activation history version")
         if "draw_identity_history_version" in data and data["draw_identity_history_version"] is None:
@@ -583,6 +663,8 @@ class TurnHistory:
             mill_history_version=data.get("mill_history_version"),
             spell_origin_history_version=data.get("spell_origin_history_version"),
             spell_color_history_version=data.get("spell_color_history_version"),
+            spell_cast_value_history_version=data.get("spell_cast_value_history_version"),
+            treasure_cast_history_version=data.get("treasure_cast_history_version"),
             plus_one_counter_placement_history_version=data.get("plus_one_counter_placement_history_version"),
             controlled_creature_counter_history_version=data.get("controlled_creature_counter_history_version"),
             creature_counter_placement_history_version=data.get("creature_counter_placement_history_version"),
@@ -603,6 +685,7 @@ class TurnHistory:
             draw_identity_history_version=data.get("draw_identity_history_version"),
             exert_occurrence_history_version=data.get("exert_occurrence_history_version"),
             equip_activation_history_version=data.get("equip_activation_history_version"),
+            loyalty_permission_history_version=data.get("loyalty_permission_history_version"),
             turn_sequence=int(data.get("turn_sequence", 0)),
             events=[
                 TurnHistoryEvent.from_dict(event)

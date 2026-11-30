@@ -5,6 +5,7 @@ import { DECK_ARTWORK_PANEL, type DeckArtworkRow } from "./DeckArtwork";
 import { DeckPrintingGallery } from "./DeckPrintingGallery";
 import { DeckCardSearch } from "./DeckCardSearch";
 import { ManaText } from "./ManaText";
+import "./deck-tag-presets.css";
 
 export const deckBoardLabels: Record<DeckBoard, string> = {
   commander: "Commander", mainboard: "Mainboard", sideboard: "Sideboard",
@@ -12,6 +13,7 @@ export const deckBoardLabels: Record<DeckBoard, string> = {
 };
 const boards = deckBoardLabels;
 const boardOrder = Object.keys(boards) as DeckBoard[];
+const tagPresets = ["Ramp", "Interaction", "Draw"] as const;
 type SortOrder = "list" | "name" | "board" | "mana" | "tag";
 type PrintingResult = { key: string; data?: DeckPrintingPage; error?: string };
 
@@ -34,6 +36,10 @@ function tagsFor(entry: EditableDeckEntry) {
 
 function tagGroupLabel(tag: string) {
   return tag.trim().replace(/^#/, "").trim();
+}
+
+function tagGroupKey(tag: string) {
+  return tagGroupLabel(tag).toLocaleLowerCase();
 }
 
 export function DeckEditor({
@@ -70,9 +76,8 @@ export function DeckEditor({
     const groups = new Map<string, string>();
     for (const entry of entries) {
       for (const tag of tagsFor(entry)) {
-        const label = tagGroupLabel(tag);
-        const group = label.toLocaleLowerCase();
-        if (group && !groups.has(group)) groups.set(group, label);
+        const group = tagGroupKey(tag);
+        if (group && !groups.has(group)) groups.set(group, tagGroupLabel(tag));
       }
     }
     return new Map([...groups].sort(([, left], [, right]) => left.localeCompare(right)));
@@ -80,7 +85,7 @@ export function DeckEditor({
   const activeTag = tagGroups.has(tagFilter) ? tagFilter : "";
   const matchesFilters = (value: EditableDeckEntry) =>
     (board === "all" || value.board === board) &&
-    (!activeTag || value.tags.some((tag) => tagGroupLabel(tag).toLocaleLowerCase() === activeTag)) &&
+    (!activeTag || value.tags.some((tag) => tagGroupKey(tag) === activeTag)) &&
     [value.name, details[value.name]?.type_line ?? "", ...value.tags]
       .some((text) => text.toLocaleLowerCase().includes(search));
   const preferred = entries[selected];
@@ -167,6 +172,14 @@ export function DeckEditor({
 
   function change(part: Partial<EditableDeckEntry>) {
     onChange(entries.map((value, index) => index === selected ? { ...value, ...part } : value));
+  }
+
+  function togglePresetTag(preset: string) {
+    if (!entry) return;
+    const key = tagGroupKey(preset);
+    const tags = entry.tags.filter((tag) => tag.trim());
+    const remaining = tags.filter((tag) => tagGroupKey(tag) !== key);
+    change({ tags: remaining.length === tags.length ? [...tags, preset] : remaining });
   }
 
   function select(index: number) {
@@ -319,6 +332,11 @@ export function DeckEditor({
           </select></label>
           <label>Tags<input value={entry.tags.join(",")} placeholder="Ramp, Draw"
             onChange={(event) => change({ tags: event.target.value.split(",") })} /></label>
+        </div>
+        <div className="deck-tag-presets" role="group" aria-label="Quick tags">
+          {tagPresets.map((preset) => <button key={preset} type="button" className="secondary-button"
+            aria-pressed={entry.tags.some((tag) => tagGroupKey(tag) === tagGroupKey(preset))}
+            onClick={() => togglePresetTag(preset)}>{preset}</button>)}
         </div>
         <button type="button" className="secondary-button" onClick={() => removeAt(selected)}>Remove card</button>
       </section>}

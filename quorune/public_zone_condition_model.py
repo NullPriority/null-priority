@@ -4,7 +4,8 @@ from collections.abc import Mapping
 
 
 PUBLIC_ZONE_CONDITION_CAPABILITY = 'state_query.public_zone.condition'
-_COUNT_FACTS = frozenset({'any_library_count_at_most', 'any_graveyard_count_at_least'})
+_GRAVEYARD_COUNT_FACTS = frozenset({'any_graveyard_count_at_least', 'opponent_graveyard_count_at_least'})
+_COUNT_FACTS = frozenset({'any_library_count_at_most', *_GRAVEYARD_COUNT_FACTS})
 PUBLIC_ZONE_FACTS = frozenset({
     'opponent_hand_empty', 'opponent_owns_exiled_card', 'controller_library_empty', *_COUNT_FACTS,
 })
@@ -35,11 +36,12 @@ def public_zone_fact_value(state, source_controller: str, fact: str, parameter: 
     if fact == 'opponent_owns_exiled_card':
         return int(any(card.zone == 'exile' and card.owner in opponents and not card.is_token
             for card in state.cards.values()))
-    if fact == 'any_graveyard_count_at_least':
+    if fact in _GRAVEYARD_COUNT_FACTS:
+        graveyards = opponents if fact == 'opponent_graveyard_count_at_least' else seats
         return int(any(
             sum(state.cards[object_id].is_card_object for object_id in state.players[seat].zones['graveyard'])
             >= int(parameter)
-            for seat in seats
+            for seat in graveyards
         ))
     return int(any(len(state.players[seat].zones['library']) <= int(parameter) for seat in seats))
 

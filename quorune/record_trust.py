@@ -25,19 +25,29 @@ class RecordRulesMismatch(ValueError):
     """A record pins an engine or rules authority this runtime does not match."""
 
 
-def verified_replay_inputs(
-    directory: Path, *, semantics_path: str | Path | None, record_schema: int,
-    engine_version: str, fingerprint_semantics: Callable[[SemanticRegistry], str],
-) -> tuple[dict[str, Any], SemanticRegistry]:
-    """Validate one record's immutable manifest and semantic trust inputs."""
-    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+def verify_record_build(
+    manifest: Any, *, record_schema: int, engine_version: str,
+    current_runtime_trust: Mapping[str, Any] | None = None,
+) -> None:
+    """Check the saved manifest against the current engine and runtime trust."""
     if not isinstance(manifest, dict) or int(manifest.get("schema_version", 0)) != record_schema:
         raise ValueError("Replay requires a Game Record v3 directory")
     if manifest.get("engine_version") != engine_version:
         raise RecordRulesMismatch(
             f"Engine version mismatch: record={manifest.get('engine_version')} runtime={engine_version}"
         )
-    _validate_runtime_trust_provenance(manifest.get("runtime_trust"), context="record manifest")
+    _validate_runtime_trust_provenance(
+        manifest.get("runtime_trust"), context="record manifest", current_runtime_trust=current_runtime_trust,
+    )
+
+
+def verified_replay_inputs(
+    directory: Path, *, semantics_path: str | Path | None, record_schema: int,
+    engine_version: str, fingerprint_semantics: Callable[[SemanticRegistry], str],
+) -> tuple[dict[str, Any], SemanticRegistry]:
+    """Validate one record's immutable manifest and semantic trust inputs."""
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    verify_record_build(manifest, record_schema=record_schema, engine_version=engine_version)
     semantics = SemanticRegistry(semantics_path or directory / "semantics.json")
     if manifest.get("semantics_fingerprint") != fingerprint_semantics(semantics):
         raise ValueError("Semantic registry fingerprint does not match the record")
@@ -327,6 +337,7 @@ def _validate_runtime_trust_provenance(
     recorded: Any,
     *,
     context: str,
+    current_runtime_trust: Mapping[str, Any] | None = None,
 ) -> None:
     # This is additive within Game Record v3; historic records remain replayable
     # while any record that declares the field is bound exactly to this runtime.
@@ -334,7 +345,10 @@ def _validate_runtime_trust_provenance(
         return
     if not isinstance(recorded, Mapping):
         raise ValueError(f"{context} runtime trust provenance is malformed")
-    if type(recorded.get('schema_version')) is not int or copy.deepcopy(dict(recorded)) != runtime_trust_provenance():
+    if type(recorded.get('schema_version')) is not int:
+        raise RecordRulesMismatch(f"Runtime trust provenance mismatch in {context}")
+    expected = runtime_trust_provenance() if current_runtime_trust is None else current_runtime_trust
+    if copy.deepcopy(dict(recorded)) != expected:
         raise RecordRulesMismatch(f"Runtime trust provenance mismatch in {context}")
 
 

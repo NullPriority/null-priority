@@ -193,3 +193,228 @@ class FixedSubsetDiscardDrawNativeTests(InheritedNativeFixture,unittest.TestCase
         self.assertEqual('graveyard',session.state.cards[discard.object_id].zone)
         self.assertEqual('graveyard',session.state.cards[source.object_id].zone)
         self.replay(session,load=True)
+
+
+class FableMirrorBreakerNativeTests(InheritedNativeFixture, unittest.TestCase):
+    FABLE = "Fable of the Mirror-Breaker // Reflection of Kiki-Jiki"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "fable-mirror-breaker.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/fable-mirror-breaker-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Sliver Hivelord"
+        cls.deck = DeckDefinition("Fable mirror breaker", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def reject(self, game, seat, command):
+        before = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{seat}", command)
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def select(self, game, cards):
+        result = game.act("pilot:A", {"action_id": "choose", "cards": [card.ref for card in cards]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+
+    def tokens(self, game, subtype):
+        return [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"
+                and subtype in game.engine._type_parts(game.engine._effective_card_data(card)["type_line"])[1]]
+
+    def setup_fable(self, seed, *, combat_haste=False, doubling=False):
+        game = self.session(seed)
+        source = self.add(game.engine, self.FABLE, zone="hand", ref="fable-source")
+        plans = tuple(self.add(game.engine, "Contentious Plan", zone="hand", ref=f"fable-plan-{index}")
+                      for index in range(2))
+        supports = [source, *plans]
+        if combat_haste:
+            supports.append(self.add(game.engine, "Fervor"))
+        if doubling:
+            supports.append(self.add(game.engine, "Parallel Lives"))
+        boots = self.add(game.engine, "Swiftfoot Boots")
+        supports.append(boots)
+        legend = self.add(game.engine, "Isamaru, Hound of Konda")
+        opposing = self.add(game.engine, "Grizzly Bears", seat="B")
+        removal = self.add(game.engine, "Unsummon", zone="hand", seat="B")
+        selected = (self.add(game.engine, "Shock", zone="hand", ref="fable-hand-shock"),
+                    self.add(game.engine, "Ponder", zone="hand", ref="fable-hand-ponder"))
+        foreign = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="fable-foreign-private")
+        library_probes = tuple(self.add(game.engine, name, zone="library", ref=f"fable-private-draw-{index}")
+                               for index, name in enumerate(("Island", "Grizzly Bears", "Elvish Visionary")))
+        for card in library_probes:
+            card.known_to.clear()
+            card.revealed_to.clear()
+        for card in supports:
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 6, "R": 1, "U": 2})
+        game.state.players["B"].mana_pool["U"] = 1
+        game.state.config.semantic_policy = "trusted_only"
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        front = game.state.cards[source.object_id]
+        self.assertEqual(("Fable of the Mirror-Breaker", "battlefield", 1),
+                         (game.engine.display_name(front.object_id), front.zone, front.counters.get("lore")))
+        self.assertEqual([], self.activation_rows(game, front))
+        goblins = self.tokens(game, "goblin")
+        self.assertEqual(2 if doubling else 1, len(goblins))
+        for goblin in goblins:
+            data = game.engine._effective_card_data(goblin)
+            self.assertEqual((2, 2), (int(data["power"]), int(data["toughness"])))
+            self.assertEqual(["R"], data["colors"])
+        return game, source, plans, boots, goblins, selected, foreign, library_probes, legend, opposing, removal
+
+    def advance_chapter(self, game, source, plan, expected):
+        self.cast(game, "A", game.state.cards[plan.object_id])
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        current = game.state.cards[source.object_id]
+        result = game.act("pilot:A", {"action_id": "choose", "objects": [current.ref], "plan": "PROLIFERATE"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(expected, game.state.cards[source.object_id].counters.get("lore"))
+        return self.resolve(game)
+
+    def activation_rows(self, game, card):
+        self.priority(game, "A")
+        decision = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        return [row for row in decision["legal"]["actions"] if row["id"].startswith(f"activate:{card.ref}:")]
+
+    def test_actual_fable_chapter_one_attack_and_private_zero_or_two_chapter_two(self):
+        for count in (0, 2):
+            with self.subTest(count=count):
+                game, source, plans, _, goblins, selected, foreign, probes, _, _, _ = self.setup_fable(
+                    71402000 + count, combat_haste=True,
+                )
+                chapter = self.advance_chapter(game, source, plans[0], 2)
+                self.assertEqual(("semantic.choice", ["A"]), (chapter.kind, chapter.actors))
+                self.assertEqual([], self.tokens(game, "treasure"))
+                game = self.replay(game, load=True)
+                actor_packet = game.packet("pilot:A", full=True)["decision"]["ctx"]
+                schema = actor_packet["legal_actions"][0]["choice_schema"]
+                self.assertEqual(0, schema["minimum"])
+                self.assertEqual(2, schema["maximum"])
+                self.assertTrue({card.ref for card in selected} <= set(schema["legal_refs"]))
+                self.assertNotIn(foreign.ref, json.dumps(actor_packet))
+                for seat in "BCD":
+                    packet = json.dumps(game.packet(f"pilot:{seat}", full=True))
+                    for card in (*selected, *probes):
+                        self.assertNotIn(card.ref, packet)
+                choices = {"action_id": "choose", "cards": [card.ref for card in selected]}
+                self.reject(game, "B", choices)
+                for refs in ([foreign.ref], ["forged-fable-card"], [selected[0].ref, selected[0].ref],
+                             list(schema["legal_refs"][:3])):
+                    self.reject(game, "A", {**choices, "cards": refs})
+                player = game.state.players["A"]
+                library_before = len(player.zones["library"])
+                hand_before = len(player.zones["hand"])
+                draws_before = len(player.draw_history)
+                self.select(game, selected[:count])
+                player = game.state.players["A"]
+                self.assertEqual((hand_before, library_before - count, draws_before + count),
+                                 (len(player.zones["hand"]), len(player.zones["library"]), len(player.draw_history)))
+                for card in selected:
+                    self.assertEqual("graveyard" if count else "hand", game.state.cards[card.object_id].zone)
+                for seat in "BCD":
+                    packet = json.dumps(game.packet(f"pilot:{seat}", full=True))
+                    for card in probes:
+                        self.assertNotIn(card.ref, packet)
+                goblin, = goblins
+                self.attack(game, [(game.state.cards[goblin.object_id], "B")])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(1, len(self.tokens(game, "treasure")))
+                self.replay(game, load=True)
+
+    def transformed(self, game, source, plans, boots, *, valid_target):
+        second = self.advance_chapter(game, source, plans[0], 2)
+        self.assertEqual("semantic.choice", second.kind)
+        self.select(game, [])
+        front_identity = game.state.cards[source.object_id].logical_object_id
+        self.assertIsNone(self.advance_chapter(game, source, plans[1], 3))
+        back = game.state.cards[source.object_id]
+        self.assertEqual("Reflection of Kiki-Jiki", back.active_face)
+        self.assertEqual(("battlefield", "A", {}), (back.zone, back.controller, back.counters))
+        self.assertNotEqual(front_identity, back.logical_object_id)
+        effective = game.engine._effective_card_data(back)
+        self.assertEqual((2, 2), (int(effective["power"]), int(effective["toughness"])))
+        self.assertEqual(["R"], effective["colors"])
+        self.assertEqual(3, effective["mana_value"])
+        self.assertEqual([], self.activation_rows(game, back))
+        equip, = self.activation_rows(game, boots)
+        result = game.act("pilot:A", {"action_id": equip["id"], "targets": [back.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        back = game.state.cards[source.object_id]
+        activation, = self.activation_rows(game, back)
+        self.assertIn(valid_target.ref, activation["target_schema"]["legal_refs"])
+        return back, activation
+
+    def test_actual_reflection_replacement_copies_attack_and_sacrifices_only_copies(self):
+        game, source, plans, boots, goblins, _, _, _, legend, opposing, _ = self.setup_fable(71403001, doubling=True)
+        donor = goblins[0]
+        back, activation = self.transformed(game, source, plans, boots, valid_target=donor)
+        command = {"action_id": activation["id"], "targets": [donor.ref],
+                   "pay": "manual", "payment": {"C": 1}}
+        self.reject(game, "B", command)
+        for illegal in (back, legend, opposing):
+            self.assertNotIn(illegal.ref, activation["target_schema"]["legal_refs"])
+            self.reject(game, "A", {**command, "targets": [illegal.ref]})
+        self.reject(game, "A", {**command, "payment": {}})
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[back.object_id].tapped)
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        original_ids = {card.object_id for card in goblins}
+        copied = [card for card in self.tokens(game, "goblin") if card.object_id not in original_ids]
+        self.assertEqual(2, len(copied))
+        for card in copied:
+            data = game.engine._effective_card_data(card)
+            self.assertIn("haste", {keyword.casefold() for keyword in data["keywords"]})
+            self.assertEqual((2, 2), (int(data["power"]), int(data["toughness"])))
+        self.attack(game, [(copied[0], "B")])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, len(self.tokens(game, "treasure")))
+        self.until(game, lambda s: s.state.phase == "ending" and s.state.step == "end_step")
+        self.assertTrue(game.state.stack)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(original_ids, {card.object_id for card in self.tokens(game, "goblin")})
+        self.replay(game, load=True)
+
+    def test_actual_reflection_target_becoming_illegal_keeps_cost_paid(self):
+        game, source, plans, boots, goblins, _, _, _, _, _, removal = self.setup_fable(71403002)
+        donor, = goblins
+        back, activation = self.transformed(game, source, plans, boots, valid_target=donor)
+        result = game.act("pilot:A", {"action_id": activation["id"], "targets": [donor.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.cast(game, "B", game.state.cards[removal.object_id], [donor.ref])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([], self.tokens(game, "goblin"))
+        self.assertTrue(game.state.cards[back.object_id].tapped)
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        self.replay(game, load=True)
+
+    def test_optional_fixed_subset_grammar_keeps_guard_bound_and_no_targets(self):
+        card = self.db.lookup(self.FABLE, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        chapter, = [node for node in ir.faces[0].nodes if node.event == "saga.chapter.2"]
+        self.assertIsNone(chapter.target_schema)
+        self.assertEqual(({"op": "discard_draw_up_to", "schema_version": 2, "maximum": 2},), chapter.effects)
+        self.assertIn(CAPABILITY, chapter.capability_dependencies)
+        text = "You may discard up to two cards. If you do, draw that many cards."
+        for altered in (text.replace("up to two", "up to X"), text.replace("If you do", "If you don't"),
+                        text.replace("that many", "three"), text + " Draw a card."):
+            self.assertIsNone(discard_result_draw_template(altered))
+        with patch("quorune.compiler.discard_result_templates.re.fullmatch",
+                   side_effect=lambda pattern, *args, **kwargs: None
+                   if "You may discard up to" in str(pattern) else __import__("re").fullmatch(pattern, *args, **kwargs)):
+            stripped = compile_oracle_card(card, **options)
+        self.assertEqual((chapter.span,), tuple(residual.span for residual in stripped.material_residuals))

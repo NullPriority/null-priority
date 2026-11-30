@@ -349,6 +349,12 @@ def fixed_resolution_characteristics_effect_template(
     cast_x_available: bool = False,
 ) -> tuple[str, tuple[Mapping[str, Any], ...], Mapping[str, Any] | None, tuple[str, ...]] | None:
     """Consume one complete fixed end-of-turn instruction, never an open tail."""
+    from ..rules.creature_stat_counter_set import MECHANIC, other_creature_stat_counter_effect
+
+    if source_is_permanent is True and " ".join(text.split()).casefold() == (
+        "other creatures you control get +2/+2 until end of turn. put an indestructible counter on each of them."
+    ):
+        return MECHANIC + "-v1", (other_creature_stat_counter_effect(),), None, (MECHANIC,)
     if source_is_permanent is True and " ".join(text.split()).casefold() == (
         "target land you control becomes an x/x elemental creature with trample and haste until end of turn, "
         "where x is the number of enchantments you control. it's still a land."

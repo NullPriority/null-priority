@@ -128,6 +128,17 @@ class RuntimeComponentRegistry(Generic[ContextT, IntentT]):
     ) -> tuple[IntentT, ...]:
         return self._handler(descriptor).lower(descriptor, context)
 
+    def lower_registered(
+        self, descriptors: Iterable[Mapping[str, Any]], context: ContextT,
+    ) -> tuple[IntentT, ...]:
+        """Lower the descriptors owned by this registry in their original order."""
+        values: list[IntentT] = []
+        for descriptor in descriptors:
+            handler = self._handlers.get(str(descriptor.get("handler_id") or ""))
+            if handler is not None:
+                values.extend(handler.lower(descriptor, context))
+        return tuple(values)
+
     def inventory(self) -> list[dict[str, Any]]:
         return [
             _describe_handler(self._handlers[handler_id])

@@ -5,7 +5,6 @@ import hashlib
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import datetime, timedelta, timezone
 import logging
-import mimetypes
 from pathlib import Path
 import json
 import re
@@ -23,15 +22,43 @@ from quorune.bulk import (
 )
 from quorune.carddb import CardDatabase
 from quorune.card_printing import CardPrinting
-from quorune.https_fetch import open_public_https_get
+from quorune.https_fetch import HttpsFetchBudget, open_public_https_get
 from quorune.record import database_fingerprint
 
 
 SCRYFALL_IMAGE_HOSTS = frozenset({"cards.scryfall.io"})
+_RASTER_MIME_BY_SUFFIX = {
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+_SCRYFALL_RASTER_MIME_TYPES = frozenset(_RASTER_MIME_BY_SUFFIX.values())
 _SCRYFALL_API_HOSTS = frozenset({"api.scryfall.com"})
 IMAGE_SIZES = frozenset({"small", "normal", "large", "png", "art_crop"})
 SHARED_ART_LAYOUTS = frozenset({"adventure", "flip", "prepare", "split"})
 _ARTWORK_LOG = logging.getLogger(__name__)
+_ARTWORK_DOWNLOAD_TIMEOUT = 45
+_ARTWORK_RETRY_DELAY = 0.2
+_PRINTING_METADATA_TIMEOUT = 10
+_PRINTING_OPTIONS_TIMEOUT = 12
+
+
+def _cached_raster_mime(path: Path) -> str | None:
+    try:
+        with path.open("rb") as stream:
+            header = stream.read(12)
+    except OSError:
+        return None
+    if len(header) != 12:
+        return None
+    if header.startswith(b"\xff\xd8\xff"):
+        return _RASTER_MIME_BY_SUFFIX[".jpg"]
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return _RASTER_MIME_BY_SUFFIX[".png"]
+    if header.startswith(b"RIFF") and header[8:] == b"WEBP":
+        return _RASTER_MIME_BY_SUFFIX[".webp"]
+    return None
 
 
 def _transient_artwork_error(error: OSError) -> bool:
@@ -365,13 +392,15 @@ class CardImageCache:
         raise KeyError("The imported printing has no Scryfall identity")
 
     @staticmethod
-    def _read_printing(path: str) -> dict[str, Any]:
+    def _read_printing(path: str, *, budget: HttpsFetchBudget) -> dict[str, Any]:
         with open_public_https_get(
             f"https://api.scryfall.com/cards/{path}",
             headers={"Accept": "application/json", "User-Agent": SCRYFALL_USER_AGENT},
-            allowed_hosts=_SCRYFALL_API_HOSTS, timeout=10, provider="The Scryfall API",
+            allowed_hosts=_SCRYFALL_API_HOSTS, timeout=_PRINTING_METADATA_TIMEOUT,
+            provider="The Scryfall API", budget=budget,
         ) as response:
-            card = json.loads(response.read(1024 * 1024))
+            card = json.loads(budget.read(response, 1024 * 1024))
+        budget.remaining()
         if not isinstance(card, dict):
             raise KeyError("The imported printing image is unavailable")
         return {key: card.get(key) for key in ("oracle_id", "image_uris", "card_faces")}
@@ -393,23 +422,29 @@ class CardImageCache:
             raise ValueError("Image URL is not on the approved Scryfall CDN")
         return source
 
-    async def _query_printing(self, lookup, *args) -> dict[str, Any]:
+    async def _query_printing(self, budget: HttpsFetchBudget, lookup, *args) -> dict[str, Any]:
         async with self._printing_slots:
             async with self._printing_lock:
-                await asyncio.sleep(max(0, self._next_printing_lookup - time.monotonic()))
+                delay = max(0, self._next_printing_lookup - time.monotonic())
+                await asyncio.sleep(min(delay, budget.remaining()))
+                budget.remaining()
                 self._next_printing_lookup = time.monotonic() + 0.12
-            return await asyncio.to_thread(lookup, *args)
+            result = await asyncio.to_thread(lookup, *args, budget=budget)
+        budget.remaining()
+        return result
 
     async def _lookup_printing_metadata(self, path: str) -> dict[str, Any]:
+        budget = HttpsFetchBudget(_PRINTING_METADATA_TIMEOUT * 2 + _ARTWORK_RETRY_DELAY)
         try:
             try:
-                card = await self._query_printing(self._read_printing, path)
+                card = await self._query_printing(budget, self._read_printing, path)
             except OSError as exc:
                 if not _transient_artwork_error(exc):
                     raise
+                remaining = budget.remaining()
                 _ARTWORK_LOG.info("Retrying printing metadata for %s after %s", path, type(exc).__name__)
-                await asyncio.sleep(0.2)
-                card = await self._query_printing(self._read_printing, path)
+                await asyncio.sleep(min(remaining, _ARTWORK_RETRY_DELAY))
+                card = await self._query_printing(budget, self._read_printing, path)
         except (urllib.error.URLError, json.JSONDecodeError) as exc:
             raise KeyError("The imported printing image is unavailable") from exc
         if len(self._printing_metadata) >= 128:
@@ -435,7 +470,8 @@ class CardImageCache:
         return await asyncio.shield(pending)
 
     def _source(
-        self, oracle_prefix: str, face: int, size: str, *, token_name: str | None = None,
+        self, oracle_prefix: str, face: int, size: str, *,
+        token_name: str | None = None, token_art: str | None = None,
     ) -> tuple[str, int, str]:
         if size not in IMAGE_SIZES:
             raise ValueError("Unsupported image size")
@@ -453,8 +489,10 @@ class CardImageCache:
             if row is not None:
                 break
         if row is None and token_name:
-            for database in databases:
-                row = database.default_token_image(token_name, size)
+            keys = (token_art, None) if token_art is not None else (None,)
+            for key in keys:
+                row = next((match for db in databases
+                            if (match := db.default_token_image(token_name, size, art_key=key)) is not None), None)
                 if row is not None:
                     break
         if row is None:
@@ -466,7 +504,10 @@ class CardImageCache:
         return str(row["oracle_id"]), int(row["face_index"]), source
 
     @staticmethod
-    def _printing_page(oracle_id: str, page: int, include_other_languages: bool = False) -> dict[str, Any]:
+    def _printing_page(
+        oracle_id: str, page: int, include_other_languages: bool = False, *,
+        budget: HttpsFetchBudget,
+    ) -> dict[str, Any]:
         if not re.fullmatch(r"[0-9a-f-]{36}", oracle_id):
             raise ValueError("Invalid Oracle identity")
         language_filter = "" if include_other_languages else " lang:en"
@@ -477,9 +518,10 @@ class CardImageCache:
         with open_public_https_get(
             f"https://api.scryfall.com/cards/search?{query}",
             headers={"Accept": "application/json", "User-Agent": SCRYFALL_USER_AGENT},
-            allowed_hosts=_SCRYFALL_API_HOSTS, timeout=12, provider="The Scryfall API",
+            allowed_hosts=_SCRYFALL_API_HOSTS, timeout=_PRINTING_OPTIONS_TIMEOUT,
+            provider="The Scryfall API", budget=budget,
         ) as response:
-            payload = json.loads(response.read(8 * 1024 * 1024))
+            payload = json.loads(budget.read(response, 8 * 1024 * 1024))
         rows = []
         for raw in payload.get("data", ()):
             if raw.get("oracle_id") != oracle_id or (not include_other_languages and raw.get("lang") != "en"):
@@ -495,6 +537,7 @@ class CardImageCache:
                 "set_name": str(raw.get("set_name") or printing.set_code or ""),
                 "finishes": [finish for finish in raw.get("finishes", ()) if finish in {"nonfoil", "foil", "etched"}],
             })
+        budget.remaining()
         return {"printings": rows, "has_more": payload.get("has_more") is True}
 
     async def printing_options(
@@ -506,35 +549,40 @@ class CardImageCache:
             cached = self._printing_options.get(key)
             if cached is not None and cached[0] > now:
                 return cached[1]
-            result = await self._query_printing(self._printing_page, oracle_id, page, include_other_languages)
+            budget = HttpsFetchBudget(_PRINTING_OPTIONS_TIMEOUT)
+            result = await self._query_printing(budget, self._printing_page, oracle_id, page, include_other_languages)
             if len(self._printing_options) >= 32:
                 self._printing_options.pop(next(iter(self._printing_options)))
             self._printing_options[key] = (time.monotonic() + 3600, result)
             return result
 
     @staticmethod
-    def _download(source: str, destination: Path) -> str:
+    def _download(source: str, destination: Path, budget: HttpsFetchBudget | None = None) -> str:
+        if budget is None:
+            budget = HttpsFetchBudget(_ARTWORK_DOWNLOAD_TIMEOUT)
+        budget.remaining()
         destination.parent.mkdir(parents=True, exist_ok=True)
         temporary = destination.with_name(destination.name + ".part")
         if temporary.exists():
             temporary.unlink()
         try:
-            with (
-                open_public_https_get(
-                    source, headers={"Accept": "image/*", "User-Agent": SCRYFALL_USER_AGENT},
-                    allowed_hosts=SCRYFALL_IMAGE_HOSTS, timeout=45, provider="The Scryfall image service",
-                ) as response,
-                temporary.open("wb") as output,
-            ):
-                content_type = str(response.headers.get("Content-Type") or "").split(";", 1)[0]
-                if not content_type.startswith("image/"):
-                    raise ValueError("Scryfall image response was not an image")
-                total = 0
-                while chunk := response.read(256 * 1024):
-                    total += len(chunk)
-                    if total > 20 * 1024 * 1024:
-                        raise ValueError("Scryfall image exceeded the 20 MiB safety limit")
-                    output.write(chunk)
+            with open_public_https_get(
+                source, headers={"Accept": "image/*", "User-Agent": SCRYFALL_USER_AGENT},
+                allowed_hosts=SCRYFALL_IMAGE_HOSTS, timeout=_ARTWORK_DOWNLOAD_TIMEOUT,
+                provider="The Scryfall image service", budget=budget,
+            ) as response:
+                content_type = str(response.headers.get("Content-Type") or "").partition(";")[0].strip().lower()
+                if content_type not in _SCRYFALL_RASTER_MIME_TYPES:
+                    raise ValueError("Scryfall image response was not a supported raster type")
+                with temporary.open("wb") as output:
+                    total = 0
+                    limit = 20 * 1024 * 1024
+                    for chunk in budget.chunks(response, limit + 1):
+                        total += len(chunk)
+                        if total > limit:
+                            raise ValueError("Scryfall image exceeded the 20 MiB safety limit")
+                        output.write(chunk)
+            budget.remaining()
             temporary.replace(destination)
             return content_type
         except Exception:
@@ -544,39 +592,42 @@ class CardImageCache:
 
     async def get(
         self, oracle_prefix: str, *, face: int = 0, size: str = "normal",
-        printing: CardPrinting | None = None, token_name: str | None = None,
+        printing: CardPrinting | None = None, token_name: str | None = None, token_art: str | None = None,
     ) -> tuple[Path, str]:
         if printing is None:
-            oracle_id, face, source = self._source(oracle_prefix, face, size, token_name=token_name)
+            oracle_id, face, source = self._source(oracle_prefix, face, size, token_name=token_name, token_art=token_art)
             printing_path = None
             suffix = Path(urllib.parse.urlparse(source).path).suffix.casefold()
         else:
             printing_path = self._printing_path(printing)
             fingerprint = hashlib.sha256(f"{oracle_prefix}:{printing_path}".encode()).hexdigest()[:28]
             oracle_id, source, suffix = f"printing-{fingerprint}", "", ""
-        if suffix not in {".jpg", ".jpeg", ".png", ".webp"}:
+        if suffix not in _RASTER_MIME_BY_SUFFIX:
             suffix = ".png" if size == "png" else ".jpg"
         destination = self.root / oracle_id / f"{face}-{size}{suffix}"
-        if destination.is_file() and destination.stat().st_size > 0:
-            return destination, mimetypes.guess_type(destination.name)[0] or "image/jpeg"
+        if cached_mime := _cached_raster_mime(destination):
+            return destination, cached_mime
         key = str(destination)
         download = self._downloads.get(key)
         if download is None:
             async def fetch() -> tuple[Path, str]:
-                if destination.is_file() and destination.stat().st_size > 0:
-                    return destination, mimetypes.guess_type(destination.name)[0] or "image/jpeg"
+                if warmed_mime := _cached_raster_mime(destination):
+                    return destination, warmed_mime
                 image_url = source
                 if printing_path:
                     metadata = await self._metadata_for_printing(printing_path)
                     image_url = self._printing_image(metadata, oracle_prefix, face, size)
+                budget = HttpsFetchBudget(_ARTWORK_DOWNLOAD_TIMEOUT * 2 + _ARTWORK_RETRY_DELAY)
                 try:
-                    content_type = await asyncio.to_thread(self._download, image_url, destination)
+                    content_type = await asyncio.to_thread(self._download, image_url, destination, budget)
                 except OSError as exc:
                     if not _transient_artwork_error(exc):
                         raise
+                    remaining = budget.remaining()
                     _ARTWORK_LOG.info("Retrying card image %s size=%s after %s", oracle_prefix, size, type(exc).__name__)
-                    await asyncio.sleep(0.2)
-                    content_type = await asyncio.to_thread(self._download, image_url, destination)
+                    await asyncio.sleep(min(remaining, _ARTWORK_RETRY_DELAY))
+                    budget.remaining()
+                    content_type = await asyncio.to_thread(self._download, image_url, destination, budget)
                 self._downloaded += 1
                 return destination, content_type
 

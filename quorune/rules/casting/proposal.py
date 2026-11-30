@@ -25,7 +25,7 @@ from ...cast_lifecycles import (
     fixed_zone_cast_designation,
     fixed_zone_cast_timing_is_legal,
 )
-from ...cast_timing import cast_timing_is_legal, type_line_has_card_type
+from ...cast_timing import commander_target_cast_requirement, type_line_has_card_type
 from ...compiled_cast_timing import compiled_cast_timing_permissions, compiled_self_cast_restriction_reason
 from ...compiled_cast_lifecycles import compiled_sneak_timing_permissions
 from ...compiled_morph import compiled_fixed_mana_face_down_method_spec
@@ -555,7 +555,7 @@ def _cast_program_and_cost(
     card: Any,
     record: Any,
     face: Mapping[str, Any] | None,
-) -> tuple[str, str, int, str, Any, CastCostOption]:
+) -> tuple[str, str, int, str, Any, CastCostOption, bool]:
     card=prospective_cast_card(host,card,str(face.get('name')) if face else None)
     from ..cross_zone_characteristics import prospective_cross_zone_spell_type_line
 
@@ -619,12 +619,10 @@ def _cast_program_and_cost(
             "This staged card cannot be cast in the current timing window",
             reason="zone_lifecycle_timing",
         )
-    if not request.ignore_timing and not cast_timing_is_legal(
-        host.state,
-        request.actor,
-        type_line,
-        timing_permissions,
-    ):
+    needs_commander = commander_target_cast_requirement(
+        host.state, request.actor, type_line, timing_permissions, ignore_timing=request.ignore_timing,
+    )
+    if needs_commander is None:
         host._sorcery_timing(request.actor)
         raise CastProposalError("Illegal cast timing", reason="timing")
     commander_tax = (
@@ -696,7 +694,7 @@ def _cast_program_and_cost(
     from .fixed_text_variant_costs import select_text_variant_proposal_program
     program = select_text_variant_proposal_program(host, card, program, selected_cost)
     semantic_key = program.key if program is not None else semantic_key
-    return type_line, mana_cost, commander_tax, semantic_key, program, selected
+    return type_line, mana_cost, commander_tax, semantic_key, program, selected, needs_commander
 
 
 def _cast_mode_selection_schema(host, seat, card, schema):
@@ -811,9 +809,7 @@ def _aura_spell_target_schema(
     *,
     type_line: str,
     enchant_spec: EnchantSpec | None,
-    reviewed_target_schema: Mapping[str, Any] | None = None,
 ) -> Mapping[str, Any] | None:
-    del reviewed_target_schema
     if not is_aura_type_line(type_line):
         return None
     if enchant_spec is None:
@@ -823,6 +819,28 @@ def _aura_spell_target_schema(
             reason="unresolved_aura_enchant_descriptor",
         )
     return enchant_spec.target_schema()
+
+
+def _commander_flash_target_schema(schema, selected):
+    from ...enchant_spec import SimpleEnchantSpec
+
+    if schema != SimpleEnchantSpec("creature").target_schema() or isinstance(
+        selected.to_dict().get("target_schema"), Mapping,
+    ):
+        raise CastProposalError("Commander-target timing requires one ordinary creature Aura target",
+                                reason="commander_target_timing")
+    return {**schema, "commander": True}
+
+
+def _verify_commander_flash_target(host, seat, source, selected, schema, targets):
+    scoped = _commander_flash_target_schema(schema, selected)
+    offered = host._public_target_schema(
+        seat, scoped, acting_source=spell_targeting_source(host, source, reserve_graveyard_departure=True),
+        source_ref=source.ref, announcing_targets=True,
+    )
+    if len(targets) != 1 or offered is None or targets[0] not in offered.get("legal_refs", ()):
+        raise CastProposalError("Casting at this time requires a legal commander target",
+                                reason="commander_target_timing")
 
 
 def build_cast_proposal(
@@ -866,22 +884,13 @@ def build_cast_proposal(
         semantic_key,
         program,
         selected,
+        needs_commander,
     ) = _cast_program_and_cost(host, request, card, record, face)
     enchant_spec = host._compiled_enchant_spec(
         card,
         face_name=(str(face.get("name") or "") if face else None),
     )
-    aura_target_schema = _aura_spell_target_schema(
-        type_line=type_line,
-        enchant_spec=enchant_spec,
-        reviewed_target_schema=(
-            selected.to_dict().get("target_schema")
-            if isinstance(
-                selected.to_dict().get("target_schema"), Mapping
-            )
-            else getattr(program, "target_schema", None)
-        ),
-    )
+    aura_target_schema = _aura_spell_target_schema(type_line=type_line, enchant_spec=enchant_spec)
     cast_view = prospective_cast_card(host, card, str(face.get("name")) if face else None)
     (
         selected_dict,
@@ -899,6 +908,8 @@ def build_cast_proposal(
         selected,
         aura_target_schema,
     )
+    if needs_commander:
+        _verify_commander_flash_target(host, request.actor, cast_view, selected, aura_target_schema, targets)
     from ...announced_damage import cast_allocation_details
     from .face_queries import typed_mana_spend_details
     allocation = cast_allocation_details(
@@ -1156,12 +1167,10 @@ def build_cast_offer(
         return CastProposalResult("unavailable", "legendary_spell_cast_restriction")
     if static_prohibition is not None:
         return CastProposalResult("unavailable", static_prohibition)
-    if resolving_payment is None and not cast_timing_is_legal(
-        host.state,
-        seat,
-        type_line,
-        timing_permissions,
-    ):
+    needs_commander = commander_target_cast_requirement(
+        host.state, seat, type_line, timing_permissions, ignore_timing=resolving_payment is not None,
+    )
+    if needs_commander is None:
         return CastProposalResult("unavailable", "timing")
     semantic_key = (
         f"builtin:{cast_method}-face-down"
@@ -1180,13 +1189,7 @@ def build_cast_offer(
         ),
     )
     try:
-        aura_target_schema = _aura_spell_target_schema(
-            type_line=type_line,
-            enchant_spec=enchant_spec,
-            reviewed_target_schema=getattr(
-                program, "target_schema", None
-            ),
-        )
+        aura_target_schema = _aura_spell_target_schema(type_line=type_line, enchant_spec=enchant_spec)
     except CastProposalError as exc:
         return CastProposalResult(exc.status, exc.reason)
     if method_spec is None and host.state.config.semantic_policy == "trusted_only" and not cast_resolution_is_trusted(host,record,front,program):
@@ -1195,6 +1198,14 @@ def build_cast_offer(
         type_line=type_line, declaration=splice_declaration, resolving_payment=resolving_payment,resolving_origin=resolving_origin)
     if not options:
         return CastProposalResult("unpayable", "mandatory_cost_unpayable")
+    if needs_commander:
+        options = tuple(option for option in options if not isinstance(option.to_dict().get("target_schema"), Mapping))
+        if not options:
+            return CastProposalResult("unavailable", "commander_target_timing")
+        try:
+            aura_target_schema = _commander_flash_target_schema(aura_target_schema, options[0])
+        except CastProposalError as exc:
+            return CastProposalResult(exc.status, exc.reason)
     payload, legal = _cast_offer_payload(
         host,
         seat,

@@ -39,7 +39,7 @@ export function DeckWorkspaceShare({ deckId, dirty }: { deckId: string; dirty: b
   }
 
   return <details className="deck-workspace-sharing">
-    <summary>Share saved revision{active !== undefined && <span>{active ? "Link active" : "Private"}</span>}</summary>
+    <summary>Share saved revision{active !== undefined && <span>{active ? "Link active" : "Private link off"}</span>}</summary>
     <p>The link grants read-only access to this saved revision. Archiving the revision disables its link.</p>
     {dirty && <p>Save your changes before creating a link for a new revision.</p>}
     <div className="deck-workspace-tools">

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping, Sequence
 
+from ..query_effect_amount_model import cast_x_runtime_dependencies
 from ..event_counter_reference import (
     attached_attack_counter_context_matches,
     uses_modal_event_counter_recipient,
@@ -14,6 +15,7 @@ from ..compiler.modal_templates import (
     FIXED_CHOOSE_ONE_MODAL_CAPABILITY, FIXED_NONREPEATING_MODAL_CAPABILITY,
 )
 from .modal_capability_shapes import fixed_choose_one_modal_branches, fixed_nonrepeating_modal_branches
+from .announced_x_modal import COMMANDER_CAST_X_DRAW_MILL_CAPABILITY, commander_cast_x_draw_mill_matches
 from .modal_selection import (
     DISTINCT_TURN_TRIGGER_MODES_CAPABILITY,
     COMMANDER_CAST_BOTH_MODES_CAPABILITY,
@@ -129,7 +131,13 @@ def modal_event_runtime_dependencies(program):
     from .pawprint_capabilities import pawprint_runtime_dependencies
     required.update(pawprint_runtime_dependencies(program))
     required.update(attached_attack_modal_counter_dependencies(program))
+    from .other_attacker_token_modes import other_attacker_modal_dependencies
+
+    required.update(other_attacker_modal_dependencies(program))
     schema=program.target_schema
+    if (COMMANDER_CAST_X_DRAW_MILL_CAPABILITY in program.capability_dependencies
+            and not commander_cast_x_draw_mill_matches(schema)):
+        raise ValueError("Commander X modes require their original draw and mill targets")
     if has_distinct_turn_trigger_modes(schema):
         if (program.effects or program.handlers or program.cost_schema is not None
                 or not valid_distinct_turn_trigger_modes(schema)
@@ -190,15 +198,18 @@ def fixed_modal_capability_dependencies(
     from .capabilities import capability_dependencies_for_node, capability_covered_mechanics, MECHANIC_CAPABILITY_DEPENDENCIES
 
     mechanic_values = tuple(str(value).casefold() for value in mechanics)
-    from .announced_x_modal import DEPENDENCIES as ANNOUNCED_X_MODAL_DEPENDENCIES
-    from .announced_x_modal import uses_announced_x_modal, validate_announced_x_modal_schema
+    from .announced_x_modal import announced_x_modal_dependencies, uses_announced_x_modal
+    from .announced_x_ordered_modes import uses_ordered_x_modal
 
     if uses_announced_x_modal(target_schema):
+        expected_mechanic = (FIXED_NONREPEATING_MODAL_MECHANIC if uses_ordered_x_modal(target_schema)
+                             else FIXED_CHOOSE_ONE_MODAL_MECHANIC)
+        if effects or expected_mechanic not in mechanic_values:
+            return ()
         try:
-            validate_announced_x_modal_schema(target_schema)
+            return announced_x_modal_dependencies(target_schema)
         except (TypeError, ValueError, KeyError):
             return ()
-        return ANNOUNCED_X_MODAL_DEPENDENCIES if not effects and FIXED_CHOOSE_ONE_MODAL_MECHANIC in mechanic_values else ()
     nonrepeating = FIXED_NONREPEATING_MODAL_MECHANIC in mechanic_values
     branches = (
         fixed_nonrepeating_modal_branches(
@@ -248,6 +259,15 @@ def fixed_modal_capability_dependencies(
             else FIXED_CHOOSE_ONE_MODAL_CAPABILITY
         )
     }
+    if nonrepeating:
+        try:
+            has_cast_x = any(cast_x_runtime_dependencies(branch.effects) for branch in branches)
+        except (TypeError, ValueError):
+            return ()
+        if has_cast_x:
+            if not commander_cast_x_draw_mill_matches(target_schema):
+                return ()
+            dependencies.add(COMMANDER_CAST_X_DRAW_MILL_CAPABILITY)
     if capability := optional_trigger_mode_capability(target_schema):
         dependencies.add(capability)
     if has_distinct_turn_trigger_modes(target_schema):

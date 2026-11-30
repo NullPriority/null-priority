@@ -333,10 +333,15 @@ class SemanticChoiceCoordinationMixin:
         stack_item: StackItem | None = None,
     ) -> tuple[str, ...]:
         from ..rules.attachment_actions import ATTACH_CREATED_TOKEN, CHOOSE_ENTRY_AURA_RECIPIENT, OFFER_ENTRY_AURA_ATTACHMENT
+        from ..rules.controlled_attachment_batch import OPERATION as CONTROLLED_ATTACHMENT_SET
         from ..untargeted_untap_model import is_scheduled_land_untap
         from ..rules.linked_loyalty_exile_model import LINKED_LOYALTY_EXILE_FIELD
         from ..library_battlefield_model import RANDOM_REVEALED_CREATURE_ENTRY_VERSION
 
+        if effect.get("op") == CONTROLLED_ATTACHMENT_SET:
+            from ..effect_runtime.controlled_attachment_batch import attachment_set_candidate_refs
+
+            return attachment_set_candidate_refs(self, stack_item, actor=actor)
         if (effect.get("op") == "fixed_library_selection"
                 and effect.get("schema_version") == RANDOM_REVEALED_CREATURE_ENTRY_VERSION):
             from ..rules.library_battlefield_entry import random_revealed_creature_refs
@@ -945,9 +950,14 @@ class SemanticChoiceCoordinationMixin:
         from ..semantic_runtime.explore import materialize_explore_source_types
         from ..rules.shared_type_library import materialize_shared_type_library_source
         from .manifest import manifest_dread_entry_is_prohibited
+        from ..semantic_runtime.entry_admission import prohibited_revealed_library_entry_refs
         search_permissions, search_refs = self._semantic_choice_library_search_facts(actor, choice_effect)
         return SnapshotSemanticChoiceQuery(
             manifest_dread_entry_prohibited=manifest_dread_entry_is_prohibited(self, actor, choice_effect),
+            prohibited_library_entry_refs=(
+                prohibited_revealed_library_entry_refs(self, actor, choice_effect)
+                if response is None else frozenset()
+            ),
             resolution_source_is_physical_card=(
                 (self.state.cards[stack_item.card_object_id].object_kind == 'card')
                 if stack_item is not None and stack_item.card_object_id in self.state.cards else False),

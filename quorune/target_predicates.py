@@ -231,7 +231,7 @@ def _ability_source_target_matches(predicate: str, row: Mapping[str, Any], sourc
         return False
     from .ability_source_information import (
         ACTIVATED_PUBLIC_PERMANENT_SOURCE_FILTER, ACTIVATED_PUBLIC_PERMANENT_SOURCE_TYPES,
-        DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER,
+        DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER, ENCHANTMENT_ABILITY_SOURCE_FILTER,
     )
 
     if predicate == DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER:
@@ -248,6 +248,8 @@ def _ability_source_target_matches(predicate: str, row: Mapping[str, Any], sourc
         return item.kind=='activated_ability' and 'artifact' in source_types
     if predicate == 'artifact_ability_source':
         return item.kind in {'activated_ability','triggered_ability'} and 'artifact' in source_types
+    if predicate == ENCHANTMENT_ABILITY_SOURCE_FILTER:
+        return item.kind in {"activated_ability", "triggered_ability"} and "enchantment" in source_types
     if predicate == 'colorless_ability_source':
         source_colors = row.get('ability_source_colors')
         return item.kind in {'activated_ability','triggered_ability'} and source_colors is not None and not source_colors

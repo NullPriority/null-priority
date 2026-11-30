@@ -401,6 +401,7 @@ _TARGET_GROUP_FIELDS = frozenset(
         "distinct_controllers",
         "retain_controller",
         "distinct_mana_values",
+        "mana_value_total_max",
     }
 )
 
@@ -459,6 +460,7 @@ class TargetGroup:
     distinct_controllers: bool = False
     retain_controller: bool = False
     distinct_mana_values: bool = False
+    mana_value_total_max: int | None = None
     different_from_groups: tuple[str, ...] = ()
     predicate: str = ""
     resolution_condition: dict[str, Any] = field(default_factory=dict)
@@ -474,7 +476,8 @@ class TargetGroup:
         if self.owner_seat is not None and (
             type(self.owner_seat) is not str or not self.owner_seat or self.owner_seat.strip() != self.owner_seat
             or self.owner_seat.startswith('$') and self.owner_seat != '$context.target'
-            or self.zones != ("graveyard",) or self.categories != ("card",) or self.owner_relation != "any"
+            or self.zones != ("graveyard",) or self.categories != ("card",)
+            or self.owner_relation not in {"any", "opponent"}
         ):
             raise ValueError("Exact owner seat targets require one represented public graveyard")
         if self.entry_exchange_target is not None and (
@@ -503,6 +506,13 @@ class TargetGroup:
             )
         ):
             raise ValueError("Distinct mana value requires a typed own-graveyard creature group")
+        if self.mana_value_total_max is not None and (
+            type(self.mana_value_total_max) is not int or self.mana_value_total_max < 0
+            or (self.zones, self.categories, self.owner_relation, self.types_any)
+            != (("graveyard",), ("card",), "any", ("creature",))
+            or self.min_targets != 0 or self.allow_reuse or not self.distinct
+        ):
+            raise ValueError("A mana-value budget requires an optional group of distinct public graveyard creatures")
         if type(self.same_owner) is not bool:
             raise ValueError("Target same_owner constraint must be boolean")
         if type(self.exclude_source_incarnation) is not bool or (
@@ -696,6 +706,7 @@ class TargetGroup:
             "distinct_controllers": raw.get('distinct_controllers',False),
             "retain_controller": raw.get('retain_controller',False),
             "distinct_mana_values": raw.get("distinct_mana_values", False),
+            "mana_value_total_max": raw.get("mana_value_total_max"),
             "different_from_groups": _strings(raw.get("different_from_groups")),
             "predicate": predicate,
             "resolution_condition": _target_resolution_condition(

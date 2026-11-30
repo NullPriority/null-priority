@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 from ..compiler.earthbend_templates import (
-    EARTHBEND_GROUP_TARGETS, earthbend_target_schema, repeated_earthbend_target_schema,
+    EARTHBEND_GROUP_TARGETS, earthbend_tapped_basic_search, earthbend_target_schema, repeated_earthbend_target_schema,
 )
 from ..earthbend_model import (
     EARTHBEND_CAPABILITY, EARTHBEND_FINISH_OPERATION, EARTHBEND_MECHANIC,
@@ -77,7 +77,11 @@ def earthbend_node_capabilities(*, effects, target_schema, mechanic_ids):
         return ()
     if len(effects) == 1:
         return (*required, "target.revalidate_resolution")
-    if len(effects) != 2 or effects[1] != {"op": "untap", "card": "$target.0"}:
+    if len(effects) != 2:
+        return ()
+    if effects[1].get("op") == "search":
+        return _earthbend_search_dependencies(effects, mechanic_ids, required)
+    if effects[1] != {"op": "untap", "card": "$target.0"}:
         return ()
     from .tap_state_capability_shapes import targeted_tap_state_node_capabilities
 
@@ -85,6 +89,16 @@ def earthbend_node_capabilities(*, effects, target_schema, mechanic_ids):
         effects=effects[1:], target_schema=target_schema, mechanic_ids=mechanic_ids,
     )
     return tuple(sorted({*required, *untap})) if untap else ()
+
+
+def _earthbend_search_dependencies(effects, mechanic_ids, required):
+    from .library_search_capability_shapes import fixed_library_search_node_capabilities
+
+    search = earthbend_tapped_basic_search()
+    if search is None or type(effects[0].get("amount")) is not int or thaw_value(effects[1:]) != thaw_value(search[1]):
+        return ()
+    owned = fixed_library_search_node_capabilities(effects=effects[1:], target_schema=None, mechanic_ids=mechanic_ids)
+    return tuple(sorted({*required, "target.revalidate_resolution", *owned})) if owned else ()
 
 
 def is_closed_earthbend_program(program):

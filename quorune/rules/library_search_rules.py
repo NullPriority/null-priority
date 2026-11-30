@@ -116,7 +116,92 @@ def optional_search_permissions(host,actor,effect):
     zone=effects[0].get('zone','library')
     if zone!='library' and zone!=['library'] and zone!=('library',):return {}
     player=effects[0].get('searching_player') or actor
+    from ..library_search_model import is_repeat_plains_search, validate_repeat_plains_search_leaf
+
+    if is_repeat_plains_search(effects[0]):
+        if validate_repeat_plains_search_leaf(effects[0]) == 2 and not repeat_plains_search_behind(host, player):
+            return {player: False}
     return {player:not library_search_constraint(host,player).prohibited}
+
+
+REPEAT_PLAINS_SEARCH_TEMPLATE = "two-optional-plains-searches-while-behind-v1"
+
+
+def repeat_plains_land_condition():
+    from ..continuous_conditions import (
+        FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD, FixedPublicStateConditionKind,
+        FixedPublicStateConditionSpec, FixedPublicStateFact,
+    )
+
+    descriptor = FixedPublicStateConditionSpec(
+        FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST, amount=1, schema_version=4,
+        fact=FixedPublicStateFact.OPPONENT_HAS_GREATER_METRIC, fact_parameter="land_count",
+    )
+    return {"field": FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD, "op": "truthy",
+            "value": True, "condition": descriptor.to_dict()}
+
+
+def repeat_plains_search_effects():
+    from ..library_search_model import repeat_plains_search_leaf
+
+    return tuple({"op": "offer_optional_effect", "player": "$controller", "effects": [repeat_plains_search_leaf(slot)]}
+                 for slot in (1, 2))
+
+
+def repeat_plains_search_behind(host, actor):
+    from ..player_maximum import opponent_has_greater_metric
+    from ..player_maximum_model import LAND_COUNT_METRIC
+
+    return opponent_has_greater_metric(host.state, actor, LAND_COUNT_METRIC,
+                                      public_object_resolver=host._public_object_query_result)
+
+
+def repeat_plains_search_program_dependencies(program):
+    from ..library_order_model import SHUFFLE_CAPABILITY
+    from ..library_search_model import FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, REPEAT_PLAINS_SEARCH_CAPABILITY, is_repeat_plains_search
+    from ..replacement.immutable import FrozenMap
+    from .effect_shape_walkers import nested_effects
+
+    if (REPEAT_PLAINS_SEARCH_CAPABILITY not in program.capability_dependencies
+            and not any(is_repeat_plains_search(effect) for effect in nested_effects((program.effects, program.handlers)))):
+        return ()
+    if ((program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(repeat_plains_land_condition())
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or tuple(map(FrozenMap, program.effects)) != tuple(map(FrozenMap, repeat_plains_search_effects()))):
+        raise ValueError("Repeated Plains search requires the complete own-entry condition and two optional slots")
+    return (REPEAT_PLAINS_SEARCH_CAPABILITY, FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, SHUFFLE_CAPABILITY,
+            "effect.choice.optional_fixed", "trigger.condition.fixed_public_state", "condition.player.opponent_greater_metric",
+            "trigger.event.normalized_zone_change", "trigger.placement.apnap")
+
+
+def recheck_repeat_plains_search_entry(host, program, context, controller):
+    if (not repeat_plains_search_program_dependencies(program) or context.get("event") != "permanent.enter"
+            or type(controller) is not str or context.get("intervening_condition_controller") != controller):
+        raise ValueError("Repeated Plains search lost its original entry trigger and controller")
+    return repeat_plains_search_behind(host, controller)
+
+
+def require_repeat_plains_search_resolution(host, item, effect):
+    from ..library_search_model import validate_repeat_plains_search_leaf
+
+    descriptor = {key: value for key, value in effect.items() if key not in {"_search_completion", "_replacement_selections"}}
+    validate_repeat_plains_search_leaf(descriptor)
+    program = host.semantics.get(item.semantic_key) if item.semantic_key is not None else None
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not repeat_plains_search_program_dependencies(program)
+            or item.context.get("currently_resolving") is not True
+            or item.context.get("event") != "permanent.enter"):
+        raise ValueError("One of the exact original resolving Plains search slots is required")
+
+
+def defer_repeat_plains_search_shuffle(context, remaining):
+    """Schedule one canonical shuffle only on the committed-search path."""
+    from ..library_order_model import fixed_shuffle_effect
+
+    finishing_shuffle = fixed_shuffle_effect(context.item.controller)
+    if not remaining or remaining[-1] != finishing_shuffle:
+        remaining.append(finishing_shuffle)
 
 
 def apply_library_search_prohibition(host,*,actor,source_id):

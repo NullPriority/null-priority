@@ -17,9 +17,59 @@ from quorune import (
     PROTOCOL_VERSION,
 )
 from quorune.characteristic_read_frames import memoized_characteristic_read
-from quorune.runtime import GameActor, GameLifecycleConflict
+from quorune.decision_bookmark_boundary import (
+    DecisionBookmarkBoundary, DecisionBookmarkConflict, DecisionBookmarkDenied, DecisionBookmarkRequest,
+)
+from quorune.runtime import GameActor, GameLifecycleConflict, GameTurnBoundary
 from quorune.turn_priority_model import PriorityWindowHolds, upcoming_turn_player
 from quorune.turn_skip_model import ScheduledTurnSkip, TurnBoundary, TurnSkipSpec
+from server.turn_clock import TurnClockConflict, TurnClockRegistry
+
+
+class TurnClockBoundaryTests(unittest.TestCase):
+    def test_clock_counts_committed_turns_and_keeps_game_and_manual_pause_separate(self):
+        now = 100
+        registry = TurnClockRegistry(lambda: now)
+
+        def boundary(revision, turn, *, status="active", committed=True):
+            return GameTurnBoundary("game", revision, turn, "A", status, committed)
+
+        registry.observe(boundary(0, 0, committed=False))
+        armed = registry.change("game", 0, "active", "configure", 5)
+        self.assertEqual("waiting", armed["status"])
+        registry.observe(boundary(2, 1, committed=False))
+        registry.observe(boundary(3, 1))
+        self.assertEqual("waiting", registry.snapshot("game", 1, "active")["status"])
+
+        registry.observe(boundary(4, 2))
+        now += 1_250
+        registry.observe(boundary(5, 2))
+        self.assertEqual(3_750, registry.snapshot("game", 2, "active")["remaining_ms"])
+        self.assertIsNone(registry.snapshot("game", 1, "active"))
+        registry.change("game", 2, "active", "pause")
+        now += 20_000
+        registry.observe(boundary(5, 2, status="paused"))
+        frozen = registry.change("game", 2, "paused", "resume")
+        self.assertEqual(("paused", 3_750, False, True), (
+            frozen["status"], frozen["remaining_ms"], frozen["manual_paused"], frozen["game_paused"],
+        ))
+        now += 800
+        registry.observe(boundary(5, 2, committed=False, status="paused"))
+        self.assertEqual(3_750, registry.snapshot("game", 2, "paused")["remaining_ms"])
+        registry.observe(boundary(5, 2))
+        now += 3_749
+        self.assertEqual(1, registry.snapshot("game", 2, "active")["remaining_ms"])
+        now += 1
+        self.assertEqual("elapsed", registry.snapshot("game", 2, "active")["status"])
+        extended = registry.change("game", 2, "active", "extend")
+        self.assertEqual(("running", 30_000), (extended["status"], extended["remaining_ms"]))
+        registry.observe(boundary(6, 3))
+        fresh = registry.snapshot("game", 3, "active")
+        self.assertEqual(("A", 5_000), (fresh["active_player"], fresh["remaining_ms"]))
+        with self.assertRaises(TurnClockConflict):
+            registry.change("game", 2, "active", "extend")
+        registry.observe(boundary(7, 3, status="complete"))
+        self.assertIsNone(registry.snapshot("game", 3, "complete"))
 
 
 class PriorityWindowScheduleTests(unittest.TestCase):
@@ -50,9 +100,7 @@ class PriorityWindowScheduleTests(unittest.TestCase):
 class GameActorIdempotencyTests(unittest.IsolatedAsyncioTestCase):
     async def test_conflicting_request_retains_receipt_and_actor_accepts_next_command(self):
         principal = "pilot:A"
-        state = SimpleNamespace(
-            game_id="idempotency-conflict", revision=0, players={"A": SimpleNamespace(in_game=True)}
-        )
+        state = SimpleNamespace(game_id="idempotency-conflict", revision=0, players={"A": SimpleNamespace(in_game=True)})
         calls = []
 
         def decision_for_revision():
@@ -148,15 +196,15 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
         return session, GameService(session)
 
     @staticmethod
-    def envelope(session, command_id: str = "actor-1"):
-        capability = session.engine.permissions.capability_for("pilot:A")
+    def envelope(session, command_id: str = "actor-1", *, principal: str = "pilot:A", action: str = "keep"):
+        capability = session.engine.permissions.capability_for(principal)
         decision = session.state.pending_decision
         return CommandEnvelope(
             protocol_version=PROTOCOL_VERSION,
             game_id=session.state.game_id,
             command_id=command_id,
             decision_id=decision.decision_id,
-            action_id="keep",
+            action_id=action,
             capability=capability.token,
             expected_view_revision=session.state.revision,
             choices={},
@@ -182,6 +230,111 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await manager.close()
 
+    async def test_response_times_wait_for_a_durable_action_and_hold_simultaneous_windows(self):
+        session = make_session(self.db, self.mishra, self.zimone, seed=32511, players=2)
+        service = GameService(session)
+        now = 20_000_000_000
+        events = []
+        recorded_guests = []
+
+        def record_time(guest_id, sample):
+            recorded_guests.append(guest_id)
+            events.append(sample)
+
+        class Persistence:
+            def save(self, saved):
+                nonlocal now
+                now += 250_000_000
+                events.append(("saved", len(saved.session.commands)))
+
+        manager = GameManager()
+        actor = await manager.add(
+            service, persistence=Persistence(), record_response_time=record_time, response_time_clock=lambda: now,
+        )
+        try:
+            a = replace(self.envelope(session, "measured-opening", action="mulligan"),
+                        choices={"override_reason": "Measure a paid mulligan"})
+            now += 500_000_000
+            rejected = await actor.command(
+                "pilot:A", replace(a, command_id="rejected", action_id="invalid"), response_guest_id="guest-a",
+            )
+            self.assertFalse(rejected.ok)
+            self.assertEqual([], events)
+
+            now += 750_000_000
+            self.assertTrue((await actor.command("pilot:A", a, response_guest_id="guest-a")).ok)
+            now += 500_000_000
+            duplicate = await actor.command("pilot:A", a, response_guest_id="guest-a")
+            self.assertTrue(duplicate.replayed)
+            now += 1_000_000_000
+            b = replace(self.envelope(session, "other-opening", principal="pilot:B", action="mulligan"),
+                        choices={"override_reason": "Measure a paid mulligan"})
+            self.assertNotEqual(a.decision_id, b.decision_id)
+            self.assertTrue((await actor.command("pilot:B", b, response_guest_id="guest-b")).ok)
+            self.assertTrue(session.state.pending_decision.simultaneous)
+            bottom_decision = session.state.pending_decision.decision_id
+            for seat, delay in (("A", 250_000_000), ("B", 750_000_000)):
+                now += delay
+                principal = "pilot:" + seat
+                card = session.state.cards[session.state.players[seat].zones["hand"][0]]
+                bottom = self.envelope(session, "bottom-" + seat, principal=principal, action="bottom")
+                self.assertEqual(bottom_decision, bottom.decision_id)
+                self.assertTrue((await actor.command(
+                    principal, replace(bottom, choices={"cards": [card.ref]}), response_guest_id="guest-" + seat.lower(),
+                )).ok)
+            self.assertEqual(8, len(events))
+            self.assertEqual([("saved", sequence) for sequence in (1, 2, 3, 4)], events[::2])
+            self.assertEqual(["guest-a", "guest-b", "guest-a", "guest-b"], recorded_guests)
+            self.assertEqual([
+                ("A", 1, 0, "mulligan", 1250, "decision"),
+                ("B", 2, 0, "mulligan", 1500, "decision"),
+                ("A", 3, 0, "bottom", 250, "decision"),
+                ("B", 4, 0, "bottom", 1250, "decision"),
+            ], [(e.seat, e.command_sequence, e.turn_sequence, e.action, e.elapsed_ms, e.origin)
+                for e in events[1::2]])
+            self.assertTrue(all("elapsed_ms" not in row for row in session.commands))
+        finally:
+            await manager.close()
+
+    async def test_response_times_restart_after_pause_and_actor_recovery(self):
+        session, service = self.make_service(32512)
+        now = 30_000_000_000
+        samples = []
+        def record_time(_guest_id, sample):
+            samples.append(sample)
+
+        persistence = SimpleNamespace(save=lambda saved: {})
+        manager = GameManager()
+        actor = await manager.add(
+            service, persistence=persistence, record_response_time=record_time, response_time_clock=lambda: now,
+        )
+        try:
+            now += 20_000_000_000
+            await actor.pause("Timing fixture")
+            now += 30_000_000_000
+            paused = await actor.command("pilot:A", self.envelope(session, "paused"), response_guest_id="guest-a")
+            self.assertEqual("game_paused", paused.code)
+            self.assertEqual([], samples)
+            await actor.resume()
+            now += 625_000_000
+            self.assertTrue((await actor.command(
+                "pilot:A", self.envelope(session, "after-resume"), response_guest_id="guest-a",
+            )).ok)
+            self.assertEqual((625, "resumed"), (samples[0].elapsed_ms, samples[0].origin))
+
+            await manager.remove(session.state.game_id)
+            now += 60_000_000_000
+            actor = await manager.add(
+                service, persistence=persistence, record_response_time=record_time,
+                response_time_clock=lambda: now, response_time_recovered=True,
+            )
+            now += 875_000_000
+            b = self.envelope(session, "after-recovery", principal="pilot:B")
+            self.assertTrue((await actor.command("pilot:B", b, response_guest_id="guest-b")).ok)
+            self.assertEqual([(625, "resumed"), (875, "recovered")], [(r.elapsed_ms, r.origin) for r in samples])
+        finally:
+            await manager.close()
+
     async def test_only_one_actor_can_own_a_game(self):
         session, service = self.make_service(32002)
         manager = GameManager()
@@ -201,6 +354,130 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
         await manager.close()
         with self.assertRaises(GameActorClosed):
             await actor.observe("pilot:A")
+
+    async def test_delayed_spectator_capture_is_fresh_and_contains_only_the_public_view(self):
+        session, service = self.make_service(32130)
+        cursors = dict(session.cursors)
+        manager = GameManager()
+        actor = await manager.add(service)
+        try:
+            earlier = await actor.capture_delayed_spectator()
+            again = await actor.capture_delayed_spectator()
+            for capture in (earlier, again):
+                packet = capture["packet"]
+                self.assertEqual(("spectator", "full"), (packet["principal"], packet["mode"]))
+                self.assertIsNone(packet["decision"])
+                self.assertTrue(packet["defs"])
+                for seat in packet["state"]["players"].values():
+                    self.assertNotIn("hand", seat)
+                    self.assertNotIn("known_top", seat)
+            self.assertEqual(earlier["packet"]["defs"], again["packet"]["defs"])
+            self.assertEqual(earlier["history"], (await actor.public_events(newest=True, limit=200))["events"])
+            self.assertEqual(cursors, session.cursors)
+            self.assertEqual([], session.commands)
+        finally:
+            await manager.close()
+
+    async def test_turn_boundary_is_published_after_persistence_and_tracks_game_pause(self):
+        session, service = self.make_service(32017)
+        events = []
+
+        class Persistence:
+            def save(self, saved):
+                events.append(("persist", saved.session.state.revision, saved.session.state.turn_sequence))
+                return {}
+
+        manager = GameManager()
+        actor = await manager.add(service, persistence=Persistence(), publish_turn_boundary=events.append)
+        try:
+            start = events.pop()
+            self.assertEqual((False, "active", 0), (start.committed, start.status, start.turn_sequence))
+            envelope = self.envelope(session, "timed-boundary-keep")
+            result = await actor.command("pilot:A", envelope)
+            self.assertTrue(result.ok)
+            persisted, published = events
+            self.assertEqual(("persist", published.state_revision, published.turn_sequence), persisted)
+            self.assertTrue(published.committed)
+            self.assertTrue((await actor.command("pilot:A", envelope)).replayed)
+            self.assertEqual(2, len(events))
+
+            await actor.pause("Informational clock fixture")
+            self.assertEqual("paused", events[-1].status)
+            await actor.resume()
+            self.assertEqual("active", events[-1].status)
+            self.assertEqual(published.turn_sequence, events[-1].turn_sequence)
+            self.assertEqual(1, len(session.commands))
+            with patch.object(service, "event_page", return_value={"events": []}) as page:
+                await actor.public_events(after=1, limit=2)
+                page.assert_called_once_with("spectator", after=1, limit=2)
+                page.reset_mock()
+                await actor.public_events(newest=True, before=9, limit=2)
+                page.assert_called_once_with("spectator", after=0, limit=2, newest=True, before=9)
+        finally:
+            await manager.close()
+
+    async def test_hand_display_serializes_only_current_printed_rows_and_uses_no_projection_cursor(self):
+        from quorune.card_printing import CardPrinting
+
+        session, service = self.make_service(32013)
+        manager = GameManager()
+        actor = await manager.add(service)
+        hand = [session.state.cards[oid] for oid in session.state.players["A"].zones["hand"]]
+        hand[0].printing = CardPrinting(set_code="abc", collector_number="1", provider_id="hidden", faces=("private",))
+        before = session.state.revision
+        cursor_count = len(session.cursors)
+        pending = tuple(cap.token for cap in session.engine.permissions.pending_capabilities())
+        try:
+            cards = await actor.hand_display("A")
+            self.assertEqual(sorted(card.printed_name for card in hand), sorted(
+                row.name for row in cards for _ in range(row.quantity)
+            ))
+            printed = [row.printing.to_dict() for row in cards if row.printing and row.printing.set_code == "abc"]
+            self.assertEqual([{"set_code": "abc", "collector_number": "1"}], printed)
+            self.assertIsNone(await actor.hand_display("missing"))
+            self.assertEqual(before, session.state.revision)
+            self.assertEqual(cursor_count, len(session.cursors))
+            self.assertEqual(pending, tuple(cap.token for cap in session.engine.permissions.pending_capabilities()))
+            self.assertEqual([], session.commands)
+            spectator = await actor.observe("spectator", full=True)
+            self.assertNotIn("hand", spectator["state"]["players"]["A"])
+            self.assertIsNone(spectator["decision"])
+        finally:
+            await manager.close()
+
+    async def test_decision_bookmark_captures_an_exact_boundary_without_mutating_the_actor(self):
+        session, service = self.make_service(32014)
+        manager = GameManager()
+        actor = await manager.add(service)
+        state = session.state
+        decision_id = state.pending_decision.decision_id
+        revision = state.revision
+        cap = session.engine.permissions.capability_for("pilot:A")
+        cursor_count = len(session.cursors)
+        request = DecisionBookmarkRequest("A", decision_id, revision)
+        try:
+            self.assertEqual(
+                DecisionBookmarkBoundary(state.game_id, "A", decision_id, revision, 0, state.event_sequence),
+                await actor.decision_bookmark(request),
+            )
+            with self.assertRaises(DecisionBookmarkConflict):
+                await actor.decision_bookmark(replace(request, revision=revision + 1))
+            with self.assertRaises(DecisionBookmarkDenied):
+                await actor.decision_bookmark(replace(request, seat="spectator"))
+            self.assertEqual(revision, session.state.revision)
+            self.assertEqual([], session.commands)
+            self.assertEqual(cursor_count, len(session.cursors))
+            self.assertIs(cap, session.engine.permissions.capability_for("pilot:A"))
+            self.assertFalse(cap.consumed)
+
+            moved = await actor.command("pilot:A", self.envelope(session, "bookmark-advance"))
+            self.assertTrue(moved.ok)
+            with self.assertRaises((DecisionBookmarkConflict, DecisionBookmarkDenied)):
+                await actor.decision_bookmark(request)
+            self.assertFalse(actor.requires_recovery)
+            self.assertEqual(1, len(session.commands))
+        finally:
+            await manager.close()
 
     async def test_repeated_observations_reuse_only_the_same_principal_and_boundary(self):
         session, service = self.make_service(32011)
@@ -390,8 +667,11 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
 
         session, service = self.make_service(32004)
         manager = GameManager()
-        actor = await manager.add(service, persistence=BrokenPersistence())
-        command = asyncio.create_task(actor.command("pilot:A", self.envelope(session)))
+        samples = []
+        actor = await manager.add(
+            service, persistence=BrokenPersistence(), record_response_time=lambda _guest, sample: samples.append(sample),
+        )
+        command = asyncio.create_task(actor.command("pilot:A", self.envelope(session), response_guest_id="guest-a"))
         try:
             self.assertTrue(await asyncio.to_thread(save_started.wait, watchdog_seconds))
             self.assertFalse(command.done(), "A command must not be acknowledged before persistence completes")
@@ -401,6 +681,7 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
             ):
                 await asyncio.wait_for(command, timeout=watchdog_seconds)
             self.assertEqual(1, len(session.commands))
+            self.assertEqual([], samples)
             with self.assertRaisesRegex(
                 GameActorUnavailable, "requires recovery"
             ):
@@ -521,7 +802,7 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
         try:
             with self.assertRaisesRegex(
                 GameLifecycleConflict,
-                "Only an administrative stop",
+                "cannot be resumed from the browser",
             ):
                 await asyncio.wait_for(actor.resume(), timeout=5)
             inspection = await asyncio.wait_for(actor.inspect(), timeout=5)
@@ -532,6 +813,39 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
             )
         finally:
             await asyncio.wait_for(manager.close(), timeout=5)
+
+    async def test_codex_pause_only_applies_at_the_current_mailbox_decision(self):
+        session, service = self.make_service(32008)
+        manager = GameManager()
+        actor = await manager.add(service)
+        try:
+            previous = self.envelope(session)
+            receipt = await actor.command("pilot:A", previous)
+            self.assertTrue(receipt.ok)
+            stale = await actor.pause_codex(
+                "Superseded choice", principal="pilot:A", revision=previous.expected_view_revision,
+                decision_id=previous.decision_id,
+            )
+            self.assertEqual(("active", False), (stale["status"], stale["changed"]))
+
+            principal, *_ = session.pending_principals()
+            decision = session.state.pending_decision
+            wrong_decision = await actor.pause_codex(
+                "Wrong decision", principal=principal, revision=session.state.revision, decision_id="wrong-decision",
+            )
+            self.assertEqual(("active", False), (wrong_decision["status"], wrong_decision["changed"]))
+            paused = await actor.pause_codex(
+                "Current pilot choice stopped", principal=principal, revision=session.state.revision,
+                decision_id=decision.decision_id,
+            )
+            self.assertEqual(("paused", True), (paused["status"], paused["changed"]))
+            self.assertEqual("codex_pilot", paused["pause_reason"]["kind"])
+            self.assertEqual("administrative_stop", session.pause_reason["kind"])
+            restored = await actor.resume()
+            self.assertEqual(("active", True), (restored["status"], restored["changed"]))
+            self.assertIn(principal, restored["pending_principals"])
+        finally:
+            await manager.close()
 
     async def test_lifecycle_persistence_failure_fails_actor_closed(self):
         class BrokenPersistence:

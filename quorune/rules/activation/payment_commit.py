@@ -12,9 +12,11 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
 
     from ..boast_allowance import maximum_boast_activations
     from ..whole_hand_mana import is_whole_hand_mana_ability
+    from ..selected_untap_price import selected_untap_choice
 
     maximum = maximum_boast_activations(host, proposal.seat, ability, source)
-    _commit_symbol_costs(host, proposal, source, ability)
+    if selected_untap_choice(ability) is None:
+        _commit_symbol_costs(host, proposal, source, ability)
     if is_whole_hand_mana_ability(ability):
         from .whole_hand_mana_costs import commit_whole_hand_mana_cost
 
@@ -26,7 +28,9 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
         pay_mill_library_activation_cost(host, proposal.seat, ability, response)
     from ...mana_source_discovery import capture_hand_mana_window
 
-    reserved = source if ability.discard_source or ability.exile_source or ability.source_library_bottom else None
+    reserves_source = (ability.discard_source or ability.exile_source
+                       or ability.source_library_bottom or ability.source_hand_return)
+    reserved = source if reserves_source else None
     with capture_hand_mana_window(host, proposal.seat, reserved_source=reserved):
         if has_bounded_sacrifice(ability):
             from .bounded_type_sacrifice import pay_bounded_type_sacrifice

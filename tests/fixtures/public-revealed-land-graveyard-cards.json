@@ -1,0 +1,28 @@
+{
+  "cards": [
+    {
+      "cmc": 1,
+      "color_identity": [
+        "G"
+      ],
+      "colors": [
+        "G"
+      ],
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "commander": "legal"
+      },
+      "mana_cost": "{G}",
+      "name": "Generic Public Land Partition",
+      "oracle_id": "00000000-0000-4000-8000-000000006732",
+      "oracle_text": "Reveal the top four cards of your library. You may put a land card from among them onto the battlefield tapped. Put the rest into your graveyard.",
+      "released_at": "2026-01-01",
+      "type_line": "Sorcery"
+    }
+  ],
+  "fixture_kind": "public_exact-list_card_data",
+  "rulings": [],
+  "schema_version": 1,
+  "source": "Constructed control for a public reveal and land entry partition"
+}

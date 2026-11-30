@@ -1,10 +1,12 @@
-"""Compile complete one-or-more controlled subtype damage triggers."""
+"""Compile complete grouped controlled damage triggers."""
 
 from . import regex_working_set as re
 from ..creature_subtypes import canonical_creature_subtype
 from ..rules.controlled_subtype_damage_batch import (
     AMOUNT_REFERENCE, COMBAT_EVENT, COMBAT_MECHANIC, COMBAT_TEMPLATE, COMBAT_VARIANT,
     EVENT, MECHANIC, TEMPLATE, VARIANT, combat_subtype_hand_entry_effect,
+    TRAMPLE_BODY, TRAMPLE_EVENT, TRAMPLE_MECHANIC, TRAMPLE_TEMPLATE, TRAMPLE_VARIANT,
+    controlled_trample_combat_condition, trample_damage_token_effect,
     controlled_subtype_combat_damage_condition, controlled_subtype_damage_condition,
 )
 from .oracle_source_text import without_parenthetical_reminder
@@ -26,7 +28,17 @@ _COMBAT_HAND_ENTRY = re.compile(
 )
 
 
+_TRAMPLE_TOKEN = re.compile(
+    r"Whenever one or more creatures you control with trample deal combat damage to a player, "
+    rf"(?P<body>{re.escape(TRAMPLE_BODY)})",
+    re.I,
+)
+
+
 def _combat_binding_parts(material):
+    if trample := _TRAMPLE_TOKEN.fullmatch(material):
+        return (TRAMPLE_EVENT, TRAMPLE_VARIANT, trample["body"], TRAMPLE_TEMPLATE, TRAMPLE_MECHANIC,
+                controlled_trample_combat_condition())
     match = _COMBAT_HAND_ENTRY.fullmatch(material)
     subtype = canonical_creature_subtype(match["subtype"]) if match else None
     if subtype is None:
@@ -47,6 +59,11 @@ def controlled_subtype_damage_binding_parts(text):
 
 
 def controlled_subtype_damage_result(binding, body):
+    if (binding.event.value, binding.variant, binding.active_zone) == (TRAMPLE_EVENT, TRAMPLE_VARIANT, "battlefield"):
+        if body != binding.body:
+            return None
+        return (TRAMPLE_TEMPLATE, (trample_damage_token_effect(),), None,
+                (TRAMPLE_MECHANIC, "cr-111-tokens", "trample")), False
     if (binding.event.value, binding.variant, binding.active_zone) == (COMBAT_EVENT, COMBAT_VARIANT, "battlefield"):
         if body != binding.body:
             return None

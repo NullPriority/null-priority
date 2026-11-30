@@ -22,6 +22,7 @@ async function enter(page: Page, name: string) {
 }
 
 async function submitNamedDeck(page: Page, name: string, commander: string, text: string) {
+  await page.getByTestId("deck-paste-toggle").click();
   await page.getByTestId("deck-name").fill(name);
   await page.getByTestId("commander-name").fill(commander);
   await page.getByTestId("deck-list").fill(text);
@@ -1620,6 +1621,20 @@ test("@browser-soak @natural-winner @persistence a trusted browser duel reaches 
       await expect(tooltip).toBeVisible();
       await expect(tooltip).toHaveText("Yargle and Multani");
     }
+    await openGameMenu(host);
+    const tableSettings = host.getByTestId("table-settings");
+    await tableSettings.locator("summary").first().click();
+    await tableSettings.getByRole("checkbox", { name: "High-contrast seat patterns" }).check();
+    const markedDamage = host.getByTestId("commander-damage-B").locator(".commander-damage-chip");
+    const sourceBadge = host.getByTestId("player-A").locator(".seat-letter");
+    const sourcePattern = await sourceBadge.evaluate((element) => getComputedStyle(element, "::after").backgroundImage);
+    expect(sourcePattern).not.toBe("none");
+    await expect.poll(() => markedDamage.evaluate((element) => ({
+      visible: getComputedStyle(element, "::after").display !== "none",
+      pattern: getComputedStyle(element, "::after").backgroundImage,
+    }))).toEqual({ visible: true, pattern: sourcePattern });
+    await expect(markedDamage).toHaveAccessibleName("18 commander damage from Yargle and Multani, Seat A");
+    await host.getByTestId("open-game-menu").click();
     await ensureFullControl(opponent);
     // Arm the defender before this pass can end the host's turn; toggling
     // afterward races the automatic transition through the next precombat

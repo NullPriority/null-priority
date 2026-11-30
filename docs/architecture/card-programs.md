@@ -61,6 +61,12 @@ when the current card record still matches. Source and rulings hashes,
 diagnostics, runtime binding, and per-entry reporting are evaluated for that
 preflight. The captured IR belongs to that request and is discarded afterward.
 
+Saved registry decoding shares read-only effect shape results within each
+CardProgram while it verifies the descriptor and trust closure. Validators
+that group the same decoded containers in the same order share the traversal
+result. Each decoded program gets a fresh scope, and ordinary runtime walks
+use the current input.
+
 Deck registration retains complete rules-derived abilities through the normal
 semantic registry. An intrinsic basic-land mana program therefore participates
 in the same preflight binding and saved registry as compiled Oracle abilities,

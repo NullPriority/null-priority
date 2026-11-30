@@ -8,8 +8,11 @@ ABILITY_SOURCE_INFORMATION_VERSION = 3
 ABILITY_SOURCE_INFORMATION_CAPABILITY = 'target.ability_source.current_or_lki'
 DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER = "different_legendary_noncommander_ability_source"
 DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_CAPABILITY = "target.ability_source.another_legendary_noncommander"
+ENCHANTMENT_ABILITY_SOURCE_FILTER = "enchantment_ability_source"
+ENCHANTMENT_ABILITY_SOURCE_CAPABILITY = "target.ability_source.controlled_enchantment"
 QUALIFIED_COPY_SOURCE_FILTERS = frozenset({
     'artifact_ability_source', 'colorless_ability_source', DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER,
+    ENCHANTMENT_ABILITY_SOURCE_FILTER,
 })
 ACTIVATED_PUBLIC_PERMANENT_SOURCE_FILTER = "activated_artifact_creature_enchantment_land_source"
 ACTIVATED_PUBLIC_PERMANENT_SOURCE_TYPES = frozenset({"artifact", "creature", "enchantment", "land"})
@@ -53,4 +56,6 @@ def ability_source_filter_dependencies(value):
         raise ValueError('Ability-source counter filters require their closed stack target schema')
     if value["predicate"] == DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER:
         return (ABILITY_SOURCE_INFORMATION_CAPABILITY, DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_CAPABILITY)
+    if value["predicate"] == ENCHANTMENT_ABILITY_SOURCE_FILTER:
+        return (ABILITY_SOURCE_INFORMATION_CAPABILITY, ENCHANTMENT_ABILITY_SOURCE_CAPABILITY)
     return (ABILITY_SOURCE_INFORMATION_CAPABILITY,)

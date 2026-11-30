@@ -243,7 +243,7 @@ def validate_draw_mill_batch(batch, *, actor, count):
         raise DrawError("Draw Mill movement requires the original player's library")
 
 
-def same_draw_mill_choice(current, restored):
+def same_draw_movement_choice(current, restored):
     # Movement batches use the new revision's event IDs on continuation.
     if len(current.batch.events) != len(restored.batch.events) or current.effects != restored.effects:
         return False
@@ -272,7 +272,7 @@ def resume_draw_discard_replacement(host, restored, selection, *, error_type):
                     mill_cards(host, MillRequest(step.draw.player, step.draw.player, 1, step.draw.reason),
                                replacement_selections=selections)
                 except ReplacementChoiceRequired as required:
-                    if not same_draw_mill_choice(required, restored):
+                    if not same_draw_movement_choice(required, restored):
                         raise DrawError("The pending draw Mill replacement inputs changed") from required
                 else:
                     raise DrawError("The draw Mill replacement no longer needs a choice")
@@ -286,7 +286,7 @@ def resume_draw_discard_replacement(host, restored, selection, *, error_type):
                     selections=selections, error_type=error_type,
                 )
             except ReplacementChoiceRequired as required:
-                if not same_draw_mill_choice(required, restored):
+                if not same_draw_movement_choice(required, restored):
                     raise DrawError("The pending discard replacement inputs changed") from required
             else:
                 raise DrawError("The discard replacement no longer needs a choice")

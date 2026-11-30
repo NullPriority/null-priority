@@ -112,6 +112,7 @@
         "quorune/card_programs/runtime_requirements.py",
         "quorune/compiler/nonleaf_effect_closure.py",
         "tests/fixtures/turn-cast-grant-cards.json",
+        "tests/fixtures/walk-in-closet-cards.json",
         "tests/test_turn_cast_grants.py"
       ],
       "test_modules": [
@@ -718,6 +719,18 @@
       "test_modules": [
         "test_decision_opportunities",
         "test_library_search_rules"
+      ]
+    },
+    {
+      "id": "own-entry-creature-death-shrink",
+      "patterns": [
+        "quorune/compiler/entry_death_shrink.py",
+        "quorune/rules/entry_death_shrink.py",
+        "tests/fixtures/massacre-girl-cards.json"
+      ],
+      "test_modules": [
+        "test_continuous_effect_duration",
+        "test_combat_keyword_rules"
       ]
     },
     {
@@ -2149,6 +2162,7 @@
         "quorune/hand_entry_queries.py",
         "quorune/semantic_choices/object_selection.py",
         "tests/fixtures/hand-entry-followup-cards.json",
+        "tests/fixtures/anticausal-vestige-cards.json",
         "tests/test_hand_entry_followup.py"
       ],
       "test_modules": [
@@ -2823,6 +2837,7 @@
         "quorune/characteristic_evaluation_host.py",
         "quorune/characteristic_fragments.py",
         "quorune/compiled_ability_fragments.py",
+        "quorune/compiler/attached_transformation_templates.py",
         "quorune/compiler/continuous_templates.py",
         "quorune/compiler/query_characteristic_templates.py",
         "quorune/compiler/runtime_templates.py",
@@ -2831,6 +2846,7 @@
         "quorune/semantic_runtime/attached_continuous.py",
         "quorune/semantic_runtime/continuous_components.py",
         "tests/fixtures/attached-characteristic-closure-cards.json",
+        "tests/fixtures/witness-protection-cards.json",
         "tests/test_attached_static_characteristics.py"
       ],
       "test_modules": [
@@ -4104,6 +4120,7 @@
         "quorune/rules/node_capability_shapes.py",
         "quorune/semantic_runtime/continuous_components.py",
         "tests/fixtures/fixed-source-characteristic-effects.json",
+        "tests/fixtures/resplendent-angel-cards.json",
         "tests/fixtures/chosen-creature-type-temporary-modifiers-cards.json",
         "tests/fixtures/animation-subtype-cards.json",
         "quorune/compiler/fixed_resolution_characteristics.py",
@@ -4111,11 +4128,17 @@
         "quorune/rules/resolution_characteristic_shapes.py",
         "tests/test_continuous_effect_duration.py",
         "tests/test_fixed_source_characteristic_effects.py",
+        "quorune/compiler/loyalty_permanent_results.py",
+        "quorune/rules/loyalty_creature_overwrite.py",
+        "quorune/control_exchange_model.py",
+        "tests/test_oko_loyalty.py",
+        "tests/fixtures/oko-thief-of-crowns-cards.json",
         "tests/test_fixed_evasion_grants.py",
         "tests/fixtures/fixed-evasion-grants.json"
       ],
       "test_modules": [
         "test_continuous_effect_duration",
+        "test_oko_loyalty",
         "test_fixed_source_characteristic_effects",
         "test_paid_sacrifice_creature_stats",
         "test_static_land_animation",
@@ -22614,7 +22637,8 @@
         "quorune/rules/temporary_attack_requirements.py",
         "quorune/declaration_requirement_runtime.py",
         "tests/test_resolved_attack_requirements.py",
-        "tests/fixtures/resolved-attack-requirement-cards.json"
+        "tests/fixtures/resolved-attack-requirement-cards.json",
+        "tests/fixtures/legion-warboss-cards.json"
       ],
       "test_modules": [
         "test_resolved_attack_requirements",
@@ -24737,6 +24761,8 @@
         "quorune/semantic_choices/fixed_attacking_tokens.py",
         "quorune/semantic_choices/token_creation_queries.py",
         "tests/test_per_opponent_attacking_tokens.py",
+        "quorune/rules/source_commander_attack.py",
+        "tests/fixtures/ainok-strike-leader-cards.json",
         "tests/fixtures/per-opponent-attacking-token-cards.json"
       ],
       "test_modules": [
@@ -31809,6 +31835,18 @@
       ]
     },
     {
+      "id": "attached-death-owner-return-and-reattachment",
+      "patterns": [
+        "quorune/rules/attached_death_reattachment.py",
+        "tests/fixtures/gift-of-immortality-cards.json"
+      ],
+      "test_modules": [
+        "test_attachment_source_return",
+        "test_attached_return_composition",
+        "test_mutate_cast_native"
+      ]
+    },
+    {
       "id": "enchanted-permanent-death-or-exile-return",
       "patterns": [
         "quorune/aura/decisions.py",
@@ -32824,6 +32862,16 @@
         "quorune/rules/public_quantity_mana_shapes.py",
         "quorune/rules/target_hand_count_shapes.py",
         "tests/test_commander_cast_both_modes.py",
+        "quorune/compiler/whole_hand_discard_templates.py",
+        "quorune/discard_result_model.py",
+        "quorune/rules/discard_results.py",
+        "quorune/rules/optional_whole_hand_redraw.py",
+        "quorune/rules/target_graveyard_flashback.py",
+        "quorune/semantic_choices/counter_coordination.py",
+        "quorune/semantic_choices/discard_graveyard_order.py",
+        "quorune/semantic_choices/discard_results.py",
+        "quorune/semantic_choices/optional_whole_hand_redraw.py",
+        "tests/fixtures/will-of-the-jeskai-cards.json",
         "tests/fixtures/commander-cast-both-modes-cards.json"
       ],
       "test_modules": [
@@ -32862,6 +32910,12 @@
         "quorune/mana_ability_runtime.py",
         "quorune/semantic_runtime/color_set_mana_abilities.py",
         "tests/test_chrome_mox.py",
+        "quorune/compiler/nonland_imprint_cost.py",
+        "quorune/rules/nonland_imprint_cost.py",
+        "quorune/semantic_runtime/chosen_type_cast_costs.py",
+        "quorune/semantic_runtime/cast_costs.py",
+        "quorune/card_programs/zone_result_runtime_requirements.py",
+        "tests/fixtures/semblance-anvil-cards.json",
         "tests/fixtures/linked-hand-mana-cards.json"
       ],
       "test_modules": [
@@ -33731,6 +33785,9 @@
         "quorune/copied_token_aura_entry.py",
         "tests/test_fixed_token_creation_effects.py",
         "tests/fixtures/destroyed-creature-half-copies-cards.json",
+        "tests/fixtures/vaultborn-tyrant-cards.json",
+        "quorune/rules/linked_death_token_copy.py",
+        "quorune/token_copy_references.py",
         "tests/test_destroyed_creature_half_copies.py"
       ],
       "test_modules": [
@@ -36336,11 +36393,15 @@
         "quorune/compiler/announced_x_modal_templates.py",
         "quorune/compiler/modal_spell_faces.py",
         "quorune/rules/announced_x_modal.py",
+        "quorune/rules/announced_x_ordered_modes.py",
         "quorune/rules/modal_node_capabilities.py",
+        "quorune/rules/casting/announced_mana_value_targets.py",
         "quorune/rules/casting/target_cardinality.py",
         "quorune/rules/casting/costs.py",
         "quorune/selection/targeting.py",
+        "quorune/token_copy_references.py",
         "tests/test_announced_x_modal.py",
+        "tests/test_ordered_x_modal.py",
         "tests/fixtures/announced-x-modal-cards.json",
         "quorune/rules/modal_capability_shapes.py",
         "quorune/rules/capabilities.py",
@@ -36348,6 +36409,7 @@
       ],
       "test_modules": [
         "test_announced_x_modal",
+        "test_ordered_x_modal",
         "test_fixed_choose_one_modal_spells",
         "test_announced_damage",
         "test_card_program_trust"
@@ -38158,6 +38220,21 @@
       "test_modules": [
         "test_received_counter_replacement",
         "test_counter_placement_replacements"
+      ]
+    },
+    {
+      "id": "optional-repeated-current-land-plains-search",
+      "patterns": [
+        "quorune/compiler/conditional_search_templates.py",
+        "quorune/rules/library_search_rules.py",
+        "quorune/selection/search_descriptor_validation.py",
+        "tests/fixtures/claim-jumper-cards.json",
+        "tests/test_conditional_search_placement.py"
+      ],
+      "test_modules": [
+        "test_conditional_search_placement",
+        "test_library_search_rules",
+        "test_library_search_dispatch_native"
       ]
     },
     {

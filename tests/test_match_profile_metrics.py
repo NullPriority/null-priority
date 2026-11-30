@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from contextlib import closing
+import hashlib
 import json
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -10,10 +13,12 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
+from quorune.persistence import initialize_sqlite
 from quorune.record import authoritative_state_hash, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from server import match_profile_metrics as metrics
+from server.profile_metrics import ProfileMetrics
 
 
 GAME_ID = "profile-metrics-fixture"
@@ -29,9 +34,11 @@ def _dump_rows(path, rows):
     path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
 
 
-def _event(code, *, actor=None, turn=1, details=None, changed_objects=()):
+def _event(code, *, actor=None, turn=1, details=None, changed_objects=(),
+           active_player="A", phase="precombat_main", step="main"):
     return {"code": code, "actor": actor, "turn": turn, "details": details or {},
-            "changed_objects": list(changed_objects)}
+            "changed_objects": list(changed_objects), "active_player": active_player,
+            "phase": phase, "step": step}
 
 
 def _damage(source, target, amount, *, combat=False, commander=False, prevented=0, battle=False):
@@ -89,6 +96,36 @@ class SavedMetricCoherenceTests(unittest.TestCase):
     def _reduce(self, game_id=GAME_ID, revision=REVISION):
         return metrics.reduce_game_metrics(self.root, expected_game_id=game_id, expected_state_revision=revision)
 
+    def test_timing_counts_committed_actions_and_marks_only_missing_seat_metrics_unavailable(self):
+        pre = _event("stack.cast", actor="A", details={"from": "hand", "payment": {}})
+        post = _event("stack.cast", actor="A", phase="postcombat_main",
+                      details={"from": "hand", "payment": {"W": 1}})
+        reactive = _event("stack.cast", actor="B", details={"from": "hand", "payment": {}})
+        in_draw = _event("card.draw", actor="A", phase="beginning", step="draw", details={"count": 1})
+        outside_draw = _event("card.draw", actor="A", active_player="B", phase="beginning",
+                              step="draw", details={"count": 2})
+        opening = _event("card.draw", actor="A", turn=0, details={"count": 7})
+        stats = {"A": {"stats": {"cards_drawn_by_turn": {"0": 7, "1": 3}}}}
+        self._record([opening, pre, post, reactive, in_draw, outside_draw], players=stats)
+        totals = self._reduce()
+        self.assertEqual((1, 1, 0, 1, 2), tuple(totals["A"][key] for key in (
+            "spells_cast_precombat_main", "spells_cast_postcombat_main", "spells_cast_on_other_turns",
+            "cards_drawn_in_own_draw_step", "cards_drawn_outside_own_draw_step",
+        )))
+        self.assertEqual(1, totals["B"]["spells_cast_on_other_turns"])
+        self.assertEqual((1, 0, 0), (totals["A"]["games_won"], totals["A"]["games_drawn"], totals["B"]["games_won"]))
+
+        del reactive["phase"]
+        del pre["active_player"]
+        del outside_draw["step"]
+        self._record([opening, pre, post, reactive, in_draw, outside_draw], players=stats)
+        totals = self._reduce()
+        self.assertEqual((2, 3, 1), tuple(totals["A"][key] for key in ("spells_cast", "cards_drawn", "games_won")))
+        self.assertNotIn("spells_cast_precombat_main", totals["A"])
+        self.assertNotIn("spells_cast_on_other_turns", totals["B"])
+        self.assertNotIn("cards_drawn_in_own_draw_step", totals["A"])
+        self.assertEqual(0, totals["B"]["cards_drawn_in_own_draw_step"])
+
     def test_attribution_uses_committed_results_and_excludes_private_text_and_double_counts(self):
         rows = [
             _event("turn.begin", actor="A", details={"extra": False}),
@@ -98,8 +135,9 @@ class SavedMetricCoherenceTests(unittest.TestCase):
             _event("card.draw.private", actor="A", details={"cards": ["Hidden hand card"]}),
             _event("token.create", actor="A", details={"objects": ["Hidden token one", "Hidden token two"],
                                                        "base_quantity": 1}),
-            _event("stack.cast", actor="A", details={"from": "command"}, changed_objects=["cast-body"]),
-            _event("stack.cast", actor="B", details={"from": "exile"}, changed_objects=["cast-instant"]),
+            _event("stack.cast", actor="A", details={"from": "command", "payment": {"W": 1, "C": 2}},
+                   changed_objects=["cast-body"]),
+            _event("stack.cast", actor="B", details={"from": "exile", "payment": {}}, changed_objects=["cast-instant"]),
             _event("stack.copy", actor="B"),
             _event("stack.activate", actor="A"),
             _event("mana.ability", actor="A"),
@@ -155,6 +193,8 @@ class SavedMetricCoherenceTests(unittest.TestCase):
             )),
         )
         self.assertEqual(set(metrics.PROFILE_METRIC_KEYS), set(result["A"]))
+        self.assertEqual(3, result["A"]["mana_paid_for_cast_spells"])
+        self.assertEqual(0, result["B"]["mana_paid_for_cast_spells"])
         self.assertEqual(1, result["B"]["block_declarations"])
         for value in ("Hidden", "commander identity", "Private"):
             self.assertNotIn(value, json.dumps(result))
@@ -163,7 +203,8 @@ class SavedMetricCoherenceTests(unittest.TestCase):
         self._record()
         empty = self._reduce()
         self.assertEqual(set(metrics.PROFILE_METRIC_KEYS), set(empty["A"]))
-        self.assertEqual({0}, set(empty["A"].values()))
+        self.assertEqual(1, empty["A"]["games_won"])
+        self.assertEqual({0}, {amount for key, amount in empty["A"].items() if key != "games_won"})
         self._record([
             _event("stack.cast", actor="A", turn=1, details={"from": "hand"}, changed_objects=["old-cast"]),
             _event("stack.cast", actor="B", turn=2, details={"from": "hand"}, changed_objects=["last-cast"]),
@@ -174,7 +215,8 @@ class SavedMetricCoherenceTests(unittest.TestCase):
         partial = self._reduce()
         self.assertEqual(1, partial["A"]["spells_cast"])
         for seat in SEATS:
-            for omitted in ("creatures_cast", "damage_dealt", "life_gained_by_logged_effects"):
+            for omitted in ("creatures_cast", "damage_dealt", "life_gained_by_logged_effects",
+                            "mana_paid_for_cast_spells"):
                 self.assertNotIn(omitted, partial[seat])
 
     def test_rejects_incomplete_stale_or_noncanonical_component_sets(self):
@@ -209,6 +251,27 @@ class SavedMetricCoherenceTests(unittest.TestCase):
             self.assertIsNone(self._reduce())
         events = self.root / "events.jsonl"
         events.write_bytes(events.read_bytes().rstrip(b"\r\n"))
+        self.assertIsNone(self._reduce())
+
+    def test_terminal_manifest_checks_exact_event_bytes_and_retains_legacy(self):
+        manifest, _, _, _ = self._record()
+        totals = self._reduce()
+        self.assertIsNotNone(totals)
+        events = self.root / "events.jsonl"
+        journal = events.read_bytes()
+        digest = hashlib.sha256(journal).hexdigest()
+        manifest_path = self.root / "manifest.json"
+        _dump(manifest_path, {**manifest, "events_sha256": digest})
+        self.assertEqual(totals, self._reduce())
+
+        reformatted = journal.replace(b'"id": 1', b'"id":  1', 1)
+        self.assertNotEqual(journal, reformatted)
+        events.write_bytes(reformatted)
+        self.assertIsNone(self._reduce())
+        _dump(manifest_path, manifest)
+        self.assertEqual(totals, self._reduce())
+
+        _dump(manifest_path, {**manifest, "events_sha256": None})
         self.assertIsNone(self._reduce())
 
     def test_rejects_record_that_changes_during_reduction(self):
@@ -279,8 +342,13 @@ class SavedMetricsNativeRecordTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(game.state.game_over)
         self.assertEqual("A", game.state.winner)
         with TemporaryDirectory() as directory:
-            record = Path(directory) / "complete-record"
+            record = Path(directory) / "games" / game.state.game_id
             game.save(record)
+            manifest = json.loads((record / "manifest.json").read_bytes())
+            self.assertEqual(
+                hashlib.sha256((record / "events.jsonl").read_bytes()).hexdigest(),
+                manifest["events_sha256"],
+            )
             reduced = metrics.reduce_game_metrics(
                 record, expected_game_id=game.state.game_id, expected_state_revision=game.state.revision,
             )
@@ -289,6 +357,52 @@ class SavedMetricsNativeRecordTests(InheritedNativeFixture, unittest.TestCase):
                 "spells_cast", "creatures_cast", "damage_dealt", "tokens_created", "turns_played", "cards_drawn",
             )))
             self.assertEqual((3, 1), (reduced["B"]["damage_received"], reduced["B"]["concessions"]))
+            self.assertEqual(9, reduced["A"]["mana_paid_for_cast_spells"])
+            self.assertEqual(0, reduced["B"]["mana_paid_for_cast_spells"])
+            self.assertEqual(3, reduced["A"]["spells_cast_precombat_main"])
+            self.assertEqual(0, reduced["A"]["spells_cast_on_other_turns"])
             replay = replay_record(record, self.db, verify=True)
             self.assertTrue(replay["ok"], replay)
             self.assertEqual(authoritative_state_hash(game.state), replay["final_state_hash"])
+            # Reuse the exact replay-verified native game as a pre-digest record.
+            manifest.pop("events_sha256")
+            _dump(record / "manifest.json", manifest)
+            self._check_historical_backfill(record, game.state, reduced["A"])
+
+    def _check_historical_backfill(self, record, state, seat_metrics):
+        database = record.parent.parent / "server.sqlite3"
+        initialize_sqlite(database)
+        service = ProfileMetrics(database, record.parent)
+        with closing(sqlite3.connect(database)) as db, db:
+            db.executemany(
+                """INSERT INTO guest_sessions(guest_id, token_hash, display_name, created_at, expires_at)
+                   VALUES (?, ?, 'Synthetic pilot', '2000', '2099')""",
+                [(seat, "fixture-" + seat) for seat in state.turn_order],
+            )
+            db.execute(
+                """INSERT INTO rooms(room_id, owner_guest_id, invite_code_hash, visibility, status,
+                                     seat_count, format_profile, seed, created_at, updated_at)
+                   VALUES ('fixture-room', 'A', 'fixture-invite', 'private', 'complete', ?, 'commander', 1, '2000', '2000')""",
+                (len(state.turn_order),),
+            )
+            db.executemany("INSERT INTO room_seats(room_id, seat, guest_id) VALUES ('fixture-room', ?, ?)",
+                           [(seat, seat) for seat in state.turn_order])
+            db.execute(
+                """INSERT INTO games(game_id, room_id, status, record_path, state_revision, created_at, updated_at)
+                   VALUES (?, 'fixture-room', 'complete', ?, ?, '2000', '2000')""",
+                (state.game_id, str(record), state.revision),
+            )
+            db.execute(
+                """INSERT INTO profile_game_metrics(game_id, state_revision, metrics_version, seat, metrics_json, xp)
+                   VALUES (?, ?, 2, 'A', '{"turns_played":1}', 100)""",
+                (state.game_id, state.revision),
+            )
+        self.assertEqual(1, service.activity("A")["pending_games"])
+        self.assertEqual(1, service._process_batch())
+        activity = service.activity("A")
+        self.assertEqual(seat_metrics, activity["totals"])
+        self.assertEqual(48, activity["progression"]["xp"])
+        restarted = ProfileMetrics(database, record.parent)
+        restarted._audit_batch()
+        self.assertEqual(0, restarted._process_batch())
+        self.assertEqual(activity, restarted.activity("A"))

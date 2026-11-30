@@ -6,8 +6,10 @@ from typing import Any, Literal
 
 from ..library_battlefield_model import (
     LAND_COUNT_CREATURE_ENTRY_VERSION, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, PRIVATE_TOP_LAND_OPTIONAL_BOTTOM_VERSION,
+    PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
     PRIVATE_TOP_LAND_OR_GOBLIN_VERSION, PRIVATE_TOP_LAND_OR_HAND_VERSION, PRIVATE_TOP_LAND_VERSIONS,
-    RANDOM_REVEALED_CREATURE_ENTRY_VERSION, RevealedCreatureEntryFollowup, validate_random_revealed_creature_entry,
+    RANDOM_REVEALED_CREATURE_ENTRY_VERSION, REVEALED_CREATURE_AND_LAND_ENTRY_VERSION, RevealedCreatureEntryFollowup,
+    uses_revealed_creature_and_land_entry, validate_random_revealed_creature_entry,
     validate_private_top_land_entry,
 )
 from ..hideaway_model import uses_hideaway_selection, validate_hideaway_selection
@@ -573,6 +575,8 @@ class FixedLibrarySelectionChoiceHandler:
         version_two=type(effect.get('schema_version')) is int and effect.get('schema_version')==2
         if type(effect.get('schema_version')) is int and effect.get('schema_version') in (
             3, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION, LAND_COUNT_CREATURE_ENTRY_VERSION,
+            PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
+            REVEALED_CREATURE_AND_LAND_ENTRY_VERSION,
         ):
             from ..library_battlefield_model import validate_library_battlefield_effect,fixed_selection_without_entry_fields
             try:validate_library_battlefield_effect(effect)
@@ -687,13 +691,18 @@ class FixedLibrarySelectionChoiceHandler:
             land_count = sum(object_matches_query(row, lands) for row in context.query.objects(
                 zones=("battlefield",), controller=context.actor,
             ))
-        eligible = _eligible_groups(
-            tuple(row for row in rows if library_mana_value_permits(effect, row, land_count=land_count)), groups,
-        )
+        creature_and_land_entry = uses_revealed_creature_and_land_entry(effect)
+        prohibited = context.query.prohibited_library_entry_refs if creature_and_land_entry else frozenset()
+        eligible = _eligible_groups(tuple(
+            row for row in rows
+            if row.ref not in prohibited and library_mana_value_permits(effect, row, land_count=land_count)
+        ), groups)
         policy = str(effect["selection_policy"])
         legal_refs, effective_minimum, effective_maximum = _selection_limits(
             effect, policy, refs, eligible,
         )
+        if creature_and_land_entry and effective_maximum == 2 and any(not group for group in eligible):
+            effective_maximum = 1
 
         continuation = FrozenMap(
             {
@@ -729,6 +738,7 @@ class FixedLibrarySelectionChoiceHandler:
             policy == "all_matching" or not refs or sole_partition
             or not legal_refs and (
                 represents_window(effect)
+                or creature_and_land_entry
                 or uses_double_faced_library_predicate(effect)
                 or effect.get("schema_version") in {
                     LAND_COUNT_CREATURE_ENTRY_VERSION,
@@ -900,6 +910,12 @@ class FixedLibrarySelectionChoiceHandler:
                 prompt="Reveal up to one eligible creature card and put it onto the battlefield. The rest go to the bottom in a random order.",
                 choice=choice, public_context=public_context,
             )
+        if uses_revealed_creature_and_land_entry(effect):
+            return SemanticChoiceRequest(
+                prompt="Choose up to one creature card and one land card to put onto the battlefield. "
+                       "The rest go to the bottom in a random order.",
+                choice=choice, public_context=public_context,
+            )
         return SemanticChoiceRequest(
             prompt=(
                 "Choose up to one looked-at card to keep on top. The rest go to the bottom in a random order."
@@ -977,6 +993,10 @@ class FixedLibrarySelectionChoiceHandler:
             ) from exc
         looked_refs = tuple(value.ref for value in looked)
         raw_cards = response.get("cards")
+        if uses_revealed_creature_and_land_entry(effect) and (
+            set(response) - {"action", "choice_schema", "cards"} or not isinstance(raw_cards, (list, tuple))
+        ):
+            raise SemanticChoiceError("Submit only the optional creature and land cards")
         if effect.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION and not isinstance(raw_cards, (list, tuple)):
             raise SemanticChoiceError("Submit the optional creature only. The remaining order is random.")
         if uses_double_faced_library_predicate(effect) and (

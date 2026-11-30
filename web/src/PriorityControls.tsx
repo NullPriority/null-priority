@@ -5,6 +5,7 @@ import { PriorityStopOptions } from "./TurnStatus";
 import type { useTablePriority } from "./useTablePriority";
 import { useState, type ReactNode } from "react";
 import { tableSeat } from "./SeatLabel";
+import "./priority-controls.css";
 
 export function PriorityControls({ priority, preferences, activations, onToggleStop, onChange, loopControls, opponentSeats = [] }: {
   priority: ReturnType<typeof useTablePriority>;
@@ -60,7 +61,7 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
       aria-pressed={priority.sourceYieldEnabled} onClick={priority.toggleSourceYield}
       title="Yield to this source's same ability when it is on top and no response is available.">
       {priority.sourceYieldEnabled ? "Cancel source yield" : "Yield to this source"}</button>}
-    {(priority.canResolveStack || priority.resolvingStack) && <button type="button" className="table-control-toggle"
+    {(priority.canResolveStack || priority.resolvingStack) && <button type="button" className="table-control-toggle resolve-stack-toggle"
       aria-pressed={priority.resolvingStack} onClick={priority.toggleStackResolve}
       title="Pass your priority on the current stack. Stop for a new response or required choice.">
       {priority.resolvingStack ? "Cancel resolve stack" : "Resolve stack"}</button>}

@@ -194,14 +194,14 @@ def _printed_trigger_lines(record: CardRecord) -> list[str]:
     ]
 
 
-def _printed_static_lines(record: CardRecord) -> list[str]:
+def _printed_static_lines(record: CardRecord, *, abilities: tuple[Any, ...]) -> list[str]:
     """Return conservative material permanent text not otherwise categorized."""
 
     if not record.is_permanent_spell:
         return []
     activated_effects = {
         ability.effect_text.casefold().strip().rstrip(".")
-        for ability in _printed_activated_abilities(record)
+        for ability in abilities
     }
     rows: list[str] = []
     for raw_line in _material_oracle_text(record).splitlines():
@@ -237,9 +237,9 @@ def _printed_static_lines(record: CardRecord) -> list[str]:
     return rows
 
 
-def _static_lines_needing_program(record: CardRecord) -> list[str]:
+def _static_lines_needing_program(record: CardRecord, *, abilities: tuple[Any, ...]) -> list[str]:
     rows: list[str] = []
-    for line in _printed_static_lines(record):
+    for line in _printed_static_lines(record, abilities=abilities):
         lower = line.casefold().strip().rstrip(".")
         if lower in _BUILTIN_STATIC_KEYWORDS:
             continue
@@ -332,7 +332,9 @@ def _kernel_compiles_cast_cost(record: CardRecord) -> bool:
     return True
 
 
-def _generic_land_status(record: CardRecord, trusted_programs=(), source_lines=()) -> tuple[str, list[str]]:
+def _generic_land_status(
+    record: CardRecord, trusted_programs=(), source_lines=(), *, abilities: tuple[Any, ...],
+) -> tuple[str, list[str]]:
     from .color_set_mana_abilities import COMMANDER_TYPE_SCRY_MANA_HANDLER_ID
 
     spends_mana_with_delayed_trigger = any(
@@ -343,7 +345,7 @@ def _generic_land_status(record: CardRecord, trusted_programs=(), source_lines=(
     oracle = record.oracle_text.casefold()
     compiled_entry = any(
         static_entry_state_handler(line, source_name=record.name) is not None
-        for line in _printed_static_lines(record)
+        for line in _printed_static_lines(record, abilities=abilities)
     ) or any(basic_land_entry_choice_handler(line) is not None for line in source_lines)
     unresolved: list[str] = []
     supported = (
@@ -371,10 +373,9 @@ def _card_source_hashes(
     return oracle_hash, rulings_source_hash(db, record)
 
 
-def _material_effect_categories(record: CardRecord) -> list[str]:
+def _material_effect_categories(record: CardRecord, *, abilities: tuple[Any, ...]) -> list[str]:
     oracle = _material_oracle_text(record).casefold()
     categories: set[str] = set()
-    abilities = _printed_activated_abilities(record)
     if record.is_instant or record.is_sorcery:
         categories.add("spell_effect")
     if any(ability.mana_ability for ability in abilities):
@@ -404,7 +405,7 @@ def _material_effect_categories(record: CardRecord) -> list[str]:
         )
     ):
         categories.add("cost_option")
-    if _printed_static_lines(record):
+    if _printed_static_lines(record, abilities=abilities):
         categories.add("static_ability")
     keywords = {keyword.casefold() for keyword in record.keywords}
     if keywords.intersection(_MATERIAL_KEYWORDS):
@@ -673,7 +674,7 @@ def _trusted_generated_source_coverage(
 
 
 def _unresolved_source_materials(
-    record, oracle_ir, trusted_programs, capability_registry, capability_profile, *, verified_sources,
+    record, oracle_ir, trusted_programs, capability_registry, capability_profile, *, verified_sources, abilities,
 ):
     """Keep source-bound native and reviewed material coverage together."""
     unresolved=[]
@@ -689,7 +690,7 @@ def _unresolved_source_materials(
     if replacement_lines-source_lines and 'replacement_effect' not in legacy_coverage:
         unresolved.append('replacement_effect')
     if (
-        static_lines_without_keyword_owners([line for line in _static_lines_needing_program(record)
+        static_lines_without_keyword_owners([line for line in _static_lines_needing_program(record, abilities=abilities)
             if line.strip() not in source_lines],record=record,trusted_programs=trusted_programs)
         and not legacy_coverage.intersection({
             "static_ability", "continuous_effect", "runtime_static_handler", "cost_reduction",
@@ -717,7 +718,7 @@ def _unresolved_source_materials(
             f"keyword:{keyword}" for keyword in unsupported_keywords
         )
     if (
-        "zone_permission" in _material_effect_categories(record)
+        "zone_permission" in _material_effect_categories(record, abilities=abilities)
         and not legacy_coverage.intersection(
             {
                 "zone_permission",
@@ -838,12 +839,14 @@ def card_semantic_status(
     }
     material_unresolved, legacy_coverage, source_lines, activation_lines, native_activation_slots = (
         _unresolved_source_materials(record, oracle_ir, trusted_programs, capability_registry,
-                                     capability_profile, verified_sources=db is not None)
+                                     capability_profile, verified_sources=db is not None, abilities=abilities)
     )
     unresolved.extend(material_unresolved)
     generic_status = "none"
     if record.is_land:
-        generic_status, generic_unresolved = _generic_land_status(record, trusted_programs, source_lines)
+        generic_status, generic_unresolved = _generic_land_status(
+            record, trusted_programs, source_lines, abilities=abilities,
+        )
         unresolved.extend(generic_unresolved)
     unresolved.extend(_unresolved_printed_activations(
         record, abilities, trusted_programs, trusted_coverage, activation_lines,
@@ -956,9 +959,7 @@ def card_semantic_status(
                 for coverage in program.coverage
             }
         ),
-        "material_effect_categories": _material_effect_categories(
-            record
-        ),
+        "material_effect_categories": _material_effect_categories(record, abilities=abilities),
         "status": status,
         "trust_level": trust,
         "support_kind": support_kind,

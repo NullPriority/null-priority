@@ -66,6 +66,46 @@ _ENTRY_OR_CAST_SHARED_ORIGIN = re.compile(
 )
 
 
+def owned_commander_page_node(*, node_id, line, material_line, span, card_name,
+                              capability_registry, capability_profile, residuals):
+    from ..rules.owned_commander_occurrences import (
+        COVERAGE, ENTRY_EVENT, MECHANICS, TEMPLATE, owned_commander_event_condition,
+        owned_commander_page_capabilities, owned_commander_page_effect,
+    )
+    from ..rules.source_references import source_self_permanent_type
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    match = re.fullmatch(
+        r"Whenever your commander enters or attacks, put a page counter on (?P<source>.+)\.",
+        material_line, re.IGNORECASE,
+    )
+    if match is None or not (
+        source_self_permanent_type(match["source"]) == "artifact" or SourceReferenceSpec(card_name).matches(match["source"])
+    ):
+        return None
+    effects = (owned_commander_page_effect(),)
+    gate = explicit_capabilities_gate(
+        owned_commander_page_capabilities(effects, None),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blockers = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="The page trigger requires a sealed commander entry or individual attack",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=ENTRY_EVENT, event_condition=owned_commander_event_condition(), lowerable=True, exact=not blockers,
+        template_id=TEMPLATE, effects=effects, mechanics=MECHANICS, runtime_coverage=COVERAGE,
+        residual_ids=blockers, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
 def _source_condition(*conditions: Mapping[str, Any]) -> Mapping[str, Any]:
     values = [
         {"field": "card", "op": "eq", "value": "$source.ref"},
@@ -616,6 +656,17 @@ def fixed_public_multi_event_binding_spec(
 ) -> FixedPublicEventBindingSpec | None:
     """Parse one exact source subscription set with one active zone."""
 
+    from ..rules.sacrifice_battlefield_return import GRAVEYARD_VARIANT, graveyard_conditions
+
+    graveyard = re.fullmatch(
+        r"Whenever an opponent sacrifices a nontoken permanent or discards a permanent card, "
+        r"(?P<body>you may put that card from a graveyard onto the battlefield under your control[.])",
+        material_line, re.I,
+    )
+    if graveyard is not None:
+        return _spec("permanent.sacrificed", GRAVEYARD_VARIANT, graveyard["body"],
+                     "fixed-counter-public-multi-event-trigger-v1", "trigger-event-normalized-public-action",
+                     condition=graveyard_conditions())
     if transitions := graveyard_creature_transition_binding(material_line, card_name=card_name):
         return transitions
     from .cast_or_attack_source_exile import cast_or_attack_source_exile_binding

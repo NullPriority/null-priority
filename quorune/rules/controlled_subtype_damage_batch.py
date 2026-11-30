@@ -1,4 +1,4 @@
-"""One controlled subtype damage occurrence per final committed batch."""
+"""Grouped controlled damage occurrences from the final committed batch."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -20,6 +20,33 @@ COMBAT_CAPABILITY = "trigger.event.controlled_subtype_combat_damage_player"
 COMBAT_MECHANIC = "controlled-subtype-combat-player-damage-batch"
 COMBAT_TEMPLATE = "controlled-subtype-combat-player-damage-v1"
 COMBAT_VARIANT = "controlled-subtype-combat-player-permanent-from-hand"
+TRAMPLE_EVENT = "damage.dealt.controlled_trample_combat_player"
+TRAMPLE_CAPABILITY = "trigger.event.controlled_trample_combat_damage_player_total"
+TRAMPLE_MECHANIC = "controlled-trample-combat-player-damage-total"
+TRAMPLE_TEMPLATE = "controlled-trample-combat-player-token-v1"
+TRAMPLE_VARIANT = "controlled-trample-combat-player-dinosaur-beast"
+TRAMPLE_BODY = (
+    "create an X/X green Dinosaur Beast creature token with trample, "
+    "where X is the amount of damage those creatures dealt to that player."
+)
+
+
+def controlled_trample_combat_condition():
+    return {"all": [
+        {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+        {"field": "target_kind", "op": "eq", "value": "player"},
+        {"field": "combat", "op": "truthy", "value": True},
+    ]}
+
+
+def trample_damage_token_effect(amount=AMOUNT_REFERENCE):
+    return {
+        "op": "create_token", "controller": "$controller", "name": "Dinosaur Beast Token", "quantity": 1,
+        "characteristics": {
+            "type_line": "Token Creature — Dinosaur Beast", "literal_token_name_version": 1,
+            "colors": ["G"], "power": amount, "toughness": amount, "keywords": ["Trample"],
+        },
+    }
 
 
 def combat_subtype_hand_entry_effect():
@@ -56,6 +83,17 @@ def _condition_subtype(condition, *, combat=False):
 
 
 def controlled_subtype_damage_node_capabilities(*, effects, target_schema, mechanics):
+    if TRAMPLE_MECHANIC in mechanics:
+        if target_schema is not None or thaw_value(effects) != [trample_damage_token_effect()]:
+            return ()
+        token = fixed_token_creation_node_capabilities(
+            effects=(trample_damage_token_effect("1"),), target_schema=None,
+            mechanic_ids={"cr-111-tokens", "trample"},
+        )
+        if not token:
+            return ()
+        return (TRAMPLE_CAPABILITY, "trigger.event.normalized_damage", "trigger.effect.fixed_event",
+                "trigger.placement.apnap", "combat.damage.assignment.trample", *token)
     if COMBAT_MECHANIC in mechanics:
         if (target_schema is not None or len(effects) != 1
                 or thaw_value(effects[0]) != combat_subtype_hand_entry_effect()
@@ -84,6 +122,8 @@ def controlled_subtype_damage_node_capabilities(*, effects, target_schema, mecha
 
 
 def controlled_subtype_damage_runtime_dependencies(program):
+    if program.event == TRAMPLE_EVENT or TRAMPLE_MECHANIC in program.coverage:
+        return _controlled_trample_damage_dependencies(program)
     if program.event == COMBAT_EVENT or COMBAT_MECHANIC in program.coverage or any(
         isinstance(effect.get("query"), Mapping) and effect["query"].get("kind") == DAMAGE_PERMANENT_HAND_KIND
         for effect in program.effects
@@ -101,6 +141,18 @@ def controlled_subtype_damage_runtime_dependencies(program):
             or program.handlers or program.cost_schema is not None or program.trigger_limit is not None):
         raise ValueError("Grouped damage requires its complete battlefield trigger")
     _condition_subtype(program.event_condition, combat=event == COMBAT_EVENT)
+    return required
+
+
+def _controlled_trample_damage_dependencies(program):
+    required = controlled_subtype_damage_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanics=program.coverage,
+    )
+    if (not required or (program.event, program.active_zone) != (TRAMPLE_EVENT, "battlefield")
+            or TRAMPLE_MECHANIC not in program.coverage
+            or thaw_value(program.event_condition) != controlled_trample_combat_condition()
+            or program.handlers or program.cost_schema is not None or program.trigger_limit is not None):
+        raise ValueError("A trample damage total requires its complete grouped combat-player token result")
     return required
 
 
@@ -159,13 +211,17 @@ def controlled_subtype_damage_occurrences(events, *, event_id, active_seats, wan
     )
 
 
+def _committed_combat_damage_to_players(events, active_seats):
+    return (
+        event for event in events if event.combat and event.was_dealt and event.target_kind == "player"
+        and event.source_zone == "battlefield" and event.source_controller in active_seats
+        and event.target in active_seats
+    )
+
+
 def controlled_subtype_combat_occurrences(events, *, event_id, active_seats, wanted_subtypes):
     amounts = {}
-    for event in events:
-        if (not event.combat or not event.was_dealt or event.target_kind != "player"
-                or event.source_zone != "battlefield" or event.source_controller not in active_seats
-                or event.target not in active_seats):
-            continue
+    for event in _committed_combat_damage_to_players(events, active_seats):
         for subtype in wanted_subtypes.intersection(event.source_subtypes):
             key = (event.source_controller, subtype, event.target)
             amounts[key] = amounts.get(key, 0) + event.dealt_amount
@@ -177,23 +233,45 @@ def controlled_subtype_combat_occurrences(events, *, event_id, active_seats, wan
     )
 
 
+def controlled_trample_combat_occurrences(events, *, event_id, active_seats):
+    amounts = {}
+    for event in _committed_combat_damage_to_players(events, active_seats):
+        if "creature" in event.source_types and "trample" in event.source_keywords:
+            key = (event.source_controller, event.target)
+            amounts[key] = amounts.get(key, 0) + event.dealt_amount
+    return tuple(
+        {"event_id": f"{event_id}:trample-combat:{controller}:{player}",
+         "source_controller": controller, "combat": True, "target_kind": "player",
+         "target": player, "player": player, "amount": amount}
+        for (controller, player), amount in sorted(amounts.items())
+    )
+
+
 def dispatch_controlled_subtype_damage_batches(host, result, *, sources, source_zones, trigger_batch):
     registry = getattr(host, "semantics", None)
     if registry is None:
         return
-    for event in (EVENT, COMBAT_EVENT):
-        contexts = _current_subtype_damage_contexts(host, result, registry, event)
+    for event in (EVENT, COMBAT_EVENT, TRAMPLE_EVENT):
+        contexts = _current_grouped_damage_contexts(host, result, registry, event)
         for context in contexts:
             host._dispatch_semantic_event(
                 event, context, sources=sources, source_zones=source_zones, trigger_batch=trigger_batch,
             )
 
 
-def _current_subtype_damage_contexts(host, result, registry, event):
-    wanted = frozenset(
-        _condition_subtype(program.event_condition, combat=event == COMBAT_EVENT)
-        for program in registry.programs_for_event(event)
+def _current_grouped_damage_contexts(host, result, registry, event):
+    programs = (
+        program for program in registry.programs_for_event(event)
         if host.semantic_program_is_current_trusted(program) and is_closed_controlled_subtype_damage_program(program)
+    )
+    if event == TRAMPLE_EVENT:
+        if next(programs, None) is None:
+            return ()
+        return controlled_trample_combat_occurrences(
+            result.events, event_id=result.event_batch_id, active_seats=frozenset(host.active_seats),
+        )
+    wanted = frozenset(
+        _condition_subtype(program.event_condition, combat=event == COMBAT_EVENT) for program in programs
     )
     if not wanted:
         return ()

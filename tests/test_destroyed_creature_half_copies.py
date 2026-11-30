@@ -373,3 +373,271 @@ class HofriGhostforgeTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.compiler.linked_death_token_copy.linked_death_token_copy_nodes", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=self.registry,
                                                             capability_profile="commander_review").status)
+
+
+class VaultbornTyrantNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from os import environ
+
+        cls.temporary = TemporaryDirectory()
+        fixtures = ROOT / 'tests/fixtures'
+        database = Path(cls.temporary.name) / 'vaultborn-tyrant.sqlite3'
+        build_fixture_database([
+            fixtures / 'bound-effect-program-cards.json', fixtures / 'dealt-damage-recipient-cards.json',
+            Path(environ.get('QUORUNE_VAULTBORN_TEST_FIXTURE', fixtures / 'vaultborn-tyrant-cards.json')),
+        ], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = 'Isamaru, Hound of Konda'
+        cls.deck = DeckDefinition('Source death copy', [
+            DeckEntry(commander, 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
+        ], [commander])
+
+    def session(self, seed):
+        game = super().session(seed)
+        game.state.config.semantic_policy = 'trusted_only'
+        return game
+
+    def assert_entry_gain_and_draw(self, game, *, seat='A'):
+        item, = game.state.stack
+        self.assertEqual((seat, 'triggered_ability'), (item.controller, item.kind))
+        initial_life = game.state.players[seat].life
+        hand_before = set(game.state.players[seat].zones['hand'])
+        self.resolve_top(game)
+        self.assertEqual(initial_life + 3, game.state.players[seat].life)
+        drawn, = set(game.state.players[seat].zones['hand']) - hand_before
+        return game.state.cards[drawn].ref
+
+    def test_actual_vaultborn_entry_reads_effective_power_and_draw_stays_private(self):
+        game = self.session(70792101)
+        tyrant = self.add(game.engine, 'Vaultborn Tyrant', zone='hand')
+        anthem = self.add(game.engine, "Gaea's Anthem")
+        small = self.add(game.engine, 'Grizzly Bears', zone='hand')
+        courser = self.add(game.engine, 'Centaur Courser', zone='hand')
+        endless = self.add(game.engine, 'Endless One', zone='hand')
+        actor_only = self.add(game.engine, 'Unsummon', seat='B', zone='hand')
+        for card in (tyrant, anthem, endless, actor_only):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={'G': 8, 'C': 18})
+        game.state.players['B'].mana_pool['U'] = 1
+        self.checkpoint(game)
+
+        before = sum(game.state.players['A'].mana_pool.values())
+        self.cast(game, 'A', tyrant)
+        self.assertEqual(before - 7, sum(game.state.players['A'].mana_pool.values()))
+        self.assertEqual(6, game.state.players['A'].mana_pool['G'])
+        self.resolve_top(game)
+        self.assertIn('trample', game.engine._combat_keywords(game.state.cards[tyrant.object_id]))
+        own_draw = self.assert_entry_gain_and_draw(game)
+        self.cast(game, 'A', small)
+        self.resolve_top(game)
+        self.assertEqual(3, game.engine._numeric_stat(small.object_id, 'power'))
+        self.assertFalse(game.state.stack)
+
+        self.cast(game, 'A', courser)
+        self.resolve_top(game)
+        self.assertEqual(4, game.engine._numeric_stat(courser.object_id, 'power'))
+        self.cast(game, 'B', actor_only, [courser.ref])
+        self.resolve_top(game)
+        self.assertEqual('hand', game.state.cards[courser.object_id].zone)
+        removed_draw = self.assert_entry_gain_and_draw(game)
+
+        self.priority(game, 'A')
+        result = game.act('pilot:A', {'action_id': 'cast:' + endless.ref, 'x': 3, 'pay': 'auto'})
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        self.assertEqual(3, game.state.cards[endless.object_id].counters['+1/+1'])
+        self.assertEqual(4, game.engine._numeric_stat(endless.object_id, 'power'))
+        counter_draw = self.assert_entry_gain_and_draw(game)
+        for seat in 'BCD':
+            seen = json.dumps(game.packet('pilot:' + seat, full=True))
+            for ref in (own_draw, removed_draw, counter_draw):
+                self.assertNotIn(ref, seen)
+        self.replay(game, load=True)
+
+    def test_actual_borrowed_vaultborn_death_copies_copiable_values_then_cannot_recurse(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(70792103)
+        tyrant = self.add(game.engine, 'Vaultborn Tyrant', seat='B')
+        steal = self.add(game.engine, 'Act of Treason', zone='hand')
+        blocker = self.add(game.engine, 'Darksteel Sentinel', seat='C')
+        murder = self.add(game.engine, 'Murder', seat='C', zone='hand', ref='first-tyrant-murder')
+        second_murder = self.add(game.engine, 'Murder', seat='C', zone='hand', ref='second-tyrant-murder')
+        hidden = self.add(game.engine, 'Unsummon', seat='D', zone='hand', ref='vaultborn-fourth-seat-private')
+        for index in range(6):
+            self.add(game.engine, 'Swamp', seat='C', ref=f'vaultborn-swamp-{index}')
+        tyrant.counters['+1/+1'] = 2
+        for card in (tyrant, steal, blocker, murder):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={'C': 2, 'R': 1})
+        self.checkpoint(game)
+
+        self.cast(game, 'A', steal, [tyrant.ref])
+        self.resolve_top(game)
+        self.assertEqual(('B', 'A'), (game.state.cards[tyrant.object_id].owner,
+                                     game.state.cards[tyrant.object_id].controller))
+        self.attack(game, [(tyrant, 'C')])
+        self.until(game, lambda current: current.state.pending_decision.kind == 'combat.blockers')
+        block = {'action_id': 'block', 'blocks': {blocker.ref: tyrant.ref}}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act('pilot:D', block).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act('pilot:C', block)
+        self.assertTrue(result.ok, result.summary)
+        self.until(game, lambda current: current.state.pending_decision.kind == 'combat.damage')
+        result = game.act('pilot:A', {'a': 'dmg', 'assignments': [
+            {'source': tyrant.ref, 'target': blocker.ref, 'amount': 3},
+            {'source': tyrant.ref, 'target': 'C', 'amount': 5},
+        ]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(35, game.state.players['C'].life)
+        old = game.state.cards[tyrant.object_id]
+        self.assertEqual((True, 3), (old.tapped, old.marked_damage))
+        original = old.logical_object_id
+
+        self.cast(game, 'C', murder, [tyrant.ref])
+        self.resolve_top(game)
+        self.assertEqual('graveyard', game.state.cards[tyrant.object_id].zone)
+        trigger, = game.state.stack
+        self.assertEqual(('A', []), (trigger.controller, trigger.targets))
+        self.assertEqual(original, trigger.context['card_object_identity'])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        token, = (card for card in game.state.cards.values() if card.is_token and card.zone == 'battlefield')
+        self.assertEqual(('A', 'A', 'Vaultborn Tyrant'), (token.owner, token.controller, token.printed_name))
+        data = game.engine._effective_card_data(token)
+        types, subtypes, _ = game.engine._type_parts(data['type_line'])
+        self.assertEqual(({'artifact', 'creature'}, {'dinosaur'}), (set(types), set(subtypes)))
+        self.assertEqual((6, 6), tuple(game.engine._numeric_stat(token.object_id, stat) for stat in ('power', 'toughness')))
+        self.assertEqual((False, 0, {}), (token.tapped, token.marked_damage, token.counters))
+        self.assertNotIn('haste', game.engine._combat_keywords(token))
+        self.assertEqual('{5}{G}{G}', data['mana_cost'])
+        draw = self.assert_entry_gain_and_draw(game)
+
+        self.cast(game, 'C', second_murder, [token.ref])
+        self.resolve_top(game)
+        self.assertFalse(game.state.stack)
+        self.assertFalse(any(card.is_token and card.zone == 'battlefield' for card in game.state.cards.values()))
+        self.assertEqual(43, game.state.players['A'].life)
+        for seat in 'ABC':
+            self.assertNotIn(hidden.ref, json.dumps(game.packet('pilot:' + seat, full=True)))
+        for seat in 'BCD':
+            self.assertNotIn(draw, json.dumps(game.packet('pilot:' + seat, full=True)))
+        self.replay(game, load=True)
+
+    def test_source_death_copy_scope_and_malformed_receipts_fail_closed(self):
+        from types import SimpleNamespace
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.linked_death_token_copy import (
+            SOURCE_DEATH_COPY_CAPABILITY, source_death_copy_program_dependencies, source_death_copy_reference,
+        )
+        from quorune.token_copy_recipes import TokenCopyRecipeError
+
+        row = self.db.lookup('Vaultborn Tyrant')
+        line = row.oracle_text.splitlines()[-1]
+        ir = compile_oracle_card(row, capability_registry=self.registry)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = (node for node in ir.faces[0].nodes if SOURCE_DEATH_COPY_CAPABILITY in node.capability_dependencies)
+        self.assertEqual('creature.dies.self', node.event)
+        valid = {'event': node.event, 'active_zone': node.active_zone, 'effects': node.effects,
+                 'target_schema': None, 'cost_schema': None, 'handlers': (), 'event_condition': node.event_condition,
+                 'capability_dependencies': node.capability_dependencies, 'provenance': {'template_id': node.template_id}}
+        self.assertIn(SOURCE_DEATH_COPY_CAPABILITY, source_death_copy_program_dependencies(SimpleNamespace(**valid)))
+        for mutation in (
+            {'event_condition': {'all': [node.event_condition['all'][0]]}},
+            {'event': 'creature.dies'},
+            {'effects': ()},
+        ):
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                source_death_copy_program_dependencies(SimpleNamespace(**{**valid, **mutation}))
+        for altered in (line.replace("if it's not a token, ", ""), line.replace('an artifact', 'an enchantment'),
+                        line.replace('this creature', 'another creature'), line + ' Draw a card.'):
+            compiled = compile_oracle_card(replace(row, oracle_text=altered), capability_registry=self.registry)
+            self.assertFalse(any(SOURCE_DEATH_COPY_CAPABILITY in ability.capability_dependencies
+                                 for face in compiled.faces for ability in face.nodes))
+        values = {'name': 'A different copied creature', 'power': '9', 'toughness': '6',
+                  'type_line': 'Creature — Giant'}
+        snapshot = {'oracle_id': 'different-model', 'printed_name': values['name'],
+                    'characteristics': values, 'annotations': {'copied_from': 'source', 'copy_overrides': values}}
+        facts = {'token': False, 'card': 'public source', 'card_object_identity': 'source@1',
+                 'from': 'battlefield', 'to': 'graveyard', 'copiable_snapshot': snapshot}
+        context = {'event': 'creature.dies', 'source_logical_object_id': 'source@1', 'event_context': facts}
+        original = source_death_copy_reference(SimpleNamespace(source_object_id='source', context=context))
+        self.assertEqual(values, original['snapshot']['characteristics'])
+        for mutation in ({'token': True}, {'token': 0}, {'card_object_identity': 'source@2'},
+                         {'to': 'exile'}, {'copiable_snapshot': None}):
+            with self.subTest(mutation=mutation), self.assertRaises(TokenCopyRecipeError):
+                source_death_copy_reference(SimpleNamespace(source_object_id='source',
+                    context={**context, 'event_context': {**facts, **mutation}}))
+
+    def test_actual_vaultborn_copied_entry_and_source_death_use_original_models(self):
+        game = self.session(70792104)
+        model = self.add(game.engine, 'Vaultborn Tyrant', seat='B')
+        clone = self.add(game.engine, 'Clone', zone='hand')
+        return_spell = self.add(game.engine, 'Unsummon', zone='hand')
+        kill = self.add(game.engine, 'Murder', seat='C', zone='hand')
+        self.assert_closed(game, model)
+        self.assert_closed(game, clone)
+        self.prepare(game, mana={'C': 3, 'U': 2})
+        game.state.players['C'].mana_pool.update({'C': 1, 'B': 2})
+        self.checkpoint(game)
+
+        self.cast_for(game, 'A', clone, reserve={'U': 1})
+        decision = self.resolve(game)
+        self.assertEqual('replacement.order', decision.kind)
+        option = next(row for row in game.packet('pilot:A', full=True)['decision']['ctx']['options']
+                      if model.ref in row['id'] and not row['id'].startswith('decline:'))
+        result = game.act('pilot:A', {'action_id': 'choose', 'replacement': option['id']})
+        self.assertTrue(result.ok, result.summary)
+        self.until(game, lambda current: current.state.pending_decision.kind == 'priority' and bool(current.state.stack))
+        self.assertEqual('Vaultborn Tyrant', game.engine.display_name(clone.object_id))
+        self.assertFalse(game.state.cards[clone.object_id].is_token)
+        self.assert_entry_gain_and_draw(game)
+        self.assertEqual(40, game.state.players['B'].life)
+
+        self.cast(game, 'C', kill, [clone.ref])
+        self.resolve_top(game)
+        self.assertEqual('Clone', game.engine.display_name(clone.object_id))
+        self.assertEqual('graveyard', game.state.cards[clone.object_id].zone)
+        self.resolve_top(game)
+        copy, = (card for card in game.state.cards.values() if card.is_token and card.zone == 'battlefield')
+        self.assertEqual('Vaultborn Tyrant', game.engine.display_name(copy.object_id))
+        self.assertEqual('A', copy.controller)
+        self.assertIn('artifact', game.engine._type_parts(game.engine._effective_card_data(copy)['type_line'])[0])
+        self.assert_entry_gain_and_draw(game)
+        self.assertEqual(46, game.state.players['A'].life)
+
+        self.cast(game, 'A', return_spell, [model.ref])
+        self.resolve_top(game)
+        self.assertEqual('hand', game.state.cards[model.object_id].zone)
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_source_death_copy_dependency_and_compiler_omission_fail_closed(self):
+        from quorune.compiler import token_copy_templates
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.linked_death_token_copy import SOURCE_DEATH_COPY_CAPABILITY
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import build_index, discover_tests
+
+        record = self.db.lookup('Vaultborn Tyrant')
+        self.assertEqual('exact', compile_oracle_card(record, capability_registry=self.registry).status)
+        source = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+        row = next(cap for cap in source['capabilities'] if cap['id'] == SOURCE_DEATH_COPY_CAPABILITY)
+        row.update(status='blocked', blockers=['death-copy authority withdrawn'])
+        registry = CapabilityRegistry(source)
+        declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
+        index = build_index(registry_value=source, declaration_source=declarations,
+                            discovered_test_ids=set(discover_tests(ROOT).values()))
+        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        withdrawn = compile_oracle_card(record, capability_registry=registry)
+        self.assertNotEqual('exact', withdrawn.status)
+        self.assertTrue(any(SOURCE_DEATH_COPY_CAPABILITY in blocker
+                            for residual in withdrawn.material_residuals for blocker in residual.blockers))
+        with patch.object(token_copy_templates, 'source_death_copy_node', return_value=None):
+            mutant = compile_oracle_card(record, capability_registry=self.registry)
+        self.assertNotEqual('exact', mutant.status)

@@ -6,6 +6,7 @@ from typing import Any, Mapping
 
 DEFAULT_CODEX_CALL_LIMIT = 200
 MAX_CODEX_CALL_LIMIT = 1000
+CodexCallReservation = tuple[str | None, int, bool, int]
 
 
 @dataclass(frozen=True, slots=True)

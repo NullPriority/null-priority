@@ -125,6 +125,14 @@ def _represented_effect(
         raise SemanticChoiceError("Optional effects cannot nest")
     if _represented_linked_library_effect(effect):
         return
+    from ..rules.sacrifice_battlefield_return import GRAVEYARD_VERSION, VERSION, validate_resolved
+
+    if effect.get(VERSION) == GRAVEYARD_VERSION:
+        try:
+            validate_resolved(effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        return
     if DEFENDING_HAND_OBSERVATION_VERSION_FIELD in effect:
         defender = effect.get("target")
         if defender not in query.seats or not is_defending_hand_observation(
@@ -201,8 +209,15 @@ def _represented_effect(
                 raise SemanticChoiceError(str(exc)) from exc
             return
     from ..library_search_model import (
-        COMMITTED_ATTACKING_EXILE_SEARCH_VERSION, validate_committed_attacking_exile_search,
+        COMMITTED_ATTACKING_EXILE_SEARCH_VERSION, is_repeat_plains_search,
+        validate_committed_attacking_exile_search, validate_repeat_plains_search_leaf,
     )
+    if is_repeat_plains_search(effect):
+        try:
+            validate_repeat_plains_search_leaf(effect)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        return
     if operation == "search" and effect.get("schema_version") == COMMITTED_ATTACKING_EXILE_SEARCH_VERSION:
         try:
             validate_committed_attacking_exile_search(effect)
@@ -491,6 +506,16 @@ class OptionalEffectHandler:
             actor=context.actor,
             query=context.query,
         )
+        from ..rules.sacrifice_battlefield_return import graveyard_effect_available, uses_graveyard_option
+
+        if uses_graveyard_option(effect):
+            if player != context.stack_controller:
+                raise SemanticChoiceError("The resolving controller owns the optional graveyard return")
+            if not graveyard_effect_available(effects[0], context.query):
+                return SemanticChoicePreparation(
+                    request=None, continuation_effect=FrozenMap(effect),
+                    auto_continue=AutoContinue("No eligible committed card remains in its graveyard"),
+                )
         if uses_discarded_card_play(effect):
             if player != context.stack_controller:
                 raise SemanticChoiceError("The resolving controller owns the discard-exile choice")

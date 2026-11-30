@@ -130,7 +130,7 @@ function arrow(ctx: CanvasRenderingContext2D, from: Bounds, target: Bounds, aimi
 }
 
 export function TargetArrowLayer({
-  sourceRef, targets, candidates, zones, stackPositions, combatLinks, combatAim, seats, host,
+  sourceRef, targets, candidates, zones, stackPositions, combatLinks, combatAim, seats, host, traceOrigin,
 }: {
   sourceRef: string;
   targets: readonly string[];
@@ -141,10 +141,11 @@ export function TargetArrowLayer({
   combatAim?: CombatAim;
   seats: ReadonlyMap<string, string>;
   host?: HTMLElement;
+  traceOrigin?: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const pointer = useRef<Point | null>(null);
-  const active = Boolean(sourceRef && (targets.length || candidates.length)) || combatLinks.length > 0 || Boolean(combatAim);
+  const active = Boolean(sourceRef && (targets.length || candidates.length || traceOrigin)) || combatLinks.length > 0 || Boolean(combatAim);
 
   useLayoutEffect(() => {
     const surface = canvas.current;
@@ -171,7 +172,12 @@ export function TargetArrowLayer({
       let attacks = 0;
       let blocks = 0;
       let staged = 0;
-      const combatBounds = (ref: string) => combatAnchor(document, ref, seats.get(ref));
+      // A card or seat can anchor several links in one synchronous draw.
+      const combatAnchors = new Map<string, Bounds | null>();
+      const combatBounds = (ref: string) => {
+        if (!combatAnchors.has(ref)) combatAnchors.set(ref, combatAnchor(document, ref, seats.get(ref)));
+        return combatAnchors.get(ref) ?? null;
+      };
       const drawCombat = (link: CombatLink) => {
         const from = combatBounds(link.from);
         const to = combatBounds(link.to);
@@ -193,7 +199,22 @@ export function TargetArrowLayer({
         }
       }
       let count = 0;
+      let tracedSource = "";
       if (source) {
+        // A trace never falls back to a zone label or seat when the original card is absent.
+        const origin = traceOrigin ? anchor(document, traceOrigin) : null;
+        if (traceOrigin && origin) {
+          context.save();
+          context.strokeStyle = "#a5e2f4";
+          context.lineWidth = 2.4;
+          context.setLineDash([5, 4]);
+          context.strokeRect(origin.left, origin.top, origin.right - origin.left, origin.bottom - origin.top);
+          if (traceOrigin !== sourceRef) {
+            arrow(context, origin, source, true, stackPositions.has(traceOrigin), window.innerWidth, "#a5e2f4");
+          }
+          context.restore();
+          tracedSource = traceOrigin;
+        }
         for (const target of new Set(targets)) {
           const bounds = boundsFor(target);
           const stackLink = stackPositions.has(sourceRef) && stackPositions.has(target);
@@ -216,6 +237,7 @@ export function TargetArrowLayer({
         }
       }
       surface.dataset.arrowCount = String(count);
+      surface.dataset.tracedSource = tracedSource;
       surface.dataset.attackArrowCount = String(attacks);
       surface.dataset.blockArrowCount = String(blocks);
       surface.dataset.stagedCombatArrowCount = String(staged);
@@ -253,7 +275,7 @@ export function TargetArrowLayer({
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
     };
-  }, [active, candidates, sourceRef, targets, zones, stackPositions, combatLinks, combatAim, seats, host]);
+  }, [active, candidates, sourceRef, targets, zones, stackPositions, combatLinks, combatAim, seats, host, traceOrigin]);
 
   return active ? createPortal(<canvas ref={canvas} className="target-arrow-layer"
     aria-hidden="true" data-testid="target-arrow-layer" />, host ?? document.body) : null;

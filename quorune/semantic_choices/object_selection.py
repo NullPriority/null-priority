@@ -6,7 +6,9 @@ from typing import Any, Mapping
 from ..replacement.immutable import FrozenMap
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..object_query import object_matches_query, query_objects
-from ..hand_entry_queries import decode_hand_entry_queries, hand_entry_matches, hand_entry_query_capabilities
+from ..hand_entry_queries import (
+    bind_land_count_permanent_hand_query, decode_hand_entry_queries, hand_entry_matches, hand_entry_query_capabilities,
+)
 from ..semantic_runtime.intents import (
     LifeChangeIntent,
     RecordZoneMoveIntent,
@@ -272,6 +274,12 @@ class PutTypedCardFromHandHandler:
         effect: Mapping[str, Any],
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
+        try:
+            query = bind_land_count_permanent_hand_query(effect.get("query"), context.query, context.actor)
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        if query is not effect.get("query"):
+            effect = {**effect, "query": query}
         queries = self._query(effect, actor=context.actor)
         options = tuple(
             sorted(

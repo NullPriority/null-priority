@@ -3,7 +3,8 @@ from __future__ import annotations
 """Public activation price summary from already validated compiled cost facts."""
 
 from ...activated_ability_descriptor import (
-    SOURCE_COUNTER_PLACEMENT_OFFER_FIELD, SOURCE_LIBRARY_BOTTOM_OFFER, TOP_LIBRARY_EXILE_FIELD,
+    SOURCE_COUNTER_PLACEMENT_OFFER_FIELD, SOURCE_HAND_RETURN_OFFER,
+    SOURCE_LIBRARY_BOTTOM_OFFER, TOP_LIBRARY_EXILE_FIELD,
 )
 from .granting_attachment import payable_granting_attachment
 from .pricing import payable_activation_mana_options
@@ -104,6 +105,7 @@ def activation_offer_payload(source,selected,hint):
                 "discard_self",
                 "exile_self",
                 SOURCE_LIBRARY_BOTTOM_OFFER,
+                SOURCE_HAND_RETURN_OFFER,
                 "choose_cost",
                 "mana_options",
                 "announced_x_symbols",

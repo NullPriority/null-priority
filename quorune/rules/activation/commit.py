@@ -442,40 +442,8 @@ def _commit_resource_costs(
         )
 
 
-def _pay_object_and_mana_costs(
-    host: ActivationCommitHost,
-    proposal: ActivationProposal,
-    source: Any,
-    ability: ActivatedAbility,
-    response: Mapping[str, Any],
-) -> tuple[
-    list[str],
-    list[dict[str, Any]],
-    dict[str, int],
-    tuple[str, Mapping[str, Any]] | None,
-]:
-    if ability.waterbend is not None:
-        from ..waterbend_payments import pay_activation_waterbend
-        return pay_activation_waterbend(host,proposal,source,ability,response)
-    from ..forage import has_forage_cost, pay_forage_activation_costs
-    if has_forage_cost(ability):
-        return pay_forage_activation_costs(host, proposal, source, response)
-    source_zone = source.zone
-    # The original creature can leave while paying another part of the cost.
-    source_type_line = (
-        str(host._effective_card_data(source).get("type_line") or "") if source_zone == "battlefield" else None
-    )
-    from ..selected_counter_costs import (
-        BLIGHT_ACTIVATION_COST_KIND, mana_first_counter_cost_choice, pay_mana_first_counter_cost,
-        reserve_mana_first_counter_payer,
-    )
-
-    counter_choice = mana_first_counter_cost_choice(ability)
-    blight = counter_choice is not None and counter_choice.kind == BLIGHT_ACTIVATION_COST_KIND
-    if counter_choice is not None:
-        payer_identity = reserve_mana_first_counter_payer(host, proposal, ability, counter_choice, response)
-        paid_objects, special_cost_context = [], None
-    elif ability.saddle_threshold is not None:
+def _pay_activation_object_choices(host, proposal, source, ability, response):
+    if ability.saddle_threshold is not None:
         try:
             paid_objects, context = pay_crew_cost(host, seat=proposal.seat, source=source,
                 threshold=ability.saddle_threshold, response=response, kind="saddle")
@@ -546,6 +514,54 @@ def _pay_object_and_mana_costs(
             if special_cost_context is not None:
                 raise ActivationProposalError('Paid creature stats cannot replace another selected-cost fact')
             special_cost_context = paid_stat_context
+    return paid_objects, special_cost_context
+
+
+def _pay_object_and_mana_costs(
+    host: ActivationCommitHost,
+    proposal: ActivationProposal,
+    source: Any,
+    ability: ActivatedAbility,
+    response: Mapping[str, Any],
+) -> tuple[
+    list[str],
+    list[dict[str, Any]],
+    dict[str, int],
+    tuple[str, Mapping[str, Any]] | None,
+]:
+    if ability.waterbend is not None:
+        from ..waterbend_payments import pay_activation_waterbend
+        return pay_activation_waterbend(host,proposal,source,ability,response)
+    from ..forage import has_forage_cost, pay_forage_activation_costs
+    if has_forage_cost(ability):
+        return pay_forage_activation_costs(host, proposal, source, response)
+    source_zone = source.zone
+    # The original creature can leave while paying another part of the cost.
+    source_type_line = (
+        str(host._effective_card_data(source).get("type_line") or "") if source_zone == "battlefield" else None
+    )
+    from ..selected_counter_costs import (
+        BLIGHT_ACTIVATION_COST_KIND, mana_first_counter_cost_choice, pay_mana_first_counter_cost,
+        reserve_mana_first_counter_payer,
+    )
+
+    from ..selected_untap_price import selected_untap_choice
+    from .selected_untap_payment import (
+        announce_selected_untaps, pay_selected_untaps, selected_untap_source_reservation,
+    )
+
+    counter_choice = mana_first_counter_cost_choice(ability)
+    untap_choice = selected_untap_choice(ability)
+    blight = counter_choice is not None and counter_choice.kind == BLIGHT_ACTIVATION_COST_KIND
+    if counter_choice is not None:
+        payer_identity = reserve_mana_first_counter_payer(host, proposal, ability, counter_choice, response)
+        paid_objects, special_cost_context = [], None
+    elif untap_choice is not None:
+        selections = announce_selected_untaps(host, proposal.seat, source, untap_choice, response)
+        untap_source_incarnation = source.logical_object_id
+        paid_objects, special_cost_context = [], None
+    else:
+        paid_objects, special_cost_context = _pay_activation_object_choices(host, proposal, source, ability, response)
     requirements = dict(thaw_json(proposal.requirements))
     details = thaw_json(proposal.details)
     raw_mana_option = details.get("mana_cost_option")
@@ -569,6 +585,8 @@ def _pay_object_and_mana_costs(
         )
         mana_response = {**response, "_mana_replacement_selections": mana_journal}
     payer_protection = {"preserve_source_id": payer_identity[0]} if counter_choice is not None else {}
+    if untap_choice is not None:
+        payer_protection = selected_untap_source_reservation(source, selections)
     from ..mana_pool_payment import MANA_POOL_PAYMENT_FIELD
 
     if sum(requirements.values()) or snow_required or MANA_POOL_PAYMENT_FIELD in mana_response:
@@ -579,6 +597,7 @@ def _pay_object_and_mana_costs(
             spend_context=draw_spend_context(host, source, ability, ability_mana_spend_context(
                 str(host._effective_card_data(source).get("type_line") or ""),
                 source_zone=source_zone, source_type_line=source_type_line,
+                activation_id=ability.ability_id, payer=proposal.seat,
             )),
             snow_required=snow_required,
             **payer_protection,
@@ -588,6 +607,9 @@ def _pay_object_and_mana_costs(
         mana_journal.validate()
     if counter_choice is not None:
         paid_objects = pay_mana_first_counter_cost(host, proposal, source, ability, counter_choice, payer_identity, response)
+    elif untap_choice is not None:
+        paid_objects = pay_selected_untaps(host, proposal.seat, source, ability, selections,
+                                          source_incarnation=untap_source_incarnation)
     return paid_objects, activations, spent, special_cost_context
 
 
@@ -682,7 +704,7 @@ def _commit_source_cost(
         destination = "graveyard"
     elif ability.exile_source:
         destination = "exile"
-    elif ability.announced_energy_reanimation:
+    elif ability.announced_energy_reanimation or ability.source_hand_return:
         if origin != "battlefield" or source.controller != actor or source.logical_object_id != source_incarnation:
             raise ActivationProposalError("The original controlled source is unavailable for its return cost")
         destination = "hand"
@@ -1071,6 +1093,9 @@ def _commit_activation_costs_and_stack(
     """Commit one revalidated activation proposal through typed state owners."""
 
     source, ability, mana_option, original = _revalidate_activation(host, proposal)
+    from ...loyalty_permission_history import capture_planeswalker_loyalty_payment, record_planeswalker_loyalty_payment
+
+    loyalty_payment = capture_planeswalker_loyalty_payment(host, proposal.seat, source, ability)
     program = host.semantics.get(proposal.semantic_key)
     from ..matching_discard_counter import bound_target, is_matching_counter, validate_pair
 
@@ -1082,9 +1107,12 @@ def _commit_activation_costs_and_stack(
             raise GameRuleError("The matched discard and target changed before payment")
     creature_activation = capture_creature_ability_activation(host, proposal.seat, source, nonmana=not ability.mana_ability)
     source_logical_object_id = source.logical_object_id
-    source_was_snow = ability.mana_ability and "snow" in host._type_parts(
+    from ...spell_mana_counts import is_treasure_mana_source
+
+    mana_types, mana_subtypes, mana_supertypes = host._type_parts(
         str(host._effective_card_data(source).get("type_line") or "")
-    )[2]
+    ) if ability.mana_ability else ((), (), ())
+    source_was_treasure = source.zone == "battlefield" and is_treasure_mana_source(host.state, mana_types, mana_subtypes)
     from ..ordered_source_owner_hand_entry import capture_source_owner_draw_land
 
     source_owner_context = capture_source_owner_draw_land(program, source)
@@ -1126,6 +1154,7 @@ def _commit_activation_costs_and_stack(
     origin = _commit_source_cost(
         host, source, ability, response, actor=proposal.seat, source_incarnation=source_logical_object_id,
     )
+    record_planeswalker_loyalty_payment(host, proposal.seat, loyalty_payment)
     from ...transmute import finalize_transmute_discard
     finalize_transmute_discard(host, source, transmute_context)
     source_activation_context = dict(transmute_context) or None
@@ -1168,7 +1197,8 @@ def _commit_activation_costs_and_stack(
             origin=origin,
             paid_objects=paid_objects,
             payment_activations=activations,
-            source_was_snow=source_was_snow,
+            source_was_snow="snow" in mana_supertypes,
+            source_was_treasure=source_was_treasure,
             source_information=mana_source_information or chosen_source_information or artifact_hand_selection_for_commit(proposal, ability),
             mana_payment=spent,
             trigger_source=trigger_source, creature_activation=creature_activation,

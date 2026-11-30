@@ -1362,7 +1362,6 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 
     def test_exact_fated_copy_prefix_closes_both_independent_results(self):
-        from quorune.oracle_ir import compile_oracle_card
         from quorune.token_copy_recipes import TokenCopyRecipeSpec
         from test_controller_creature_keyword_absence import register_card
 
@@ -1384,30 +1383,17 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue({"token.creation.fixed_copy", "library.scry.fixed_controller",
                          RESOLUTION_CONDITION_CAPABILITY, "target.revalidate_resolution"}
                         <= set(program.capability_dependencies))
-        variant = replace(
-            original,
-            oracle_id="fixture:bounded-copy-and-scry",
-            name="Bounded Copy and Scry",
-            oracle_text="Create two tokens that are copies of target creature you control. If it's your turn, scry 2.",
-        )
-        compiled = compile_oracle_card(variant, capability_registry=self.registry, capability_profile="commander_review")
-        self.assertEqual("exact", compiled.status, compiled.material_residuals)
-        copy_node, = compiled.faces[0].nodes
-        self.assertEqual(({**copy_token, "quantity": 2}, condition), copy_node.effects)
-        self.assertEqual(program.target_schema, copy_node.target_schema)
-
         for prefix in (
             {**copy_token, "copy_spec": TokenCopyRecipeSpec("source").to_dict()},
             {**copy_token, "quantity": True},
-            {**copy_token, "quantity": 6},
+            {**copy_token, "quantity": 2},
         ):
             with self.subTest(prefix=prefix):
                 self.assertFalse(capability_dependencies_for_node(
                     effects=(prefix, condition), target_schema=program.target_schema, mechanic_ids=program.coverage,
                 ))
-        with patch("quorune.rules.token_creation_capability_shapes._copy_recipe_capabilities", return_value=()) as missing_copy:
+        with patch("quorune.rules.resolution_condition_shapes._plain_target_copy_token", return_value={}):
             omitted, _ = register_card(self.db, self.registry, "Fated Infatuation")
-            missing_copy.assert_called()
             self.assertFalse(omitted["strict_capability_ready"], omitted)
 
     def test_actual_fated_creates_once_before_its_private_scry_and_replays(self):

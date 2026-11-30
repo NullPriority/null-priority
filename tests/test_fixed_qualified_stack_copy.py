@@ -1133,3 +1133,231 @@ class QualifiedNonmanaActivationNativeTests(InheritedNativeFixture, unittest.Tes
                                                for field in ("power", "toughness")))
                 self.assertNotIn(secret.ref, json.dumps(session.packet("pilot:C", full=True)))
                 self.replay(session, load=True)
+
+
+class WeaverEnchantmentSourceCopyTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Weaver of Harmony"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "controlled-enchantment-source-copy.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/weaver-enchantment-stack-copy-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Enchantment source copy", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def rejects(self, game, seat, response):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + seat, response).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def command(self, game, seat, response):
+        self.rejects(game, "D", response)
+        result = game.act("pilot:" + seat, response)
+        self.assertTrue(result.ok, result.summary)
+
+    def activation(self, game, seat, source):
+        self.priority(game, seat)
+        legal = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        row, = (row for row in legal if row["id"].startswith(f"activate:{source.ref}:"))
+        return row
+
+    def activate(self, game, source, *, seat="A", **values):
+        offer = self.activation(game, seat, source)
+        self.command(game, seat, {"action_id":offer["id"], "pay":"auto", **values})
+        return game.state.stack[-1]
+
+    def test_actual_paid_departure_copy_retargets_and_keeps_anthem(self):
+        from quorune.target_source import TARGETING_SOURCE_CONTEXT
+
+        game = self.session(707_113_71)
+        weaver = self.add(game.engine, self.source_name)
+        friendly = self.add(game.engine, "Nyxborn Courser")
+        hostile = self.add(game.engine, "Nyxborn Courser", seat="B", ref="weaver-hostile-courser")
+        vanilla = self.add(game.engine, "Grizzly Bears")
+        seal = self.add(game.engine, "Seal of Fire")
+        opposing = self.add(game.engine, "Seal of Fire", seat="B", ref="weaver-opposing-seal")
+        rod = self.add(game.engine, "Rod of Ruin")
+        self.add(game.engine, "Fervor")
+        private = self.add(game.engine, "Grizzly Bears", seat="C", zone="hand", ref="weaver-hidden-hand")
+        for card in (weaver, seal, rod):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C":3, "G":1})
+        self.checkpoint(game)
+        power = lambda card: game.engine._numeric_stat(card.object_id,"power")
+        self.assertEqual((2,3,2,2), tuple(power(card) for card in (weaver,friendly,hostile,vanilla)))
+        rival = self.activate(game, opposing, seat="B", targets=["A"])
+        non_enchantment = self.activate(game, rod, targets=["B"], reserve={"G":1})
+        original = self.activate(game, seal, targets=["B"])
+        self.assertEqual("graveyard", game.state.cards[seal.object_id].zone)
+        source_facts = original.context[TARGETING_SOURCE_CONTEXT]
+        self.assertIn("Enchantment", source_facts["type_line"])
+        offer = self.activation(game, "A", weaver)
+        self.assertEqual([original.ref], offer["target_schema"]["legal_refs"])
+        before = dict(game.state.players["A"].mana_pool)
+        for unavailable in (rival, non_enchantment):
+            self.rejects(game,"A",{"action_id":offer["id"], "targets":[unavailable.ref], "pay":"auto"})
+        self.assertFalse(game.state.cards[weaver.object_id].tapped)
+        self.assertEqual(before, game.state.players["A"].mana_pool)
+        self.activate(game, weaver, targets=[original.ref])
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        game = self.replay(game, load=True)
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A",full=True)))
+        self.rejects(game,"A",{"action_id":"choose","targets":[private.ref]})
+        self.command(game,"A",{"action_id":"choose","targets":["C"]})
+        old, copied = game.state.stack[-2:]
+        self.assertEqual(["B"], old.targets)
+        self.assertEqual(["C"], copied.targets)
+        self.assertEqual((seal.object_id,old.semantic_key,source_facts),
+                         (copied.source_object_id,copied.semantic_key,copied.context[TARGETING_SOURCE_CONTEXT]))
+        self.assertTrue(game.state.cards[weaver.object_id].tapped)
+        self.assertEqual(0,sum(game.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((38,37,38,40), tuple(game.state.players[seat].life for seat in "ABCD"))
+        self.replay(game,load=True)
+
+    def test_actual_changed_source_departure_and_reentry_revalidate_copy(self):
+        from quorune.target_source import stack_targeting_source
+
+        game = self.session(707_113_72)
+        weaver = self.add(game.engine,self.source_name)
+        bombardment = self.add(game.engine,"Goblin Bombardment")
+        creature = self.add(game.engine,"Grizzly Bears")
+        song = self.add(game.engine,"Song of the Dryads",zone="hand")
+        bounce = self.add(game.engine,"Boomerang",zone="hand")
+        self.add(game.engine,"Fervor")
+        orrery = self.add(game.engine,"Vedalken Orrery")
+        for card in (weaver,bombardment,song,orrery):
+            self.assert_closed(game,card)
+        self.prepare(game,mana={"C":3,"G":2,"R":1,"U":2})
+        self.checkpoint(game)
+        old_identity = bombardment.logical_object_id
+        original = self.activate(game,bombardment,targets=["B"],cost_cards=[creature.ref])
+        self.activate(game,weaver,targets=[original.ref])
+        self.cast_for(game,"A",song,[bombardment.ref],reserve={"U":2,"R":1})
+        self.resolve_top(game)
+        original = next(item for item in game.state.stack if item.ref == original.ref)
+        self.assertEqual(frozenset({"land"}),stack_targeting_source(game.engine,original).card_types)
+        self.cast(game,"A",bounce,[bombardment.ref])
+        self.resolve_top(game)
+        self.cast(game,"A",game.state.cards[bombardment.object_id])
+        self.resolve_top(game)
+        returned = game.state.cards[bombardment.object_id]
+        self.assertNotEqual(old_identity,returned.logical_object_id)
+        self.assertIn("enchantment",game.engine._type_parts(game.engine._effective_card_data(returned)["type_line"])[0])
+        original = next(item for item in game.state.stack if item.ref == original.ref)
+        self.assertEqual(frozenset({"land"}),stack_targeting_source(game.engine,original).card_types)
+        game = self.replay(game,load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(any(event.code == "stack.copy" for event in game.state.events))
+        self.assertEqual(39,game.state.players["B"].life)
+        self.replay(game,load=True)
+
+    def test_actual_channel_hand_source_copies_two_private_land_searches(self):
+        from quorune.target_source import TARGETING_SOURCE_CONTEXT
+
+        game = self.session(707_113_73)
+        weaver = self.add(game.engine,self.source_name)
+        tanuki = self.add(game.engine,"Greater Tanuki",zone="hand")
+        first = self.add(game.engine,"Generic Bound Plains",zone="library",ref="weaver-channel-first")
+        second = self.add(game.engine,"Generic Bound Plains",zone="library",ref="weaver-channel-second")
+        self.add(game.engine,"Fervor")
+        self.assert_closed(game,weaver)
+        self.assert_closed(game,tanuki)
+        self.prepare(game,mana={"C":2,"G":2})
+        self.checkpoint(game)
+        original = self.activate(game,tanuki,reserve={"G":1})
+        fact = original.context[TARGETING_SOURCE_CONTEXT]
+        self.assertEqual(("hand","graveyard"),(fact["zone"],game.state.cards[tanuki.object_id].zone))
+        self.assertIn("Enchantment",fact["type_line"])
+        self.assertEqual([original.ref],self.activation(game,"A",weaver)["target_schema"]["legal_refs"])
+        self.activate(game,weaver,targets=[original.ref])
+        self.assertEqual("search.fetch",self.resolve(game).kind)
+        game = self.replay(game,load=True)
+        for found in (first,second):
+            for seat in "BCD":
+                self.assertNotIn(found.ref,json.dumps(game.packet("pilot:" + seat,full=True)))
+            self.command(game,"A",{"action_id":"choose","search_card":found.ref})
+            arrived = game.state.cards[found.object_id]
+            self.assertEqual(("battlefield","A",True),(arrived.zone,arrived.controller,arrived.tapped))
+            if found is first:
+                self.assertEqual("search.fetch",self.resolve(game).kind)
+        self.assertEqual(0,sum(game.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(game))
+        self.replay(game,load=True)
+
+    def test_actual_paid_x_and_a_triggered_enchantment_source_stay_exact(self):
+        game = self.session(707_113_74)
+        weaver = self.add(game.engine,self.source_name)
+        second = self.add(game.engine,self.source_name,ref="weaver-second-copy-source")
+        helix = self.add(game.engine,"Helix Pinnacle")
+        companion = self.add(game.engine,"Spirited Companion",zone="hand")
+        self.add(game.engine,"Fervor")
+        for card in (weaver,helix,companion):
+            self.assert_closed(game,card)
+        self.prepare(game,mana={"C":4,"G":2,"W":1})
+        self.checkpoint(game)
+        original = self.activate(game,helix,x=3,reserve={"G":2,"W":1})
+        self.activate(game,weaver,targets=[original.ref])
+        self.resolve_top(game)
+        self.assertEqual((3,3),tuple(item.x_value for item in game.state.stack))
+        self.assertEqual([helix.object_id,helix.object_id],[item.source_object_id for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(6,game.state.cards[helix.object_id].counters["tower"])
+        remaining = len(game.state.players["A"].zones["hand"])
+        self.cast_for(game,"A",companion,reserve={"G":1})
+        self.resolve_top(game)
+        triggered, = game.state.stack
+        self.assertEqual("triggered_ability",triggered.kind)
+        self.activate(game,second,targets=[triggered.ref])
+        game = self.replay(game,load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(remaining+1,len(game.state.players["A"].zones["hand"]))
+        self.assertEqual(0,sum(game.state.players["A"].mana_pool.values()))
+        self.replay(game,load=True)
+
+    def test_strict_closed_enchantment_qualification_and_compiler_mutation(self):
+        from quorune.ability_source_information import (
+            ENCHANTMENT_ABILITY_SOURCE_CAPABILITY, ENCHANTMENT_ABILITY_SOURCE_FILTER,
+        )
+        from quorune.rules.stack_spell_copy_shapes import qualified_stack_copy_runtime_dependencies
+
+        card = self.db.lookup(self.source_name,fuzzy=False)
+
+        def witness():
+            ir = compile_oracle_card(card,capability_registry=self.registry,capability_profile="commander_review")
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            spec = FixedQualifiedStackCopySpec("activated_or_triggered_ability","enchantment")
+            activate, = (node for node in ir.faces[0].nodes if node.event == "activate")
+            self.assertEqual(spec.effects,activate.effects)
+            self.assertEqual(spec.target_schema,activate.target_schema)
+            self.assertIn(ENCHANTMENT_ABILITY_SOURCE_CAPABILITY,activate.capability_dependencies)
+            self.assertIn(ENCHANTMENT_ABILITY_SOURCE_CAPABILITY,qualified_stack_copy_runtime_dependencies(
+                SimpleNamespace(effects=activate.effects,target_schema=activate.target_schema,handlers=()),
+            ))
+            malformed = {**spec.target_schema,"controller_relation":"opponent"}
+            with self.assertRaises(ValueError):
+                ability_source_filter_dependencies(malformed)
+            group, = target_plan(spec.target_schema).groups
+            self.assertEqual(ENCHANTMENT_ABILITY_SOURCE_FILTER,group.predicate)
+            for kind, types, expected in (("activated_ability",("enchantment",),True),
+                    ("triggered_ability",("creature","enchantment"),True),
+                    ("triggered_ability",("artifact",),False),("spell",("enchantment",),False),
+                    ("activated_ability",None,False)):
+                item = StackItem(stack_id="subject",ref="S1",kind=kind,controller="A",label="Subject")
+                row = {"zone":"stack","category":"ability","stack_item":item,"ability_source_types":types}
+                self.assertEqual(expected,target_predicate_matches(
+                    SimpleNamespace(),group,row,types=set(),supertypes=set(),colors=set(),derived={},
+                ))
+
+        witness()
+        with patch("quorune.compiler.fixed_stack_spell_copy.fixed_qualified_stack_copy_template",return_value=None):
+            with self.assertRaises(AssertionError):
+                witness()

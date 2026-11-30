@@ -14,6 +14,14 @@ order when they share one exact source incarnation and resolution context.
 Each occurrence remains a separate stack object. Earlier replay checkpoints
 retain their recorded trigger-order choices.
 
+A controller-upkeep Treasure choice stays untargeted through its own
+resolution. Committed Treasure creation gives a separate reflexive ability that
+chooses an opponent through the ordinary trigger target owner. The child
+creates the tapped Treasure and follows normal target revalidation and crime
+tracking. A source attack can also bind one defending player from its sealed
+player, planeswalker or battle relationship. Its artifact-count damage reads
+that player's current public battlefield before applying ordinary damage.
+
 The grouped defending-player attack trigger seals the original declaration and
 checks its two-creature threshold again on resolution. Each surviving attacker
 supplies its live combat relationship. For an attacker that left the battlefield,
@@ -21,6 +29,13 @@ the zone-transition owner captures its recipient before any member of that move
 batch leaves. Removal from combat clears the live relationship, so a subsequent
 battlefield departure records no recipient. Only the relevant pending trigger
 occurrences carry this versioned state.
+
+A directly attacked opponent can also anchor an intervening life comparison.
+That trigger groups declared attackers once per player and evaluates the
+strict comparison at declaration and again on resolution. The declaring
+attacker draws privately. The resolving controller then chooses a current
+creature they control for the counters through the untargeted choice owner.
+The draw and the comparison remain tied to the original attack occurrence.
 
 The simultaneous zone-transition owner accepts a validated empty change set
 without constructing a replacement snapshot or publishing zone movements.
@@ -115,6 +130,12 @@ A source combat-damage trigger can select up to two cards from the
 damaged player's graveyard. The event's player sets the owner scope during
 target selection and resolution. The normal homogeneous exile result moves
 only the legal original selections together.
+
+A source combat-damage trigger can use its committed amount to reveal the
+top cards of its controller's library. The fixed partition owner offers one
+optional creature slot and one optional land slot. It uses the current entry
+admission rules before offering choices. Selected distinct cards enter together,
+and the rest go to the bottom in a randomized order.
 
 A modal death trigger announces the target only for a selected targeted
 mode. Reanimation can exclude Dragon subtypes using the card's current
@@ -391,6 +412,12 @@ tuple directly. Object-specific modifiers remain in the individual
 evaluation, and a later read frame collects afresh after mutations. A read
 that creates its own frame returns its result directly after computing it.
 Nested reads still store detached results for reuse within that frame.
+Copy-layer evaluation can also reuse a bounded set of immutable effects keyed
+by the object and its scalar and list-valued copy data. The current copy
+timestamp and composition still apply on each read.
+Spell-cast trigger discovery keeps its current read frame while scanning
+sources with no current programs, ability fragments or shared casting
+markers. It ends the frame before processing a potential observer.
 Zone replacement subjects and event-source captures share the frame while
 reading their inputs. When a replacement supplies entry characteristics, the
 snapshot uses those values directly. The colored hand-exile price consumes only
@@ -826,6 +853,14 @@ The ability places counters and untaps before adding the retaining Elemental
 type, keywords, and base characteristics to that same land incarnation.
 Those layers persist through cleanup and the creator's departure.
 
+The indefinite Elk result uses one revalidated artifact or creature and
+locks its battlefield incarnation. Type and color replacement, ability
+loss and base statistics occupy their ordinary layers with one timestamp.
+Earlier and later modifiers and counters still contribute after the base
+setting. An exchange with a power-bounded recipient rechecks both targets
+before the shared control transaction and retains the resulting attachment
+relationships.
+
 An indefinite Enchantment setting adds a layer-four effect to that same
 incarnation. Later type effects take precedence in timestamp order. Cast
 predicates that require flying read the effective keywords of the committed
@@ -884,6 +919,14 @@ rechecks it against the resolving spell at offer and commit. A preceding
 damage instruction can be reduced or prevented while the announced ceiling
 still applies. The free child spell uses its own casting characteristics and
 costs.
+
+A single source's combat damage to a player can bind that actual recipient
+through three ordered public comparisons. A strict hand-count maximum
+allows one private draw for the resolving controller. The original
+recipient's independent land and life maxima can grant a Treasure and
+three life. Each comparison uses current facts at its instruction boundary.
+If the recipient has left the game, the pending trigger retains only their
+last public counts. The comparisons still use the other current players.
 
 An equipped creature's combat damage to a player can supply the ceiling for
 a hand cast after a draw. The trigger retains the original attachment and
@@ -990,6 +1033,12 @@ If the sole target is illegal at resolution, neither effect applies.
 Otherwise the Fish enters tapped for the chosen player before the target
 returns to its owner. Other Gift types, permanent gifts, other target
 changes, Splice and Gift trigger observers remain outside this scope.
+
+A source-cast trigger conditioned on kicker consumes the committed cast
+event's paid fact. It retains the original cast identity for the intervening
+condition recheck. Each announced target follows ordinary trigger ordering and
+target validation, and the ability can resolve after the original spell leaves
+the stack.
 
 Fixed nonmana Kicker uses the existing optional additional-cost branch and
 canonical life, selected zone-change and tap payment owners. The complete
@@ -1321,6 +1370,19 @@ the separate fixed colorless tap available. A fixed two- or three-mana output
 can also specify two or three distinct colors. Its finite bundles include
 repeating a listed color and mixing listed colors up to the required total.
 
+A source tap can produce one mana of a chosen color, or two of that same
+color when a current controlled creature meets the fixed effective-power
+bound. The public battlefield query determines the amount for the offer,
+direct activation, and automatic payment. The ordinary tap cost retains
+continuous-control and haste requirements.
+
+A tap-only devotion mana ability explicitly chooses one of the five colors.
+The selected color's current devotion determines the output after the tap.
+Zero is a legal explicit output. Automatic payment can select a positive
+single-color mode and rechecks its amount before committing mana production.
+The earlier paid devotion descriptor retains its own activation cost and
+choice contract.
+
 Fixed activated mana abilities may add their selected output and then apply one
 typed source result. Damage is dealt to the activation controller through the
 canonical damage transaction, so prevention changes damage while retaining
@@ -1637,6 +1699,9 @@ creature blocks or is blocked by either of two specified creature subtypes.
 The continuous effect checks the current reciprocal combat pair and the
 counterpart's current subtype before the ability layer. Ordinary first-strike
 damage uses the keyword result at the start of the combat damage step.
+The initial APNAP assignment actor check uses one immutable damage snapshot.
+Announcements and resumptions still build their current proposals in separate
+read frames.
 
 An Equipment's mandatory untap trigger at the beginning of each combat uses
 the turn-step event, regardless of the active player. Resolution uses the
@@ -1793,6 +1858,13 @@ chapter-dispatch sequence while `counter_state.py` owns the simultaneous lore
 write. Entry lore remains inside the zone-replacement transaction; the later
 turn-based action deliberately bypasses effect-qualified counter replacement.
 
+A printed Saga chapter can schedule a same-turn trigger for its controller’s
+next creature spell. The committed cast supplies its spell and object
+incarnation to the separate delayed ability. After that result resolves, normal
+entry replacement applies its additional counter to the same resolving spell.
+The entering permanent’s controller places the counter. The cast’s own
+lifecycle and the waiting trigger’s expiration remain independent.
+
 An owner-controlled transformed return uses the exact physical back face during
 entry. A paired Saga chapter uses ordinary lore and target revalidation. The
 ordered final-chapter land tap and linked front return first affects current
@@ -1866,6 +1938,16 @@ is available in a current game, Ninjutsu commits combat participation
 before entry triggers are discovered. Resolution checks that the original
 source is still attacking and uses the surviving target's copiable values.
 The token uses the ordinary tapped attacking destination choice.
+An optional temporary copy of a controlled Dragon's entry occurrence uses
+that exact entrant's current copiable values or its pinned departure values.
+The named legendary exception adds the fixed name and legendary supertype
+before the existing temporary copy owner records the effect through cleanup.
+
+A named legendary entry copy adds its fixed name, legendary supertype, and
+quoted paid return as copiable values. The ordinary delayed-object owner
+captures the activation's original battlefield incarnation for the next end
+step and returns that incarnation to its owner's hand when present.
+
 A temporary intrinsic creature copy grants haste as a copiable exception.
 The prepared entry records an end-of-turn copy form. Copied entry abilities
 use that form immediately. Cleanup restores the underlying form on the same
@@ -1916,6 +1998,13 @@ logical incarnation. No handler receives mutable state, parses Oracle prose,
 or bypasses target, attachment, commander, replacement, trigger, projection,
 or replay coordination.
 
+The owned-artifact return reuses one public graveyard batch. The Aura entry
+owner determines legal attachments from the existing battlefield. One
+layer-six continuous effect then grants haste through cleanup to the
+committed battlefield incarnations, including noncreature artifacts. Entries
+prevented by a replacement or attachment rule leave no member in that
+effect.
+
 Soulbond relationships use `soulbond_model.py` and the narrow
 `soulbond_state.py` mutation owner. Optional entry choices validate both
 unpaired, controlled creature incarnations without targeting them. Control,
@@ -1960,11 +2049,26 @@ while keeping each effect's own expiration. The shared declaration owner
 uses the same allowed player and planeswalker destinations for offers and
 submitted attacks.
 
+A declared goaded attacker can supply the damage source and its own
+controller to a fixed attack trigger. The trigger records the actual
+declared incarnation and uses its live or last-known characteristics when
+the damage resolves, including its controller.
+
 A fixed token trigger for a loyalty activation observes the completed
 payment and stack placement. The activation owner publishes the acting
 player and stack identity, then the ordinary trigger batch places the
 new token ability above the activation. A copied activation uses the
 copy owner and leaves the activation occurrence unchanged.
+
+The turn history retains committed planeswalker loyalty payments with the
+activating seat and battlefield incarnation. A successful additional-use
+resolution grants its controller a separate use for each eligible planeswalker.
+The activation quote applies ordinary timing, live loyalty ceilings, and
+current control. Payment uses the ordinary ceiling when available and records
+which additional permission was consumed after the costs commit. The end-step
+condition checks the paying player at discovery and again on resolution.
+Versioned history survives source departure and is cleared at turn rollover.
+
 Source loss, current flying membership and ability removal follow the ordinary
 continuous dependency owner. Unknown, untrusted or mismatched executable
 references reject before payment. Printed cost discovery excludes hidden
@@ -2223,6 +2327,14 @@ sorcery-only flash permission uses the duration journal, follows the
 resolving controller independently of the source, and ends as that
 player's next turn begins.
 
+The one-of creature or planeswalker choice uses a single public slot per
+eligible player in APNAP order. The unchosen members are sacrificed
+simultaneously. The following casting rule checks the proposed creature or
+planeswalker spell for every player, regardless of the sacrifice outcome.
+Its journal entry records the resolving controller's next cleanup ordinal.
+If that controller has already left before the next turn, the ordinary
+absent-turn scheduler removes the rule when their turn would have begun.
+
 The closed controller-protection spell preserves the resolving player's life
 total until their next turn. Prevention can still be overridden, so
 unpreventable damage records the damage event while life stays fixed.
@@ -2298,12 +2410,33 @@ does not perform turn-based actions: in particular, draw-step entry records an
 explicit skipped draw instead of submitting an inactive affected player to the
 strict draw and replacement owners.
 
+Compiled command emblems can participate in an opponent's actual untap
+and draw steps. The untap planner includes eligible permanents from each
+live command provider in the existing simultaneous action. The ordinary
+draw step uses its existing draw path when there is no additional
+participant. A participating emblem adds one typed queued draw after
+the active draw, in APNAP order. Replacement and prohibition resolve
+through the existing draw coordinator before triggers or priority.
+
+The grouped loyalty result retains each chosen artifact, creature and
+land role through ordinary target revalidation. It deduplicates the
+surviving objects within each tap or untap instruction and determines
+the destination group by current control. The final life gain remains
+part of the same resolution.
+
 An own-main landfall grant adds a combat after the current main phase and
 schedules an ordinary delayed untap trigger at the beginning of that exact
 combat. The turn-step owner takes the most recently granted phases first,
 resumes natural combat after precombat-main grants, and proceeds to ending
 after postcombat-main grants. The existing combat-origin queue runs after
 the combat that created it before the scheduler resumes main-phase grants.
+
+The controlled declared-attacker spell untaps the current controlled
+creatures whose exact incarnations declared an attack this turn. The
+same simultaneous tap-state owner applies existing stun replacements.
+Only the resolving controller's own main phase adds the ordered combat
+and main pair. The paid Freerunning route uses committed combat damage
+and shares the ordinary spell's result.
 
 A first-attack extra-combat trigger qualifies a source's actual declaration
 through its current-turn history and logical incarnation. Resolution untaps the
@@ -2810,6 +2943,12 @@ Rounded-up half prevention reads the current amount of each damage event
 when chosen. Its live recipient scope includes the static source's
 controller and permanents that player controls. Competing effects use the
 ordinary affected-player choice, and unpreventable damage retains its amount.
+
+A live public static ability can make combat damage unpreventable for all
+players. The current permission snapshot uses the combat flag on each damage
+proposal. Noncombat damage keeps ordinary prevention. Prevention effects
+still apply once for additional results, unprevented shield amounts stay
+available, and redirection can still change the damage recipient.
 
 The next-turn opponent attack rule queries current creature control at
 each declaration. It contributes two solver requirements for each
@@ -3690,6 +3829,12 @@ second committed spell cast. Each producer supplies its existing normalized
 facts, and each matching occurrence triggers separately. Counters and copies
 do not change the number of spells actually cast.
 
+Independent active-player subscriptions use the drawing or casting player's
+exact second occurrence and compare that player with the active seat during
+event discovery. A qualifying second draw gives the source's controller one
+private draw. A qualifying second cast creates the printed creature token
+under that controller. Each player starts a fresh count on each turn.
+
 An intrinsic entry replacement can establish day when the game has neither
 designation. The marker applies only to a committed battlefield entry.
 True switches publish one normalized event after face synchronization.
@@ -3788,6 +3933,14 @@ If that incarnation has left the battlefield or phased out, the condition
 uses its last known power. Counter placement still requires the original
 recipient to be on the battlefield and phased in.
 
+A printed source can link a public entry number to an opponent-cast
+comparison. The entry choice is made by the prospective controller before
+battlefield arrival and retained for that incarnation. The trigger compares
+the selected spell's mana value and effective stack power and toughness as
+the cast is dispatched. A Vehicle's own printed statistics can qualify.
+A Spacecraft's conditional Station box supplies no stack statistics. Equal
+values from multiple characteristics still produce one triggered occurrence.
+
 Committed represented casts dispatch one strict immutable `SpellCastEvent`
 that pins the physical spell, logical incarnation, controller, origin, stack
 reference, and canonical current card types. Ordinary Prowess is lowered once
@@ -3858,6 +4011,12 @@ returns keep their original creature-or-planeswalker shape. The separate
 version 4 bounded battlefield return used by Tyvar carries a creature-only
 selector and a mana-value maximum.
 
+A fixed loyalty return can add black and Zombie to an actual entering
+creature from the controller's graveyard. The entry transaction binds the
+additions to the new battlefield incarnation before it publishes entry
+triggers. The continuous layers retain the other colors and types and leave
+copiable characteristics intact.
+
 Linked reanimation grants haste only after the selected graveyard card enters
 the battlefield. It captures the new incarnation separately from the creating
 stack source and schedules one delayed departure through the normal trigger
@@ -3891,6 +4050,13 @@ battlefield incarnation gains haste for that incarnation and is retained by a
 separate next-end-step trigger. That trigger returns the same incarnation to
 the command zone even if the original source has left or the commander has
 changed controllers.
+
+An observer of its controller's commander uses the physical designation and
+the current incarnation recorded for the entrant or the declared attacker.
+Each qualifying event can create its own ability, including two designated
+commanders in one declaration. The designation belongs to the original
+physical card through control changes. A page result applies to the
+observer's original battlefield incarnation.
 
 Pendant of Prosperity's entry replacement offers the prospective controller
 their live opponents. The selected controller becomes part of the prospective
@@ -4058,7 +4224,9 @@ query without duplicating applicability. Landwalk as-though permissions remain
 source-owned rule fragments: the block evaluator ignores only the selected
 Landwalk variants and never removes an attacker ability. Attached-blocker
 permissions consult the reciprocal current attachment identity, and cannot
-follow a returned incarnation. Effective source ability loss ends a live
+follow a returned incarnation. A declaration read frame shares each current
+blocker's Landwalk exceptions across its candidate pairs. A new frame reads
+source permissions again. Effective source ability loss ends a live
 permission; ability loss on the recipient does not erase an Aura-owned rule. Bounded block-as-though rules likewise remain giver-owned: ignoring attacker Shadow differs from assuming blocker Shadow, Dragon reach applies only against a current Dragon, and controlled tapped blockers use the same eligibility reader in offers and commands. These assumptions affect only blocking, preserve other restrictions and do not change actual keywords or tap state. Positive ability presence is evaluated
 after generic same-layer additions and removals of the required ability.
 Resolution-time characteristic selection rejects ability-qualified sets.
@@ -4425,6 +4593,14 @@ Equipment from the current creature. The ability's controller pays that cost
 even when another player controls the creature. The ordinary attachment owner
 publishes the unattachment and retains the activation on the stack.
 
+An untargeted resolving ability can offer one Equipment attached to a creature
+the resolving player controls. The Equipment may belong to any player. The
+public choice rechecks both original incarnations, then uses ordinary
+unattachment, tap and temporary indestructible for the same creature.
+Declining leaves the attachment in place. The attack observer reads equipped
+status from the declared attackers and groups the draw by directly attacked
+player.
+
 A fixed qualified search can feed an immediate cast from the library. The
 searcher sees the current private search window and may fail to find. When a
 card is found, its retained library incarnation supplies the legal spell
@@ -4514,3 +4690,13 @@ The trigger offers one model as an untargeted choice during resolution.
 The token owner uses the chosen incarnation's current copiable values or
 the values recorded at its last public departure. Ordinary entries and the
 trigger source are excluded from the qualifying group.
+
+## Graveyard thresholds and linked Saga returns
+
+An activation that requires a minimum in an opponent's graveyard checks
+each current opponent's public card count separately at announcement. A
+linked exile and transformed return can use that condition and still
+resolve after the graveyard changes. A terminal Saga chapter can first
+reanimate the current creature-card set, then perform the linked
+front-face return on its original battlefield incarnation. Reanimation
+commits through the simultaneous battlefield entry owner.

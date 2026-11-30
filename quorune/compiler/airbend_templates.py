@@ -5,7 +5,9 @@ from .oracle_source_text import without_parenthetical_reminder
 from .temporary_cast_restrictions import temporary_cast_restriction_template
 from .any_number_target_sets import ANY_NUMBER_TARGET_MECHANIC
 from ..rules.airbend import (
-    TARGETED_TEMPLATE, TEMPLATE, airbend_excluding_optional_creature_effect, airbend_optional_creature_schema,
+    SINGLE_CREATURE_TEMPLATE, TARGETED_TEMPLATE, TEMPLATE,
+    airbend_excluding_optional_creature_effect, airbend_optional_creature_schema,
+    airbend_targeted_creature_effect, airbend_targeted_creature_schema,
     airbend_targeted_nonland_effect, airbend_targeted_nonland_schema,
 )
 
@@ -17,9 +19,11 @@ _AIRBEND_AND_RULE = re.compile(
 
 
 def entry_targeted_airbend_template(text):
-    if " ".join(without_parenthetical_reminder(text).split()).casefold() != (
-        "airbend any number of other target nonland permanents you control."
-    ):
+    normalized = " ".join(without_parenthetical_reminder(text).split()).casefold()
+    if normalized == "airbend up to one target creature.":
+        return (SINGLE_CREATURE_TEMPLATE, (airbend_targeted_creature_effect(),),
+                airbend_targeted_creature_schema(), ("cr-115-targets",), None)
+    if normalized != "airbend any number of other target nonland permanents you control.":
         return None
     return (TARGETED_TEMPLATE, (airbend_targeted_nonland_effect(),), airbend_targeted_nonland_schema(),
             (ANY_NUMBER_TARGET_MECHANIC, "cr-115-targets"), None)

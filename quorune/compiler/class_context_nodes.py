@@ -21,6 +21,7 @@ from ..class_levels import (
     class_level_handler_descriptor,
 )
 from ..replacement.immutable import FrozenMap
+from ..rules.treasure_paid_cast import TEMPLATE as TREASURE_PAID_CAST_TEMPLATE
 from ..util import mana_cost_to_vector
 from .activated_costs import activated_ability_cost
 from .damage_templates import CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE
@@ -208,11 +209,52 @@ _SCOPED_CLASS_TEMPLATES = {
     "class-controlled-countered-permanent-ward-v1": 0,
     "class-controller-counter-doubling-v1": 1,
     CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE: 1,
+    TREASURE_PAID_CAST_TEMPLATE: 1,
 }
+
+
+def treasure_paid_cast_node(*, node_id, line, material_line, span,
+                            capability_registry, capability_profile, residuals):
+    if " ".join(material_line.replace("’", "'").casefold().split()) != (
+        "whenever you cast a spell, if mana from a treasure was spent to cast it, "
+        "this class deals damage equal to that spell's mana value to each opponent."
+    ):
+        return None
+    from ..cast_event_amounts import CAST_MANA_VALUE_CAPABILITY
+    from ..rules.treasure_paid_cast import CAPABILITY, MECHANICS, damage_effect, event_condition
+    from ..scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
+
+    gate = explicit_capabilities_gate(
+        (CAPABILITY, CAST_MANA_VALUE_CAPABILITY, SCALAR_AMOUNT_CAPABILITY),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Treasure-paid cast damage requires the actual payment and sealed spell value owners",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event="spell.cast", event_condition=event_condition(), lowerable=True, exact=not blocked,
+        template_id=TREASURE_PAID_CAST_TEMPLATE, effects=(damage_effect(),),
+        mechanics=("cr-603-handling-triggered-abilities", *MECHANICS),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
 
 
 def _unsupported_class_scoped_child(node: OracleNode, residuals: list[OracleResidual]) -> OracleNode:
     replacement = node.kind == "replacement_effect"
+    if node.template_id == TREASURE_PAID_CAST_TEMPLATE:
+        blockers = ("printed Class level-three membership",)
+    elif replacement:
+        blockers = ("replacement applicability", "affected-player ordering", "self-replacement and prevention ordering")
+    else:
+        blockers = ("Class-level Ward",)
     return replace(
         node,
         exact=False,
@@ -222,12 +264,11 @@ def _unsupported_class_scoped_child(node: OracleNode, residuals: list[OracleResi
             *node.residual_ids,
             append_residual(
                 residuals,
-                kind="replacement_effect" if replacement else "static_ability",
+                kind=node.kind,
                 text=node.text,
                 span=node.span,
                 reason="This Class ability requires its exact printed level scope",
-                blockers=(("replacement applicability", "affected-player ordering", "self-replacement and prevention ordering")
-                          if replacement else ("Class-level Ward",)),
+                blockers=blockers,
             ),
         ),
     )

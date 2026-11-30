@@ -4,8 +4,8 @@ from collections.abc import Mapping
 from ..attachment_references import ATTACHMENT_INFORMATION_CAPABILITY, AttachmentReferenceKind, AttachmentReferenceSpec
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..temporary_attack_requirement_model import (
-    TEMPORARY_ATTACK_REQUIREMENT_KIND, TEMPORARY_ATTACK_REQUIREMENT_CAPABILITY,
-    TemporaryAttackRequirementSpec,
+    CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, CREATED_TOKEN_COMBAT_ATTACK_FIELD, CREATED_TOKEN_COMBAT_ATTACK_TEMPLATE,
+    TEMPORARY_ATTACK_REQUIREMENT_KIND, TEMPORARY_ATTACK_REQUIREMENT_CAPABILITY, TemporaryAttackRequirementSpec,
 )
 
 
@@ -137,6 +137,67 @@ def temporary_attack_requirement_runtime_dependencies(program):
 
     visit((program.effects, program.handlers))
     return tuple(sorted(required))
+
+
+def created_token_combat_attack_condition():
+    return {"all": [
+        {"field": "player", "op": "eq", "value": "$source.controller"},
+        {"field": "step", "op": "eq", "value": "beginning_combat"},
+    ]}
+
+
+def created_token_combat_attack_program_dependencies(program):
+    from .effect_shape_walkers import nested_effects
+    from .token_creation_capability_shapes import created_token_haste_closure
+
+    marked = tuple(effect for effect in nested_effects((program.effects, program.handlers))
+                   if CREATED_TOKEN_COMBAT_ATTACK_FIELD in effect)
+    if (not marked and CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY not in program.capability_dependencies
+            and program.provenance.get("template_id") != CREATED_TOKEN_COMBAT_ATTACK_TEMPLATE):
+        return ()
+    if (len(marked) != 1 or marked != tuple(program.effects)
+            or (program.event, program.active_zone) != ("step.begin", "battlefield")
+            or program.cost_schema is not None or program.target_schema is not None or program.handlers
+            or FrozenMap(program.event_condition or {}) != FrozenMap(created_token_combat_attack_condition())):
+        raise ValueError("Created-token attack requirement needs its own-turn beginning-of-combat trigger")
+    capabilities, _ = created_token_haste_closure(marked[0])
+    return (*capabilities, "trigger.effect.fixed_event", "trigger.placement.apnap")
+
+
+def authorize_created_token_combat_attack(host, item, effect):
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not created_token_combat_attack_program_dependencies(program)
+            or FrozenMap(effect) != FrozenMap(program.effects[0])
+            or item.context.get("event") != "step.begin" or item.context.get("step") != "beginning_combat"
+            or (host.state.phase, host.state.step) != ("combat", "beginning_combat")
+            or host.state.combat.attackers_declared):
+        raise ValueError("Created-token attack requirement lost its current combat and exact resolving instruction")
+
+
+def commit_created_token_combat_attacks(host, targets):
+    from ..combat_relationship_state import commit_combat_attack_requirements
+    from ..continuous_effect_model import ContinuousObjectIdentity
+
+    if any(not card.is_token or card.zone != "battlefield" for card in targets):
+        raise ValueError("Only the created battlefield token incarnations can receive the combat requirement")
+    commit_combat_attack_requirements(host.state.combat, subjects=tuple(
+        ContinuousObjectIdentity(card.object_id, card.logical_object_id) for card in targets
+    ))
+
+
+def current_combat_token_attack_requirement(host, attacker):
+    from ..combat_constraints import DeclarationRequirement
+    from ..continuous_effect_model import ContinuousObjectIdentity
+
+    identities = host.state.combat.attack_requirements
+    if not identities or ContinuousObjectIdentity(attacker.object_id, attacker.logical_object_id) not in identities:
+        return None
+    return DeclarationRequirement(
+        requirement_id=f"attack:{attacker.ref}:created-this-combat",
+        kind="choose", variable=attacker.ref,
+        label=f"{host.display_name(attacker.object_id)} attacks this combat if able.",
+    )
 
 
 def goad_chapter_node_capabilities(effects, target_schema):

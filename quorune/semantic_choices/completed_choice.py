@@ -174,9 +174,10 @@ def decode_remaining_completion(value):
 
             expected_fields -= {"library_order", "entry_life_payment_refs"} - values.keys()
             if cls is MultiownerFrontFaceGraveyardReturnIntent:
-                if values.get("battlefield_controller") != PublicBattlefieldController.OWNER.value:
-                    raise SemanticChoiceError("Saved multiowner return requires the physical owner")
-                values = {**values, "battlefield_controller": PublicBattlefieldController.OWNER}
+                controller = values.get("battlefield_controller")
+                if controller not in (PublicBattlefieldController.OWNER.value, PublicBattlefieldController.ACTOR.value):
+                    raise SemanticChoiceError("Saved multiowner return needs its physical owner or resolving actor")
+                values = {**values, "battlefield_controller": PublicBattlefieldController(controller)}
             if "entry_life_payment_refs" in values:
                 if values.get("battlefield_controller") != PublicBattlefieldController.ACTOR.value:
                     raise SemanticChoiceError("Saved entry payment must be for entries under the actor")

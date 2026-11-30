@@ -1,0 +1,67 @@
+.club-space,
+.club-section,
+.club-form {
+  display: grid;
+  gap: .9rem;
+}
+
+.club-space {
+  justify-items: start;
+}
+
+.club-section {
+  inline-size: 100%;
+  padding-block-start: .9rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.club-space h2,
+.club-space h3,
+.club-space p {
+  margin: 0;
+}
+
+.club-actions,
+.club-inline-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .6rem;
+}
+
+.club-inline-form {
+  align-items: end;
+  inline-size: min(100%, 38rem);
+}
+
+.club-inline-form > label {
+  flex: 1 1 15rem;
+  min-inline-size: 0;
+}
+
+.club-form {
+  inline-size: min(100%, 38rem);
+}
+
+.club-list {
+  display: grid;
+  inline-size: 100%;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.club-list > li {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .55rem 1rem;
+  padding-block: .7rem;
+  border-block-start: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.club-note {
+  white-space: pre-wrap;
+}

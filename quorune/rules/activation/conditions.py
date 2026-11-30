@@ -14,11 +14,15 @@ from ...activation_usage import (
     ActivationUsageError,
     activation_usage_verdict,
 )
+from ...external_entry_state_model import PERMANENT_CARD_TYPES
 from ...object_query import object_matches_query, object_query_result
 from ...permanent_designations import (
     PermanentDesignationError,
     current_class_level,
 )
+
+
+GRAVEYARD_PERMANENT_TYPES_CAPABILITY = "activation.condition.graveyard_distinct_permanent_types"
 
 
 class ActivationConditionHost(Protocol):
@@ -117,6 +121,23 @@ def _charge_counter_status(source):
     return ("unavailable", "requires_no_charge_counters") if count else ("payable", None)
 
 
+def _graveyard_distinct_types_status(host, seat, condition):
+    permanent_only = condition.kind is ActivationConditionKind.GRAVEYARD_DISTINCT_PERMANENT_TYPES
+    card_types: set[str] = set()
+    for object_id in host.state.players[seat].zones["graveyard"]:
+        if permanent_only and host.state.cards[object_id].object_kind != "card":
+            continue
+        object_types = _effective_card_types(host, object_id)
+        if object_types is None:
+            return "unresolved", "malformed_effective_type_line"
+        card_types.update(object_types)
+    if permanent_only:
+        card_types.intersection_update(PERMANENT_CARD_TYPES)
+    if len(card_types) >= int(condition.minimum or 0):
+        return "payable", None
+    return "unavailable", ("requires_distinct_graveyard_permanent_types" if permanent_only else "requires_delirium")
+
+
 def _typed_condition_status(
     host: ActivationConditionHost,
     seat: str,
@@ -212,18 +233,11 @@ def _typed_condition_status(
                 f"requires_{required}_{condition.card_type}s",
             )
         )
-    if kind is ActivationConditionKind.GRAVEYARD_DISTINCT_TYPES:
-        card_types: set[str] = set()
-        for object_id in host.state.players[seat].zones["graveyard"]:
-            object_types = _effective_card_types(host, object_id)
-            if object_types is None:
-                return "unresolved", "malformed_effective_type_line"
-            card_types.update(object_types)
-        return (
-            ("payable", None)
-            if len(card_types) >= int(condition.minimum or 0)
-            else ("unavailable", "requires_delirium")
-        )
+    if kind in {
+        ActivationConditionKind.GRAVEYARD_DISTINCT_TYPES,
+        ActivationConditionKind.GRAVEYARD_DISTINCT_PERMANENT_TYPES,
+    }:
+        return _graveyard_distinct_types_status(host, seat, condition)
     if kind is ActivationConditionKind.PUBLIC_QUERY_COUNT:
         count = _public_query_count(host, seat, condition)
         if count is None:

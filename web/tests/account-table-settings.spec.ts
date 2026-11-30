@@ -111,7 +111,7 @@ test("@browser-rules account table settings stay applied when entering another r
     });
     for (const page of [owner, other]) {
       await openGameMenu(page);
-      await page.getByRole("button", { name: "Decks and games", exact: true }).click();
+      await page.getByRole("button", { name: "Leave room", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
       await page.setViewportSize({ width: 1920, height: 1080 });
     }
@@ -126,6 +126,7 @@ test("@browser-rules account table settings stay applied when entering another r
     await other.getByTestId("seat-select").selectOption("B");
     await other.getByTestId("join-room").click();
     await Promise.all([owner, other].map(async (page) => {
+      await page.getByTestId("deck-paste-toggle").click();
       await page.getByTestId("deck-name").fill("Second room settings witness");
       await page.getByTestId("commander-name").fill(commander);
       await page.getByTestId("deck-list").fill(deck.cards);

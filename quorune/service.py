@@ -277,12 +277,13 @@ class GameService:
         *,
         after: int = 0,
         limit: int = 100,
+        newest: bool = False,
+        before: int | None = None,
     ) -> dict[str, Any]:
         self.session.projector.state = self.session.state
         return self.session.projector.event_page(
-            principal,
-            after=after,
-            limit=limit,
+            principal, after=after, limit=limit,
+            **({"newest": True, "before": before} if newest else {}),
         )
 
     def _receipt(

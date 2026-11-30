@@ -268,10 +268,30 @@ def library_bottom_source_power(host, item):
     return power if type(power) is int else 0
 
 
+def _other_cast_spell_mana_value(host, item):
+    from .other_spell_history_model import other_cast_spell_mana_value_this_turn
+
+    if item.kind == "spell_copy":
+        excluded = None
+    else:
+        card = host.state.cards.get(item.card_object_id)
+        if item.kind != "spell" or card is None or card.zone != "stack":
+            raise PublicQueryAmountError("Other-cast mana needs its resolving spell or copy")
+        excluded = card.logical_object_id
+    try:
+        return other_cast_spell_mana_value_this_turn(host.state, player=item.controller,
+                                                     excluded_incarnation=excluded)
+    except ValueError as exc:
+        raise PublicQueryAmountError(str(exc)) from exc
+
+
 def _history_amount(host, item, fact):
     from .damage_turn_history import committed_damage_to_player_this_turn
     from .scalar_effect_amount_model import CONTROLLER_DAMAGE_RECEIVED_FACT, CONTROLLER_EXCESS_DRAWS_FACT
+    from .other_spell_history_model import OTHER_CAST_MANA_VALUE_FACT
 
+    if fact == OTHER_CAST_MANA_VALUE_FACT:
+        return _other_cast_spell_mana_value(host, item)
     if fact == CONTROLLER_DAMAGE_RECEIVED_FACT:
         amount = committed_damage_to_player_this_turn(host.state, item.controller)
         if amount is None:

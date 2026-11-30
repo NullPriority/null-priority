@@ -16,48 +16,6 @@ FIXTURE = ROOT / 'tests/fixtures/bounded-hand-cast-cards.json'
 CANDIDATES = ("Rishkar's Expertise", "Sram's Expertise", "Yahenni's Expertise", "Kari Zev's Expertise", "Baral's Expertise")
 
 class BoundedHandCastModelTests(unittest.TestCase):
-    def test_version_five_keeps_literal_and_typed_ceiling_authorities_distinct(self):
-        from types import SimpleNamespace
-
-        from quorune.bounded_hand_cast_model import (
-            ANNOUNCED_X_HAND_CAST_CAPABILITY, ANNOUNCED_X_HAND_CAST_VERSION,
-            announced_x_hand_cast_effect, bounded_hand_cast_payload_dependencies,
-        )
-        from quorune.query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
-
-        literal = announced_x_hand_cast_effect()
-        self.assertEqual(
-            {ANNOUNCED_X_HAND_CAST_CAPABILITY, CAP, DECLARED_AMOUNT_CAPABILITY},
-            set(bounded_hand_cast_payload_dependencies(literal)),
-        )
-        typed = announced_x_hand_cast_effect()
-        typed[FIELD]["mana_value_limit"]["maximum"] = CastXAmountSpec().to_dict()
-        dependencies = bounded_hand_cast_payload_dependencies(typed)
-        self.assertEqual({CAP, DECLARED_AMOUNT_CAPABILITY}, set(dependencies))
-
-        item = SimpleNamespace(kind="spell", semantic_key="typed", x_value=3)
-        program = SimpleNamespace(
-            effects=(typed,), event="resolve", active_zone="stack", capability_dependencies=dependencies,
-        )
-        host = SimpleNamespace(
-            state=SimpleNamespace(players={"A": SimpleNamespace(zones={"hand": []})}),
-            semantics=SimpleNamespace(get=lambda key: program if key == "typed" else None),
-            semantic_program_is_current_trusted=lambda candidate: candidate is program,
-        )
-        spec = BoundedHandCastSpec(ManaValueLimitSpec(3), ANNOUNCED_X_HAND_CAST_VERSION)
-        self.assertEqual((), cast_owner._option_pairs(host, "A", spec, item=item))
-        item.x_value = 2
-        with self.assertRaisesRegex(GameRuleError, "announced X"):
-            cast_owner._option_pairs(host, "A", spec, item=item)
-        item.x_value = 3
-        program.capability_dependencies = (CAP,)
-        with self.assertRaisesRegex(GameRuleError, "announced X"):
-            cast_owner._option_pairs(host, "A", spec, item=item)
-        program.capability_dependencies = dependencies
-        typed[FIELD]["mana_value_limit"]["maximum"] = CastXAmountSpec(coefficient=-1).to_dict()
-        with self.assertRaisesRegex(GameRuleError, "announced X"):
-            cast_owner._option_pairs(host, "A", spec, item=item)
-
     def test_fixed_optional_controller_hand_spell_has_lossless_closed_codec(self):
         for maximum in (0, 2, 3, 4, 5, 13):
             spec = BoundedHandCastSpec(ManaValueLimitSpec(maximum));effect = spec.effect()
@@ -456,10 +414,6 @@ class AnnouncedXHandCastNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_omitted_announced_limit_projection_mutant_is_killed(self):
         from unittest.mock import patch
 
-        from quorune.bounded_hand_cast_model import announced_x_hand_cast_effect
-        from quorune.query_effect_amount_model import CastXAmountSpec
-        from quorune.replacement.immutable import thaw_value
-
         record = self.db.lookup("Electrodominance", fuzzy=False)
 
         def witness():
@@ -468,17 +422,10 @@ class AnnouncedXHandCastNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual("exact", ir.status, ir.material_residuals)
             node, = ir.faces[0].nodes
             damage, hand_cast = node.effects
-            self.assertEqual(CastXAmountSpec().to_dict(), damage["amount"])
-            self.assertEqual(announced_x_hand_cast_effect(), thaw_value(hand_cast))
-
-        def omit_announced_limit():
-            effect = announced_x_hand_cast_effect()
-            effect[FIELD]["mana_value_limit"]["maximum"] = 0
-            return effect
+            self.assertEqual(damage["amount"], hand_cast[FIELD]["mana_value_limit"]["maximum"])
 
         witness()
-        with patch("quorune.compiler.bounded_hand_cast_templates.announced_x_hand_cast_effect",
-                   side_effect=omit_announced_limit):
+        with patch("quorune.compiler.declared_effect_amounts.bounded_hand_cast_amount_slot", return_value=False):
             with self.assertRaises(AssertionError):
                 witness()
 
@@ -718,8 +665,7 @@ class BoundedHandCastRuntimeTests(unittest.TestCase):
         self.assertEqual(3,len([c for c in s.state.cards.values() if c.zone=='battlefield' and c.object_kind=='token' and c.controller=='A']));self.replay(s,load=True)
     def test_fresh_missing_mana_value_limit_mutation_is_killed_by_the_actual_offered_hand(self):
         original=cast_owner._option_pairs
-        def mutant(host, actor, spec, *, item=None):
-            return original(host, actor, BoundedHandCastSpec(ManaValueLimitSpec(99)), item=item)
+        def mutant(host,actor,spec):return original(host,actor,BoundedHandCastSpec(ManaValueLimitSpec(99)))
         with patch.object(cast_owner,'_option_pairs',side_effect=mutant):
             with self.assertRaises(AssertionError):self.test_actual_sram_creates_three_servos_then_casts_offered_blue_spell_for_no_mana_privately()
     def test_executable_hand_permission_still_requires_its_fine_capability_after_coverage_is_removed(self):

@@ -15,6 +15,8 @@ EMBLEM_THEN_LAND_SEARCH_CAPABILITY = "activation.loyalty.emblem_then_land_search
 EMBLEM_THEN_LAND_SEARCH_MECHANIC = "emblem-then-tapped-land-type-search"
 EMBLEM_CHILD_COVERAGE = 'compiled-emblem-child'
 EMBLEM_PROGRAM_ANNOTATION = 'compiled_emblem_v1'
+EMBLEM_LAND_MANA_CAPABILITY = "object.emblem.controlled_land_subtype_mana"
+EMBLEM_LAND_MANA_COVERAGE = "command-emblem-controlled-land-mana"
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +35,12 @@ class EmblemAbilityProgram:
                 or any(type(value) is not str or not value for value in self.capabilities)
                 or tuple(sorted(set(self.capabilities))) != self.capabilities):
             raise ValueError('Emblem ability capabilities must be canonical and nonempty')
-        if self.event == TURN_CAST_GRANT_EVENT:
+        from .semantic_runtime.command_step_emblems import COMMAND_STEP_CAPABILITIES
+
+        if self.event in COMMAND_STEP_CAPABILITIES:
+            if self.kind != "static" or COMMAND_STEP_CAPABILITIES[self.event] not in self.capabilities:
+                raise ValueError("An emblem turn-step child requires its exact static command authority")
+        elif self.event == TURN_CAST_GRANT_EVENT:
             if self.kind != 'static' or COMMAND_GRAVEYARD_CAST_CAPABILITY not in self.capabilities:
                 raise ValueError('An emblem cast child requires exact static command authority')
         elif self.event == 'damage':
@@ -97,6 +104,42 @@ def compiled_emblem_effect_dependencies(effect):
     return CompiledEmblemSpec.from_dict(effect['emblem']).capabilities
 
 
+def _emblem_land_mana_dependencies(program):
+    """Admit the command provider and its exact typed battlefield mana fragment."""
+    if (EMBLEM_LAND_MANA_COVERAGE not in program.coverage
+            and EMBLEM_LAND_MANA_CAPABILITY not in program.capability_dependencies):
+        return ()
+    # The parent retains the child's capability in its creation specification.
+    if program.active_zone != "command" and EMBLEM_LAND_MANA_COVERAGE not in program.coverage:
+        return ()
+    from .basic_land_types import BASIC_LAND_MANA
+    from .granted_activation_model import GrantedActivatedAbilitySpec
+    from .object_predicate import ObjectQuerySpec
+    from .replacement.immutable import thaw_value
+    from .semantic_runtime.continuous_components import FixedQueryAbilityGrantHandler
+
+    if (program.active_zone != "command" or program.event != "characteristics.evaluate"
+            or program.effects or len(program.handlers) != 1 or program.target_schema is not None
+            or program.event_condition is not None or EMBLEM_LAND_MANA_COVERAGE not in program.coverage):
+        raise ValueError("A land-mana emblem needs one exact command characteristic grant")
+    grant = FixedQueryAbilityGrantHandler().validate(thaw_value(program.handlers[0]))
+    subtype, = grant.predicate.subtypes_all
+    if (subtype not in BASIC_LAND_MANA or grant.predicate != ObjectQuerySpec(
+                zones=("battlefield",), types_all=("land",), subtypes_all=(subtype,))
+            or grant.target_controller != "source_controller" or grant.exclude_source or grant.abilities
+            or len(grant.fragments) != 1 or not isinstance(grant.fragments[0], GrantedActivatedAbilitySpec)):
+        raise ValueError("The emblem may grant its mana ability only to controlled lands of the named basic subtype")
+    fragment, = grant.fragments
+    if (fragment.semantic_key != f"{program.oracle_id}:{fragment.ability_id}"
+            or len(fragment.fixed_mana_outputs) != 1 or len(fragment.fixed_mana_outputs[0]) != 1
+            or not 1 <= fragment.fixed_mana_outputs[0][0][1] <= 4
+            or fragment != GrantedActivatedAbilitySpec(
+                fragment.ability_id, fragment.semantic_key, "{T}", fragment.effect_text,
+                tap_source=True, mana_ability=True, fixed_mana_outputs=fragment.fixed_mana_outputs)):
+        raise ValueError("The emblem must grant one fixed tap-only mana ability")
+    return (EMBLEM_LAND_MANA_CAPABILITY, "continuous.ability.fixed_query_grant")
+
+
 def compiled_emblem_runtime_dependencies(program):
     from .delayed_object_model import (
         ARTIFACT_GRAVEYARD_RETURN_DEPENDENCIES, ARTIFACT_GRAVEYARD_RETURN_EVENT,
@@ -105,8 +148,12 @@ def compiled_emblem_runtime_dependencies(program):
     )
 
     from .rules.emblem_cast_target_control import emblem_cast_target_control_dependencies
+    from .semantic_runtime.command_step_emblems import command_step_program_dependencies
 
-    required = set(emblem_cast_target_control_dependencies(program))
+    required = {
+        *emblem_cast_target_control_dependencies(program), *command_step_program_dependencies(program),
+        *_emblem_land_mana_dependencies(program),
+    }
     def visit(value):
         if isinstance(value, Mapping):
             required.update(compiled_emblem_effect_dependencies(value))

@@ -1,6 +1,9 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { api, type ProfileActivity, type ProfileCommunity, type ProfileSummary } from "./api";
 import { ProfileActivityView } from "./ProfileActivity";
+import { SystemAccountsPanel } from "./SystemAccountsPanel";
+
+type OwnProfileCommunity = ProfileCommunity & { profile: { system_account?: boolean } };
 
 function profileLink(id: string): string {
   return "#/profiles/" + encodeURIComponent(id);
@@ -14,7 +17,7 @@ function ProfileList({ profiles }: { profiles: ProfileSummary[] }) {
 }
 
 export function PrivateProfileCommunity() {
-  const [community, setCommunity] = useState<ProfileCommunity>();
+  const [community, setCommunity] = useState<OwnProfileCommunity>();
   const [attempt, setAttempt] = useState(0);
   const [saving, setSaving] = useState(false);
   const [problem, setProblem] = useState("");
@@ -52,11 +55,14 @@ export function PrivateProfileCommunity() {
     </button>}
     {community && <>
       <label className="profile-visibility">
-        <input type="checkbox" checked={community.profile.public} disabled={saving} aria-describedby="profile-visibility-note"
+        <input type="checkbox" checked={community.profile.public}
+          disabled={saving || community.profile.system_account} aria-describedby="profile-visibility-note"
           onChange={(event) => void changeVisibility(event.target.checked)} />
         Make my profile discoverable
       </label>
-      <p id="profile-visibility-note">Other players can see your display name, recorded activity, and level when your profile is public.</p>
+      <p id="profile-visibility-note">{community.profile.system_account
+        ? "This system account is hidden from the player directory."
+        : "Profiles are discoverable by default. When public, your display name, recorded activity, and level are visible to other players."}</p>
       {saving && <p role="status">Saving profile visibility…</p>}
       {community.profile.public && community.profile.id && <a href={profileLink(community.profile.id)}>View your public profile</a>}
       <h3>Following</h3>
@@ -100,6 +106,7 @@ export function ProfileDirectory() {
     {!profiles && !problem && <p role="status">Finding public profiles…</p>}
     {profiles?.length === 0 && <p>No public profiles found.</p>}
     {profiles && profiles.length > 0 && <ProfileList profiles={profiles} />}
+    <SystemAccountsPanel onChange={() => setSearch((current) => ({ ...current }))} />
   </section>;
 }
 

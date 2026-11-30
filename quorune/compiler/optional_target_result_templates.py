@@ -16,6 +16,9 @@ _LAND_SEARCH_GRAMMAR = re.compile(
     r"put it onto the battlefield tapped, then shuffle\.)",
     re.IGNORECASE,
 )
+OPTIONAL_NONLAND_POWERSTONE_ORACLE = (
+    "Destroy up to one target nonland permanent. Its controller creates a tapped Powerstone token."
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +56,19 @@ def _optional_nonbasic_land_search(match, compile_mandatory):
 
 def optional_target_result_template(text, *, compile_mandatory):
     normalized = " ".join(text.split())
+    if normalized.casefold() == OPTIONAL_NONLAND_POWERSTONE_ORACLE.casefold():
+        from .fixed_homogeneous_target_sets import fixed_homogeneous_target_set_effect_template
+        from ..rules.optional_target_results import OPTIONAL_NONLAND_POWERSTONE_TEMPLATE, optional_target_controller_powerstone
+
+        batch = fixed_homogeneous_target_set_effect_template("Destroy up to one target nonland permanent.")
+        if batch is None:
+            return None
+        _, effects, targets, mechanics = batch.compiled()
+        return OptionalTargetResultTemplate(
+            (*effects, optional_target_controller_powerstone()), targets,
+            (*mechanics, "cr-111-tokens", OPTIONAL_TARGET_RESULT_MECHANIC),
+            OPTIONAL_NONLAND_POWERSTONE_TEMPLATE,
+        )
     if search := _LAND_SEARCH_GRAMMAR.fullmatch(normalized):
         return _optional_nonbasic_land_search(search, compile_mandatory)
     match = _GRAMMAR.fullmatch(normalized)

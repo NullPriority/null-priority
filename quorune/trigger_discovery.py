@@ -923,6 +923,7 @@ def _semantic_trigger_context(
     source, active_zone, source_characteristics = cycled_damage_trigger_source(
         host, source, program, event, active_zone, source_characteristics)
     from .rules.nonhand_cast_entry_haste import CONDITION as ENTRY_HASTE_CONDITION
+    from .rules.loyalty_permission_programs import LOYALTY_ABSENCE_FIELD
 
     _matches, _self_event, selected_condition = _selected_event_subscription(
         program,
@@ -953,6 +954,7 @@ def _semantic_trigger_context(
                 FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
             ) or _condition_mentions_field(selected_condition, END_STEP_ADVANTAGE_FIELD)
             or _condition_mentions_field(selected_condition, ENTRY_HASTE_CONDITION)
+            or _condition_mentions_field(selected_condition, LOYALTY_ABSENCE_FIELD)
             else {}
         ),
         **(
@@ -963,6 +965,10 @@ def _semantic_trigger_context(
     }
     from .rules.departure_counter_copy import DEPARTURE_COUNTER_COPY_MECHANIC, DEPARTURE_COUNTERS, DEPARTURE_HAS_COUNTERS
     from .rules.departure_counter_transfer import DEPARTURE_COUNTER_SNAPSHOT_FIELD, DEPARTURE_COUNTER_TRANSFER_COVERAGE
+    from .rules.treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY
+
+    if TREASURE_PAID_CAST_CAPABILITY in program.capability_dependencies:
+        stack_context["event_context"] = copy.deepcopy(dict(context))
 
     if DEPARTURE_COUNTER_TRANSFER_COVERAGE not in program.coverage:
         stack_context.pop(DEPARTURE_COUNTER_SNAPSHOT_FIELD, None)
@@ -1262,6 +1268,7 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
         current=host.state.cards.get(source.object_id)))
     from .drawing.miracle_triggers import miracle_trigger_context
     from .rules.controlled_destruction_source_counters import creature_role_trigger_context
+    from .rules.opponent_graveyard_trigger_return import opponent_graveyard_trigger_context
     from .reflexive_trigger_model import bound_reflexive_has_targets
     from .relative_power_target import bind_relative_mana_value_trigger_schema
     from .rules.artifact_graveyard_departure import bind_departure_artifact_return_target
@@ -1270,6 +1277,8 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
     try:
         cast_x = capture_cast_x_half_life_draw_amount(host, source, program, event, context)
         stack_context.update(creature_role_trigger_context(program.target_schema, host, source))
+        stack_context.update(opponent_graveyard_trigger_context(program.target_schema,
+            controller=_trigger_controller(program, source, event, context), seats=host.active_seats))
         stack_context.update(bind_departure_artifact_return_target(program, context))
         stack_context.update(bind_relative_mana_value_trigger_schema(
             host, source, program.target_schema,
@@ -1298,11 +1307,16 @@ def _new_semantic_trigger_item(host, *, source, program, event, context, active_
     )
 
 
-def _source_may_observe_event(source, event, programs, *, context=None):
+def _source_may_observe_event(source, event, programs, *, context=None, characteristics=None):
     """Retain sources with shared keywords or a potentially matching subscription."""
-    if (event == 'spell.cast' or is_evoked_annotation(source.annotations.get('evoked'))
+    if (is_evoked_annotation(source.annotations.get('evoked'))
             or source.annotations.get('fixed_blitz_designation') is not None):
         return True
+    if event == 'spell.cast':
+        # The already-read effective fragments can contribute granted Prowess
+        # even without a printed program. Retain unknown or nonempty inputs.
+        return (bool(programs) or characteristics is None
+                or characteristics.get('ability_fragments', ()) not in ((), []))
     if context is not None and any(program.event == STATE_TRIGGER_EVENT for program, _ in programs): context = None
     for program, _ in programs:
         if program.trust_level == "unresolved" or not isinstance(program.event, str):
@@ -1333,7 +1347,9 @@ def _iter_event_observers(host, sources, event, read_programs, *, context=None, 
         with characteristic_read_frame(host):
             for source in remaining:
                 active_zone, characteristics, programs = read_programs(source)
-                if _source_may_observe_event(source, event, programs, context=context):
+                if _source_may_observe_event(
+                    source, event, programs, context=context, characteristics=characteristics,
+                ):
                     prevented = prevents is not None and prevents(source, active_zone, characteristics)
                     break
             else:

@@ -46,6 +46,71 @@ def chosen_color_target_grant_effect(*, player="$controller", card="$target.0"):
     }
 
 
+LAND_COUNT_SIGN_FIELD = "chosen_land_count_modifier_version"
+LAND_COUNT_SIGN_MECHANIC = "chosen-land-count-target-modifier"
+LAND_COUNT_SIGN_CAPABILITY = "continuous.resolution.chosen_land_count_target_modifier"
+LAND_COUNT_SIGN_OPTIONS = ("increase", "decrease")
+
+
+def land_count_sign_effect(subtype, *, player="$controller", card="$target.0"):
+    from ..basic_land_types import BASIC_LAND_MANA
+
+    if type(subtype) is not str or subtype not in BASIC_LAND_MANA:
+        raise ValueError("The modifier needs a canonical basic land subtype")
+    return {
+        "op": "choose_option", LAND_COUNT_SIGN_FIELD: 1, "player": player, "card": card,
+        "land_subtype": subtype, "prompt": "Choose whether to increase or decrease the creature's power and toughness.",
+        "options": [{"id": "increase", "label": "+X/+X"}, {"id": "decrease", "label": "-X/-X"}],
+    }
+
+
+def land_count_sign_payload_dependencies(value):
+    from ..replacement.immutable import FrozenMap
+
+    if LAND_COUNT_SIGN_FIELD not in value:
+        return ()
+    if (type(value[LAND_COUNT_SIGN_FIELD]) is not int
+            or FrozenMap(value) != FrozenMap(land_count_sign_effect(value.get("land_subtype")))):
+        raise ValueError("The land-count sign choice requires its exact target, actor and choices")
+    return (
+        LAND_COUNT_SIGN_CAPABILITY, TEMPORARY_TARGET_INTERACTION_CAPABILITY, "target.revalidate_resolution",
+        "continuous.resolution.fixed_characteristics_until_end_of_turn",
+    )
+
+
+def land_count_signed_target_result(value, *, stack, actor, controller, choices, selected, query):
+    """Use only the original target and the resolving controller's current lands."""
+    from ..object_query import query_objects
+    from ..replacement.immutable import FrozenMap
+
+    if (stack is None or stack.controller != actor or actor != controller or actor not in query.active_seats
+            or stack.kind not in {"activated_ability", "activated_ability_copy"}
+            or len(stack.targets) != 1 or type(stack.targets[0]) is not str):
+        raise ValueError("The sign choice lost its original resolving activation or target")
+    target, = stack.targets
+    subtype = value.get("land_subtype")
+    if (type(value.get(LAND_COUNT_SIGN_FIELD)) is not int or choices != set(LAND_COUNT_SIGN_OPTIONS)
+            or selected not in LAND_COUNT_SIGN_OPTIONS
+            or FrozenMap(value) != FrozenMap(land_count_sign_effect(subtype, player=actor, card=target))):
+        raise ValueError("The sign choice changed its bound target or quantity")
+    snapshot = stack.target_snapshots.get(target)
+    if (not isinstance(snapshot, Mapping) or type(snapshot.get("object_id")) is not str
+            or type(snapshot.get("zone_change_counter")) is not int):
+        raise ValueError("The sign choice requires the announced target incarnation")
+    row = query.object(target, zones=("battlefield",))
+    identity = f"{snapshot['object_id']}@{snapshot['zone_change_counter']}"
+    if (row is None or row.phased_out or row.logical_object_id != identity
+            or "creature" not in row.types):
+        return ()
+    predicate = ObjectQuerySpec(zones=("battlefield",), controller=actor,
+                                types_all=("land",), subtypes_all=(subtype,))
+    count = len(query_objects(query.objects(zones=("battlefield",), controller=actor), predicate))
+    if not count:
+        return ()
+    delta = count if selected == "increase" else -count
+    return ({"op": "modify_stats_until_end_of_turn", "card": target, "power": delta, "toughness": delta},)
+
+
 class TemporaryTargetInteractionError(ValueError):
     """A temporary target interaction descriptor is malformed."""
 

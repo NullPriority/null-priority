@@ -126,6 +126,13 @@ def fixed_counted_library_search_node_capabilities(
         return spec.capabilities() if target_schema == spec.target_schema() else ()
     if target_schema is not None:
         return ()
+    from ..library_search_model import is_repeat_plains_search
+
+    if is_repeat_plains_search(effects[0]):
+        try:
+            return counted_search_bound_dependencies(effects[0])
+        except (TypeError, ValueError):
+            return ()
     if effects[0].get("schema_version") == CONDITIONAL_UNTAP_SEARCH_VERSION:
         if CONDITIONAL_UNTAP_SEARCH_MECHANIC not in mechanic_ids:
             return ()
@@ -448,8 +455,12 @@ def fixed_library_search_node_capabilities(
     from .search_random_discard import private_search_random_discard_node_capabilities
     from .dragon_graveyard_search_copy import dragon_graveyard_copy_search_node_capabilities
 
-    from .targeted_search_round import target_pair_search_node_capabilities
+    from .targeted_search_round import target_pair_search_node_capabilities, target_player_search_node_capabilities
 
+    if target_player := target_player_search_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+    ):
+        return target_player
     if target_pair := target_pair_search_node_capabilities(
         effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
     ):

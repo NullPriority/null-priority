@@ -88,6 +88,7 @@ class ManaMode:
     tap_mana_multipliers: tuple[tuple[str, int], ...] = ()
     artifact_hand_mana: str | None = None
     double_unspent: bool = False
+    devotion_color: str | None = None
 
     def __post_init__(self) -> None:
         if type(self.double_unspent) is not bool or self.double_unspent and (
@@ -101,6 +102,12 @@ class ManaMode:
             or not self.requires_choice or not self.tap_source
         ):
             raise ValueError("Artifact hand mana requires its exact selectable tap mode")
+        if self.devotion_color is not None and (
+            self.devotion_color not in ("W", "U", "B", "R", "G")
+            or not self.tap_source or self.requires_choice
+            or {color for color, amount in self.bundle.items() if amount > 0} != {self.devotion_color}
+        ):
+            raise ValueError("A planned devotion output requires one positive ordinary color and a tap")
 
     @property
     def total(self) -> int:
@@ -191,6 +198,7 @@ class ManaSource:
     name: str
     modes: tuple[ManaMode, ...]
     snow: bool = False
+    treasure: bool = False
 
     def to_compact(self) -> dict[str, Any]:
         result = {

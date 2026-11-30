@@ -30,6 +30,44 @@
 :where([data-seat="B"], [data-seat-accent="B"]) { --seat-color: #acc9ff; }
 :where([data-seat="C"], [data-seat-accent="C"]) { --seat-color: #ffd492; }
 :where([data-seat="D"], [data-seat-accent="D"]) { --seat-color: #f3a9e1; }
+:where([data-seat], [data-seat-accent]) { --seat-pattern-tile: auto; }
+:where([data-seat="A"], [data-seat-accent="A"]) {
+  --seat-pattern: radial-gradient(circle, #fff 0 1px, transparent 1.4px);
+  --seat-pattern-tile: 4px 4px;
+}
+:where([data-seat="B"], [data-seat-accent="B"]) {
+  --seat-pattern: repeating-linear-gradient(135deg, #fff 0 1px, transparent 1px 4px);
+}
+:where([data-seat="C"], [data-seat-accent="C"]) {
+  --seat-pattern: repeating-linear-gradient(90deg, #fff 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(0deg, #fff 0 1px, transparent 1px 4px);
+}
+:where([data-seat="D"], [data-seat-accent="D"]) {
+  --seat-pattern: repeating-linear-gradient(0deg, #fff 0 1px, transparent 1px 3px);
+}
+.game-shell :is(.player-board[data-seat] .seat-letter, .opponent-views button[data-seat], .commander-damage-chip[data-seat-accent])::after {
+  content: "";
+  display: var(--seat-pattern-display, none);
+  inline-size: .68rem;
+  block-size: .68rem;
+  flex: none;
+  border: 1px solid #f2f7f4;
+  border-radius: 2px;
+  background-color: #141a18;
+  background-image: var(--seat-pattern, none);
+  background-size: var(--seat-pattern-tile, auto);
+  forced-color-adjust: none;
+}
+.game-shell .player-board[data-seat] .seat-letter { position: relative; }
+.game-shell .player-board[data-seat] .seat-letter::after {
+  position: absolute;
+  inset-inline-end: -.25rem;
+  inset-block-end: -.08rem;
+}
+.game-shell :is(.opponent-views button[data-seat], .commander-damage-chip[data-seat-accent])::after {
+  margin-inline-start: .25rem;
+  vertical-align: -.1em;
+}
 .seat-label {
   width: fit-content;
   display: inline-flex;
@@ -1194,6 +1232,9 @@
   .game-shell .main-table-workspace > .table-sidebar {
     max-height: min(26dvh, 150px);
     overflow: auto;
+  }
+  .game-shell .main-table-workspace.has-active-stack:has(.player-board:not([hidden]) .battlefield-card[data-choice-candidate="true"]) > .table-sidebar {
+    max-height: min(9dvh, 64px);
   }
 }
 @media (651px <= width <= 900px) and (max-height: 740px) {

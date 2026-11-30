@@ -52,6 +52,7 @@ export function CombatAssignment({
   const controllers = new Map(Object.entries(players).flatMap(([seat, player]) =>
     asList(asRecord(player).bf).map((card) => [String(asRecord(card).id), seat] as const)));
   const isBlock = field.name === "blocks";
+  const unblockable = new Set(asList(view.decision?.ctx.unblockable_attackers).map(String));
   const declaredBlocks = asRecord(asRecord(view.state.combat).blk);
   const rows = useMemo(() => list(field.rows).map(record).map((row) => ({
     ref: String(row.value),
@@ -139,16 +140,17 @@ export function CombatAssignment({
     <CombatBank items={rows} label={isBlock ? "Eligible blockers" : "Eligible attackers"} perPage={36}
       className="combat-source-bank" render={(page) => <div className="combat-source-grid">{page.map((row) => {
         const card = cards.get(row.ref);
-        const traits = combatKeywords(card, view.definitions).join(" · ");
+        const traits = combatKeywords(card, view.definitions, !isBlock && unblockable.has(row.ref)).join(" · ");
         const assigned = targetsBySource.get(row.ref)?.length ?? 0;
         const statsId = statId + "-source-" + row.ref;
         const statusId = statsId + "-status";
+        const traitsId = statsId + "-traits";
+        const description = [card && statsId, traits && traitsId, statusId].filter(Boolean).join(" ");
         const available = row.options.length > 0;
         return <button type="button" key={row.ref} className="combat-source" aria-pressed={source === row.ref}
           aria-disabled={!available}
           data-testid={`combat-source-${row.ref}`} aria-label={`Select ${cardLabel(row.ref)}`}
-          aria-describedby={card ? statsId + " " + statusId : statusId}
-          title={cardLabel(row.ref)} aria-description={traits || undefined}
+          aria-describedby={description} title={cardLabel(row.ref)}
           draggable={available}
           onDragStart={(event) => {
             dragSource.current = row.ref;
@@ -167,7 +169,7 @@ export function CombatAssignment({
           }}>
           {card ? <CombatCardFace value={card} view={view} statsId={statsId} assigned={assigned} /> :
             <strong className="combat-fallback">{cardLabel(row.ref)}{assigned > 0 && <span aria-hidden="true"> ✓</span>}</strong>}
-          {traits && <small className="combat-keywords">{traits}</small>}
+          {traits && <small className="combat-keywords" id={traitsId}>{traits}</small>}
           <span className="combat-assignment-description" id={statusId}>
             {assigned ? `${assigned} assigned` : available ? "Unassigned" : "No legal assignment"}
           </span>
@@ -178,7 +180,7 @@ export function CombatAssignment({
       className="combat-destination-bank" render={(page) => <div className="combat-lanes" data-seat-targets={!isBlock}>
       {page.map((target) => {
         const card = cards.get(target);
-        const traits = combatKeywords(card, view.definitions).join(" · ");
+        const traits = combatKeywords(card, view.definitions, isBlock && unblockable.has(target)).join(" · ");
         const controller = controllers.get(target);
         const protector = asRecord(card).protect;
         const legal = current?.options.includes(target) ?? false;
@@ -186,6 +188,8 @@ export function CombatAssignment({
         const canAssignMore = availableTargets.has(target);
         const minimum = Number(minimumGroups[target] ?? 0);
         const statsId = statId + "-destination-" + target;
+        const traitsId = statsId + "-traits";
+        const description = [card && statsId, traits && traitsId].filter(Boolean).join(" ");
         const blocked = attached.length > 0 || Object.hasOwn(declaredBlocks, target);
         return <section className={`combat-lane${legal ? " legal-destination" : ""}`} key={target}
           onDragOver={(event) => {
@@ -201,15 +205,15 @@ export function CombatAssignment({
             assign(dragged, target);
           }}>
           <button type="button" className="combat-destination" data-testid={`combat-destination-${target}`} data-combat-target={target}
-            aria-label={`Assign to ${targetLabel(target)}`} aria-describedby={card ? statsId : undefined} aria-disabled={!legal}
-            title={targetLabel(target)} aria-description={traits || undefined}
+            aria-label={`Assign to ${targetLabel(target)}`} aria-describedby={description || undefined} aria-disabled={!legal}
+            title={targetLabel(target)}
             onFocus={card ? () => onInspect?.(card) : undefined}
             onPointerEnter={card ? () => onInspect?.(card) : undefined}
             onClick={() => assign(source, target)}>
             {card ? <CombatCardFace value={card} view={view} statsId={statsId} /> :
               <strong className="combat-fallback">{players[target] ? <>Seat {target}<small>{String(asRecord(players[target]).life)} life</small></> : targetLabel(target)}</strong>}
           </button>
-          {traits && <small className="combat-keywords">{traits}</small>}
+          {traits && <small className="combat-keywords" id={traitsId}>{traits}</small>}
           {isBlock && <div className="combat-lane-status">
             <small className="attacker-block-status" data-blocked={blocked}>{blocked ? "Blocked" : "Unblocked"}</small>
             {controller && !sharedIncomingSeat && <small>Seat {controller}</small>}

@@ -65,22 +65,44 @@ def event_spell_copy_effect(*,retain_targets_only=False):
 NEXT_CAST_COPY_CAPABILITY = "trigger.delayed.next_cast_spell_copy"
 NEXT_CAST_COPY_MECHANIC = "fixed-next-cast-spell-copy"
 NEXT_CAST_COPY_FIELD = "next_cast_copy"
+NEXT_CAST_COMMANDER_COPY_CAPABILITY = "trigger.delayed.next_cast_commander_copy"
+NEXT_CAST_COMMANDER_COPY_CONTEXT = "next_cast_commander_copy"
+COMMANDER_CAST_COUNT = "controller_commander_cast_count"
+COMMANDER_CAST_COPY_CAPABILITY = "trigger.commander_cast_copy"
 
 
 @dataclass(frozen=True, slots=True)
 class NextCastCopySpec:
     scope: str
     maximum_mana_value: int | None = None
-    copies: int = 1
+    copies: int | str = 1
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if (type(self.schema_version) is not int or self.schema_version != 1
+        if (type(self.schema_version) is not int or self.schema_version not in {1, 2}
                 or type(self.scope) is not str or self.scope not in {"instant_or_sorcery", "lesson", "any"}
-                or type(self.copies) is not int or self.copies not in (1, 2)
                 or (self.maximum_mana_value is not None
                     and (type(self.maximum_mana_value) is not int or self.maximum_mana_value < 0))):
-            raise ValueError("Next-cast copy requires a closed spell scope, mana ceiling and fixed copy count")
+            raise ValueError("Next-cast copy requires a closed spell scope and mana ceiling")
+        if self.uses_commander_count:
+            if (type(self.copies) is not str or self.copies != COMMANDER_CAST_COUNT
+                    or self.scope != "instant_or_sorcery" or self.maximum_mana_value is not None):
+                raise ValueError("The commander count requires the next instant or sorcery with no mana ceiling")
+        elif type(self.copies) is not int or self.copies not in (1, 2):
+            raise ValueError("The fixed next-cast copy count must be one or two")
+
+    @property
+    def uses_commander_count(self) -> bool:
+        return self.schema_version == 2
+
+    @property
+    def capability_dependencies(self) -> tuple[str, ...]:
+        if not self.uses_commander_count:
+            return (NEXT_CAST_COPY_CAPABILITY,)
+        from .commander_cast_count_model import COMMANDER_CAST_COUNT_CAPABILITY
+
+        return (NEXT_CAST_COPY_CAPABILITY, NEXT_CAST_COMMANDER_COPY_CAPABILITY,
+                COMMANDER_CAST_COUNT_CAPABILITY, COMMANDER_CAST_COPY_CAPABILITY)
 
     def to_dict(self):
         return {"schema_version": self.schema_version, "scope": self.scope,

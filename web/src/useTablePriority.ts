@@ -6,11 +6,11 @@ import { validateChoices, type ChoiceValues } from "./choices";
 import type { LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import {
-  activationStopSignature, findSafeAutoPass, isIgnoredActivation, ownSpellResponseHold,
+  activationStopSignature, findSafeAutoPass, isIgnoredActivation, observePriorityStop, ownSpellResponseHold,
   priorityActivityHold, priorityHoldForScope, priorityResponseSignatures, readSourcePriorityYieldOffer, remainsOfCapturedStack,
   sourcePriorityYieldStatus,
   selectedPriorityStop, skipsOptionalActivation, stackItemSignature, turnYieldProgress,
-  type EmptyPriorityHolds, type PriorityActivity, type TurnYieldScope,
+  type EmptyPriorityHolds, type PriorityActivity, type PriorityStopVisit, type TurnYieldScope,
 } from "./tableAutomation";
 import { priorityStopsForTurn, type TablePreferences } from "./tablePreferences";
 import { tableSeat } from "./SeatLabel";
@@ -114,6 +114,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const [ignored, setIgnored] = useState<{ turn: number; offers: ReadonlyMap<string, string> }>();
   const [skippedForGame, setSkippedForGame] = useState<ReadonlyMap<string, string>>(() => new Map());
   const acknowledged = useRef<PriorityActivity | null>(null);
+  const phaseVisit = useRef<PriorityStopVisit | null>(null);
   const lastAutomaticAction = useRef("");
   const yieldedSourceItems = useRef(new Set<string>());
   const turn = asRecord(view?.state.turn);
@@ -179,20 +180,26 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const step = String(turn.step ?? "");
   const damageStep = Number(combat.damage_step ?? 0);
   const stopPoint = [number, phase, step, damageStep].join("/");
-  const stepHold = selectedPriorityStop(phase, step, Boolean(combat.first_strike_step), damageStep, relevantStops,
+  const stopLabel = selectedPriorityStop(phase, step, Boolean(combat.first_strike_step), damageStep, relevantStops,
     turn.next_player === ownSeat, Object.keys(asRecord(combat.atk)).length > 0);
+  const firstStrike = Boolean(combat.first_strike_step) && damageStep === 1;
+  const visit = observePriorityStop(phaseVisit.current, stopLabel
+    ? JSON.stringify([gameId, ownSeat, number, phase, step, firstStrike, stopLabel]) : null,
+  priority ? decision.id : null);
+  const boundaryHold = priority && visit?.firstDecision === decision.id && !visit.released ? stopLabel : undefined;
+  useEffect(() => { phaseVisit.current = visit; }, [visit]);
+
   const activityHold = priorityActivityHold(acknowledged.current ?? activity, activity, {
     stack: preferences.holdNewStack && !sourcePassing, graveyard: preferences.holdGraveyard,
   });
-  const configuredHold = (passingTurn && turnYield?.releasedPoint === stopPoint ? undefined : stepHold) ?? activityHold;
+  const configuredHold = (passingTurn && turnYield?.releasedPoint === stopPoint ? undefined : boundaryHold) ?? activityHold;
   const ordinaryHold = (holdingFirstMain ? "First main phase" : returnedToPriority ? "Your turn" : undefined)
     ?? (holdAfterCancel ? "Pass turn canceled" : stackInterruption || sourcePause || priorityPause
       || (!resolvingStack && ownSpellResponseHold(stack[0], ownSeat, offers) ? "Response to your spell" : undefined));
   const held = priority ? priorityHoldForScope(passingTurn, externalHold, ordinaryHold, configuredHold) : undefined;
   const armed = passingTurn && !held;
   const window = {
-    activePlayer: activeSeat, phase, principalSeat: ownSeat,
-    stackDepth: activity.stack.length, ignoredActivations: ignoredOffers,
+    ignoredActivations: ignoredOffers,
     passWithOptionalActivations: preferences.passWithOptionalActivations,
   };
   const pass = activelyPassing || resolvingStack || sourcePassing ? explicitPass : findSafeAutoPass(offers, window);
@@ -276,6 +283,8 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
       return;
     }
     if (!canResolveStack) return;
+    // Explicit consent releases this phase visit, while later stack or graveyard activity can still hold.
+    if (visit) phaseVisit.current = { ...visit, released: true };
     setSourceYield(null);
     acknowledged.current = activity;
     setHoldAfterCancel(false);
@@ -324,7 +333,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     acknowledged.current = activity;
     setHoldAfterCancel(false);
     if (!preferences.autoPass || held) return;
-    const passive = findSafeAutoPass(offers, { ...window, passWithOptionalActivations: true, allowActiveMain: true });
+    const passive = findSafeAutoPass(offers, { ...window, passWithOptionalActivations: true });
     if (!passive) return;
     setIgnored((before) => {
       const remembered = new Map(before?.turn === number ? before.offers : undefined);

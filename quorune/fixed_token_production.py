@@ -49,6 +49,11 @@ FOOD_TOKEN_CHARACTERISTICS = MappingProxyType({
     "display_text": "{2}, {T}, Sacrifice this token: You gain 3 life.",
     "activated_ability_profile": "two_tap_sac_gain_three_life_v1",
 })
+POWERSTONE_TOKEN_CHARACTERISTICS = MappingProxyType({
+    "type_line": "Token Artifact — Powerstone",
+    "display_text": "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.",
+    "activated_ability_profile": "tap_colorless_restricted_v1",
+})
 
 
 class FixedTokenProductionError(ValueError):

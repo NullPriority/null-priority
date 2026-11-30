@@ -79,6 +79,10 @@ class CastingActivationProposalEquivalenceTests(unittest.TestCase):
             ring.object_id,
             session.state.stack[0].card_object_id,
         )
+        committed_state = authoritative_state_hash(session.state)
+        stack = session.packet("spectator", full=True)["state"]["stack"]
+        self.assertEqual({"origin": "hand", "paid": {"mana": {"C": 1}}}, stack[0]["trace"])
+        self.assertEqual(committed_state, authoritative_state_hash(session.state))
 
     def test_changed_cast_payability_rejects_stale_offer_without_mutation(self) -> None:
         session = self.make_session(61702)
@@ -118,6 +122,19 @@ class CastingActivationProposalEquivalenceTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         self.assertTrue(session.state.cards[top.object_id].tapped)
         self.assertEqual(top.object_id, session.state.stack[-1].source_object_id)
+        original_ref = top.ref
+        original_incarnation = top.logical_object_id
+        stack = session.packet("spectator", full=True)["state"]["stack"]
+        trace = stack[0]["trace"]
+        self.assertEqual({"ref": original_ref, "label": "Sensei's Divining Top"}, trace["source"])
+        self.assertEqual("battlefield", trace["origin"])
+        self.assertEqual({"mana": {}}, trace["paid"])
+
+        engine.move_card(top.object_id, "exile", log=False)
+        engine.move_card(top.object_id, "battlefield", controller="A", log=False)
+        self.assertNotEqual(original_incarnation, session.state.cards[top.object_id].logical_object_id)
+        stack = session.packet("spectator", full=True)["state"]["stack"]
+        self.assertEqual({"origin": "battlefield", "paid": {"mana": {}}}, stack[0]["trace"])
 
     def test_source_leaving_invalidates_activation_offer_without_mutation(self) -> None:
         session = self.make_session(61704)

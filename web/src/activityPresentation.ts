@@ -1,4 +1,20 @@
 import type { JsonValue } from "./generated/protocol";
+import type { PublicGameEvent } from "./api";
+import type { ProjectedView } from "./protocol";
+
+export type ActivityEvent = PublicGameEvent & { private?: boolean; replaces?: number };
+
+export function projectedActivityEvents(view: ProjectedView): ActivityEvent[] {
+  return view.events.flatMap((row) => {
+    if (typeof row.id !== "number" || typeof row.c !== "string") return [];
+    const isPublic = row.pub === true;
+    if (!isPublic && !["hand.look", "library.look", "card.discard"].includes(row.c)) return [];
+    return [{ id: row.id, code: row.c, actor: typeof row.a === "string" ? row.a : null,
+      summary: typeof row.s === "string" ? row.s : "", importance: 1, private: !isPublic,
+      replaces: !isPublic && typeof row.replaces === "number" ? row.replaces : undefined,
+      cards: isPublic && Array.isArray(row.cards) ? row.cards : undefined }];
+  });
+}
 
 type TurnEvent = { id: number; code: string; summary: string };
 type SeatTurn = { number: number; extra: boolean };
@@ -47,7 +63,7 @@ export function activityAction(code: string): keyof typeof activityActions {
   if (/^(?:mana|cost\.mana)\./.test(code)) return "mana";
   if (/^(?:stack|cascade|suspend\.cast)\./.test(code)) return "spells";
   if (/^(?:effect\.(?:damage|life|life_gain|life_loss)(?:\.|$)|player\.|game\.)/.test(code)) return "outcomes";
-  if (/^(?:card|zone|land|library)\.|^(?:permanent\.destroyed|state\.(?:creatures_died|commander_zone)|(?:cost|choice)\.sacrifice)$/.test(code)) {
+  if (/^(?:card|zone|land|library|hand)\.|^(?:permanent\.destroyed|state\.(?:creatures_died|commander_zone)|(?:cost|choice)\.sacrifice)$/.test(code)) {
     return "movement";
   }
   return "other";
@@ -59,7 +75,7 @@ export function activityRowSummary(summary: string, seat?: string): string {
   const seated = summary.startsWith(speaker) ? summary.slice(speaker.length) : summary;
   const rawSpeaker = seat + " ";
   const action = seated.startsWith(rawSpeaker)
-    && /^(cast|played|drew|left|lost|gained|tapped|untapped|declared|attacked|blocked|discarded|milled|activated|created|conceded|passed)\b/i.test(seated.slice(rawSpeaker.length))
+    && /^(cast|played|drew|left|lost|gained|tapped|untapped|declared|attacked|blocked|discarded|milled|activated|created|conceded|passed|revealed|looked)\b/i.test(seated.slice(rawSpeaker.length))
     ? seated.slice(rawSpeaker.length) : seated;
   const text = action.replace(/^(Declared )(\d+) blocker\(s\)\.$/i,
     (_, verb, count) => verb + count + (count === "1" ? " blocker." : " blockers."));

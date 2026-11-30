@@ -1,19 +1,25 @@
 """Library reordering preserves identities without exposing hidden positions."""
 from pathlib import Path
+from dataclasses import replace
+import json
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
+from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_selection_knowledge_model import remainder_knowledge_viewers
 from quorune.model import GameConfig, GameState
+from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.record_state_provenance import format_state_versions, validate_state_versions
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.hand_or_top_reveal import CAPABILITY, FIELD, reveal_program_dependencies
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as bound_witnesses
@@ -213,3 +219,278 @@ class LibrarySelectionKnowledgeNativeTests(unittest.TestCase):
         self.assertEqual('hand', session.state.cards[cards[1].object_id].zone)
         self.assertEqual(list('ABCD'), session.state.cards[cards[1].object_id].known_to)
         self.replay(session, load=True)
+
+
+class HandOrTopRevealTests(InheritedNativeFixture, unittest.TestCase):
+    name = "Eladamri, Korvecdal"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "hand-or-top.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/eladamri-korvecdal-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Private reveal", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def act(self, game, seat, **command):
+        result = game.act("pilot:" + seat, command)
+        self.assertTrue(result.ok, result.summary)
+
+    def reject(self, game, seat, **command):
+        prior = authoritative_state_hash(game.state)
+        result = game.act("pilot:" + seat, command)
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(prior, authoritative_state_hash(game.state))
+
+    def actions(self, game, seat):
+        ctx = (game.packet("pilot:" + seat, full=True)["decision"] or {}).get("ctx", {})
+        return {row["id"]: row for row in ctx.get("legal", {}).get("actions", ())}
+
+    def known_top(self, game, seat):
+        return [row["id"] for row in game.packet("pilot:" + seat, full=True)["state"]["players"]["A"].get("known_top", ())]
+
+    def add_top(self, game, name, ref):
+        card = self.add(game.engine, name, zone="library", ref=ref)
+        card.known_to = []
+        card.revealed_to = []
+        return card
+
+    def assert_hidden(self, game, card):
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            payload = json.dumps(game.packet(principal, full=True))
+            self.assertNotIn(card.ref, payload)
+            self.assertNotIn(card.object_id, payload)
+            self.assertNotIn(card.printed_name, payload)
+
+    def scene(self, seed):
+        game = self.session(seed)
+        eladamri = self.add(game.engine, self.name, ref="eladamri-source")
+        eladamri.acquired_control_turn_count = -1
+        first = self.add(game.engine, "Grizzly Bears", ref="eladamri-cost-first")
+        second = self.add(game.engine, "Grizzly Bears", ref="eladamri-cost-second")
+        self.assert_closed(game, eladamri)
+        return game, eladamri, first, second
+
+    def pay(self, game, source, first, second):
+        action_id, = (action for action in self.actions(game, "A") if action.startswith(f"activate:{source.ref}:"))
+        submission = {"action_id": action_id, "cost_cards": [first.ref, second.ref], "pay": "auto"}
+        self.act(game, "A", **submission)
+        self.assertEqual(("activated_ability", "A"), (game.state.stack[-1].kind, game.state.stack[-1].controller))
+        self.assertEqual(0, game.state.players["A"].mana_pool["G"])
+        self.assertTrue(all(game.state.cards[card.object_id].tapped for card in (source, first, second)))
+
+    def offer(self, game):
+        pending = self.resolve(game)
+        self.assertIsNotNone(pending)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        self.assertEqual(["pilot:A"], game.pending_principals())
+        return {row["id"]: row["label"] for row in ctx["options"]}
+
+    def test_native_live_top_after_source_and_old_top_leave(self):
+        game, source, first, second = self.scene(40105071)
+        next_top = self.add_top(game, "Dryad Arbor", "eladamri-current-top")
+        self.add_top(game, "Plains", "eladamri-milled-filler")
+        old_top = self.add_top(game, "Forest", "eladamri-old-top")
+        private_hand = self.add(game.engine, "Elvish Visionary", zone="hand", ref="eladamri-private-option")
+        response = self.add(game.engine, "Thought Scour", seat="B", zone="hand", ref="eladamri-real-mill")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="eladamri-real-bounce")
+        self.prepare(game, mana={"G": 1})
+        game.state.players["B"].mana_pool["U"] = 2
+        self.checkpoint(game)
+
+        self.assertEqual([old_top.ref], self.known_top(game, "A"))
+        self.assertEqual([], self.known_top(game, "B"))
+        self.pay(game, source, first, second)
+        self.priority(game, "B")
+        self.assertEqual([old_top.ref], self.known_top(game, "A"))
+        self.cast(game, "B", response, ["A"])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[old_top.object_id].zone)
+        self.assertEqual([next_top.ref], self.known_top(game, "A"))
+        self.cast(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertEqual([], self.known_top(game, "A"))
+
+        options = self.offer(game)
+        self.assertEqual("Reveal the top card of your library", options["top"])
+        self.assertIn("Elvish Visionary", options["hand:" + private_hand.ref])
+        self.assertNotIn(next_top.printed_name, json.dumps(options))
+        self.assert_hidden(game, private_hand)
+        self.assert_hidden(game, next_top)
+        choice = {"action_id": "choose", "choice": "top"}
+        for seat in "BCD":
+            self.reject(game, seat, **choice)
+        self.reject(game, "A", action_id="choose", choice=old_top.ref)
+        game = self.replay(game, load=True)
+        self.act(game, "A", **choice)
+        entered = game.state.cards[next_top.object_id]
+        self.assertEqual(("battlefield", "A", False), (entered.zone, entered.controller, entered.tapped))
+        self.assertFalse(game.state.stack)
+        self.assert_hidden(game, private_hand)
+        for seat in "ABCD":
+            self.assertIn(next_top.printed_name, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.replay(game, load=True)
+
+    def test_native_hand_choices_publicly_reveal_only_the_selected_card(self):
+        for choose_creature in (False, True):
+            with self.subTest(choose_creature=choose_creature):
+                game, source, first, second = self.scene(40105072 + choose_creature)
+                spell = self.add(game.engine, "Humble", zone="hand", ref="eladamri-hand-noncreature")
+                creature = self.add(game.engine, "Elvish Visionary", zone="hand", ref="eladamri-hand-creature")
+                top = self.add_top(game, "Forest", "eladamri-visionary-draw")
+                rival = self.add(game.engine, "Thought Scour", seat="B", zone="hand", ref="eladamri-rival-card")
+                self.prepare(game, mana={"G": 1})
+                self.checkpoint(game)
+                self.pay(game, source, first, second)
+                options = self.offer(game)
+                self.assertTrue({"top", "hand:" + spell.ref, "hand:" + creature.ref} <= options.keys())
+                self.assertNotIn("hand:" + rival.ref, options)
+                self.reject(game, "A", action_id="choose", choice="decline")
+                self.reject(game, "A", action_id="choose", choice="hand:" + rival.ref)
+                self.assert_hidden(game, spell)
+                self.assert_hidden(game, creature)
+                self.assert_hidden(game, top)
+                pick, unchosen = (creature, spell) if choose_creature else (spell, creature)
+                game = self.replay(game, load=True)
+                self.act(game, "A", action_id="choose", choice="hand:" + pick.ref)
+                for seat in "ABCD":
+                    self.assertIn(pick.printed_name, json.dumps(game.packet("pilot:" + seat, full=True)))
+                if choose_creature:
+                    self.assertEqual("battlefield", game.state.cards[pick.object_id].zone)
+                    trigger, = game.state.stack
+                    self.assertEqual(("triggered_ability", pick.object_id), (trigger.kind, trigger.source_object_id))
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("hand", game.state.cards[top.object_id].zone)
+                else:
+                    self.assertEqual("hand", game.state.cards[pick.object_id].zone)
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual([top.ref], self.known_top(game, "A"))
+                self.assert_hidden(game, unchosen)
+                self.assert_hidden(game, top)
+                self.replay(game, load=True)
+
+    def test_native_cost_controller_turn_and_static_top_cast(self):
+        game, source, first, second = self.scene(40105074)
+        rival = self.add(game.engine, "Grizzly Bears", seat="B", ref="eladamri-rival-creature")
+        own_land = self.add(game.engine, "Forest", ref="eladamri-not-a-creature")
+        follow = self.add_top(game, "Dryad Arbor", "eladamri-land-top")
+        castable = self.add_top(game, "Grizzly Bears", "eladamri-creature-top")
+        self.prepare(game, mana={"G": 2, "C": 1})
+        self.checkpoint(game)
+        self.assertEqual([castable.ref], self.known_top(game, "A"))
+        self.reject(game, "B", action_id="cast:" + castable.ref, pay="auto")
+        self.cast(game, "A", castable)
+        self.assertEqual("spell", game.state.stack[-1].kind)
+        self.assertEqual([follow.ref], self.known_top(game, "A"))
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "A")
+        self.assertFalse(any(follow.ref in key for key in self.actions(game, "A") if key.startswith(("cast:", "play:"))))
+        self.reject(game, "A", action_id="cast:" + follow.ref, pay="auto")
+        self.reject(game, "A", action_id="land:" + follow.ref)
+
+        self.until(game, lambda session: session.state.active_player == "A" and session.state.step == "beginning_combat"
+                   and session.state.priority_player == "A")
+        self.assertEqual([follow.ref], self.known_top(game, "A"))
+        self.act(game, "A", action_id="activate:" + own_land.ref + ":intrinsic_forest")
+        actions = self.actions(game, "A")
+        action_id, = (key for key in actions if key.startswith(f"activate:{source.ref}:"))
+        self.assertEqual({"G": 1}, actions[action_id]["cost_summary"]["m"])
+        for refs in ((first.ref,), (first.ref, first.ref), (source.ref, first.ref),
+                     (first.ref, rival.ref), (first.ref, own_land.ref)):
+            self.reject(game, "A", action_id=action_id, cost_cards=list(refs), pay="auto")
+        self.reject(game, "B", action_id=action_id, cost_cards=[first.ref, second.ref], pay="auto")
+        self.pay(game, source, first, second)
+        self.offer(game)
+        self.act(game, "A", action_id="choose", choice="top")
+        self.replay(game, load=True)
+
+        off, source, first, second = self.scene(40105075)
+        self.prepare(off, mana={"G": 1})
+        off.engine.permissions.invalidate_current()
+        off.state.pending_decision = None
+        off.state.active_player = "B"
+        off.engine._grant_priority("A")
+        off.engine.pump()
+        self.checkpoint(off)
+        self.assertNotIn(action_id, self.actions(off, "A"))
+        self.reject(off, "A", action_id=action_id, cost_cards=[first.ref, second.ref], pay="auto")
+        self.replay(off, load=True)
+
+    def test_native_top_adventure_offer_and_empty_or_noncreature_reveal(self):
+        game, source, _, _ = self.scene(40105077)
+        adventurer = self.add_top(game, "Ondu Knotmaster // Throw a Line", "eladamri-adventure-top")
+        self.prepare(game, mana={"W": 4, "B": 4, "C": 4})
+        self.checkpoint(game)
+        self.assertIn(adventurer.ref, self.known_top(game, "A"))
+        rows = [row for row in self.actions(game, "A").values() if row.get("card") == adventurer.ref]
+        self.assertTrue(rows)
+        self.assertNotIn("Throw a Line", {row.get("face") for row in rows})
+        self.reject(game, "A", action_id=rows[0]["id"], face="Throw a Line", pay="auto")
+        self.replay(game, load=True)
+
+        for with_top in (False, True):
+            with self.subTest(with_top=with_top):
+                game, source, first, second = self.scene(40105078 + with_top)
+                available = game.state.players["A"].zones
+                for object_id in tuple(available["hand"]) + tuple(available["library"]):
+                    game.engine.move_card(object_id, "graveyard", log=False, semantic_events=False)
+                top = self.add_top(game, "Forest", "eladamri-revealed-noncreature") if with_top else None
+                self.prepare(game, mana={"G": 1})
+                self.checkpoint(game)
+                self.pay(game, source, first, second)
+                if with_top:
+                    self.assertEqual({"top"}, self.offer(game).keys())
+                    self.assert_hidden(game, top)
+                    game = self.replay(game, load=True)
+                    self.act(game, "A", action_id="choose", choice="top")
+                    self.assertEqual("library", game.state.cards[top.object_id].zone)
+                    for seat in "ABCD":
+                        self.assertIn("Forest", json.dumps(game.packet("pilot:" + seat, full=True)))
+                else:
+                    self.assertIsNone(self.resolve(game))
+                self.replay(game, load=True)
+
+    def test_original_price_timing_and_result_are_independently_required(self):
+        game, source, _, _ = self.scene(40105076)
+        record = self.db.by_oracle_id(source.oracle_id)
+        opts = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(record, **opts)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        originals = [node for node in ir.faces[0].nodes if node.exact]
+        self.assertEqual(3, len(originals))
+        activation, = (node for node in originals if CAPABILITY in node.capability_dependencies)
+        self.assertEqual(activation.text, record.oracle_text[activation.span.start:activation.span.end])
+        self.assertEqual({FIELD, "op", "player"}, set(activation.effects[0]))
+        for before, after in (
+            ("Tap two untapped", "Tap one untapped"),
+            ("during your turn", "as a sorcery"),
+            ("from your hand or the top card", "from your hand and the top card"),
+            ("creature card this way", "nonland card this way"),
+        ):
+            mutant = replace(record, oracle_text=record.oracle_text.replace(before, after))
+            self.assertNotEqual("exact", compile_oracle_card(mutant, **opts).status)
+        with patch("quorune.compiler.hand_or_top_reveal_activation.exact_reveal_activation", return_value=False):
+            self.assertNotEqual("exact", compile_oracle_card(record, **opts).status)
+
+        program, = [row for row in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if CAPABILITY in row.capability_dependencies]
+        self.assertEqual((CAPABILITY,), reveal_program_dependencies(program))
+        for changed in (
+            replace(program, cost_schema={**program.cost_schema, "choices": ()}),
+            replace(program, effects=({**program.effects[0], FIELD: {"schema_version": True}},)),
+            replace(program, active_zone="hand"),
+        ):
+            with self.assertRaises(ValueError):
+                reveal_program_dependencies(changed)
+        retained = tuple(dep for dep in program.capability_dependencies if dep != CAPABILITY)
+        mutated = replace(program, capability_dependencies=retained,
+                          capability_closure=self.registry.closure(retained, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(
+            mutated, capability_registry=self.registry, profile="commander_review",
+        )["strict"])

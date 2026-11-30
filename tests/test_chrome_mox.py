@@ -325,3 +325,287 @@ class LinkedHandManaTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(self.colors(game, current))
         self.assertEqual(["exile", "exile"], [game.state.cards[x.object_id].zone for x in (first, second)])
         self.replay(game, load=True)
+
+
+class SemblanceAnvilNativeTests(InheritedNativeFixture, unittest.TestCase):
+    NAME = "Semblance Anvil"
+
+    @classmethod
+    def setUpClass(cls):
+        import os
+        from tempfile import TemporaryDirectory
+
+        cls.temporary = TemporaryDirectory()
+        baseline = ROOT / "tests/fixtures/semblance-anvil-cards.json"
+        fixture = Path(os.environ.get("QUORUNE_ANVIL_FIXTURE", str(baseline)))
+        database = Path(cls.temporary.name) / "semblance-anvil.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Linked nonland types", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def world(self, seed):
+        game = self.session(seed)
+        source = self.add(game.engine, self.NAME, zone="hand")
+        self.assertEqual("bbd0c406-c995-46e0-898d-375fdbede203", source.oracle_id)
+        self.assert_closed(game, source)
+        return game, source
+
+    def start(self, game, mana):
+        self.prepare(game, mana=mana)
+        self.checkpoint(game)
+
+    def accept(self, game, seat, command):
+        result = game.act(f"pilot:{seat}", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def reject(self, game, seat, command):
+        from quorune.projection import StateProjector
+
+        before = authoritative_state_hash(game.state)
+        def projections():
+            return {actor: StateProjector(self.db, game.state)._snapshot(f"pilot:{actor}") for actor in "ABCD"}
+        views = projections()
+        result = game.act(f"pilot:{seat}", command)
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertEqual(views, projections())
+
+    def privacy(self, game, card, owner):
+        import json
+
+        exact = json.dumps(card.ref)
+        for seat in "ABCD":
+            state = json.dumps(game.packet(f"pilot:{seat}", full=True))
+            self.assertEqual(seat == owner, exact in state, (seat, card.ref))
+
+    def cast_source(self, game, source):
+        self.priority(game, "A")
+        offer = self.action(game, "A", source)
+        self.accept(game, "A", {"action_id": offer["id"], "pay": "manual", "payment": {"C": 3}})
+        self.resolve_top(game)
+        return next(item for item in game.state.stack if item.source_object_id == source.object_id)
+
+    def choose(self, game, card=None, *, expected=None):
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        schema = decision.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]
+        if expected is not None:
+            self.assertEqual(set(expected), set(schema["legal_refs"]))
+        if card is not None:
+            self.privacy(game, card, "A")
+        self.accept(game, "A", {"action_id": "choose", "cards": [] if card is None else [card.ref]})
+
+    def quote(self, game, card, *, seat="A", option=lambda raw: raw["id"] == "normal"):
+        self.priority(game, seat)
+        offer = self.action(game, seat, game.state.cards[card.object_id])
+        choices = [row for row in offer["cost_options"] if option(row)]
+        selected, = choices
+        return offer, selected, {symbol: count for symbol, count in selected["requirements"].items() if count}
+
+    def links(self, game, source):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.linked_ability_exile_state import current_linked_ability_exile
+        from quorune.rules.nonland_imprint_cost import COST_HANDLER, nonland_imprint_cost_pair
+
+        current = game.state.cards[source.object_id]
+        consumer, = [handler for program in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                     for handler in program.handlers if handler["handler_id"] == COST_HANDLER]
+        return current_linked_ability_exile(game.engine,
+            source=ContinuousObjectIdentity(current.object_id, current.logical_object_id),
+            ability_pair=nonland_imprint_cost_pair(consumer))
+
+    def test_exact_pair_and_forged_ownership_reject(self):
+        from quorune.rules.nonland_imprint_cost import CAPABILITY, validate_nonland_imprint_cost_group
+
+        card = self.db.lookup(self.NAME, fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertTrue(all(CAPABILITY in node.capability_dependencies for node in ir.faces[0].nodes))
+        for old, new in (("nonland", "nonartifact, nonland"), ("card type", "color"),
+                         ("cost {2} less", "cost {1} less")):
+            with self.subTest(new=new):
+                record = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                self.assertNotEqual(card.oracle_text, record.oracle_text)
+                self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=self.registry,
+                    capability_profile="commander_review").status)
+        game, source = self.world(11360720)
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        validate_nonland_imprint_cost_group(programs)
+        trigger, = [program for program in programs if program.event == "permanent.enter.self"]
+        with self.assertRaises(ValueError):
+            validate_nonland_imprint_cost_group((trigger,))
+
+    def test_nonland_artifact_is_private_and_dual_type_reduction_is_mandatory_once(self):
+        game, source = self.world(11360721)
+        imprint = self.add(game.engine, "Foundry Inspector", zone="hand")
+        land = self.add(game.engine, "Darksteel Citadel", zone="hand")
+        follow = self.add(game.engine, "Solemn Simulacrum", zone="hand")
+        opponent = self.add(game.engine, "Solemn Simulacrum", seat="B", zone="hand", ref="anvil-opponent-solemn")
+        blocked = self.add(game.engine, "Shock", seat="D", zone="hand", ref="anvil-fourth-private")
+        self.start(game, {"C": 7})
+        self.cast_source(game, source)
+        decision = self.resolve(game)
+        schema = decision.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]
+        self.assertIn(imprint.ref, schema["legal_refs"])
+        self.assertNotIn(land.ref, schema["legal_refs"])
+        self.assertNotIn(opponent.ref, schema["legal_refs"])
+        self.assertEqual((0, 1), (schema["minimum"], schema["maximum"]))
+        self.privacy(game, imprint, "A")
+        self.privacy(game, blocked, "D")
+        for seat, refs in (("A", [land.ref]), ("A", [opponent.ref]), ("A", [follow.ref, imprint.ref]),
+                           ("B", [imprint.ref])):
+            self.reject(game, seat, {"action_id": "choose", "cards": refs})
+        game = self.replay(game, load=True)
+        self.accept(game, "A", {"action_id": "choose", "cards": [imprint.ref]})
+        self.assertIsNone(self.resolve(game))
+        live, = self.links(game, source)
+        self.assertEqual(imprint.object_id, live.object_id)
+        for seat in "ABCD":
+            self.assertIn(json.dumps(live.ref), json.dumps(game.packet(f"pilot:{seat}", full=True)))
+        offer, option, price = self.quote(game, follow)
+        self.assertEqual({"GENERIC": 2}, price)
+        command = {"action_id": offer["id"], "cost_option": option["id"], "pay": "manual"}
+        self.reject(game, "A", {**command, "payment": {"C": 4}})
+        self.accept(game, "A", {**command, "payment": {"C": 2}})
+        self.assertEqual(2, game.state.players["A"].mana_pool["C"])
+        self.replay(game, load=True)
+
+    def test_copied_imprint_grants_a_type_union_and_keeps_kicker_tax_and_colored_payment(self):
+        game, source = self.world(11360722)
+        copier = self.add(game.engine, "Strionic Resonator")
+        self.assert_closed(game, copier)
+        self.assert_closed(game, self.add(game.engine, "Lodestone Golem", seat="C"))
+        instant = self.add(game.engine, "Shock", zone="hand")
+        artifact = self.add(game.engine, "Foundry Inspector", zone="hand")
+        dual = self.add(game.engine, "Solemn Simulacrum", zone="hand")
+        hit = self.add(game.engine, "Burst Lightning", zone="hand")
+        opponent = self.add(game.engine, "Burst Lightning", seat="B", zone="hand", ref="anvil-opponent-instant")
+        game.state.players["B"].mana_pool.update({"R": 1, "C": 5})
+        self.start(game, {"C": 10, "R": 1})
+        original = self.cast_source(game, source)
+        self.priority(game, "A")
+        action, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                   if row["id"].startswith(f"activate:{copier.ref}:")]
+        self.accept(game, "A", {"action_id": action["id"], "targets": [original.ref], "pay": "auto",
+                               "reserve": {"R": 1}})
+        self.resolve_top(game)
+        copy = game.state.stack[-1]
+        self.assertNotEqual(original.ref, copy.ref)
+        self.assertEqual(original.ref, copy.context["copied_from_stack"])
+        self.choose(game, instant)
+        self.choose(game, artifact)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({instant.object_id, artifact.object_id}, {link.object_id for link in self.links(game, source)})
+        self.assertEqual({"GENERIC": 2}, self.quote(game, dual)[2])
+        # Kicker 4 and the opponent's tax 1 enter before the linked reduction 2.
+        offer, cost, price = self.quote(game, hit, option=lambda item: "kicked" in item["id"])
+        self.assertEqual({"GENERIC": 3, "R": 1}, price)
+        command = {"action_id": offer["id"], "cost_option": cost["id"], "targets": ["C"],
+                   "pay": "manual", "payment": {"C": 3, "R": 1}}
+        self.accept(game, "A", command)
+        self.priority(game, "B")
+        price = self.quote(game, opponent, seat="B", option=lambda item: "kicked" in item["id"])[2]
+        self.assertEqual({"GENERIC": 5, "R": 1}, price)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(36, game.state.players["C"].life)
+        self.replay(game, load=True)
+
+    def test_declining_a_copied_source_and_reexiling_the_original_member_do_not_create_links(self):
+        game, source = self.world(11360723)
+        imprint = self.add(game.engine, "Foundry Inspector", zone="hand")
+        steel = self.add(game.engine, "Sculpting Steel", zone="hand")
+        dual = self.add(game.engine, "Solemn Simulacrum", zone="hand")
+        pull = self.add(game.engine, "Pull from Eternity", seat="B", zone="hand")
+        cremate = self.add(game.engine, "Cremate", seat="C", zone="hand")
+        game.state.players["B"].mana_pool["W"] = 1
+        game.state.players["C"].mana_pool["B"] = 1
+        for control in (steel, pull, cremate):
+            self.assert_closed(game, control)
+        self.start(game, {"C": 9})
+        self.cast_source(game, source)
+        self.choose(game, imprint)
+        self.assertIsNone(self.resolve(game))
+        original_incarnation = game.state.cards[imprint.object_id].logical_object_id
+        offer, cost, price = self.quote(game, steel)
+        self.assertEqual({"GENERIC": 1}, price)
+        self.accept(game, "A", {"action_id": offer["id"], "cost_option": cost["id"],
+                    "pay": "manual", "payment": {"C": 1}})
+        pending = self.resolve(game)
+        self.assertEqual("replacement.order", pending.kind)
+        choices = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        selected, = [row["id"] for row in choices if source.ref in row["id"] and not row["decline"]]
+        self.accept(game, "A", {"action_id": "choose", "replacement": selected})
+        self.choose(game)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"GENERIC": 2}, self.quote(game, dual)[2])
+        self.cast_for(game, "B", pull, [imprint.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[imprint.object_id].zone)
+        self.assertEqual((), self.links(game, source))
+        self.cast_for(game, "C", cremate, [game.state.cards[imprint.object_id].ref])
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[imprint.object_id].zone)
+        self.assertNotEqual(original_incarnation, game.state.cards[imprint.object_id].logical_object_id)
+        self.assertEqual({"GENERIC": 4}, self.quote(game, dual)[2])
+        self.replay(game, load=True)
+
+    def test_total_cost_applies_to_evoke_and_free_cast_after_tax(self):
+        for index, method in enumerate(("evoke", "free")):
+            with self.subTest(method=method):
+                game, source = self.world(11360724 + index)
+                imprint = self.add(game.engine, "Foundry Inspector", zone="hand")
+                spell = self.add(game.engine, "Mulldrifter", zone="hand")
+                free = self.add(game.engine, "Omniscience")
+                tax = self.add(game.engine, "Lodestone Golem", seat="B")
+                for control in (free, tax, spell):
+                    self.assert_closed(game, control)
+                self.start(game, {"C": 7, "U": 1})
+                self.cast_source(game, source)
+                self.choose(game, imprint)
+                self.assertIsNone(self.resolve(game))
+                evoke = self.quote(game, spell, option=lambda option: option["id"] == "evoke")
+                no_mana = self.quote(game, spell,
+                                     option=lambda option: option["id"].startswith("battlefield-alternative:"))
+                self.assertEqual({"GENERIC": 1, "U": 1}, evoke[2])
+                self.assertEqual({}, no_mana[2])
+                offer, cost, _ = evoke if method == "evoke" else no_mana
+                before = dict(game.state.players["A"].mana_pool)
+                command = {"action_id": offer["id"], "cost_option": cost["id"]}
+                if method == "evoke":
+                    self.accept(game, "A", {**command, "pay": "manual", "payment": {"C": 1, "U": 1}})
+                    self.assertEqual(before["C"] - 1, game.state.players["A"].mana_pool["C"])
+                    self.assertEqual(before["U"] - 1, game.state.players["A"].mana_pool["U"])
+                else:
+                    self.accept(game, "A", {**command, "pay": "auto"})
+                    self.assertEqual(before, game.state.players["A"].mana_pool)
+                self.replay(game, load=True)
+
+    def test_announced_x_stays_five_and_kindred_alone_can_qualify(self):
+        for index, (imprinted, cast) in enumerate((("Divination", "Blaze"), ("Nameless Inversion", "All Is Dust"))):
+            with self.subTest(cast=cast):
+                game, source = self.world(11360726 + index)
+                anchor = self.add(game.engine, imprinted, zone="hand")
+                spell = self.add(game.engine, cast, zone="hand")
+                amount = {"C": 6, "R": 1} if cast == "Blaze" else {"C": 8}
+                self.start(game, amount)
+                self.cast_source(game, source)
+                self.choose(game, anchor)
+                self.assertIsNone(self.resolve(game))
+                offer, cost, price = self.quote(game, spell)
+                command = {"action_id": offer["id"], "cost_option": cost["id"], "pay": "manual"}
+                if cast == "Blaze":
+                    self.assertEqual({"R": 1}, price)
+                    self.assertEqual(5, cost["choice_schema"]["x"]["maximum"])
+                    self.accept(game, "A", {**command, "x": 5, "targets": ["B"], "payment": {"C": 3, "R": 1}})
+                    self.assertEqual(5, game.state.stack[-1].x_value)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(35, game.state.players["B"].life)
+                else:
+                    self.assertEqual({"GENERIC": 5}, price)
+                    self.accept(game, "A", {**command, "payment": {"C": 5}})
+                    self.assertIsNone(self.resolve(game))
+                self.replay(game, load=True)

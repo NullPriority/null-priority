@@ -9,7 +9,7 @@ from ..replacement.immutable import FrozenMap
 def discard_result_hand_snapshot(host, actor, effect):
     from ..discard_result_model import (
         DISCARD_GRAVEYARD_ORDER_FIELD, DISCARD_RESULT_OPERATION, SELECTED_LAND_DISCARD_FIELD,
-        event_discard_player_departed, is_ordered_opponents_discard, validate_discard_draw,
+        event_discard_player_departed, is_ordered_group_discard, ordered_group_discard_players, validate_discard_draw,
     )
     if effect.get('op') != DISCARD_RESULT_OPERATION:return None
     if DISCARD_GRAVEYARD_ORDER_FIELD in effect:
@@ -22,14 +22,16 @@ def discard_result_hand_snapshot(host, actor, effect):
         if pending.current_group is None or pending.current_group.owner != actor:
             raise GameRuleError("The decision actor must be the pending graveyard owner")
         fields = {DISCARD_GRAVEYARD_ORDER_FIELD}
-        if is_ordered_opponents_discard(effect):
+        if is_ordered_group_discard(effect):
             fields.add("player")
         effect = {k: v for k, v in effect.items() if k not in fields}
         actor = effect["actor"]
     validate_discard_draw(effect)
     if event_discard_player_departed(effect, seats=host.seats, active_seats=host.active_seats):
         return None
-    snapshot = whole_hand_input_snapshot(host, {'op': 'discard_whole_hands', 'actor': actor, 'players': effect['players']}, actor=actor)
+    players = (ordered_group_discard_players(effect, host.apnap_order())
+               if is_ordered_group_discard(effect) else effect["players"])
+    snapshot = whole_hand_input_snapshot(host, {'op': 'discard_whole_hands', 'actor': actor, 'players': players}, actor=actor)
     hands = FrozenMap({row['seat']: sorted(row['members'], key=lambda member: member['object_id'])
                        for row in snapshot['hands']})
     if SELECTED_LAND_DISCARD_FIELD not in effect:

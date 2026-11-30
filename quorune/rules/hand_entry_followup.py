@@ -178,15 +178,51 @@ def is_closed_hand_land_entry_draw_repeat_program(program):
     )
 
 
+DEPARTURE_DRAW_LAND_BOUNDED_HAND_TEMPLATE = "source-departure-draw-and-land-bounded-hand-entry-v1"
+
+
+def departure_draw_land_bounded_hand_effects():
+    from ..hand_entry_queries import land_count_permanent_hand_query
+
+    return (
+        {"op": "draw", "player": "$controller", "count": 1, "private": True},
+        {"op": "put_card_from_hand", "player": "$controller",
+         "query": land_count_permanent_hand_query(), "tapped": True},
+    )
+
+
+def departure_draw_land_bounded_hand_runtime_dependencies(program):
+    from ..hand_entry_queries import LAND_COUNT_PERMANENT_HAND_CAPABILITY, LAND_COUNT_PERMANENT_HAND_KIND
+    from ..replacement.immutable import FrozenMap
+    from .effect_shape_walkers import nested_effects
+    from .public_zone_move_capability_shapes import fixed_private_hand_entry_node_capabilities
+
+    marked = any(isinstance(effect.get("query"), Mapping)
+                 and effect["query"].get("kind") == LAND_COUNT_PERMANENT_HAND_KIND
+                 for effect in nested_effects((program.effects, getattr(program, "handlers", ()))))
+    if not marked and LAND_COUNT_PERMANENT_HAND_CAPABILITY not in getattr(program, "capability_dependencies", ()):
+        return ()
+    expected = departure_draw_land_bounded_hand_effects()
+    if ((program.event, program.active_zone) != ("permanent.leave.self", "battlefield")
+            or program.event_condition is not None or program.target_schema is not None
+            or program.cost_schema is not None or program.handlers
+            or tuple(map(FrozenMap, program.effects)) != tuple(map(FrozenMap, expected))):
+        raise ValueError("Land-bounded private hand entry requires the complete original draw and departure sequence")
+    return ("zone.draw.library_to_hand", "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+            *fixed_private_hand_entry_node_capabilities(
+                effects=(expected[1],), target_schema=None, mechanic_ids=HAND_ENTRY_DRAW_REPEAT_MECHANICS,
+            ))
+
+
 def hand_entry_followup_runtime_dependencies(program):
     """Recover the minimum runtime authority from nested effect payloads."""
     from .public_zone_move_capability_shapes import fixed_private_hand_entry_node_capabilities
 
-    if (HAND_ENTRY_DRAW_REPEAT_CAPABILITY in program.capability_dependencies
+    if (HAND_ENTRY_DRAW_REPEAT_CAPABILITY in getattr(program, "capability_dependencies", ())
             and not _hand_land_entry_draw_repeat_program_matches(program)):
         raise ValueError("The repeat requires its exact original self-entry effect")
 
-    required = set()
+    required = set(departure_draw_land_bounded_hand_runtime_dependencies(program))
 
     def visit(value):
         if isinstance(value, Mapping):

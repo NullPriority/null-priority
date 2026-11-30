@@ -43,10 +43,10 @@ async function attachRoom(page: Page, guest: string, currentRoom: () => Room) {
   });
 }
 
-test("the room host pairs and adds Codex only to an open seat", async ({ page, browser }, info) => {
+test("the public room host pairs and adds Codex only to an open seat", async ({ page, browser }, info) => {
   const room: Room = {
     room_id: roomId, owner_guest_id: owner, status: "open", game_id: null,
-    format_profile: "commander_multiplayer", seat_count: 4, spectator: false, visibility: "invite",
+    format_profile: "commander_multiplayer", seat_count: 4, spectator: false, visibility: "public",
     seats: [humanSeat("A", owner, "Host"), openSeat("B"), humanSeat("C", peer, "Other player"), openSeat("D")],
   };
   const configuration: CodexSeatConfiguration = {
@@ -60,6 +60,8 @@ test("the room host pairs and adds Codex only to an open seat", async ({ page, b
   const wrongPairingCode = "fixture-invalid-code-012345678901234";
   const pairingCookie = "fixture_codex_pair=connected";
   const pairFirst = "Connect this browser to Codex before using an AI seat.";
+  const startDenied = "The room host must start this match.";
+  let startError = pairFirst;
   let rejectPairingCookie = false;
   let failFirstConnectedSettings = true;
   const posted: unknown[] = [];
@@ -74,7 +76,10 @@ test("the room host pairs and adds Codex only to an open seat", async ({ page, b
     const headers = await request.allHeaders();
     const connected = !rejectPairingCookie && (headers.cookie?.split("; ").includes(pairingCookie) ?? false);
     if (path === settingsPath) {
-      if (++setupReads === 1 || (connected && failFirstConnectedSettings)) {
+      if (++setupReads === 1) {
+        return route.fulfill({ status: 500, json: { detail: "Temporary settings failure." } });
+      }
+      if (connected && failFirstConnectedSettings) {
         if (connected) failFirstConnectedSettings = false;
         return route.fulfill({ status: 503, json: { detail: "Temporarily unavailable." } });
       }
@@ -106,7 +111,7 @@ test("the room host pairs and adds Codex only to an open seat", async ({ page, b
     return route.fulfill({ json: { room } });
   });
   await page.route((url) => url.pathname === roomPath + "/start", (route) =>
-    route.fulfill({ status: 403, json: { detail: pairFirst } }));
+    route.fulfill({ status: 403, json: { detail: startError } }));
   await page.route((url) => url.pathname === roomPath + "/seats/B", async (route) => {
     expect(route.request().method()).toBe("DELETE");
     expect(room.seats[1].codex).toBe(true);
@@ -141,8 +146,9 @@ test("the room host pairs and adds Codex only to an open seat", async ({ page, b
   const callLimit = setup.getByLabel("Call limit");
   const add = setup.getByRole("button", { name: "Add Codex player", exact: true });
   await expect(seat.locator("option")).toHaveText(["Choose an open seat", "Seat B", "Seat D"]);
+  await expect(seat).toHaveValue("B");
   await expect(code).toHaveCount(0);
-  await expect(callLimit).toHaveValue("20");
+  await expect(callLimit).toHaveCount(0);
   await speed.check();
   await model.selectOption({ label: "Codex Standard" });
   await expect(speed).toBeDisabled();
@@ -155,17 +161,16 @@ test("the room host pairs and adds Codex only to an open seat", async ({ page, b
   const list = "Commander:\n1 Yargle and Multani\nMainboard:\n99 Swamp";
   await setup.getByLabel("Pasted deck list").fill(list);
   await setup.getByLabel("Playing instructions (optional)").fill("Keep a land-heavy hand.");
-  await callLimit.fill("61");
-  await expect(add).toBeDisabled();
-  await callLimit.fill("18");
   await expect(add).toBeEnabled();
   room.seats[1] = humanSeat("B", "3".repeat(32), "Late player");
   await expect(seat.locator("option")).toHaveText(["Choose an open seat", "Seat D"]);
-  await expect(seat).toHaveValue("");
-  await expect(add).toBeDisabled();
+  await expect(seat).toHaveValue("D");
+  await expect(add).toBeEnabled();
   expect(added).toEqual([]);
   room.seats[1] = openSeat("B");
   await expect(seat.locator("option")).toHaveText(["Choose an open seat", "Seat B", "Seat D"]);
+  await seat.selectOption({ label: "Seat D" });
+  await expect(seat).toHaveValue("D");
   await seat.selectOption({ label: "Seat B" });
   await setup.screenshot({ path: info.outputPath("codex-seat-desktop.png") });
   await add.click();
@@ -187,7 +192,7 @@ test("the room host pairs and adds Codex only to an open seat", async ({ page, b
   await link.fill("https://archidekt.com/decks/1234");
   await add.click();
   await expect(page.getByTestId("seat-D").getByText("Linked Codex list", { exact: true })).toBeVisible();
-  await expect(setup.getByText("Codex seat connection", { exact: true })).toBeVisible();
+  await expect(setup.getByText("Add Codex seat", { exact: true })).toBeVisible();
   await expect(setup).not.toHaveAttribute("open", "");
   await expect(startBar).toHaveCSS("position", "sticky");
 
@@ -200,16 +205,27 @@ test("the room host pairs and adds Codex only to an open seat", async ({ page, b
   await code.fill(pairingCode);
   await setup.getByRole("button", { name: "Pair Codex", exact: true }).click();
   await expect(setup.getByText("This browser is paired for Codex seats.")).toBeVisible();
+  await expect(page.getByText(pairFirst, { exact: true })).toHaveCount(0);
+  await expect(code).toHaveCount(0);
+
+  startError = startDenied;
+  rejectPairingCookie = true;
+  await page.getByTestId("start-game").click();
+  await expect(page.getByRole("alert")).toHaveText(startDenied);
+  await expect(code).toBeVisible();
+  await code.fill(pairingCode);
+  await setup.getByRole("button", { name: "Pair Codex", exact: true }).click();
+  await expect(setup.getByText("This browser is paired for Codex seats.")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText(startDenied);
   await expect(code).toHaveCount(0);
   await expect(page.getByTestId("seat-C").getByText("Other player", { exact: true })).toBeVisible();
   expect(added).toEqual(["B", "D"]);
   expect(posted).toEqual([
     { code: wrongPairingCode },
     { code: pairingCode },
-    { model: "fixture-sol-id", reasoning_effort: "high", ultrafast: true, call_limit: 18,
-      name: "Codex test deck", decklist: list, instructions: "Keep a land-heavy hand." },
-    { model: "fixture-sol-id", reasoning_effort: "high", ultrafast: true, call_limit: 18,
-      name: "Linked Codex list", commander: "Yargle and Multani", source_url: "https://archidekt.com/decks/1234" },
+    { model: "fixture-sol-id", reasoning_effort: "high", ultrafast: true,       name: "Codex test deck", decklist: list, instructions: "Keep a land-heavy hand." },
+    { model: "fixture-sol-id", reasoning_effort: "high", ultrafast: true,       name: "Linked Codex list", commander: "Yargle and Multani", source_url: "https://archidekt.com/decks/1234" },
+    { code: pairingCode },
     { code: pairingCode },
   ]);
   const storageValues = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
@@ -234,4 +250,98 @@ test("the room host pairs and adds Codex only to an open seat", async ({ page, b
   } finally {
     await nonOwner.close();
   }
+});
+
+test("the host explicitly replaces their own seat, stays host, and fills the other Codex seats", async ({ page }) => {
+  const room: Room = {
+    room_id: roomId, owner_guest_id: owner, status: "open", game_id: null,
+    format_profile: "commander_multiplayer", seat_count: 4, spectator: false, visibility: "invite",
+    seats: [{ ...humanSeat("A", owner, "Host"), mine: true }, openSeat("B"), openSeat("C"), openSeat("D")],
+  };
+  const configuration: CodexSeatConfiguration = {
+    enabled: true, connected: true, default_call_limit: 20, max_call_limit: 60,
+    models: [{ id: "fixture-model", label: "Codex Sol", reasoning_efforts: ["low"], ultrafast: true }],
+  };
+  const writes: { seat: string; replace?: true }[] = [];
+  const ownedDeck = { id: "e".repeat(32), name: "Host’s library deck", commanders: ["Ragavan, Nimble Pilferer"] };
+  await attachRoom(page, owner, () => room);
+  await page.route((url) => url.pathname === "/api/v1/me/decks", (route) =>
+    route.fulfill({ json: { decks: [ownedDeck] } }));
+  await page.route((url) => url.pathname.startsWith(settingsPath), async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === settingsPath) return route.fulfill({ json: configuration });
+    expect(request.method()).toBe("PUT");
+    expect(await request.headerValue("x-csrf-token")).toBe("fixture-csrf");
+    const seat = path.slice(settingsPath.length + 1);
+    const index = room.seats.findIndex((entry) => entry.seat === seat);
+    const data = request.postDataJSON();
+    if (seat === "B") {
+      expect(data.saved_deck_id).toBe(ownedDeck.id);
+      expect(data.decklist).toBeUndefined();
+      expect(data.name).toBeUndefined();
+    }
+    if (seat === "A") {
+      expect(data.replace_own_seat).toBe(true);
+      expect(room.seats[index].guest_id).toBe(owner);
+      room.spectator = true;
+    } else {
+      expect(data.replace_own_seat).toBeUndefined();
+      expect(room.spectator).toBe(true);
+      expect(room.seats[index].guest_id).toBeNull();
+    }
+    writes.push({ seat, replace: data.replace_own_seat });
+    room.seats[index] = { ...openSeat(seat), codex: true, display_name: "Codex", ready: true, deck };
+    return route.fulfill({ json: { room } });
+  });
+  let started = false;
+  await page.route((url) => url.pathname === roomPath + "/start", async (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toMatchObject({ starting_life: 1 });
+    expect(room.spectator).toBe(true);
+    expect(room.seats.every((entry) => entry.codex && entry.ready)).toBe(true);
+    started = true;
+    return route.fulfill({ status: 409, json: { detail: "Start confirmed by the test." } });
+  });
+
+  await page.goto("/");
+  const setup = page.locator("details.codex-seat-setup");
+  await setup.getByText("Add Codex seat", { exact: true }).click();
+  const ownSeat = setup.getByRole("button", { name: "Use Codex for my seat" });
+  const open = setup.getByLabel("Open seat");
+  await expect(open.locator("option")).toHaveText(["Choose an open seat", "Seat B", "Seat C", "Seat D"]);
+  await ownSeat.click();
+  await expect(setup.getByText("Codex will take your seat (A). You’ll watch the game and can still start it as host.")).toBeVisible();
+  await expect(open).toHaveCount(0);
+  await setup.getByRole("button", { name: "Cancel seat replacement" }).click();
+  await expect(open).toBeVisible();
+  expect(writes).toEqual([]);
+  await ownSeat.click();
+  const fillDeck = async () => {
+    await setup.getByLabel("Deck name").fill("Codex smoke deck");
+    await setup.getByLabel("Pasted deck list").fill("Commander:\n1 Ragavan, Nimble Pilferer\nMainboard:\n99 Mountain");
+  };
+  await fillDeck();
+  await setup.getByRole("button", { name: "Replace my seat with Codex" }).click();
+  await expect(page.getByTestId("seat-A").getByText("Codex player")).toBeVisible();
+  await expect(page.getByTestId("watch-mode")).toBeVisible();
+  await expect(ownSeat).toHaveCount(0);
+  for (const seat of ["B", "C", "D"]) {
+    await expect(open).toHaveValue(seat);
+    if (seat === "B") {
+      await setup.getByLabel("Deck source").selectOption("saved");
+      await expect(setup.getByLabel("Your saved deck")).toHaveValue(ownedDeck.id);
+    } else {
+      await setup.getByLabel("Deck source").selectOption("text");
+      await fillDeck();
+    }
+    await setup.getByRole("button", { name: "Add Codex player", exact: true }).click();
+    await expect(page.getByTestId(`seat-${seat}`).getByText("Codex player")).toBeVisible();
+  }
+  expect(writes).toEqual([{ seat: "A", replace: true }, { seat: "B" }, { seat: "C" }, { seat: "D" }]);
+  await page.getByText("Advanced settings", { exact: true }).click();
+  await page.getByLabel("Starting life per player").fill("1");
+  await page.getByTestId("start-game").click();
+  await expect.poll(() => started).toBe(true);
+  await expect(page.getByText("Start confirmed by the test.")).toBeVisible();
 });

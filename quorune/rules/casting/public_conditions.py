@@ -8,6 +8,7 @@ from ...characteristic_read_frames import CharacteristicStateView as _StateView
 
 PUBLIC_SELF_COST_CAPABILITY='casting.cost.self_public_state_condition'
 ATTACKING_CONTROLLER_SELF_COST_CAPABILITY = "casting.cost.self_attacking_controller"
+GRAVEYARD_CARD_TYPE_SELF_COST_CAPABILITY = "casting.cost.self_distinct_graveyard_card_types"
 
 
 @dataclass(frozen=True,slots=True)
@@ -69,6 +70,30 @@ def self_public_condition_multiplier(host,seat,source,condition):
         raise SelfCastReductionError('Shared self cost public facts are unavailable') from exc
 
 
+def _own_graveyard_card_types():
+    from ...characteristic_fragments import (
+        CharacteristicQuantityReduction, CharacteristicQuantityScope, CharacteristicQuantitySpec,
+    )
+    from ...object_predicate import ObjectQuerySpec
+
+    return CharacteristicQuantitySpec(
+        CharacteristicQuantityScope.CONTROLLER_ZONE,
+        query=ObjectQuerySpec(zones=("graveyard",), token=False),
+        schema_version=2, reduction=CharacteristicQuantityReduction.DISTINCT_CARD_TYPES,
+    )
+
+
+def self_graveyard_card_type_multiplier(host, seat, source):
+    from ...dynamic_characteristics import query_characteristic_count
+    from ...self_cast_reductions import SelfCastReductionError
+
+    view, spell = prospective_cost_condition_view(host, seat, source)
+    try:
+        return query_characteristic_count(view, spell, _own_graveyard_card_types(), _maximum_layer=None)
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise SelfCastReductionError("Current graveyard card types are unavailable") from exc
+
+
 def current_creature_attacking_controller(host, seat: str) -> bool:
     from ...continuous_effects import Layer
 
@@ -121,6 +146,11 @@ def self_public_condition_dependencies(value):
         if value.get('kind') == CastReductionMetricKind.CREATURE_ATTACKING_CONTROLLER.value:
             CastReductionMetric.from_dict(thaw_value(value))
             own.add(ATTACKING_CONTROLLER_SELF_COST_CAPABILITY)
+        if value.get('kind') == CastReductionMetricKind.OWN_GRAVEYARD_DISTINCT_CARD_TYPES.value:
+            CastReductionMetric.from_dict(thaw_value(value))
+            raw = _own_graveyard_card_types().to_dict()
+            own.update((GRAVEYARD_CARD_TYPE_SELF_COST_CAPABILITY, *object_query_capabilities(raw),
+                        *characteristic_quantity_capabilities(raw)))
         return tuple(sorted(own|{cap for child in value.values() for cap in self_public_condition_dependencies(child)}))
     if isinstance(value,(list,tuple)):return tuple(sorted({cap for child in value for cap in self_public_condition_dependencies(child)}))
     return ()

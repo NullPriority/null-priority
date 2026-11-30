@@ -29,12 +29,10 @@ _SPAN_START_FIELD = "start"
 
 @dataclass(frozen=True, slots=True)
 class _EffectComponentView:
-    ability_id: str
     active_zone: str
     capability_dependencies: list[str]
     cost_schema: dict[str, Any] | None
     coverage: list[str]
-    destination: str | None
     effects: list[dict[str, Any]]
     event: str
     event_condition: dict[str, Any] | None
@@ -246,14 +244,12 @@ def is_closed_composed_spell_effect_program(
         if multi_target and target_schema is not None and not _component_target_roles_are_exact(program.effects[offset:end], target_offset):
             return False
         component_shape = _EffectComponentView(
-            ability_id=program.ability_id,
             active_zone=program.active_zone,
             capability_dependencies=list(component_dependencies),
             cost_schema=(
                 dict(cost_schema) if cost_schema is not None else None
             ),
             coverage=list(coverage),
-            destination=program.destination,
             effects=[_scoped_component_effect(effect, target_offset, restore=True) if multi_target and target_schema is not None
                 else dict(effect) for effect in program.effects[offset:end]],
             event=program.event,
@@ -410,7 +406,12 @@ def _source_admission_context(nodes, ir):
         uses_discarded_card_exile(effect) for node in nodes for effect in node.effects
     )
     from ..rules.enchanted_departure_return import ENCHANTED_DEPARTURE_RETURN_MECHANIC
-    attached_departure_requires_complete_source = any(ENCHANTED_DEPARTURE_RETURN_MECHANIC in node.mechanics for node in nodes)
+    from ..rules.attached_death_reattachment import MECHANIC as REATTACHMENT_MECHANIC
+
+    attached_departure_requires_complete_source = any(
+        set(node.mechanics).intersection((ENCHANTED_DEPARTURE_RETURN_MECHANIC, REATTACHMENT_MECHANIC))
+        for node in nodes
+    )
     requires_declared_source = (face_up_requires_complete_source or copy_requires_complete_source
                                 or discard_exile_requires_complete_source
                                 or attached_departure_requires_complete_source

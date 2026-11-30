@@ -35,21 +35,19 @@ export function combatLinks(
   return [...pairs.values()];
 }
 
-export function combatKeywords(card: JsonValue | undefined, definitions: ProjectedView["definitions"]): string[] {
+export function combatKeywords(
+  card: JsonValue | undefined,
+  definitions: ProjectedView["definitions"],
+  unblockable = false,
+): string[] {
   const data = asRecord(card);
   const definition = definitions[String(data.cid ?? "")];
   const effective = Object.hasOwn(data, "o");
   const keywords = asList(effective ? data.k : data.k ?? definition?.k).map((item) => String(item).toLowerCase());
-  const text = String(effective ? data.o ?? "" : definition?.o ?? "");
-  const name = String(data.n ?? definition?.n ?? "").toLowerCase();
-  const self = new Set([name, "this creature", "this permanent"]);
-  const unblockable = text.split(/\n| \/ |(?<=\.)\s+/).some((line) => {
-    const match = /^(.+?) can['’]t be blocked\.$/i.exec(line.trim());
-    return Boolean(match && self.has(match[1].toLowerCase()));
-  });
   return [
     ...(keywords.includes("flying") ? ["Flying"] : []),
-    ...(keywords.includes("unblockable") || unblockable ? ["Unblockable"] : []),
+    ...(keywords.includes("reach") ? ["Reach"] : []),
+    ...(unblockable ? ["Unblockable"] : []),
   ];
 }
 

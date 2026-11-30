@@ -56,9 +56,14 @@ def qualified_attack_batch_binding_spec(text):
             capabilities=(OPTIONAL_ATTACK_BATCH_STRIKE_CAPABILITY,),
         )
     count=rf'(?P<count>{FIXED_COUNT_PATTERN})'
-    match=re.fullmatch(rf'Whenever you attack(?P<recipient> a player or planeswalker)? with {count} or more (?P<subject>.+?), (?P<body>.+)',text,re.I)
+    match = re.fullmatch(
+        rf"Whenever you attack(?P<recipient> a player(?: or planeswalker)?)? with {count} or more "
+        rf"(?P<subject>.+?), (?P<body>.+)", text, re.I,
+    )
     if match is not None:
-        grouping='player_or_planeswalker' if match['recipient'] else 'declaration'
+        grouping = {" a player": "player", " a player or planeswalker": "player_or_planeswalker"}.get(
+            (match["recipient"] or "").casefold(), "declaration",
+        )
     else:
         match=re.fullmatch(rf'Whenever {count} or more (?P<subject>.+?) you control attack(?P<recipient> a player)?, (?P<body>.+)',text,re.I)
         if match is None:return None
@@ -75,3 +80,53 @@ def qualified_attack_batch_binding_spec(text):
         'fixed-counter-public-attack-trigger-v1','trigger-event-normalized-public-action',
         condition=_all_conditions({'field':'controller','op':'eq','value':'$source.controller'},condition),
         capabilities=(QUALIFIED_ATTACK_BATCH_CAPABILITY,))
+
+
+def source_commander_attack_node(*, node_id, line, material_line, span, card_name,
+                                 capability_registry, capability_profile, residuals):
+    match = re.fullmatch(
+        r"Whenever you attack with (?P<source>.+?) and/or your commander, (?P<body>.+)",
+        material_line, re.I,
+    )
+    if match is None:
+        return None
+
+    from ..rules.source_references import SourceReferenceSpec
+    if match["source"].casefold() != "this creature" and not SourceReferenceSpec(card_name).matches(match["source"]):
+        return None
+
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.source_commander_attack import (
+        EVENT, TEMPLATE, source_commander_attack_condition, source_commander_attack_dependencies,
+    )
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+    from .token_templates import fixed_token_creation_effect_template
+
+    token = fixed_token_creation_effect_template(match["body"])
+    if token is None:
+        return None
+    effects = (token.effect,)
+    required = source_commander_attack_dependencies(effects, token.target_schema)
+    if not required:
+        return None
+    gate = explicit_capabilities_gate(
+        required, capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="A source-or-commander declaration needs its sealed attack and opponent token authority",
+        blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=EVENT, event_condition=source_commander_attack_condition(), lowerable=True, exact=not blocked,
+        template_id=TEMPLATE, effects=effects,
+        mechanics=("cr-603-handling-triggered-abilities", *token.mechanics),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch", "fixed_typed_event_effect_trigger"),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )

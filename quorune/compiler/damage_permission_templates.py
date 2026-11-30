@@ -2,18 +2,20 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 from ..damage_prevention_permission import (StaticUnpreventableDamageSpec,UNPREVENTABLE_HANDLER,
-    UNPREVENTABLE_EVENT,UNPREVENTABLE_CAPABILITY)
+    UNPREVENTABLE_EVENT)
 
 
 def static_damage_unpreventability_handler(text):
     frames = ((r"Damage can't be prevented\.?",'global'),
+        (r"Combat damage can['’]t be prevented\.?",'all_combat'),
         (r"Damage (?:that would be )?dealt by this creature can't be prevented\.?",'self'),
         (r"Combat damage (?:that would be )?dealt by creatures you control can't be prevented\.?",'controller_creatures_combat'))
     for pattern,scope in frames:
         if re.fullmatch(pattern,text.strip(),re.I):
+            spec = StaticUnpreventableDamageSpec(scope)
             return (f'static-unpreventable-damage-{scope}-v1',
                 {'handler_id':UNPREVENTABLE_HANDLER,'schema_version':1,'event':UNPREVENTABLE_EVENT,
-                 'rule':StaticUnpreventableDamageSpec(scope).to_dict()},UNPREVENTABLE_CAPABILITY)
+                 'rule':spec.to_dict()},spec.capability_dependencies)
     return None
 
 

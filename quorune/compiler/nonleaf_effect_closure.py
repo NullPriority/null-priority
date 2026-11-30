@@ -36,9 +36,9 @@ def _is_closed_variable_library_selection_program(program):
 def direct_effect_program_is_closed(program):
     """Recognize direct effect owners before composing instructions."""
     from ..extra_combat_model import is_closed_main_combat_spell
-    from ..rules.event_damage_sources import is_closed_commander_combat_damage_program
+    from ..rules.event_damage_sources import is_closed_combat_damage_other_opponents_program
 
-    if is_closed_commander_combat_damage_program(program):
+    if is_closed_combat_damage_other_opponents_program(program):
         return True
 
     if is_closed_main_combat_spell(program):
@@ -112,13 +112,15 @@ def direct_effect_program_is_closed(program):
     from ..rules.enchantment_loyalty_results import is_closed_enchantment_loyalty_program
     from ..rules.loyalty_stun import is_closed_announced_stun_program
     from ..rules.surveil_nonland_return import is_closed_recovery_surveil_program
+    from ..rules.grouped_controller_tap_state import is_closed_grouped_loyalty_program
     from ..rules.paid_creature_library_search import is_closed_paid_creature_search_program
     from ..rules.qualified_library_cast import is_closed_qualified_library_cast_program
     if (is_closed_paid_artifact_search_program(program) or is_closed_paid_creature_search_program(program)
             or is_closed_x_zone_search_program(program) or is_closed_loyalty_attachment_program(program)
             or is_closed_qualified_library_cast_program(program)
             or is_closed_enchantment_loyalty_program(program)
-            or is_closed_announced_stun_program(program) or is_closed_recovery_surveil_program(program)):
+            or is_closed_announced_stun_program(program) or is_closed_recovery_surveil_program(program)
+            or is_closed_grouped_loyalty_program(program)):
         return True
     if (is_closed_named_zone_search_program(program) or generated_commander_return_is_closed(program)
             or is_closed_silver_loyalty_program(program)
@@ -385,6 +387,7 @@ def source_and_selection_recognizers():
     """Recognize independently closed source and zone-selection permissions."""
     from ..preparation import is_closed_activated_preparation_program
     from ..rules.loyalty_spell_results import is_closed_loyalty_spell_result_program
+    from ..rules.loyalty_permission_programs import is_closed_additional_loyalty_program
     from ..rules.noted_mana import is_closed_noted_mana_charge_program
     from ..rules.controller_top_exile_activation import is_closed_paid_top_exile_counter_program
     from ..rules.extra_turn_shapes import is_closed_fixed_end_turn_program, is_closed_fixed_next_turn_control_program
@@ -403,6 +406,7 @@ def source_and_selection_recognizers():
     from ..rules.per_player_target_sets import is_closed_per_player_target_program
     from ..emblem_program_model import is_closed_compiled_emblem_program
     from ..rules.untargeted_untap_shapes import is_closed_fixed_land_untap_choice_program
+    from ..rules.equipment_unattach_protection import is_closed_equipment_unattach_protection_program
     from ..rules.delayed_land_untap import is_closed_delayed_land_untap_program
     from ..rules.graveyard_card_targets import is_closed_opposing_graveyard_return_program
     from ..rules.all_kind_counter_shapes import is_closed_all_kind_counter_program
@@ -411,6 +415,7 @@ def source_and_selection_recognizers():
     from ..public_zone_moves import is_closed_stack_spell_exile_program
     return (
         is_closed_activated_preparation_program, is_closed_loyalty_spell_result_program,
+        is_closed_additional_loyalty_program,
         is_closed_noted_mana_charge_program, is_closed_paid_top_exile_counter_program,
         is_closed_fixed_end_turn_program,
         is_closed_fixed_next_turn_control_program,
@@ -430,6 +435,7 @@ def source_and_selection_recognizers():
         is_closed_per_player_target_program,
         is_closed_compiled_emblem_program,
         is_closed_fixed_land_untap_choice_program,
+        is_closed_equipment_unattach_protection_program,
         is_closed_delayed_land_untap_program,
         is_closed_all_kind_counter_program,
         is_closed_quantified_counter_target_program,

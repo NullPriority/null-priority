@@ -37,6 +37,7 @@ def _event_subscription_runtime_requirements(program):
     from ..rules.source_upkeep_handoff import source_control_or_conversion_runtime_dependencies
     from ..rules.entrant_name_absence import entrant_name_absence_runtime_dependencies
     from ..rules.defended_attack_draw import defended_attack_draw_runtime_dependencies
+    from ..rules.attack_batches import other_attack_draw_program_dependencies
     from ..rules.monarch_transition import monarch_became_runtime_dependencies
     from ..combat_entry_activations import ninjutsu_activation_trigger_dependencies
     from ..rules.creature_ability_activation import creature_ability_activation_runtime_dependencies, loyalty_activation_token_runtime_dependencies
@@ -61,6 +62,9 @@ def _event_subscription_runtime_requirements(program):
         from ..rules.night_shift_dice import night_shift_runtime_dependencies
         from ..rules.retained_die_roll import retained_dice_runtime_dependencies
 
+        from ..rules.active_turn_second_action import active_turn_second_action_runtime_dependencies
+
+        required.update(active_turn_second_action_runtime_dependencies(program))
         required.update(retained_dice_runtime_dependencies(program))
         required.update(night_shift_runtime_dependencies(program))
         required.update(counter_placement_event_dependencies(program, subscriptions))
@@ -78,6 +82,9 @@ def _event_subscription_runtime_requirements(program):
         required.update(opponent_attack_draw_cast_runtime_dependencies(program, subscriptions))
         from ..rules.opposing_end_step_advantage import opposing_end_step_runtime_dependencies
         required.update(opposing_end_step_runtime_dependencies(program))
+        from ..rules.loyalty_permission_programs import loyalty_absence_dependencies
+
+        required.update(loyalty_absence_dependencies(program))
         required.update(entrant_land_advantage_runtime_dependencies(program))
         from ..rules.effect_node_capabilities import main_phase_extra_combat_program_dependencies
 
@@ -92,13 +99,18 @@ def _event_subscription_runtime_requirements(program):
         required.update(entrant_name_absence_runtime_dependencies(program))
         defended_attack_draw = defended_attack_draw_runtime_dependencies(program)
         required.update(defended_attack_draw)
+        required.update(other_attack_draw_program_dependencies(program))
         required.update(monarch_became_runtime_dependencies(program))
         required.update(ninjutsu_activation_trigger_dependencies(program, subscriptions))
         required.update(creature_ability_activation_runtime_dependencies(program, subscriptions))
         required.update(loyalty_activation_token_runtime_dependencies(program, subscriptions))
         required.update(gift_observer_runtime_dependencies(program, subscriptions))
         required.update(nonmana_activation_copy_runtime_dependencies(program, subscriptions))
-        if not defended_attack_draw:
+        from ..rules.attacked_player_life import grouped_opponent_attack_life_program_dependencies
+
+        grouped_attack_life = grouped_opponent_attack_life_program_dependencies(program)
+        required.update(grouped_attack_life)
+        if not (defended_attack_draw or grouped_attack_life):
             required.update(library_exile_trigger_runtime_dependencies(program))
         required.update(opposing_owner_entry_runtime_dependencies(program))
         required.update(opposing_graveyard_life_runtime_dependencies(program))
@@ -109,6 +121,8 @@ def _event_subscription_runtime_requirements(program):
         required.update(exile_origin_counter_runtime_dependencies(program))
         required.update(opponent_creature_entry_loss_runtime_dependencies(program))
         required.update(controlled_spell_counter_runtime_dependencies(program, subscriptions))
+        from ..rules.owned_commander_occurrences import owned_commander_occurrence_dependencies
+        required.update(owned_commander_occurrence_dependencies(program, subscriptions))
         from ..saga_lifecycle import final_saga_chapter_runtime_dependencies
 
         required.update(final_saga_chapter_runtime_dependencies(program, subscriptions))

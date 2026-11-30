@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { castOffer, clickMove, driveTo, startPlaytestPod } from "./support/playtest";
+import { boardCard, castOffer, clickMove, driveTo, startPlaytestPod } from "./support/playtest";
 import { driveUntil } from "./support/progress";
 
 test("@browser-rules @playtest-yield Pass turn honors a scoped stop, resumes, and returns on your next turn", async ({ browser }, info) => {
@@ -104,3 +104,79 @@ test("@browser-rules @playtest-yield Pass turn honors a scoped stop, resumes, an
     await Promise.all(contexts.map((context) => context.close()));
   }
 });
+
+
+for (const automatic of [true, false]) {
+  const mode = automatic ? "automatic" : "full-control";
+  test("@browser-rules " + mode + " Resolve preserves priority and phase boundaries", async ({ browser }, info) => {
+    test.setTimeout(150_000);
+    const { pages, contexts } = await startPlaytestPod(browser, [
+      { commander: "Yargle and Multani", cards: "1 Sol Ring\n98 Swamp" },
+      { commander: "Yargle and Multani", cards: "99 Swamp" },
+    ], 323);
+    const [host] = pages;
+    const tray = host.getByTestId("decision-panel");
+    try {
+      const land = tray.locator('[data-testid^="action-play-land:"]').first();
+      await driveTo(pages, land, info, "Offer the first land");
+      const dock = host.getByTestId("table-bottom-dock");
+      const stops = dock.locator(".priority-controls > summary");
+      await stops.click();
+      await dock.getByRole("button", { name: "First main phase", exact: true }).click();
+      await dock.getByRole("button", { name: "Second main phase", exact: true }).click();
+      await expect(dock.getByText("Syncing priority stops…")).toHaveCount(0);
+      await stops.click();
+      await expect(dock.getByText("Priority held · First main phase", { exact: true })).toBeVisible();
+      const toggle = host.getByTestId("auto-pass-toggle");
+      if (!automatic) {
+        await toggle.click();
+        await expect(toggle).toContainText("Full control");
+      }
+      await clickMove(host, land);
+      await expect(dock.getByText("Priority held · First main phase", { exact: true })).toHaveCount(0);
+      const cast = castOffer(host, "Sol Ring");
+      await expect(cast).toBeVisible();
+
+      const normalPass = () => host.waitForResponse((response) => {
+        const request = response.request();
+        return request.method() === "POST" && response.url().endsWith("/commands")
+          && request.postDataJSON().action_id === "pass";
+      });
+      if (automatic) {
+        const expected = normalPass();
+        await clickMove(host, cast);
+        const response = await expected;
+        expect((await response.json()).receipt.code).toBe("accepted");
+        expect(response.request().postDataJSON().choices).toEqual({});
+        await expect(boardCard(host, "Sol Ring")).toBeVisible();
+        await expect(dock.getByText("Priority held · Second main phase", { exact: true })).toBeVisible({ timeout: 60_000 });
+        await expect(host.getByTestId("action-pass")).toBeVisible();
+      } else {
+        await clickMove(host, cast);
+        const resolve = tray.getByRole("button", { name: "Resolve", exact: true });
+        const resolveStack = dock.getByRole("button", { name: "Resolve stack", exact: true });
+        for (const viewport of [{ width: 1460, height: 800 }, { width: 390, height: 620 }]) {
+          await host.setViewportSize(viewport);
+          for (const control of [resolve, resolveStack]) {
+            await expect(control).toBeInViewport();
+            await expect.poll(() => control.evaluate((element) => {
+              const style = window.getComputedStyle(element);
+              return element.scrollWidth <= element.clientWidth + 1 && style.textOverflow !== "ellipsis";
+            })).toBe(true);
+          }
+        }
+        const expected = normalPass();
+        await resolve.press("Enter");
+        const response = await expected;
+        expect((await response.json()).receipt.code).toBe("accepted");
+        expect(response.request().postDataJSON().choices).toEqual({});
+        await expect(boardCard(host, "Sol Ring")).toBeVisible();
+        await expect(toggle).toContainText("Full control");
+        await expect(host.getByTestId("action-pass")).toBeVisible();
+        await expect(dock.getByText("Priority held · First main phase", { exact: true })).toHaveCount(0);
+      }
+    } finally {
+      await Promise.all(contexts.map((context) => context.close()));
+    }
+  });
+}

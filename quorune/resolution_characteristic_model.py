@@ -45,6 +45,7 @@ TARGET_CARD_TYPE_ADDITION_MECHANIC = "fixed-target-card-type-addition"
 TARGET_CARD_TYPE_ADDITION_CAPABILITY = "continuous.resolution.fixed_target_card_type_addition"
 INDEFINITE_TARGET_LAND_ANIMATION_VERSION = 21
 LOYALTY_TARGET_LAND_ANIMATION_VERSION = 38
+INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION = 39
 TARGET_PLAYER_CREATURE_OVERWRITE_VERSION = 31
 TARGET_CREATURE_ABILITY_LOSS_VERSION = 32
 NEXT_TURN_TARGET_LAND_ANIMATION_VERSION = 33
@@ -71,7 +72,7 @@ FIXED_CHARACTERISTIC_INSTRUCTION_VERSIONS = frozenset({
     TARGET_PLAYER_CREATURE_OVERWRITE_VERSION, TARGET_CREATURE_ABILITY_LOSS_VERSION,
     NEXT_TURN_TARGET_LAND_ANIMATION_VERSION, LOYALTY_TARGET_LAND_ANIMATION_VERSION,
     COUNTED_TARGET_LAND_ANIMATION_VERSION, INDEFINITE_TARGET_ARTIFACT_ANIMATION_VERSION,
-    GRANTED_LAND_ANIMATION_VERSION,
+    GRANTED_LAND_ANIMATION_VERSION, INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION,
     *INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS,
 })
 # CR 205.3g-k/q, pinned with the repository's 2026-08-07 rules index.
@@ -783,6 +784,19 @@ def decode_temporary_creature_type_choice(effect, *, resolved=False):
     raise ValueError("Creature type choice requires its original source, target, or enchanted object")
 
 
+def _decode_loyalty_land_animation_instruction(value, *, resolved):
+    expected = {"op", "schema_version", "characteristics", "card"}
+    spec = loyalty_target_land_animation_spec()
+    if (set(value) != expected or value.get("op") != CHARACTERISTIC_OPERATION
+            or not isinstance(value.get("characteristics"), Mapping)
+            or FrozenMap(value["characteristics"]) != FrozenMap(spec.to_dict())):
+        raise ValueError("Loyalty animation requires its exact retaining land form")
+    card = value["card"]
+    if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
+        raise ValueError("Loyalty land animation requires its original target")
+    return spec, card
+
+
 def fixed_resolution_characteristic_instruction(
     value: Mapping[str, Any], *, resolved: bool = False,
 ) -> tuple[FixedResolutionCharacteristicsSpec | IndefiniteSourceAnimationSpec | IndefiniteTargetArtifactAnimationSpec | IndefiniteTargetLandAnimationSpec | IndefiniteEnchantmentFormSpec | DerivedResolutionCharacteristicsSpec | CountedTargetLandAnimationSpec | FixedResolutionSubtypeGrantSpec | FixedResolutionCardTypeAdditionSpec | FixedResolutionModifierSpec | FixedResolutionSubtypeSettingSpec | FixedTargetLandTypeSpec | SourceBlockDefenderSpec | TargetPlayerCreatureOverwriteSpec | TargetCreatureAbilityLossSpec, str | ObjectQuerySpec]:
@@ -790,16 +804,12 @@ def fixed_resolution_characteristic_instruction(
     if not isinstance(value, Mapping):
         raise ValueError("Fixed characteristic instruction fields are malformed")
     version = value.get("schema_version")
+    if type(version) is int and version == INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION:
+        from .rules.loyalty_creature_overwrite import decode_fixed_creature_overwrite
+
+        return decode_fixed_creature_overwrite(value, resolved=resolved)
     if type(version) is int and version == LOYALTY_TARGET_LAND_ANIMATION_VERSION:
-        spec = loyalty_target_land_animation_spec()
-        if (set(value) != expected | {"card"} or value.get("op") != CHARACTERISTIC_OPERATION
-                or not isinstance(value.get("characteristics"), Mapping)
-                or FrozenMap(value["characteristics"]) != FrozenMap(spec.to_dict())):
-            raise ValueError("Loyalty animation requires its exact retaining land form")
-        card = value["card"]
-        if type(card) is not str or not card or (card.startswith("$") if resolved else card != "$target.0"):
-            raise ValueError("Loyalty land animation requires its original target")
-        return spec, card
+        return _decode_loyalty_land_animation_instruction(value, resolved=resolved)
     if type(version) is int and version == NEXT_TURN_TARGET_LAND_ANIMATION_VERSION:
         if value.get("op") != CHARACTERISTIC_OPERATION or set(value) != expected | {"card"}:
             raise ValueError("Next-turn land animation needs one exact result")

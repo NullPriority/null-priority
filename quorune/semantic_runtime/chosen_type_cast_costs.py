@@ -11,6 +11,10 @@ from ..cast_cost_modifiers import (
 from ..linked_card_type import CAPABILITY as LINKED_CARD_TYPE_CAPABILITY, COST_HANDLER, LISTED_SPELL_TYPES, OPTIONS
 from ..object_predicate import ObjectQuerySpec
 from ..rules.chosen_type_events import chosen_type_event_value
+from ..rules.nonland_imprint_cost import (
+    COST_HANDLER as NONLAND_IMPRINT_COST_HANDLER, REQUIREMENTS as NONLAND_IMPRINT_REQUIREMENTS,
+    nonland_imprint_cost_pair, nonland_imprint_modifier,
+)
 from .component_registry import exact_fields
 from .context import SemanticNodeError
 
@@ -92,3 +96,23 @@ class LinkedCardTypeSpellCostModifierHandler(ChosenTypeSpellCostModifierHandler)
         if card_type not in OPTIONS and card_type not in LISTED_SPELL_TYPES:
             raise SemanticNodeError("Linked card-type reduction requires a legal entry choice")
         return (replace(modifier, predicates_any=(ObjectQuerySpec(types_all=(card_type,)),)),)
+
+
+@dataclass(frozen=True, slots=True)
+class NonlandImprintSpellCostModifierHandler(ChosenTypeSpellCostModifierHandler):
+    handler_id: str = NONLAND_IMPRINT_COST_HANDLER
+    rule_references: tuple[str, ...] = ("109.5", "118.7a", "205.2a", "601.2f", "607.2a", "607.3")
+    capability_dependencies: tuple[str, ...] = NONLAND_IMPRINT_REQUIREMENTS
+
+    def validate(self, descriptor):
+        try:
+            nonland_imprint_cost_pair(descriptor)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+        return nonland_imprint_modifier()
+
+    def lower(self, descriptor, card_types):
+        modifier = self.validate(descriptor)
+        if not card_types:
+            return ()
+        return (replace(modifier, predicates_any=(ObjectQuerySpec(types_any=card_types),)),)

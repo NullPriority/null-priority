@@ -3,11 +3,12 @@ import test from "node:test";
 
 import {
   activeFields,
-  castsWithNoTargets,
   choiceCompatibilityErrors,
   choicesWithDefaults,
   executableChoices,
+  forcedModalChoices,
   initialChoices,
+  initialModalChoices,
   restoreCastChoices,
   updateModalTargetSelection,
   validateChoices,
@@ -18,6 +19,71 @@ import type { ChoiceForm } from "../src/generated/protocol.ts";
 function form(fields: ChoiceForm["fields"]): ChoiceForm {
   return { v: 1, fields, submit_label: "Submit" };
 }
+
+test("A complete modal submits exact typed singleton primitives and forced cardinalities", () => {
+  const selected = form([
+    { name: "mode", control: "select", required: true, options: [{ value: "first" }] },
+    { name: "number", control: "integer", required: true, minimum: 4, maximum: 4 },
+    { name: "marked", control: "boolean", required: true, legal_values: [false] },
+    { name: "cards", control: "refs", required: true, distinct: true,
+      options: [{ value: "A1" }, { value: "A2" }], minimum: 2, maximum: 2 },
+    { name: "targets", control: "targets", required: true, schema: {
+      groups: [{ id: "target", min: 1, max: 1, legal_refs: ["B1"] }],
+    } },
+  ]);
+  assert.deepEqual(forcedModalChoices(selected), {
+    mode: "first", number: 4, marked: false, cards: ["A1", "A2"], targets: { target: ["B1"] },
+  });
+});
+
+test("A single mandatory reference is selected even when another field needs input", () => {
+  const pick = form([
+    { name: "cards", control: "refs", required: true, minimum: 1, maximum: 1, options: [{ value: "A1" }] },
+    { name: "name", control: "text", required: true },
+  ]);
+  assert.deepEqual(initialModalChoices(pick), { cards: ["A1"], name: "" });
+  assert.equal(forcedModalChoices(pick), undefined);
+});
+
+test("Projected modal target groups preserve the original mode and target payload", () => {
+  const group = { id: "target", zones: ["battlefield"], categories: ["permanent"],
+    min: 1, max: 1, distinct: true, allow_reuse: false, different_from_groups: [], legal_refs: ["B1"] };
+  const field = { name: "targets", control: "targets", required: true,
+    schema: { mode_count: 1, legal_modes: ["only"], min_modes: 1, max_modes: 1,
+      legal_refs: ["B1"], mode_schemas: { only: { groups: [group] } } } };
+  assert.deepEqual(forcedModalChoices(form([field])), { targets: { target: ["B1"] }, modes: ["only"] });
+  assert.deepEqual(forcedModalChoices(form([{ ...field, schema: { zones: ["battlefield"],
+    categories: ["permanent"], count: 1, legal_refs: ["B1"], groups: [group] } }])), { targets: { target: ["B1"] } });
+  assert.equal(forcedModalChoices(form([{ ...field, schema: { ...field.schema, min_modes: 0 } }])), undefined);
+  assert.equal(forcedModalChoices(form([{ ...field, schema: { ...field.schema, mode_schemas: { only: {
+    groups: [{ ...group, legal_refs: ["B1", "B2"] }],
+  } } } }])), undefined);
+});
+
+test("Modal automation rejects incomplete or ambiguous authority, optional effects and ordering", () => {
+  const ref = { name: "cards", control: "refs", required: true,
+    minimum: 1, maximum: 1, options: [{ value: "A1" }] };
+  const open = [
+    { ...ref, required: false, minimum: 0 },
+    { ...ref, minimum: 0, maximum: 0, options: [] },
+    { ...ref, options: [{ value: "A1", available: false }] },
+    { ...ref, options: [{ value: "A1" }, { value: "A2" }] },
+    { ...ref, name: "cost_cards" },
+    { ...ref, allowed_cardinalities: [0] },
+    { ...ref, minimum: 2, maximum: 2, ordered: true, distinct: true, options: [{ value: "A1" }, { value: "A2" }] },
+    { name: "pay", control: "boolean", required: true, legal_values: [true] },
+    { name: "choice", control: "select", required: true, options: [{ value: "decline" }] },
+    { name: "confirm", control: "boolean", required: true, default: true },
+    { name: "mode", control: "select", required: true, options: [{ value: "first" }, { value: "second" }], default: "first" },
+    { name: "position", control: "integer", required: true, minimum: 1 },
+    { ...ref, control: "ordered_partition" },
+    { ...ref, control: "unknown" },
+  ];
+  for (const field of open) assert.equal(forcedModalChoices(form([field])), undefined, JSON.stringify(field));
+  assert.equal(forcedModalChoices({ ...form([ref]), v: 2 }), undefined);
+  assert.equal(forcedModalChoices({ ...form([ref]), variants: { options: [] } }), undefined);
+  assert.equal(forcedModalChoices(form([])), undefined);
+});
 
 test("A fixed target requirement can be satisfied in either selected role", () => {
   const groups = [
@@ -196,18 +262,6 @@ test("declining a resolving cast ignores its targets and additional payments", (
   const accepted = { choice: "cast", cost_option: "miracle+squad", squad_count: 1, targets: { target: ["B"] } };
   assert.deepEqual(validateChoices(cast, accepted), []);
   assert.deepEqual(executableChoices(cast, accepted), accepted);
-});
-
-test("An up-to-three-target cast shows when it will be cast with no targets", () => {
-  const target = { name: "targets", control: "targets", required: true, schema: { groups: [
-    { id: "target", min: 0, max: 3, legal_refs: ["BEAR", "RING"] },
-  ] } };
-  const form = { v: 1, fields: [], variants: { field: "cost_option", default: "ordinary", options: [
-    { value: "ordinary", fields: [target] },
-  ] } };
-  assert.equal(castsWithNoTargets(form, { targets: { target: [] } }), true);
-  assert.equal(castsWithNoTargets(form, { targets: { target: ["BEAR"] } }), false);
-  assert.equal(castsWithNoTargets({ v: 1, fields: [] }, {}), false);
 });
 
 test("Per-extra-target prices match the chosen count as well as static target taxes", () => {

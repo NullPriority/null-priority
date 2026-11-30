@@ -134,9 +134,11 @@ def loyalty_result_runtime_dependencies(program):
     from .loyalty_damage import loyalty_damage_runtime_dependencies
     from .loyalty_stun import announced_stun_runtime_dependencies
     from .surveil_nonland_return import recovery_surveil_runtime_dependencies
+    from .grouped_controller_tap_state import grouped_loyalty_runtime_dependencies
 
     return (enchantment_loyalty_runtime_dependencies(program) or loyalty_damage_runtime_dependencies(program)
-            or announced_stun_runtime_dependencies(program) or recovery_surveil_runtime_dependencies(program))
+            or announced_stun_runtime_dependencies(program) or recovery_surveil_runtime_dependencies(program)
+            or grouped_loyalty_runtime_dependencies(program))
 
 
 def is_closed_enchantment_loyalty_program(program):

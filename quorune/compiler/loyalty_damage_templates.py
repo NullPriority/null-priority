@@ -70,3 +70,18 @@ def loyalty_surveil_or_stun_template(ability, text, *, public_timing):
 
         return TEMPLATE, announced_stun_effects(), announced_stun_target(), (MECHANIC,)
     return None
+
+
+def grouped_controlled_tap_loyalty_template(ability, text, *, public_timing):
+    if (ability.cost_text != "+1" or ability.loyalty_x or public_timing is not None
+            or ability.zones != ("battlefield",) or ability.mana_ability or ability.sorcery_speed
+            or ability.activation_conditions):
+        return None
+    if " ".join(text.casefold().replace("’", "'").split()) != (
+        "choose up to one target artifact, up to one target creature, and up to one target land. "
+        "untap the chosen permanents you control. tap the chosen permanents you don't control. you gain 2 life."
+    ):
+        return None
+    from ..rules.grouped_controller_tap_state import MECHANIC, TEMPLATE, grouped_loyalty_results, grouped_loyalty_targets
+
+    return TEMPLATE, grouped_loyalty_results(), grouped_loyalty_targets(), (MECHANIC,)

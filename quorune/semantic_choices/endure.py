@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..rules.endure_model import ENDURE_CAPABILITY, ENDURE_FIELDS, ENDURE_OPERATION, fixed_endure_amount
+from ..rules.entrant_endure import BOUND_SOURCE, bind_entrant_endure_instruction, uses_entrant_endure
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import CreateTokenIntent, PlaceCountersIntent
 from ..target_source import TARGETING_SOURCE_CONTEXT, TargetingSourceBinding, stack_targeting_source
@@ -20,6 +21,8 @@ _BOUND_FIELDS = ENDURE_FIELDS | {"player", "object_ref", "logical_object_id", "r
 def bind_endure_instruction(host, item, effect):
     if effect.get("op") != ENDURE_OPERATION:
         return effect
+    if uses_entrant_endure(effect):
+        return bind_entrant_endure_instruction(host, item, effect)
     fixed_endure_amount(effect)
     source = TargetingSourceBinding.from_dict(item.context.get(TARGETING_SOURCE_CONTEXT))
     if (
@@ -42,7 +45,7 @@ def bind_endure_instruction(host, item, effect):
 
 
 def _bound_amount(effect, actor, query):
-    if set(effect) != _BOUND_FIELDS or effect["player"] != actor or actor not in query.seats:
+    if set(effect) not in (_BOUND_FIELDS, _BOUND_FIELDS | {BOUND_SOURCE}) or effect["player"] != actor or actor not in query.seats:
         raise SemanticChoiceError("Endure continuation changed its controller or fields")
     for field in ("object_ref", "logical_object_id", "reason"):
         if type(effect[field]) is not str or not effect[field]:
@@ -82,7 +85,7 @@ class SourceEndureChoiceHandler:
     schema_version: int = 1
     rule_references: tuple[str, ...] = ("111.4", "113.7a", "118.12a", "614.16", "701.63a", "701.63b")
     capability_dependencies: tuple[str, ...] = (ENDURE_CAPABILITY,)
-    continuation_fields: tuple[str, ...] = ("schema_version", "amount", "player", "object_ref", "logical_object_id", "reason")
+    continuation_fields: tuple[str, ...] = ("schema_version", "amount", "player", "object_ref", "logical_object_id", "reason", BOUND_SOURCE)
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ("prompt", "legal_actions.choice_schema.legal_values")
     mutation_path: tuple[str, ...] = ("PlaceCountersIntent", "CreateTokenIntent")
@@ -117,12 +120,14 @@ class SourceEndureChoiceHandler:
         actor = effect.get("player")
         amount = _bound_amount(effect, actor, query)
         source = query.resolution_source
-        if (
-            source is None
-            or source.stack_ref != continuation.stack_ref
-            or source.card_ref != effect["object_ref"]
-            or source.logical_object_id != effect["logical_object_id"]
-        ):
+        if source is None or source.stack_ref != continuation.stack_ref:
+            raise SemanticChoiceError("Endure choice lost its original resolving stack object")
+        if BOUND_SOURCE in effect:
+            expected = {"stack_ref": source.stack_ref, "object_id": source.object_id,
+                        "logical_object_id": source.logical_object_id}
+            if effect[BOUND_SOURCE] != expected:
+                raise SemanticChoiceError("Entrant Endure choice changed its original source incarnation")
+        elif source.card_ref != effect["object_ref"] or source.logical_object_id != effect["logical_object_id"]:
             raise SemanticChoiceError("Endure choice changed its source incarnation")
         if actor not in query.active_seats or amount == 0 or not _can_pay(effect, amount, query):
             raise SemanticChoiceError("The Endure choice is no longer available")

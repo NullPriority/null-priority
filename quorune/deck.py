@@ -13,7 +13,9 @@ from typing import Any, Iterable, Iterator
 
 from .carddb import CardDatabase, CardRecord
 from .card_printing import CardPrinting
-from .https_fetch import HttpsFetchPolicyError, open_public_https_get
+from .https_fetch import (
+    HttpsFetchBudget, HttpsFetchBudgetExpired, HttpsFetchPolicyError, open_public_https_get,
+)
 from .util import normalize_card_name, stable_json, unique_preserving_order
 from .version import __version__
 
@@ -106,13 +108,14 @@ class _DeckExportError(RuntimeError):
 
 def _read_public_deck_export(
     endpoint: str, *, headers: dict[str, str], allowed_hosts: frozenset[str], timeout: float,
+    budget: HttpsFetchBudget,
 ) -> tuple[str, str]:
     try:
         with open_public_https_get(
             endpoint, headers=headers, allowed_hosts=allowed_hosts, timeout=timeout,
-            provider="The deck provider",
+            provider="The deck provider", budget=budget,
         ) as response:
-            raw = response.read(_MAX_DECK_EXPORT_BYTES + 1)
+            raw = budget.read(response, _MAX_DECK_EXPORT_BYTES + 1)
             if len(raw) > _MAX_DECK_EXPORT_BYTES:
                 raise _DeckExportError("The public deck export is too large")
             return raw.decode("utf-8-sig"), response.headers.get("Content-Type", "")
@@ -120,13 +123,14 @@ def _read_public_deck_export(
         raise _DeckExportError(str(exc)) from exc
 
 
-def _write_public_deck_cache(path: Path, payload: dict[str, Any]) -> None:
+def _write_public_deck_cache(path: Path, payload: dict[str, Any], budget: HttpsFetchBudget) -> None:
     serialized = stable_json(payload)
     pending: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as handle:
             pending = Path(handle.name)
             handle.write(serialized)
+        budget.remaining()
         pending.replace(path)
     finally:
         if pending is not None:
@@ -442,14 +446,18 @@ def fetch_moxfield_deck(
         "Referer": source_url,
         "Origin": "https://www.moxfield.com",
     }
+    budget = HttpsFetchBudget(timeout * len(endpoint_candidates))
     errors: list[str] = []
     for endpoint, expected in endpoint_candidates:
         try:
+            budget.remaining()
             raw, content_type = _read_public_deck_export(
-                endpoint, headers=headers, allowed_hosts=_MOXFIELD_API_HOSTS, timeout=timeout,
+                endpoint, headers=headers, allowed_hosts=_MOXFIELD_API_HOSTS, timeout=timeout, budget=budget,
             )
         except (urllib.error.URLError, TimeoutError, _DeckExportError) as exc:
             errors.append(f"{endpoint}: {exc}")
+            if isinstance(exc, HttpsFetchBudgetExpired):
+                break
             continue
         try:
             if expected == "json" or "json" in content_type:
@@ -469,8 +477,9 @@ def fetch_moxfield_deck(
                             "payload": decoded,
                             "fetched_at": time.time(),
                         }
+                        budget.remaining()
                         if cache_path:
-                            _write_public_deck_cache(cache_path, cache_payload)
+                            _write_public_deck_cache(cache_path, cache_payload, budget)
                         deck.metadata["moxfield_endpoint"] = endpoint
                         return deck
                 except json.JSONDecodeError:
@@ -482,10 +491,14 @@ def fetch_moxfield_deck(
                     "name": deck.name,
                     "fetched_at": time.time(),
                 }
+            budget.remaining()
             if cache_path:
-                _write_public_deck_cache(cache_path, cache_payload)
+                _write_public_deck_cache(cache_path, cache_payload, budget)
             deck.metadata["moxfield_endpoint"] = endpoint
             return deck
+        except HttpsFetchBudgetExpired as exc:
+            errors.append(f"{endpoint}: {exc}")
+            break
         except (DeckParseError, json.JSONDecodeError) as exc:
             errors.append(f"{endpoint}: response could not be parsed ({exc})")
 

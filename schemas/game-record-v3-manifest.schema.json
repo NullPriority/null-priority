@@ -100,6 +100,7 @@
         "battlefield_entry_player_version": { "type": "integer", "const": 1 },
         "evolve_entrant_lki_version": { "type": "integer", "const": 1 },
         "discard_effect_origin_version": {"type": "integer", "const": 1},
+        "discard_event_journal_version": {"type": "integer", "const": 1},
         "declare_attack_cast_version": {
           "const": 1,
           "type": "integer"

@@ -1,0 +1,200 @@
+.game-shell .table-bottom-dock:not(.spectator) > .decision-dock {
+  grid-column: 2;
+  grid-row: 2;
+  align-self: stretch;
+}
+
+.game-shell .decision-dock {
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+.game-shell .decision-dock[data-decision-active="true"] {
+  min-block-size: var(--decision-inline-height, clamp(110px, 25dvh, 230px));
+}
+
+.game-shell .adaptive-decision-surface[open] {
+  position: static;
+  display: block;
+  box-sizing: border-box;
+  inline-size: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  color: inherit;
+  background: transparent;
+}
+
+.game-shell .adaptive-decision-surface > .decision-panel {
+  box-sizing: border-box;
+  block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+  max-block-size: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: start;
+}
+
+.game-shell .adaptive-decision-surface form.adaptive-staged-choice {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  max-block-size: none;
+  gap: .5rem;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.game-shell .adaptive-decision-surface form.adaptive-staged-choice > .adaptive-choice-body {
+  min-block-size: 0;
+  overflow: auto;
+}
+
+.game-shell .adaptive-decision-surface form.adaptive-staged-choice > .choice-submit-row {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+}
+
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  inline-size: 100%;
+  block-size: 100dvh;
+  padding: clamp(.45rem, 2dvw, 1.5rem);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) > .decision-panel {
+  display: block;
+  max-inline-size: 84rem;
+  margin-inline: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) :is(.contextual-decision, .adaptive-staged-choice) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  block-size: 100%;
+  min-block-size: 0;
+  max-block-size: none;
+  gap: clamp(.35rem, 2dvh, 1rem);
+}
+
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) :is(.contextual-fields, .adaptive-choice-body) {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  max-block-size: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) :is(.contextual-decision, .adaptive-staged-choice) > :is(footer, .choice-submit-row) {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-block-start: auto;
+  padding-block-start: .45rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-options {
+  max-block-size: min(60dvh, 37rem);
+}
+
+.game-shell .adaptive-decision-surface[data-measuring] {
+  position: fixed;
+  inset: 0 auto auto 0;
+  inline-size: var(--decision-measure-width);
+  block-size: auto;
+  padding: 0;
+  pointer-events: none;
+}
+
+.game-shell .adaptive-decision-surface[data-measuring] > .decision-panel,
+.game-shell .adaptive-decision-surface[data-measuring] :is(.contextual-decision, .adaptive-staged-choice, .public-action-draft) {
+  block-size: auto;
+  min-block-size: 0;
+  max-block-size: none;
+  overflow: visible;
+}
+
+.game-shell .adaptive-decision-surface[data-measuring]:modal > .decision-panel {
+  max-inline-size: none;
+  padding: .45rem .6rem;
+}
+
+.game-shell .adaptive-decision-surface[data-measuring] :is(.contextual-fields, .adaptive-choice-body, .x-target-draft-fields) {
+  block-size: auto;
+  max-block-size: none;
+  overflow: visible;
+}
+
+@media (max-width: 700px) {
+  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft) > .decision-dock {
+    grid-column: 1 / -1;
+    grid-row: 3;
+  }
+}
+
+.game-shell .public-draft-fields { display: contents; }
+
+@media (max-width: 700px) {
+  .game-shell .decision-dock[data-decision-fit="table"] .adaptive-decision-surface:not([data-measuring])
+    > .decision-panel:has(> .public-action-draft) {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    overflow: hidden;
+  }
+
+  .game-shell .decision-dock[data-decision-fit="table"] .adaptive-decision-surface:not([data-measuring])
+    .public-action-draft {
+    display: grid;
+    grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+    align-items: stretch;
+    gap: .25rem;
+    block-size: 100%;
+    min-block-size: 0;
+    overflow: hidden;
+  }
+
+  .game-shell .decision-dock[data-decision-fit="table"] .adaptive-decision-surface:not([data-measuring])
+    .public-action-draft > :is(.public-draft-fields, .x-target-draft-fields) {
+    display: block;
+    min-block-size: 0;
+    min-inline-size: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .game-shell .decision-dock[data-decision-fit="table"] .adaptive-decision-surface:not([data-measuring])
+    .public-action-draft > footer {
+    min-inline-size: 0;
+    margin-inline-start: 0;
+  }
+
+  .game-shell .decision-dock[data-decision-fit="table"] .adaptive-decision-surface:not([data-measuring])
+    .public-action-draft .contextual-fields {
+    max-block-size: none;
+    overflow: visible;
+  }
+}

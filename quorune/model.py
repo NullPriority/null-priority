@@ -78,7 +78,10 @@ from .next_player_untap_model import NextPlayerUntapRestriction, decode_next_pla
 from .util import normalize_mana_bundle, stable_json
 from .source_continuity import SourceContinuityHistory
 from .soulbond_model import SoulbondPair, canonical_pair_book
-from .spell_mana_counts import SpellManaSpentCounts, normalize_stack_mana_counts, spell_mana_counts_version
+from .spell_mana_counts import (
+    SpellManaSpentCounts, normalize_stack_mana_counts, spell_mana_counts_version,
+    TREASURE_MANA_ORIGIN_VERSION_FIELD, treasure_mana_origin_version,
+)
 from .mana_source_counter_payment_model import (
     LAND_MANA_TAP_VERSION, land_mana_tap_event_fields, read_land_mana_tap_event_version,
     MANA_AUTO_PAYMENT_PREFERENCE_VERSION, mana_auto_payment_preference_fields,
@@ -124,9 +127,7 @@ from .printed_mana_cost_model import (
     read_printed_mana_cost_version,
 )
 from .explore_action_model import explore_action_version
-from .discard_effect_origin import (
-    DISCARD_EFFECT_ORIGIN_VERSION, discard_effect_origin_version_fields, read_discard_effect_origin_version,
-)
+from . import discard_effect_origin as discard_provenance
 from .evolve import EVOLVE_ENTRANT_LKI_VERSION, EVOLVE_ENTRANT_LKI_VERSION_FIELD, evolve_entrant_lki_fields, evolve_entrant_lki_version
 from .transform_timestamp_model import (
     modal_dfc_transform_version, transform_event_characteristics_version, transform_timestamp_version,
@@ -149,6 +150,8 @@ from .stack_resolution_authority_model import (
 from .state_based_legend_model import legend_rule_choice_version
 from .token_copy_value_model import predefined_token_name_version, token_copy_value_version
 from .blocking_requirement_model import ResolvedBlockingRequirement,normalize_blocking_requirements
+from .continuous_effect_model import ContinuousObjectIdentity
+from .temporary_attack_requirement_model import normalize_combat_attack_requirements
 from .banding_model import entry_attack_publication_version, ninjutsu_band_retention_version, normalize_attack_bands
 from .counter_placement_event_model import counter_quantity_provenance_version
 
@@ -754,6 +757,9 @@ class DelayedTrigger:
 
         if isinstance(self.condition, dict) and TURN_CREATURE_CAST_DRAW_FIELD in self.condition:
             validate_turn_creature_cast_draw_trigger(self)
+        from .next_creature_cast_entry_model import FIELD as NEXT_CREATURE_CAST_ENTRY, validate_next_creature_cast_entry_trigger
+        if isinstance(self.condition, dict) and NEXT_CREATURE_CAST_ENTRY in self.condition:
+            validate_next_creature_cast_entry_trigger(self)
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -803,6 +809,7 @@ class CombatState:
     )
     blocking_requirements:tuple[ResolvedBlockingRequirement,...]=()
     attack_bands: tuple = ()
+    attack_requirements: tuple[ContinuousObjectIdentity, ...] = ()
 
     def __post_init__(self):
         if isinstance(self.declared_player_attacks, Mapping):
@@ -810,6 +817,7 @@ class CombatState:
         elif self.declared_player_attacks is not None and not isinstance(self.declared_player_attacks, DeclaredPlayerAttackFact):
             raise ValueError('Combat declaration facts require a typed snapshot')
         self.blocking_requirements=normalize_blocking_requirements(self.blocking_requirements)
+        self.attack_requirements = normalize_combat_attack_requirements(self.attack_requirements)
         self.attack_bands=normalize_attack_bands(self.attack_bands)
         detached = self.detached_blocker_ids
         if detached is not None and (
@@ -848,6 +856,10 @@ class CombatState:
             payload.pop("detached_blocker_ids")
         if self.blocking_requirements:payload['blocking_requirements']=[v.to_dict() for v in self.blocking_requirements]
         else:payload.pop('blocking_requirements')
+        if self.attack_requirements:
+            payload["attack_requirements"] = [value.to_dict() for value in self.attack_requirements]
+        else:
+            payload.pop("attack_requirements")
         if self.attack_bands:payload['attack_bands']=[value.to_dict() for value in self.attack_bands]
         else:payload.pop('attack_bands')
         return payload
@@ -1155,6 +1167,7 @@ class GameState:
     mulligan_round: int = 0
     ref_counters: dict[str, int] = field(default_factory=dict)
     spell_mana_counts_version: int | None = 1
+    treasure_mana_origin_version: int | None = 1
     mana_source_counter_payment_version: int | None = 1
     mana_cost_order_version: int | None = 1
     mana_auto_payment_preference_version: int | None = MANA_AUTO_PAYMENT_PREFERENCE_VERSION
@@ -1172,7 +1185,9 @@ class GameState:
     printed_mana_cost_version: int | None = CURRENT_PRINTED_MANA_COST_VERSION
     explore_action_version: int | None = 1
     evolve_entrant_lki_version: int | None = EVOLVE_ENTRANT_LKI_VERSION
-    discard_effect_origin_version: int | None = DISCARD_EFFECT_ORIGIN_VERSION
+    discard_effect_origin_version: int | None = discard_provenance.DISCARD_EFFECT_ORIGIN_VERSION
+    # Absent on earlier v3 records, whose event sequence omits silent discard batches.
+    discard_event_journal_version: int | None = discard_provenance.DISCARD_EVENT_JOURNAL_VERSION
     transform_timestamp_version: int | None = 1
     modal_dfc_transform_version: int | None = 1
     transform_event_characteristics_version: int | None = 1
@@ -1292,7 +1307,7 @@ class GameState:
         present.update(continuous_dependency_order_fields(self.continuous_dependency_order_version))
         present.update(fetch_entry_placement_fields(self.fetch_entry_placement_version))
         present.update(evolve_entrant_lki_fields(self.evolve_entrant_lki_version))
-        present.update(discard_effect_origin_version_fields(self.discard_effect_origin_version))
+        present.update(discard_provenance.discard_state_fields(self))
         present.update(land_entry_payment_validation_fields(self.land_entry_affordability_version))
         return present
 
@@ -1393,6 +1408,8 @@ class GameState:
                 else {}
             ),
             **({'spell_mana_counts_version':self.spell_mana_counts_version} if self.spell_mana_counts_version is not None else {}),
+            **({TREASURE_MANA_ORIGIN_VERSION_FIELD: treasure_mana_origin_version(self.treasure_mana_origin_version)}
+               if self.treasure_mana_origin_version is not None else {}),
             **mana_source_counter_payment_fields(self.mana_source_counter_payment_version),
             **mana_cost_order_fields(self.mana_cost_order_version),
             **mana_auto_payment_preference_fields(self.mana_auto_payment_preference_version),
@@ -1513,7 +1530,7 @@ class GameState:
             printed_mana_cost_version=read_printed_mana_cost_version(data),
             explore_action_version=explore_action_version(data.get('explore_action_version')),
             evolve_entrant_lki_version=evolve_entrant_lki_version(data.get(EVOLVE_ENTRANT_LKI_VERSION_FIELD)),
-            discard_effect_origin_version=read_discard_effect_origin_version(data),
+            **discard_provenance.read_discard_state_fields(data),
             transform_timestamp_version=transform_timestamp_version(data.get('transform_timestamp_version')),
             modal_dfc_transform_version=modal_dfc_transform_version(data.get("modal_dfc_transform_version")),
             transform_event_characteristics_version=transform_event_characteristics_version(
@@ -1549,6 +1566,7 @@ class GameState:
             current_turn=(TurnEntry.from_dict(data["current_turn"]) if data.get("current_turn") else None),
             last_normal_turn_player=data.get("last_normal_turn_player"),
             spell_mana_counts_version=spell_mana_counts_version(data.get('spell_mana_counts_version')),
+            treasure_mana_origin_version=treasure_mana_origin_version(data.get(TREASURE_MANA_ORIGIN_VERSION_FIELD)),
             **read_mana_payment_state_versions(data),
             ability_source_information_version=ability_source_information_version(data.get('ability_source_information_version')),
             declare_attack_cast_version=declare_attack_cast_version(data.get('declare_attack_cast_version')),

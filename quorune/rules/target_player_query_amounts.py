@@ -2,13 +2,14 @@
 from collections.abc import Mapping
 from ..target_player_query_amount_model import (
     TargetPlayerQueryAmountSpec,TARGET_PLAYER_QUERY_AMOUNT_KIND as KIND,
-    TARGET_PLAYER_QUERY_AMOUNT_CAPABILITY as CAP,
+    TARGET_PLAYER_QUERY_AMOUNT_CAPABILITY as CAP, SCOPED_TARGET_PLAYER_QUERY_VERSION, target_player_creature_count_amount,
 )
 from ..query_effect_amount_model import PUBLIC_QUERY_AMOUNT_CAPABILITY
 from ..characteristic_fragments import characteristic_quantity_capabilities
 from ..replacement.immutable import thaw_value
 
 
+TARGET_PLAYER_CREATURE_TOKENS_CAPABILITY = "token.creation.target_player_creature_count"
 MAIN_PHASE_OPPONENT_MANA_CAPABILITY = "mana.production.once_per_turn_targeted_main_phase"
 MAIN_PHASE_OPPONENT_MANA_LIMIT_VERSION = 5
 MAIN_PHASE_OPPONENT_MANA_TEMPLATE = "optional-main-phase-opponent-basic-type-mana-v1"
@@ -89,7 +90,9 @@ def main_phase_opponent_mana_program_requirements(program):
 def target_player_query_value_dependencies(value):
     if not isinstance(value,Mapping) or value.get('kind')!=KIND:return ()
     spec=TargetPlayerQueryAmountSpec.from_dict(value)
-    return tuple(sorted({CAP,PUBLIC_QUERY_AMOUNT_CAPABILITY,*characteristic_quantity_capabilities(spec.amount.quantity)}))
+    scoped = (TARGET_PLAYER_CREATURE_TOKENS_CAPABILITY,) if spec.schema_version == SCOPED_TARGET_PLAYER_QUERY_VERSION else ()
+    return tuple(sorted({CAP, PUBLIC_QUERY_AMOUNT_CAPABILITY, *scoped,
+                         *characteristic_quantity_capabilities(spec.amount.quantity)}))
 
 
 def _player_schema_is_closed(schema):
@@ -99,17 +102,45 @@ def _player_schema_is_closed(schema):
         for relation in ('any','opponent'))
 
 
+def _target_player_creature_token_capabilities(effect, schema):
+    from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+    amount = effect.get("quantity")
+    if (schema["player_relation"] != "any" or effect.get("controller") != "$controller"
+            or not isinstance(amount, Mapping) or amount.get("kind") != KIND):
+        return ()
+    spec = TargetPlayerQueryAmountSpec.from_dict(amount)
+    if spec != target_player_creature_count_amount():
+        return ()
+    fixed = {**effect, "quantity": 2}
+    base = fixed_token_creation_node_capabilities(
+        effects=(fixed,), target_schema=None, mechanic_ids=("cr-111-tokens",),
+    )
+    if not base:
+        return ()
+    return (*target_player_query_value_dependencies(amount), "target.revalidate_resolution", *base)
+
+
 def target_player_query_node_capabilities(*,effects,target_schema,mechanic_ids=(),**kwargs):
     if len(effects)!=1 or not _player_schema_is_closed(target_schema):return ()
     from ..variable_resolution_mana_model import is_optional_target_mana_choice
     effect=effects[0]
     if is_optional_target_mana_choice(effect):
         return main_phase_opponent_mana_requirements(effects, target_schema)
-    op=effect.get('op');slot={'draw':'count','life':'delta'}.get(op)
+    op=effect.get('op')
+    if op == "create_token":
+        try:
+            return _target_player_creature_token_capabilities(effect, target_schema)
+        except (TypeError, ValueError, KeyError):
+            return ()
+    slot={'draw':'count','life':'delta'}.get(op)
     value=effect.get(slot) if slot else None
     if not isinstance(value,Mapping) or value.get('kind')!=KIND:return ()
     try:
-        spec=TargetPlayerQueryAmountSpec.from_dict(value);projected={**effect,slot:2*spec.amount.coefficient}
+        spec=TargetPlayerQueryAmountSpec.from_dict(value)
+        if spec.schema_version != 1:
+            return ()
+        projected={**effect,slot:2*spec.amount.coefficient}
         recipient=effect.get('player')
         if recipient not in ('$controller','$target.0'):return ()
         frame=target_schema if recipient=='$target.0' else None

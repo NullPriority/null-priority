@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   api, type ArtworkCarryOutcome, type DeckCardSummary, type EditableDeckEntry, type SavedDeck,
-  type WorkspaceDeckCheck, type WorkspaceDeckOrigin,
+  type WorkspaceDeckCheck, type WorkspaceDeckOrigin, type WorkspaceDeckSave,
 } from "./api";
 import { DeckEditor } from "./DeckEditor";
 import { DeckArtwork, readDeckArtworkRows, type DeckArtworkRow, type DeckArtworkRows } from "./DeckArtwork";
@@ -9,7 +9,9 @@ import { DeckWorkspaceImport, workspaceDeckOrigin } from "./DeckWorkspaceImport"
 import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
 import { DeckWorkspaceComparison } from "./DeckWorkspaceComparison";
 import { DeckWorkspaceShare } from "./DeckWorkspaceShare";
+import { DeckPerformancePanel } from "./DeckPerformance";
 import "./deck-workspace.css";
+import "./deck-discovery.css";
 
 const initialName = "Untitled Commander deck";
 const identity = (name: string, entries: EditableDeckEntry[], origin?: WorkspaceDeckOrigin) =>
@@ -33,6 +35,10 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
   onSubmit: (deck: SavedDeck) => Promise<void>;
 }) {
   const [revision, setRevision] = useState(initial);
+  const [publicDraft, setPublicDraft] = useState(initial ? initial.public ?? false : true);
+  const [publicationDraft, setPublicationDraft] = useState<NonNullable<WorkspaceDeckSave["publication"]>>(
+    () => initial?.publication ?? { kind: null, note: "" },
+  );
   const [name, setName] = useState(initial?.name ?? initialName);
   const [entries, setEntries] = useState<EditableDeckEntry[]>([]);
   const [details, setDetails] = useState<Record<string, DeckCardSummary>>({});
@@ -54,13 +60,20 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
   const removalCancel = useRef<HTMLButtonElement>(null);
   const removalTitle = useId();
   const removalDescription = useId();
+  const visibilityDescription = useId();
+  const publicationDescription = useId();
   const [artwork, setArtwork] = useState<DeckArtworkRows>();
   const [carry, setCarry] = useState<string>();
   const [artworkFocus, setArtworkFocus] = useState<{ deckId: string; oracle: string; request: number }>();
   const artworkRequest = useRef(0);
   const artworkTrigger = useRef<HTMLButtonElement>(null);
   const snapshot = identity(name, entries, origin);
-  const dirty = snapshot !== saved;
+  const contentDirty = snapshot !== saved;
+  const visibilityDirty = publicDraft !== (revision ? revision.public ?? false : true);
+  const publication = { kind: publicationDraft.kind, note: publicationDraft.kind ? publicationDraft.note.trim() : "" };
+  const publicationDirty = publication.kind !== (revision?.publication?.kind ?? null)
+    || publication.note !== (revision?.publication?.note ?? "");
+  const dirty = contentDirty || visibilityDirty || publicationDirty;
   const check = openedCheck?.snapshot === snapshot ? openedCheck.result : null;
   const rulesReviewRows = useMemo(() => new Set(check?.preflight?.affected_rows?.map(({ index }) => index)), [check]);
   const valid = Boolean(name.trim()) && entries.every((entry) =>
@@ -68,8 +81,8 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
   const draft = { name, entries, previous_id: revision?.id, origin };
   const locked = loading || Boolean(busy) || openFailed;
 
-  const artworkDeckId = !loading && !openFailed && !dirty ? revision?.id : undefined;
-  const previousDeckId = !loading && !openFailed && dirty ? revision?.id : undefined;
+  const artworkDeckId = !loading && !openFailed && !contentDirty ? revision?.id : undefined;
+  const previousDeckId = !loading && !openFailed && contentDirty ? revision?.id : undefined;
   const carryChoice = previousDeckId && artwork?.deckId === previousDeckId ? artwork.selection : undefined;
   const carryEnabled = Boolean(carryChoice && carry === carryChoice.artwork_revision);
   const focusedArtwork = artworkDeckId && artworkFocus?.deckId === artworkDeckId ? artworkFocus : undefined;
@@ -157,12 +170,16 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
     const selection = explicitSave && carryEnabled ? carryChoice : undefined;
     const { deck, artwork_carry } = await api.saveDeckDraft({
       ...draft,
+      ...(!revision || visibilityDirty ? { public: publicDraft } : {}),
+      ...(publicationDirty ? { publication } : {}),
       ...(selection ? { carry_artwork: {
         deck_revision: selection.deck_revision, artwork_revision: selection.artwork_revision,
       } } : {}),
     });
     onSaved(deck, revision);
     setRevision(deck);
+    setPublicDraft(deck.public ?? publicDraft);
+    setPublicationDraft(deck.publication ?? { kind: null, note: "" });
     setSaved(snapshot);
     setCarry(undefined);
     const savedMessage = deck.draft ? "Saved draft · revision " + deck.draft.revision : "Saved deck";
@@ -230,8 +247,36 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
           className="link-button workspace-remove-deck" aria-haspopup="dialog" disabled={locked}
           onClick={askToRemove}>Remove saved deck</button>}
       </div>
-      <label>Deck name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={100}
-        disabled={locked} /></label>
+      <div className="deck-workspace-name-settings">
+        <label>Deck name<input value={name} onChange={(event) => setName(event.target.value)} maxLength={100}
+          disabled={locked} /></label>
+        <label className="deck-workspace-visibility">
+          <input type="checkbox" checked={publicDraft} disabled={locked} aria-describedby={visibilityDescription}
+            onChange={(event) => setPublicDraft(event.target.checked)} />
+          List in Public decks
+        </label>
+        <p id={visibilityDescription}>Other players can view and copy listed decks. Visibility updates when you save.</p>
+        <label>Public deck type
+          <select value={publicationDraft.kind ?? ""} disabled={locked} onChange={(event) => {
+            const value = event.target.value;
+            const kind = value === "curated" || value === "challenge" ? value : null;
+            setPublicationDraft((current) => ({ ...current, kind }));
+          }}>
+            <option value="">Standard deck</option>
+            <option value="curated">Curated list</option>
+            <option value="challenge">Challenge list</option>
+          </select>
+        </label>
+        {publicationDraft.kind && <>
+          <label>Creator note
+            <textarea value={publicationDraft.note} rows={2} maxLength={500} disabled={locked}
+              aria-describedby={publicationDescription}
+              placeholder={publicationDraft.kind === "challenge" ? "Describe the challenge or deck-building rules." : "Describe what this list is built to do."}
+              onChange={(event) => setPublicationDraft((current) => ({ ...current, note: event.target.value }))} />
+          </label>
+          <small id={publicationDescription}>This note is visible when the deck is listed publicly.</small>
+        </>}
+      </div>
       <div className="deck-workspace-tools workspace-actions">
         <button type="button" className="secondary-button" disabled={locked || !valid || Boolean(revision && !dirty)}
           onClick={() => void perform("save")}>{busy === "save" ? "Saving…" : "Save draft"}</button>
@@ -250,14 +295,14 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
       {dirty && <p>Unsaved changes to this draft will be discarded.</p>}
       {removalError && <p role="alert" className="deck-workspace-error">{removalError}</p>}
       <div className="deck-workspace-tools deck-removal-actions">
+        <button type="button" className="secondary-button" disabled={busy === "remove"}
+          onClick={() => void confirmRemoval()}>{busy === "remove" ? "Removing…" : "Remove"}</button>
         <button ref={removalCancel} type="button" className="secondary-button" disabled={busy === "remove"}
           onClick={() => removalDialog.current?.close()}>Cancel</button>
-        <button type="button" className="secondary-button" disabled={busy === "remove"}
-          onClick={() => void confirmRemoval()}>{busy === "remove" ? "Removing…" : "Remove saved deck"}</button>
       </div>
     </dialog>
     {artworkDeckId && <DeckArtwork key={artworkDeckId + ":" + (focusedArtwork?.request ?? 0)} deckId={artworkDeckId}
-      focusedOracle={focusedArtwork?.oracle} onRows={setArtwork} onBackToRow={returnToCardRow} />}
+      savedPublic={Boolean(revision?.public)} focusedOracle={focusedArtwork?.oracle} onRows={setArtwork} onBackToRow={returnToCardRow} />}
     {carryChoice && <label className="deck-artwork-check deck-artwork-carry">
       <input type="checkbox" checked={carryEnabled} disabled={locked} onChange={(event) => {
         setCarry(event.target.checked ? carryChoice.artwork_revision : undefined);
@@ -273,9 +318,11 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
     </div>}
     {problem && <p role="alert" className="deck-workspace-error">{problem}</p>}
     {status && <p role="status" className="deck-workspace-status">{status}</p>}
-    {revision && !loading && !openFailed && <DeckWorkspaceShare key={"share:" + revision.id} deckId={revision.id} dirty={dirty} />}
+    {revision && !loading && !openFailed && <DeckWorkspaceShare key={"share:" + revision.id} deckId={revision.id} dirty={contentDirty} />}
+    {view === "visual" && revision && !loading && !openFailed && !contentDirty &&
+      <DeckPerformancePanel key={revision.id} deckId={revision.id} />}
     {revision?.draft && !loading && !openFailed && <DeckWorkspaceComparison
-      currentId={revision.id} entries={entries} savedDecks={savedDecks} />}
+      key={"history:" + revision.id} current={revision} entries={entries} savedDecks={savedDecks} />}
     {loading && <p role="status">Opening saved deck…</p>}
     {!loading && !openFailed && <fieldset disabled={Boolean(busy)} className="deck-workspace-editing">
       <div className="deck-workspace-tools deck-workspace-view" role="group" aria-label="Deck workspace view">

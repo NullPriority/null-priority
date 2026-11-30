@@ -1,0 +1,31 @@
+.stack-row.traced-stack-row {
+  border-color: var(--accent);
+  border-style: dashed;
+}
+
+.stack-trace {
+  max-height: min(12rem, 32dvh);
+  overflow: auto;
+  padding: .37rem .46rem;
+  border: 1px dashed var(--accent);
+  border-radius: var(--radius-sm);
+  font-size: .73rem;
+}
+
+.stack-trace > header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem .5rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.stack-trace > dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: .13rem .43rem;
+  margin: .32rem 0 0;
+}
+
+.stack-trace dt { color: var(--muted); }
+.stack-trace dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }

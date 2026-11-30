@@ -3,8 +3,13 @@
 from collections.abc import Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..compiler.optional_effect_templates import (
+    FIXED_OPTIONAL_EFFECT_CAPABILITY, FIXED_OPTIONAL_EFFECT_MECHANIC, OPTIONAL_EFFECT_OPERATION,
+)
 from ..errors import GameRuleError
-from ..fixed_token_production import fixed_token_effect_shape_is_closed
+from ..fixed_token_production import (
+    fixed_token_effect_shape_is_closed, fixed_token_player_target_schema, treasure_token_effect,
+)
 from ..reflexive_trigger_model import (
     BOUND_REFLEXIVE_PROGRAM_VERSION, REFLEXIVE_PAYMENT_CAPABILITY, TOKEN_CREATION_REFLEXIVE_FIELD,
     REFLEXIVE_PAYMENT_MECHANIC, ReflexiveTriggerProgram,
@@ -14,6 +19,43 @@ from ..semantic_runtime.context import semantic_source_context
 from .effect_shape_walkers import contains_nested_key
 from .reflexive_payment_shapes import reflexive_program_capabilities
 from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+
+UPKEEP_TREASURE_REFLEXIVE_CAPABILITY = "trigger.reflexive.optional_upkeep_treasure"
+_UPKEEP_TREASURE_CONDITION = FrozenMap({"all": [
+    {"field": "player", "op": "eq", "value": "$source.controller"},
+    {"field": "step", "op": "eq", "value": "upkeep"},
+]})
+
+
+def _is_tapped_opponent_treasure(creation, child):
+    tapped = treasure_token_effect(1)
+    del tapped["controller"]
+    tapped.update(target="$target.0", tapped=True)
+    return (
+        FrozenMap(creation) == FrozenMap(treasure_token_effect(1))
+        and child.effects == (FrozenMap(tapped),)
+        and child.target_schema == FrozenMap(fixed_token_player_target_schema("opponent"))
+        and type(child.target_schema["count"]) is int
+        and type(child.effects[0]["quantity"]) is int
+        and child.effects[0]["tapped"] is True
+        and set(child.mechanic_ids) == {"cr-111-tokens", "cr-115-targets"}
+    )
+
+
+def optional_treasure_reflexive_parts(wrapper):
+    """Read the closed wrapper without treating the child's targets as parent targets."""
+    if (not isinstance(wrapper, Mapping) or set(wrapper) != {"op", "player", "effects"}
+            or wrapper.get("op") != OPTIONAL_EFFECT_OPERATION or wrapper.get("player") != "$controller"):
+        return None
+    effects = wrapper["effects"]
+    if not isinstance(effects, (list, tuple)) or len(effects) != 1:
+        return None
+    try:
+        creation, child = token_creation_reflexive_parts(effects[0])
+    except (TypeError, ValueError, KeyError):
+        return None
+    return (effects[0], child) if _is_tapped_opponent_treasure(creation, child) else None
 
 
 def token_creation_reflexive_parts(effect):
@@ -27,7 +69,7 @@ def token_creation_reflexive_parts(effect):
             or len(child.effects) != 1
             or child.effects[0].get("op") not in {
                 "tap", "untap", "exile_public_graveyard_targets", "modify_stats_until_end_of_turn",
-            }):
+            } and not _is_tapped_opponent_treasure(creation, child)):
         raise ValueError("Reflexive token creation requires one independently owned public target result")
     return creation, child
 
@@ -49,6 +91,23 @@ def token_creation_reflexive_node_capabilities(*, effects, target_schema, mechan
 
 
 def token_creation_reflexive_runtime_dependencies(program):
+    effects = program.effects
+    coverage = set(program.coverage)
+    if UPKEEP_TREASURE_REFLEXIVE_CAPABILITY in program.capability_dependencies or (
+        len(effects) == 1 and effects[0].get("op") == OPTIONAL_EFFECT_OPERATION
+        and contains_nested_key(effects, TOKEN_CREATION_REFLEXIVE_FIELD)
+    ):
+        if ((program.event, program.active_zone) != ("step.begin", "battlefield")
+                or FrozenMap(program.event_condition or {}) != _UPKEEP_TREASURE_CONDITION
+                or program.target_schema is not None or program.cost_schema is not None or program.handlers
+                or len(effects) != 1 or not optional_treasure_reflexive_parts(effects[0])):
+            raise ValueError("Optional Treasure reflexive creation requires the original controller's exact upkeep")
+        required = optional_treasure_reflexive_node_capabilities(
+            effects=effects, target_schema=None, mechanic_ids=coverage,
+        )
+        if not required:
+            raise ValueError("Optional Treasure reflexive creation lost its complete creation and public target owners")
+        return (*required, "trigger.placement.apnap")
     marked = REFLEXIVE_PAYMENT_MECHANIC in program.coverage and any(
         effect.get("op") == "create_token" for effect in program.effects
     )
@@ -60,7 +119,24 @@ def token_creation_reflexive_runtime_dependencies(program):
         mechanic_ids=program.coverage)
     if not required:
         raise ValueError("Reflexive token creation requires the complete creation and public target owners")
+    creation, child = token_creation_reflexive_parts(program.effects[0])
+    if _is_tapped_opponent_treasure(creation, child):
+        raise ValueError("The tapped opponent Treasure requires its optional upkeep parent")
     return required
+
+
+def optional_treasure_reflexive_node_capabilities(*, effects, target_schema, mechanic_ids):
+    mechanics = set(mechanic_ids)
+    if target_schema is not None or len(effects) != 1 or FIXED_OPTIONAL_EFFECT_MECHANIC not in mechanics:
+        return ()
+    parts = optional_treasure_reflexive_parts(effects[0])
+    if parts is None:
+        return ()
+    creation, _ = parts
+    required = token_creation_reflexive_node_capabilities(
+        effects=(creation,), target_schema=None, mechanic_ids=mechanics - {FIXED_OPTIONAL_EFFECT_MECHANIC},
+    )
+    return (*required, FIXED_OPTIONAL_EFFECT_CAPABILITY, UPKEEP_TREASURE_REFLEXIVE_CAPABILITY) if required else ()
 
 
 def is_closed_token_creation_reflexive_program(program) -> bool:
@@ -87,7 +163,13 @@ def authorize_token_creation_reflexive(host, effect, *, actor):
             or len(program.effects) != 1 or declared.get("controller") != actor):
         raise GameRuleError("Reflexive token creation requires its admitted unmodified program")
     declared["controller"] = "$controller"
-    if FrozenMap(declared) != FrozenMap(program.effects[0]):
+    original = program.effects[0]
+    if original.get("op") == OPTIONAL_EFFECT_OPERATION:
+        parts = optional_treasure_reflexive_parts(original)
+        if parts is None:
+            raise GameRuleError("The optional token-creation parent does not own its reflexive result")
+        original, _ = parts
+    if FrozenMap(declared) != FrozenMap(original):
         raise GameRuleError("Reflexive token creation differs from its admitted instruction")
     try:
         required = token_creation_reflexive_runtime_dependencies(program)
@@ -208,3 +290,16 @@ def validate_empower_jace_children(program, lookup):
                 or (child.cost_schema or {}).get("loyalty_delta") != fragment.loyalty_delta
                 or FrozenMap({"effects": child.effects}) != FrozenMap({"effects": effects})):
             raise ValueError("Empower Jace lost a compiled intrinsic token loyalty result")
+
+
+def committed_token_creation_triggers(host, child, created, *, creator):
+    if not created:
+        return False
+    if child.effects[0].get("op") != "create_token":
+        return True
+    from ..characteristic_evaluation import type_parts
+
+    tokens = (host._resolve_object(creator, ref, zones={"battlefield"}) for ref in created)
+    return any(token.owner == creator
+               and "treasure" in type_parts(host._copyable_characteristics(token)["type_line"])[1]
+               for token in tokens)

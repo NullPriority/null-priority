@@ -626,7 +626,7 @@ class AttachedContinuousCompilerTests(unittest.TestCase):
             (
                 "Enchanted creature loses all abilities and is a green and "
                 "white Citizen creature with base power and toughness 1/1 "
-                "named Legitimate Businessperson."
+                "named Legitimate Businessperson and gains haste."
             ),
             (
                 "Enchanted creature is a Turtle with base power and toughness "
@@ -3063,3 +3063,271 @@ class EquippedControllerLifeBaseTests(InheritedNativeFixture, unittest.TestCase)
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WitnessProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
+    NAME = "Witness Protection"
+    ALIAS = "Legitimate Businessperson"
+
+    @classmethod
+    def setUpClass(cls):
+        from os import environ
+
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        fixtures = ROOT / "tests/fixtures"
+        chosen = Path(environ.get("QUORUNE_WITNESS_PROTECTION_FIXTURE", fixtures / "witness-protection-cards.json"))
+        path = Path(cls.temporary.name) / "named-transformation.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", chosen], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Named creature transformation", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def world(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, self.NAME, zone="hand")
+        private = self.add(game.engine, "Memnite", seat="D", zone="hand", ref="witness-fourth-seat-private")
+        self.assertEqual("a5f5e71e-83a7-468d-829a-6392b764c76e", source.oracle_id)
+        self.assert_closed(game, source)
+        return game, source, private
+
+    def prepare_main(self, game):
+        self.prepare(game, mana={"C": 15, "U": 5, "W": 5, "G": 3, "R": 2})
+        self.checkpoint(game)
+
+    def current(self, game, card):
+        return game.state.cards[card.object_id]
+
+    def values(self, game, card):
+        return game.engine._effective_card_data(self.current(game, card))
+
+    def stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, field) for field in ("power", "toughness"))
+
+    def act_ok(self, game, seat, action):
+        result = game.act("pilot:" + seat, action)
+        self.assertTrue(result.ok, result.summary)
+
+    def reject(self, game, seat, command):
+        from quorune.projection import StateProjector
+        from quorune.record import authoritative_state_hash
+
+        before = authoritative_state_hash(game.state)
+        views = {actor: StateProjector(self.db, game.state)._snapshot("pilot:" + actor) for actor in "ABCD"}
+        rejected = game.act("pilot:" + seat, command)
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        for actor, view in views.items():
+            self.assertEqual(view, StateProjector(self.db, game.state)._snapshot("pilot:" + actor))
+
+    def cast_resolve(self, game, seat, spell, targets=()):
+        self.cast_for(game, seat, spell, targets)
+        self.resolve_top(game)
+
+    def assert_transformed(self, game, card, *, stats=(1, 1)):
+        current = self.current(game, card)
+        data = self.values(game, card)
+        types, subtypes, _ = game.engine._effective_type_parts(current)
+        self.assertEqual(self.ALIAS, data["name"])
+        self.assertEqual(({"creature"}, {"citizen"}), (types, subtypes))
+        self.assertEqual({"G", "W"}, set(data["colors"]))
+        self.assertFalse(game.engine._combat_keywords(current))
+        self.assertFalse(game.engine._activated_abilities(current))
+        self.assertEqual(stats, self.stats(game, card))
+
+    def assert_observer_views(self, game, private, *, renamed=True):
+        for seat in "ABC":
+            view = json.dumps(game.packet("pilot:" + seat, full=True))
+            self.assertNotIn(private.ref, view)
+            if renamed:
+                self.assertIn(self.ALIAS, view)
+        self.assertIn(private.ref, json.dumps(game.packet("pilot:D", full=True)))
+
+    def finish_turn_keeping(self, game, *reserved):
+        player = game.state.active_player
+        turn = game.state.turn_sequence
+        self.until(game, lambda s: s.state.turn_sequence > turn or
+                   (s.state.pending_decision is not None and s.state.pending_decision.kind == "cleanup.discard"))
+        if game.state.turn_sequence == turn:
+            ctx = game.packet("pilot:" + player, full=True)["decision"]["ctx"]
+            exclude = {card.ref for card in reserved}
+            chosen = [entry["id"] for entry in ctx["hand"] if entry["id"] not in exclude][:ctx["count"]]
+            self.act_ok(game, player, {"action_id": "discard", "cards": chosen})
+        self.until(game, lambda s: s.state.turn_sequence > turn)
+
+    def test_actual_witness_type_color_loss_stats_timestamps_and_removal(self):
+        game, aura, private = self.world(61308001)
+        target = self.add(game.engine, "Rabbit Battery", seat="B")
+        equipment = self.add(game.engine, "Bonesplitter", seat="B")
+        attach_objects(game.state.cards, equipment, target,
+                       source_timestamp=game.engine._next_zone_timestamp(), players=game.state.players)
+        growth = self.add(game.engine, "Giant Growth", zone="hand")
+        counter = self.add(game.engine, "Battlegrowth", zone="hand")
+        prior = self.add(game.engine, "Humble", zone="hand", ref="witness-prior-base-set")
+        later = self.add(game.engine, "Humble", zone="hand", ref="witness-later-base-set")
+        switch = self.add(game.engine, "Twisted Image", zone="hand")
+        destroy = self.add(game.engine, "Disenchant", seat="C", zone="hand")
+        self.add(game.engine, "Plains", seat="C")
+        self.add(game.engine, "Wastes", seat="C")
+        self.prepare_main(game)
+        original_types, original_subtypes, _ = game.engine._effective_type_parts(self.current(game, target))
+        self.assertEqual(({"artifact", "creature"}, {"rabbit", "equipment"}), (original_types, original_subtypes))
+        self.assertTrue(game.engine._activated_abilities(self.current(game, target)))
+        self.cast_resolve(game, "A", counter, [target.ref])
+        self.cast_resolve(game, "A", growth, [target.ref])
+        self.cast_resolve(game, "A", prior, [target.ref])
+        self.assertEqual((6, 5), self.stats(game, target))
+        self.cast_resolve(game, "A", aura, [target.ref])
+        self.assert_transformed(game, target, stats=(7, 5))
+        self.assert_observer_views(game, private)
+        game = self.replay(game, load=True)
+
+        self.cast_resolve(game, "A", switch, [target.ref])
+        self.assert_transformed(game, target, stats=(5, 7))
+        self.cast_resolve(game, "A", later, [target.ref])
+        self.assert_transformed(game, target, stats=(5, 6))
+        self.cast_resolve(game, "C", destroy, [aura.ref])
+        self.assertEqual("graveyard", self.current(game, aura).zone)
+        self.assertEqual("Rabbit Battery", self.values(game, target)["name"])
+        self.assertEqual((5, 6), self.stats(game, target))
+        self.finish_turn_keeping(game)
+        self.assertEqual((4, 2), self.stats(game, target))
+        self.assertEqual(1, self.current(game, target).counters["+1/+1"])
+        restored_types, restored_subtypes, _ = game.engine._effective_type_parts(self.current(game, target))
+        self.assertEqual((original_types, original_subtypes), (restored_types, restored_subtypes))
+        self.assertIn("haste", game.engine._combat_keywords(self.current(game, target)))
+        self.assertTrue(game.engine._activated_abilities(self.current(game, target)))
+        self.assert_observer_views(game, private, renamed=False)
+        self.replay(game, load=True)
+
+    def test_actual_witness_keeps_animated_attachment_and_moves_to_new_creature(self):
+        game, aura, private = self.world(61308002)
+        village = self.add(game.engine, "Treetop Village", seat="B")
+        later = self.add(game.engine, "Grizzly Bears", seat="C")
+        no_creature = self.add(game.engine, "Sol Ring", seat="C")
+        self.add(game.engine, "Forest", seat="B")
+        self.add(game.engine, "Wastes", seat="B", ref="witness-animation-mana")
+        self.add(game.engine, "Plains")
+        self.add(game.engine, "Wastes", ref="witness-flicker-mana")
+        revoker = self.add(game.engine, "Phyrexian Revoker", zone="hand")
+        flicker = self.add(game.engine, "Flicker of Fate", zone="hand")
+        self.prepare_main(game)
+
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        animate, = [row for row in actions if row["id"].startswith("activate:" + village.ref + ":")
+                    and row.get("cost_summary", {}).get("m")]
+        self.act_ok(game, "B", {"action_id": animate["id"], "pay": "auto"})
+        self.resolve_top(game)
+        self.assertEqual((3, 3), self.stats(game, village))
+        self.assertIn("trample", game.engine._combat_keywords(self.current(game, village)))
+        self.cast_resolve(game, "A", aura, [village.ref])
+        self.assert_transformed(game, village)
+        old_aura = self.current(game, aura).logical_object_id
+        old_timestamp = self.current(game, aura).zone_timestamp
+
+        self.cast_for(game, "A", revoker)
+        name_decision = self.resolve(game)
+        self.assertEqual(("replacement.order", ["A"]), (name_decision.kind, name_decision.actors))
+        choices = game.packet("pilot:A", full=True)["decision"]["ctx"]["card_name_choices"]
+        replacement_id, = choices
+        self.assertEqual({"nonland": True}, choices[replacement_id])
+        name_command = {"action_id": "choose", "replacement": replacement_id, "card_name": self.ALIAS}
+        self.reject(game, "D", name_command)
+        self.reject(game, "A", name_command)
+        self.reject(game, "A", {**name_command, "card_name": "Treetop Village"})
+        self.act_ok(game, "A", {**name_command, "card_name": "Grizzly Bears"})
+        self.assertEqual("Grizzly Bears", self.current(game, revoker).annotations["chosen_name"])
+
+        self.finish_turn_keeping(game, flicker)
+        self.assert_transformed(game, village)
+        self.cast_for(game, "A", flicker, [aura.ref])
+        decision = self.resolve(game)
+        self.assertEqual(("aura.entry", ["A"]), (decision.kind, decision.actors))
+        self.assertEqual("Treetop Village", self.values(game, village)["name"])
+        self.assertEqual({"land"}, game.engine._effective_type_parts(self.current(game, village))[0])
+        self.reject(game, "C", {"action_id": "choose", "aura_target": later.ref})
+        self.reject(game, "A", {"action_id": "choose", "aura_target": no_creature.ref})
+        game = self.replay(game, load=True)
+        self.act_ok(game, "A", {"action_id": "choose", "aura_target": later.ref})
+        self.assertIsNone(self.resolve(game))
+        returned = self.current(game, aura)
+        self.assertEqual(("battlefield", later.object_id), (returned.zone, returned.attached_to))
+        self.assertNotEqual(old_aura, returned.logical_object_id)
+        self.assertGreater(returned.zone_timestamp, old_timestamp)
+        self.assert_transformed(game, later)
+        self.assert_observer_views(game, private)
+        self.replay(game, load=True)
+
+    def test_actual_witness_rejects_hexproof_and_announced_target_incarnation_loss(self):
+        game, aura, private = self.world(61308003)
+        bogle = self.add(game.engine, "Slippery Bogle", seat="B")
+        target = self.add(game.engine, "Grizzly Bears", seat="B")
+        cloudshift = self.add(game.engine, "Cloudshift", seat="B", zone="hand")
+        self.add(game.engine, "Plains", seat="B")
+        self.prepare_main(game)
+        old = self.current(game, target).logical_object_id
+        self.priority(game, "A")
+        offer = self.action(game, "A", aura)
+        self.assertIn(target.ref, offer["target_schema"]["legal_refs"])
+        self.assertNotIn(bogle.ref, offer["target_schema"]["legal_refs"])
+        self.reject(game, "A", {"action_id": offer["id"], "targets": [bogle.ref], "pay": "auto"})
+        self.cast_for(game, "A", aura, [target.ref])
+        self.cast_resolve(game, "B", cloudshift, [target.ref])
+        self.assertNotEqual(old, self.current(game, target).logical_object_id)
+        self.resolve_top(game)
+        self.assertEqual("graveyard", self.current(game, aura).zone)
+        self.assertEqual(("Grizzly Bears", (2, 2)), (self.values(game, target)["name"], self.stats(game, target)))
+        self.assertIn("hexproof", game.engine._combat_keywords(self.current(game, bogle)))
+        self.assert_observer_views(game, private, renamed=False)
+        self.replay(game, load=True)
+
+    def test_named_aura_requires_closed_literal_scope_and_explicit_layer_authority(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantic_runtime.attached_continuous import ATTACHED_NAME_SETTING_CAPABILITY
+
+        record = self.db.lookup(self.NAME)
+        def compiled(card):
+            return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        original = compiled(record)
+        self.assertEqual("exact", original.status, original.material_residuals)
+        for old, wrong in (("Enchant creature", "Enchant permanent"),
+                           ("named Legitimate Businessperson", "named that card"),
+                           ("named Legitimate Businessperson", "named Legitimate Businessperson and gains haste")):
+            with self.subTest(phrase=wrong):
+                changed = replace(record, oracle_text=record.oracle_text.replace(old, wrong))
+                self.assertNotEqual("exact", compiled(changed).status)
+        with mock.patch("quorune.compiler.continuous_templates._attached_transformation_modifier", return_value=None):
+            self.assertNotEqual("exact", compiled(record).status)
+
+        game, source, _ = self.world(61308006)
+        program, = [row for row in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if ATTACHED_NAME_SETTING_CAPABILITY in row.capability_dependencies]
+        deps = tuple(cap for cap in program.capability_dependencies if cap != ATTACHED_NAME_SETTING_CAPABILITY)
+        forged = replace(program, capability_dependencies=deps,
+                         capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        verdict = bind_semantic_program_runtime(forged, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(verdict["strict"])
+        self.assertIn("capability:undeclared_runtime_dependency:" + ATTACHED_NAME_SETTING_CAPABILITY, verdict["blockers"])
+
+        literal = program.handlers[0]["modifier"]["set_name"]
+        renamed = ContinuousEffect(
+            "fixture:name", "aura", Layer.TEXT, "3", 2,
+            (ContinuousOperation("set_name", literal),),
+        )
+        sticker = ContinuousEffect(
+            "fixture:sticker", "sticker", Layer.TEXT, "3", 1,
+            (ContinuousOperation("insert_name_sticker", {"text": "Hot Dog", "position": 0}),),
+        )
+        old = evaluate_continuous_effects(CharacteristicState("Rabbit Battery"), (renamed, sticker))
+        new = evaluate_continuous_effects(CharacteristicState("Rabbit Battery"), (renamed, replace(sticker, timestamp=3)))
+        self.assertEqual(literal, old.characteristics["name"])
+        self.assertEqual("Hot Dog " + literal, new.characteristics["name"])

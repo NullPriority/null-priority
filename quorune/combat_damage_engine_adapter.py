@@ -6,8 +6,10 @@ from .as_unblocked import can_assign_as_unblocked
 from .as_unblocked_rule import active_as_unblocked_rule
 from .toughness_assignment import current_toughness_assignment,current_toughness_rule_sources
 
+from .combat_damage_assignment import build_combat_damage_assignment_proposal
 from .combat_damage_projection import project_combat_damage_assignment
 from .combat_damage_snapshot import (
+    build_combat_damage_snapshot,
     CombatDamageParticipant,
     CombatDamageRecipient,
     CombatDamageSnapshotError,
@@ -169,4 +171,18 @@ def current_combat_damage_proposal(
         return project_combat_damage_assignment(EngineCombatDamageQuery(engine), seat)
 
 
-__all__ = ["EngineCombatDamageQuery", "current_combat_damage_proposal"]
+def current_combat_damage_actors(engine: CommanderEngine) -> tuple[str, ...]:
+    """Find assignment actors from one immutable snapshot in APNAP order."""
+    with characteristic_read_frame(engine):
+        seats = engine.apnap_order()
+        if not seats:
+            return ()
+        snapshot = build_combat_damage_snapshot(EngineCombatDamageQuery(engine))
+        return tuple(
+            seat
+            for seat in seats
+            if build_combat_damage_assignment_proposal(seat=seat, snapshot=snapshot).projected_options()
+        )
+
+
+__all__ = ["EngineCombatDamageQuery", "current_combat_damage_actors", "current_combat_damage_proposal"]

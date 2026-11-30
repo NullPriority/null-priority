@@ -478,6 +478,9 @@ def _apply_operation(
     if op == "set_controller":
         state.controller = str(value)
         return
+    if op == "set_name":
+        state.name = value
+        return
     if op == "insert_name_sticker":
         from .rules.name_stickers import name_with_sticker
 

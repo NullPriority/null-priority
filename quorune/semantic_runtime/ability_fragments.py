@@ -1518,6 +1518,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
     from .counter_permissions import CounterProhibitionAbilityFragmentHandler
     from ..rules.activation.battlefield_grants import (
         BattlefieldCreatureActivationGrantHandler, GraveyardCreatureActivationGrantHandler,
+        OpponentCreatureActivationGrantHandler,
     )
     registry = AbilityFragmentRegistry(
         (
@@ -1556,6 +1557,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
             AttachedActivationRuleHandler(),
             BattlefieldCreatureActivationGrantHandler(),
             GraveyardCreatureActivationGrantHandler(),
+            OpponentCreatureActivationGrantHandler(),
             DeclarationRequirementComponentHandler(),
             DeclarationRestrictionAbilityFragmentHandler(),
             DeclarationRestrictionComponentHandler(),
@@ -1613,13 +1615,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
 def fragments_from_descriptors(
     descriptors: tuple[Mapping[str, Any], ...] | list[Mapping[str, Any]],
 ) -> tuple[StaticAbilityFragment, ...]:
-    registry = default_ability_fragment_registry()
-    fragments: list[StaticAbilityFragment] = []
-    for descriptor in descriptors:
-        if registry.describe(str(descriptor.get("handler_id") or "")) is None:
-            continue
-        fragments.extend(registry.lower(descriptor, None))
-    return tuple(fragments)
+    return default_ability_fragment_registry().lower_registered(descriptors, None)
 
 
 __all__ = [

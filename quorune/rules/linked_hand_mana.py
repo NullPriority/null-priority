@@ -26,7 +26,8 @@ def linked_hand_mana_program_dependencies(program):
 
 def is_closed_linked_hand_imprint(program):
     if not any(effect.get("op") == CHOICE for effect in program.effects):
-        return False
+        from .nonland_imprint_cost import is_closed_nonland_imprint_cost_program
+        return (program.event == "permanent.enter.self" and is_closed_nonland_imprint_cost_program(program))
     try:
         return set(linked_hand_mana_program_dependencies(program)) <= set(program.capability_dependencies)
     except (TypeError, KeyError, ValueError):
@@ -35,6 +36,9 @@ def is_closed_linked_hand_imprint(program):
 
 def validate_linked_hand_mana_group(abilities):
     from ..color_set_mana_abilities import ColorSetActivatedManaAbilitySpec
+    from .nonland_imprint_cost import validate_nonland_imprint_cost_group
+
+    validate_nonland_imprint_cost_group(abilities)
     producers = []
     consumers = []
     for program in abilities:

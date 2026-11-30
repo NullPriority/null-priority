@@ -52,28 +52,50 @@ def enchanted_departure_return_template(binding, body):
     return (binding.template_id, (enchanted_departure_return_effect(),), None, (ENCHANTED_DEPARTURE_RETURN_MECHANIC,))
 
 
+def attached_death_reattachment_template(body, *, card_name):
+    from ..rules.attached_death_reattachment import MECHANIC, TEMPLATE, attached_death_return_effect
+    from ..rules.source_references import SourceReferenceSpec
+
+    match = re.fullmatch(
+        r"return that card to the battlefield under its owner['’]s control\. "
+        r"return (?P<aura>.+?) to the battlefield attached to that creature at the beginning of the next end step\.",
+        " ".join(body.split()), flags=re.I,
+    )
+    if match is None or (match["aura"].casefold() != "this card" and not SourceReferenceSpec(card_name).matches(match["aura"])):
+        return None
+    return TEMPLATE, (attached_death_return_effect(),), None, (MECHANIC,)
+
+
 def require_enchanted_departure_restriction(nodes, residuals):
     from ..rules.enchanted_departure_return import ENCHANTED_DEPARTURE_RETURN_MECHANIC
 
-    if not any(ENCHANTED_DEPARTURE_RETURN_MECHANIC in node.mechanics for node in nodes):
+    from ..rules.attached_death_reattachment import MECHANIC as REATTACHMENT_MECHANIC
+
+    expected_restrictions = {
+        ENCHANTED_DEPARTURE_RETURN_MECHANIC: (_ENCHANT_HANDLER, _ENCHANT),
+        REATTACHMENT_MECHANIC: ("ability.static.enchant.v1", "Enchant creature"),
+    }
+    matched = {mechanic for node in nodes for mechanic in node.mechanics if mechanic in expected_restrictions}
+    if not matched:
         return nodes
-    expected = ability_fragment_to_dict(parse_enchant_line(_ENCHANT))
     declarations = [
         (node, handler) for node in nodes for handler in node.handlers
         if handler.get("handler_id", "").startswith("ability.static.enchant.")
     ]
-    if len(declarations) == 1:
-        declaration, handler = declarations[0]
-        if declaration.exact and handler.get("handler_id") == _ENCHANT_HANDLER and handler.get("fragment") == expected:
-            return nodes
     result = []
     for node in nodes:
-        if ENCHANTED_DEPARTURE_RETURN_MECHANIC in node.mechanics:
-            residual = append_residual(
-                residuals, kind="trigger_source_restriction", text=node.text, span=node.span,
-                reason="Enchanted departure requires its exact compiled Aura restriction",
-                blockers=("controlled creature-or-planeswalker Enchant",),
-            )
-            node = replace(node, exact=False, lowerable=False, effects=(), residual_ids=(*node.residual_ids, residual))
+        mechanic = next((value for value in node.mechanics if value in matched), None)
+        if mechanic is not None:
+            owner, enchant = expected_restrictions[mechanic]
+            expected = ability_fragment_to_dict(parse_enchant_line(enchant))
+            if len(declarations) != 1 or not (
+                declarations[0][0].exact and declarations[0][1].get("handler_id") == owner
+                and declarations[0][1].get("fragment") == expected
+            ):
+                residual = append_residual(
+                    residuals, kind="trigger_source_restriction", text=node.text, span=node.span,
+                    reason="Enchanted departure requires its exact compiled Aura restriction", blockers=(enchant,),
+                )
+                node = replace(node, exact=False, lowerable=False, effects=(), residual_ids=(*node.residual_ids, residual))
         result.append(node)
     return result

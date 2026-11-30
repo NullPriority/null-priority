@@ -1,35 +1,33 @@
-"""Resolve a named persistent copy using the activation's announced target."""
+"""Resolve a persistent copy using the activation's announced target."""
 
 from __future__ import annotations
 
 from ..entry_results import record_persistent_copy
 from ..errors import GameRuleError
-from ..granted_activation_model import GrantedActivatedAbilitySpec
+from ..granted_activation_model import GrantedActivatedAbilitySpec, SORCERY_ANNOUNCED_X_GRANT_VERSION
 from ..replacement.immutable import thaw_value
 from ..rules.announced_graveyard_copy import (
-    announced_graveyard_copy_target_schema, is_closed_announced_graveyard_copy_program,
-    prepare_announced_graveyard_copy_values, validate_announced_graveyard_copy_effect,
+    announced_graveyard_copy_target_schema, copy_adds_flying, is_closed_announced_graveyard_copy_program,
+    prepare_announced_graveyard_copy_values, retained_announced_graveyard_ability, validate_announced_graveyard_copy_effect,
 )
-from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
 from .persistent_copy import resolving_persistent_copy_source
 
 
-def _retained_ability(host, item, name):
+def _retained_ability(host, item, effect):
     program = host.semantics.get(item.semantic_key)
     if (program is None or not host.semantic_program_is_current_trusted(program)
-            or not is_closed_announced_graveyard_copy_program(program)
-            or program.effects[0]["retained_name"] != name):
-        raise GameRuleError("A graveyard copy requires its trusted named activation")
-    matches = activated_abilities_from_descriptors(program.handlers)
-    if len(matches) != 1:
-        raise GameRuleError("A graveyard copy requires one source-pinned activation")
-    ability, = matches
-    if (ability.cost_text != "{X}" or ability.announced_x_symbols != 1 or ability.zones != ("battlefield",)
-            or ability.sorcery_speed or ability.activation_conditions or ability.activation_limit is not None):
-        raise GameRuleError("A graveyard copy requires its ordinary X activation")
+            or not is_closed_announced_graveyard_copy_program(program)):
+        raise GameRuleError("A graveyard copy requires its trusted activation")
+    instruction = program.effects[0]
+    sorcery_only = copy_adds_flying(instruction)
+    if (sorcery_only != copy_adds_flying(effect)
+            or instruction.get("retained_name") != effect.get("retained_name")):
+        raise GameRuleError("A graveyard copy cannot change its retained values")
+    ability = retained_announced_graveyard_ability(program, sorcery_only=sorcery_only)
     return GrantedActivatedAbilitySpec(
         f"{ability.ability_id}:announced-graveyard-copy", program.key, ability.cost_text, ability.effect_text,
-        announced_x_symbols=1, schema_version=7,
+        announced_x_symbols=1, sorcery_speed=sorcery_only,
+        schema_version=SORCERY_ANNOUNCED_X_GRANT_VERSION if sorcery_only else 7,
     )
 
 
@@ -52,9 +50,8 @@ def apply_announced_graveyard_copy(host, effect, *, actor, reason):
             return None
         item, source = activation
         target = _graveyard_copy_target(host, item, effect["target"])
-        name = effect["retained_name"]
-        retained = _retained_ability(host, item, name)
-        values = prepare_announced_graveyard_copy_values(host, target, name=name, retained_ability=retained)
+        retained = _retained_ability(host, item, effect)
+        values = prepare_announced_graveyard_copy_values(host, target, effect=effect, retained_ability=retained)
     except (TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
     record_persistent_copy(source, values, host=host)

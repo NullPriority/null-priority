@@ -63,6 +63,10 @@ def _artifact_copy_upkeep_win_result(binding, body):
 
 def bound_trigger_effect_template(binding, body, *, card_name, effect_template, source_counter_variants):
     from .aggregated_zone_event_bindings import artifact_arrival_damage_result
+    from .attack_event_results import other_attack_draw_result
+
+    if draw := other_attack_draw_result(binding):
+        return draw, True
 
     from ..rules import cast_hand_refill
 
@@ -72,6 +76,10 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         return (cast_hand_refill.TEMPLATE, (cast_hand_refill.EFFECT,), None, ("cr-121-drawing-a-card",)), True
     if damage := artifact_arrival_damage_result(binding, body):
         return damage, True
+    from .token_creation_reflexive_templates import optional_upkeep_treasure_reflexive_template
+
+    if treasure := optional_upkeep_treasure_reflexive_template(binding, body):
+        return treasure, True
     if result := _artifact_copy_upkeep_win_result(binding, body):
         return result, True
     if binding.event.value == "step.begin" and binding.variant == "your upkeep":
@@ -89,6 +97,10 @@ def bound_trigger_effect_template(binding, body, *, card_name, effect_template, 
         ):
             return ("source-night-counter-threshold-token-release-v1", release_effects(),
                     None, (MECHANIC, SCALAR_AMOUNT_MECHANIC, "cr-122-counters", "cr-111-tokens")), True
+    from .owned_graveyard_turn_play import owned_graveyard_turn_cast_door_template
+
+    if graveyard_cast := owned_graveyard_turn_cast_door_template(binding, body):
+        return graveyard_cast, True
     from .power_counted_impulse import power_counted_impulse_trigger
 
     if impulse := power_counted_impulse_trigger(binding, body, card_name=card_name):
@@ -376,12 +388,14 @@ def _bound_source_combat_result(binding, body, *, allow_optional):
     if source_excluding is not None:
         return source_excluding
     from .die_roll_draw_templates import (
-        combat_die_draw_hand_size_result, combat_die_token_count_result, equipped_attack_die_result,
+        combat_die_draw_hand_size_result, combat_die_graveyard_reanimation_result, combat_die_token_count_result,
+        equipped_attack_die_result,
     )
 
     if die_result := (combat_die_draw_hand_size_result(binding, body)
                       or equipped_attack_die_result(binding, body)
-                      or combat_die_token_count_result(binding, body)):
+                      or combat_die_token_count_result(binding, body)
+                      or combat_die_graveyard_reanimation_result(binding, body)):
         return die_result
     extra_combat = _extra_combat_after_source_damage_result(binding, body)
     if extra_combat is not None:
@@ -601,6 +615,17 @@ def _bound_public_occurrence_result(binding, body, *, card_name, effect_template
     return None
 
 
+def _counter_end_step_blink_result(binding, body, *, card_name):
+    from .public_trigger_conditions import is_counter_end_step_blink_binding
+
+    if body != binding.body or not is_counter_end_step_blink_binding(binding):
+        return None
+    from .linked_exile_return_templates import linked_exile_return_effect_template
+
+    result = linked_exile_return_effect_template(body, card_name=card_name, source_is_permanent=True)
+    return (result, True) if result is not None else None
+
+
 def _first_end_step_blink_result(binding, body):
     if (binding.event.value == "step.begin" and binding.variant == "your end step"
             and body == binding.body and " ".join(body.casefold().replace("’", "'").split()) == (
@@ -616,12 +641,66 @@ def _first_end_step_blink_result(binding, body):
     return None
 
 
+def _bound_source_zone_and_combat_result(binding, body, *, card_name, allow_optional):
+    from .exile_templates import triggered_source_exile_template
+    from .source_self_effect_templates import bound_source_fixed_damage
+
+    source_combat = _bound_source_combat_result(binding, body, allow_optional=allow_optional)
+    if source_combat is not None:
+        return source_combat, False
+    source_damage = bound_source_fixed_damage(binding, body)
+    if source_damage is not None:
+        return source_damage, False
+    if binding.variant == "your end step" and body == binding.body:
+        from .token_copy_templates import chosen_entry_token_copy_trigger_template
+
+        copy_batch = chosen_entry_token_copy_trigger_template(binding, body)
+        if copy_batch is not None:
+            return copy_batch.compiled(), False
+    if (returned := _bound_source_return_result(binding, body, card_name=card_name)) is not None:
+        return returned, False
+    source_exile = triggered_source_exile_template(binding, body)
+    if source_exile is not None:
+        return source_exile, True
+    return None
+
+
+def _bound_battlefield_source_transition(binding, body, *, card_name):
+    if binding.active_zone == "battlefield":
+        from .self_transform_templates import fixed_self_transform_effect_template
+        transformation = fixed_self_transform_effect_template(body, card_name=card_name, triggered=True)
+        if transformation is not None:
+            return transformation, False
+        named_explore = re.fullmatch(r"(?P<source>.+?) explores\.?", body, re.IGNORECASE)
+        if named_explore is not None and SourceReferenceSpec(card_name).matches(named_explore["source"]):
+            from .explore_templates import single_explore_effect_template
+
+            return single_explore_effect_template("This permanent explores.").compiled(), False
+    return None
+
+
 def binding_effect_template(binding, body: str, *, card_name: str, effect_template, _allow_payment: bool = True, source_counter_variants=(), _allow_optional: bool = True):
+    from ..rules.controlled_attachment_batch import controlled_attachment_set_trigger_result
+
+    if _allow_optional and (attachment_set := controlled_attachment_set_trigger_result(binding, body)) is not None:
+        return attachment_set, True
+    if counter_blink := _counter_end_step_blink_result(binding, body, card_name=card_name):
+        return counter_blink
     if body == binding.body and binding.variant in {"your first main phase", "your precombat main phase"}:
         from .public_quantity_mana_effects import first_main_source_counter_mana_template
 
         if counter_mana := first_main_source_counter_mana_template(body, source_name=card_name):
             return counter_mana, False
+    from ..rules.attacked_player_life import (
+        GROUPED_OPPONENT_ATTACK_LIFE_TEMPLATE,
+        GROUPED_OPPONENT_ATTACK_LIFE_VARIANT, grouped_opponent_attack_life_effects,
+    )
+
+    if binding.variant == GROUPED_OPPONENT_ATTACK_LIFE_VARIANT and body == binding.body:
+        from .fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
+
+        return (GROUPED_OPPONENT_ATTACK_LIFE_TEMPLATE, grouped_opponent_attack_life_effects(), None,
+                (FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC,)), True
     from .fixed_control_templates import damaged_player_artifact_control_trigger_result
 
     if artifact_control := damaged_player_artifact_control_trigger_result(binding, body):
@@ -631,7 +710,12 @@ def binding_effect_template(binding, body: str, *, card_name: str, effect_templa
     if flip := counter_end_step_flip_template(binding, body):
         return flip, True
     from ..replacement.immutable import FrozenMap
-    from ..rules.sacrifice_battlefield_return import EVENT, MECHANIC, condition, instruction
+    from ..rules.sacrifice_battlefield_return import (
+        EVENT, GRAVEYARD_MECHANIC, GRAVEYARD_VARIANT, MECHANIC, condition, graveyard_option, instruction,
+    )
+
+    if binding.variant == GRAVEYARD_VARIANT:
+        return ("optional-opponent-committed-graveyard-return-v1", (graveyard_option(),), None, (GRAVEYARD_MECHANIC,)), True
 
     if (binding.event.value == EVENT and FrozenMap(binding.event_condition or {}) == FrozenMap(condition())
             and body.casefold() == "put that card onto the battlefield under your control."):
@@ -647,6 +731,10 @@ def binding_effect_template(binding, body: str, *, card_name: str, effect_templa
         return ordinal, False
     if blink := _first_end_step_blink_result(binding, body):
         return blink
+    from .experience_results import experience_graveyard_return_template
+
+    if experience_return := experience_graveyard_return_template(binding, body):
+        return experience_return, True
     if _allow_optional:
         equipped_return = _equipped_life_and_optional_graveyard_return(
             binding, body, compile_effect=lambda text: effect_template(text, card_name=card_name),
@@ -658,6 +746,10 @@ def binding_effect_template(binding, body: str, *, card_name: str, effect_templa
         compile_result=lambda clause: effect_template(clause, card_name=card_name))
     if shared is not None:
         return shared, False
+    from .variable_library_selection_templates import combat_damage_creature_land_selection_template
+
+    if combat_entry := combat_damage_creature_land_selection_template(binding, body):
+        return combat_entry, True
     if _allow_payment:
         paid = _bound_payment_result(
             binding, body, card_name=card_name, effect_template=effect_template,
@@ -677,25 +769,11 @@ def binding_effect_template(binding, body: str, *, card_name: str, effect_templa
     discard_cast = _source_combat_discard_cast_result(binding, body, card_name) if _allow_optional else None
     if discard_cast is not None:
         return discard_cast, False
-    source_combat = _bound_source_combat_result(binding, body, allow_optional=_allow_optional)
-    if source_combat is not None:
-        return source_combat, False
-    from .source_self_effect_templates import bound_source_fixed_damage
-    source_damage = bound_source_fixed_damage(binding, body)
-    if source_damage is not None:
-        return source_damage, False
-    if binding.variant == "your end step" and body == binding.body:
-        from .token_copy_templates import chosen_entry_token_copy_trigger_template
-
-        copy_batch = chosen_entry_token_copy_trigger_template(binding, body)
-        if copy_batch is not None:
-            return copy_batch.compiled(), False
-    if (returned := _bound_source_return_result(binding, body, card_name=card_name)) is not None:
-        return returned, False
-    from .exile_templates import triggered_source_exile_template
-    source_exile = triggered_source_exile_template(binding, body)
-    if source_exile is not None:
-        return source_exile, True
+    source_result = _bound_source_zone_and_combat_result(
+        binding, body, card_name=card_name, allow_optional=_allow_optional,
+    )
+    if source_result is not None:
+        return source_result
     from .discover_templates import (cast_event_fixed_top_exile, damage_player_qualified_exile_cast,
                                      elected_nonland_exile_trigger_result)
     exile_cast = (damage_player_qualified_exile_cast(binding, body) or cast_event_fixed_top_exile(binding, body)
@@ -707,22 +785,15 @@ def binding_effect_template(binding, body: str, *, card_name: str, effect_templa
         from .qualified_entry_effects import qualified_entry_result
 
         entry = (
-            qualified_entry_result(binding, body) or entry_permanent_result(binding, body)
+            qualified_entry_result(binding, body, card_name=card_name) or entry_permanent_result(binding, body)
             or entry_aura_attachment_result(binding, body)
             or entry_equipment_attachment_result(binding, body, card_name=card_name, effect_template=effect_template)
         )
         if entry is not None:
             return entry
-    if binding.active_zone == "battlefield":
-        from .self_transform_templates import fixed_self_transform_effect_template
-        transformation = fixed_self_transform_effect_template(body, card_name=card_name, triggered=True)
-        if transformation is not None:
-            return transformation, False
-        named_explore = re.fullmatch(r"(?P<source>.+?) explores\.?", body, re.IGNORECASE)
-        if named_explore is not None and SourceReferenceSpec(card_name).matches(named_explore["source"]):
-            from .explore_templates import single_explore_effect_template
-
-            return single_explore_effect_template("This permanent explores.").compiled(), False
+    source_transition = _bound_battlefield_source_transition(binding, body, card_name=card_name)
+    if source_transition is not None:
+        return source_transition
     if _allow_payment:
         from .source_sacrifice_payments import normalized_source_sacrifice_payment_text
         body=normalized_source_sacrifice_payment_text(binding,body,card_name=card_name)
@@ -812,6 +883,7 @@ def _source_bound_optional_trigger_result(binding, body, *, card_name):
 
         return fixed_draw_effect_template(body), False
 
+    from .landfall_plains_return import landfall_plains_return_result
     from .optional_effect_templates import (
         optional_landfall_life_loss_counter_result, optional_shared_entrant_type_mana_trigger_result,
         optional_opposing_graveyard_life_result, optional_shared_source_type_trigger_result,
@@ -823,6 +895,7 @@ def _source_bound_optional_trigger_result(binding, body, *, card_name):
             or optional_shared_entrant_type_mana_trigger_result(binding, body)
             or optional_shared_source_type_trigger_result(binding, body)
             or optional_targeted_control_trigger_result(binding, body)
+            or landfall_plains_return_result(binding, body)
             or optional_landfall_life_loss_counter_result(binding, body, card_name=card_name))
 
 
@@ -1151,6 +1224,40 @@ def _attacking_power_library_look_result(binding, body):
     return "attack-power-private-library-cast-v1", (attacking_power_look_instruction(),), None, ()
 
 
+def _source_attack_declaration_results(binding, body, *, card_name):
+    from .fixed_public_action_event_bindings import player_attack_threshold_result
+    from .fixed_resolution_mana import player_attack_combat_mana_result, source_attack_turn_retained_mana_result
+    from .tap_attack_result_templates import tap_attack_result_template
+
+    if attack_payment := tap_attack_result_template(binding, body, card_name=card_name):
+        return attack_payment, True
+    if threshold := player_attack_threshold_result(binding, body, card_name=card_name):
+        return threshold, True
+    if attack_mana := (source_attack_turn_retained_mana_result(binding, body) or player_attack_combat_mana_result(binding, body)):
+        return attack_mana, False
+    return None
+
+
+def _bound_combat_damage_result(binding, body):
+    from ..rules.event_damage_sources import (
+        ATTACHED_COMBAT_DAMAGE_RESULT, COMMANDER_COMBAT_DAMAGE_RESULT,
+        attached_combat_damage_effect, commander_combat_damage_effect,
+    )
+
+    if body == binding.body:
+        if binding.variant == COMMANDER_COMBAT_DAMAGE_RESULT:
+            return (
+                (COMMANDER_COMBAT_DAMAGE_RESULT, (commander_combat_damage_effect(),), None, ("cr-120-damage",)),
+                True,
+            )
+        if binding.variant == ATTACHED_COMBAT_DAMAGE_RESULT:
+            return (
+                (ATTACHED_COMBAT_DAMAGE_RESULT, (attached_combat_damage_effect(),), None, ("cr-120-damage",)),
+                True,
+            )
+    return None
+
+
 def _bound_source_specific_result(binding, body, *, card_name, effect_template):
     from ..rules.opponent_blight import OPPONENT_BLIGHT_ENTRY_VARIANT, OPPONENT_BLIGHT_MECHANIC, opponent_blight_effect
 
@@ -1189,13 +1296,8 @@ def _bound_source_specific_result(binding, body, *, card_name, effect_template):
     from .land_entry_library_exile import land_entry_top_exile_result
     if land_top := land_entry_top_exile_result(binding, body):
         return land_top, False
-    from .fixed_resolution_mana import player_attack_combat_mana_result, source_attack_turn_retained_mana_result
-    from .tap_attack_result_templates import tap_attack_result_template
-
-    if attack_payment := tap_attack_result_template(binding, body, card_name=card_name):
-        return attack_payment, True
-    if attack_mana := (source_attack_turn_retained_mana_result(binding, body) or player_attack_combat_mana_result(binding, body)):
-        return attack_mana, False
+    if attack_result := _source_attack_declaration_results(binding, body, card_name=card_name):
+        return attack_result
 
     from ..rules.milled_permanent_recovery import food_paid_mill_result
 
@@ -1212,6 +1314,10 @@ def _bound_source_specific_result(binding, body, *, card_name, effect_template):
         return each_opponent_exile, True
     if opponent_library_play := controlled_opponent_library_exile_play_result(binding, body):
         return opponent_library_play, True
+    from .extra_turn_templates import compensated_source_cast_turn_control_result
+
+    if turn_control := compensated_source_cast_turn_control_result(binding, body):
+        return turn_control, True
     if opponent_top := opponent_top_exile_trigger_result(binding, body):
         return opponent_top, True
     if owned_entry := opposing_owner_entry_result(binding, body):
@@ -1285,13 +1391,8 @@ def _bound_source_specific_result(binding, body, *, card_name, effect_template):
     from .fixed_public_event_trigger_bindings import linked_player_cast_mill_result
     from .received_damage_bindings import linked_player_receiving_result, targeted_receiving_damage_result
 
-    from ..rules.event_damage_sources import COMMANDER_COMBAT_DAMAGE_RESULT, commander_combat_damage_effect
-
-    if binding.variant == COMMANDER_COMBAT_DAMAGE_RESULT and body == binding.body:
-        return (
-            (COMMANDER_COMBAT_DAMAGE_RESULT, (commander_combat_damage_effect(),), None, ("cr-120-damage",)),
-            True,
-        )
+    if damage := _bound_combat_damage_result(binding, body):
+        return damage
     if result := (graveyard_creature_transition_result(binding, body)
                   or linked_player_receiving_result(binding, body) or linked_player_cast_mill_result(binding, body)
                   or targeted_receiving_damage_result(binding, body)):

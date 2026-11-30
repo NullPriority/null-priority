@@ -26,6 +26,66 @@ DEPENDENCIES = (
 )
 
 
+SOURCE_DEATH_COPY_CAPABILITY = "token.creation.nontoken_source_death_artifact_copy"
+SOURCE_DEATH_COPY_EVENT = "creature.dies.self"
+SOURCE_DEATH_COPY_TEMPLATE = "nontoken-source-death-artifact-copy-v1"
+SOURCE_DEATH_COPY_DEPENDENCIES = (
+    SOURCE_DEATH_COPY_CAPABILITY, "token.creation.fixed_copy",
+    "trigger.event.normalized_zone_change", "trigger.effect.fixed_event", "trigger.placement.apnap",
+)
+
+
+def source_death_copy_condition():
+    return {"all": [
+        {"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"},
+        {"field": "token", "op": "eq", "value": False},
+    ]}
+
+
+def source_death_copy_effect():
+    from ..token_copy_recipes import TokenCopyExceptionSpec, TokenCopyRecipeSpec
+
+    recipe = TokenCopyRecipeSpec("event_object", exception=TokenCopyExceptionSpec(add_card_types=("artifact",)))
+    return {"op": "create_token", "controller": "$controller", "quantity": 1, "copy_spec": recipe.to_dict()}
+
+
+def source_death_copy_program_dependencies(program):
+    if (SOURCE_DEATH_COPY_CAPABILITY not in program.capability_dependencies
+            and program.provenance.get("template_id") != SOURCE_DEATH_COPY_TEMPLATE):
+        return ()
+    if ((program.event, program.active_zone) != (SOURCE_DEATH_COPY_EVENT, "battlefield")
+            or program.cost_schema is not None or program.target_schema is not None
+            or program.handlers or len(program.effects) != 1 or type(program.effects[0].get("quantity")) is not int
+            or FrozenMap(program.effects[0]) != FrozenMap(source_death_copy_effect())
+            or FrozenMap(program.event_condition or {}) != FrozenMap(source_death_copy_condition())):
+        raise ValueError("Source death copy requires the original nontoken creature and one artifact copy")
+    return SOURCE_DEATH_COPY_DEPENDENCIES
+
+
+def source_death_copy_reference(item):
+    from ..token_copy_recipes import TokenCopyRecipeError
+
+    facts = item.context.get("event_context", item.context)
+    if not isinstance(facts, Mapping):
+        raise TokenCopyRecipeError("Source death copy requires a sealed death occurrence")
+    identity = facts.get("card_object_identity")
+    snapshot = facts.get("copiable_snapshot")
+    reference = facts.get("card")
+    if (facts.get("token") is not False or item.context.get("event") != "creature.dies"
+            or (facts.get("from"), facts.get("to")) != ("battlefield", "graveyard")
+            or type(identity) is not str or identity.rpartition("@")[0] != item.source_object_id
+            or identity != item.context.get("source_logical_object_id")
+            or type(reference) is not str or not reference
+            or not isinstance(snapshot, Mapping)
+            or set(snapshot) != {"oracle_id", "printed_name", "annotations", "characteristics"}
+            or not isinstance(snapshot["characteristics"], Mapping)
+            or not isinstance(snapshot["annotations"], Mapping)
+            or snapshot["annotations"].get("copied_from") != item.source_object_id):
+        raise TokenCopyRecipeError("Source death copy lost its sealed nontoken battlefield incarnation")
+    return {"object_id": item.source_object_id, "logical_object_id": identity, "ref": reference,
+            "zone": "battlefield", "snapshot": thaw_value(FrozenMap(snapshot))}
+
+
 def death_copy_condition():
     return {"all": [
         {"field": "controller", "op": "eq", "value": "$source.controller"},
@@ -121,11 +181,16 @@ def _receipts(value):
     return tuple(result)
 
 
-def linked_death_copy_dispatch_facts(host, departure, destination):
+def retains_death_copy_snapshot(host):
     from .event_subscriptions import event_has_capability_subscriber
 
+    return (event_has_capability_subscriber(host, DEATH_EVENT, CAPABILITY)
+            or event_has_capability_subscriber(host, SOURCE_DEATH_COPY_EVENT, SOURCE_DEATH_COPY_CAPABILITY))
+
+
+def death_copy_dispatch_facts(host, departure, destination):
     if (departure.origin == "battlefield" and destination == "graveyard" and departure.copy_snapshot is not None
-            and event_has_capability_subscriber(host, DEATH_EVENT, CAPABILITY)):
+            and retains_death_copy_snapshot(host)):
         return {"origin_copy_snapshot": departure.copy_snapshot}
     return {}
 

@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
-import { api, type PlayerProfile, type PublicGame } from "./api";
+import { api, gameOpenBlockLabel, type PlayerProfile, type PublicGame } from "./api";
 import { ProfileActivityView } from "./ProfileActivity";
 import { PrivateProfileCommunity } from "./ProfileCommunity";
+import { GameResponseTimes } from "./GameResponseTimes";
+import { DecisionBookmarkHistory } from "./DecisionBookmarks";
+import { useSpectatorRequests } from "./SpectatorAdmission";
 
 type OnGame = (gameId: string, roomId?: string) => void;
 
@@ -17,52 +20,101 @@ function counted(value: number, unit: string, plural = unit + "s"): string {
 function statusLabel(status: string): string {
   if (status === "active") return "Playing";
   if (status === "paused") return "Paused";
+  if (status === "waiting") return "Delayed view warming";
   if (status === "complete") return "Complete";
   return "Ended";
 }
 
 export function PublicTables({ gameId, onGame }: { gameId?: string; onGame: OnGame }) {
   const [games, setGames] = useState<PublicGame[] | null>(null);
+  const [accessReady, setAccessReady] = useState(false);
   const [problem, setProblem] = useState("");
   const [opening, setOpening] = useState("");
+  const { statuses, ask } = useSpectatorRequests(!gameId && Boolean(games?.some((game) => game.visibility === "invite")));
   useEffect(() => {
-    let current = true;
-    void api.publicGames(gameId).then((result) => { if (current) setGames(result.games); }).catch((caught) => {
-      if (current) setProblem(caught instanceof Error ? caught.message : "Couldn’t load public games.");
-    });
-    return () => { current = false; };
+    const controller = new AbortController();
+    const { signal } = controller;
+    setGames(null);
+    setAccessReady(false);
+    setProblem("");
+
+    async function loadGames() {
+      const summary = await api.publicGames(gameId, signal, "summary").catch(() => null);
+      if (signal.aborted) return;
+      if (summary) setGames(summary.games);
+      try {
+        const verified = await api.publicGames(gameId, signal);
+        if (signal.aborted) return;
+        setGames(verified.games);
+        setAccessReady(true);
+      } catch (caught) {
+        if (!signal.aborted) setProblem(caught instanceof Error ? caught.message : "Couldn’t load games.");
+      }
+    }
+    void loadGames();
+    return () => controller.abort();
   }, [gameId]);
-  async function watch(id: string) {
-    setOpening(id);
+  async function openGame(game: PublicGame, approved = false) {
+    setOpening(game.game_id);
     setProblem("");
     try {
-      const result = await api.watchPublicGame(id);
+      const result = game.can_rejoin || approved
+        ? (await api.game(game.game_id)).game
+        : await api.watchPublicGame(game.game_id);
       onGame(result.game_id, result.room_id);
     } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Couldn’t watch this game.");
+      setProblem(caught instanceof Error ? caught.message : "Couldn’t open this game.");
     } finally {
       setOpening("");
     }
   }
-  const visible = games?.filter((game) => !gameId || game.game_id === gameId);
+  async function askToWatch(game: PublicGame) {
+    setOpening(game.game_id);
+    setProblem("");
+    try {
+      await ask(game.game_id);
+    } catch (caught) {
+      setProblem(caught instanceof Error ? caught.message : "Couldn’t request spectator access.");
+    } finally {
+      setOpening("");
+    }
+  }
+  const visible = games?.filter((game) => game.status !== "complete" && (
+    !gameId || (game.game_id === gameId && (game.visibility === "public" || game.can_rejoin))
+  ));
   return <section className="panel community-tables">
-    <h2>{gameId ? "Watch a public game" : "Public games"}</h2>
-    <p>Watch a Commander game without taking a seat.</p>
-    {!games && !problem && <p role="status">Loading public games…</p>}
-    {visible?.length === 0 && <p>{gameId ? "That public game is unavailable." : "No public games to watch."}</p>}
-    {gameId && visible?.length === 0 && <a href="#/public">Browse public games</a>}
+    <h2>{gameId ? "Watch a game" : "Games"}</h2>
+    {!games && !problem && <p role="status">Loading games…</p>}
+    {games && !accessReady && !problem && <p role="status">Checking game availability…</p>}
+    {accessReady && visible?.length === 0 && <p>{gameId ? "That game is unavailable." : "No games to show."}</p>}
+    {accessReady && gameId && visible?.length === 0 && <a href="#/public">Browse games</a>}
     {visible && visible.length > 0 && <ul className="community-table-list">
-      {visible.map((game) => <li key={game.game_id} className="profile-recent-entry">
-        <div>
-          <strong>{game.seat_count === 2 ? "Commander duel" : "Commander pod"}</strong>
-          <small>Hosted by {game.host} · {statusLabel(game.status)}</small>
-        </div>
-        <div className="community-table-actions">
-          <button type="button" className="secondary-button" disabled={Boolean(opening)}
-            onClick={() => void watch(game.game_id)}>{opening === game.game_id ? "Opening…" : "Watch game"}</button>
-          {!gameId && <a href={"#/watch/" + game.game_id}>Spectator link</a>}
-        </div>
-      </li>)}
+      {visible.map((game) => {
+        const status = statuses[game.game_id];
+        const watchRequest = !gameId && game.visibility === "invite" && (Boolean(status) || !game.can_rejoin);
+        return <li key={game.game_id} data-game-id={game.game_id} className="profile-recent-entry">
+          <div>
+            <strong>{game.seat_count === 2 ? "Commander duel" : "Commander pod"}</strong>
+            <small>{game.host ? "Hosted by " + game.host + " · " : ""}{statusLabel(game.status)} · {game.visibility === "public" ? "Public" : "Invite only"}</small>
+          </div>
+          {accessReady && (game.open_block ? <small>{gameOpenBlockLabel(game.open_block)}</small>
+            : watchRequest ? <div className="community-table-actions">
+            {status === "pending" ? <span role="status">Waiting for host approval</span>
+              : status === "declined" ? <span role="status">Spectator request declined</span>
+              : status === "revoked" ? <span role="status">Spectator access revoked</span>
+              : <button type="button" className="secondary-button" disabled={Boolean(opening)}
+                onClick={() => void (status === "approved" ? openGame(game, true) : askToWatch(game))}>
+                {opening === game.game_id ? "Opening…" : status === "approved" ? "Watch game" : "Request to watch"}
+              </button>}
+          </div> : (game.can_rejoin || game.visibility === "public") && <div className="community-table-actions">
+            <button type="button" className="secondary-button" disabled={Boolean(opening)}
+              onClick={() => void openGame(game)}>
+              {opening === game.game_id ? "Opening…" : game.can_rejoin ? "Rejoin game" : "Watch game"}
+            </button>
+            {!gameId && game.visibility === "public" && <a href={"#/watch/" + game.game_id}>Spectator link</a>}
+          </div>)}
+        </li>;
+      })}
     </ul>}
     {problem && <p role="alert">{problem}</p>}
   </section>;
@@ -99,25 +151,40 @@ function LifetimeResults({ results, checking, onCheckMore }: {
 
 export function PlayerProfileView({ onGame }: { onGame: OnGame }) {
   const [profile, setProfile] = useState<PlayerProfile | null>(null);
+  const [accessReady, setAccessReady] = useState(false);
   const [problem, setProblem] = useState("");
   const [requestNumber, setRequestNumber] = useState(0);
   const [checking, setChecking] = useState(true);
   const loadProfile = () => setRequestNumber((number) => number + 1);
   useEffect(() => {
-    let current = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     setChecking(true);
+    setAccessReady(false);
     setProblem("");
-    void api.profile().then((result) => { if (current) setProfile(result); }).catch((caught) => {
-      if (current) setProblem(caught instanceof Error ? caught.message : "Couldn’t load your profile.");
-    }).finally(() => {
-      if (current) setChecking(false);
-    });
-    return () => { current = false; };
+
+    async function loadHistory() {
+      const summary = await api.profile(signal, "summary").catch(() => null);
+      if (signal.aborted) return;
+      if (summary) setProfile(summary);
+      try {
+        const verified = await api.profile(signal);
+        if (signal.aborted) return;
+        setProfile(verified);
+        setAccessReady(true);
+      } catch (caught) {
+        if (!signal.aborted) setProblem(caught instanceof Error ? caught.message : "Couldn’t load your profile.");
+      } finally {
+        if (!signal.aborted) setChecking(false);
+      }
+    }
+    void loadHistory();
+    return () => controller.abort();
   }, [requestNumber]);
   return <section className="panel player-profile" aria-labelledby="player-profile-title">
     <h2 id="player-profile-title">{profile?.guest.display_name ?? "Your profile"}</h2>
     {problem && <p role="alert">{problem}</p>}
-    {problem && !profile && <button type="button" className="secondary-button" onClick={loadProfile}>
+    {problem && <button type="button" className="secondary-button" onClick={loadProfile}>
       Retry loading profile
     </button>}
     {!profile && !problem && <p role="status">Loading your profile…</p>}
@@ -125,8 +192,11 @@ export function PlayerProfileView({ onGame }: { onGame: OnGame }) {
       <LifetimeResults results={profile.lifetime} checking={checking} onCheckMore={loadProfile} />
       {profile.activity && <ProfileActivityView activity={profile.activity} checking={checking} onCheckMore={loadProfile} />}
       <PrivateProfileCommunity />
+      <DecisionBookmarkHistory key={profile.guest.guest_id} />
+      <GameResponseTimes key={"response-times-" + profile.guest.guest_id} />
       <section aria-labelledby="profile-recent-title">
         <h3 id="profile-recent-title">Recent games</h3>
+        {!accessReady && !problem && profile.games.length > 0 && <p role="status">Checking game availability…</p>}
         <p>{counted(profile.stats.games, "game")} · {counted(profile.stats.wins, "win")} · {counted(profile.stats.losses, "loss", "losses")} · {counted(profile.stats.draws, "draw")}</p>
         {profile.games.length === 0 && <p>Games you play will appear here.</p>}
         <ul className="profile-recent-list" aria-labelledby="profile-recent-title">{profile.games.map((game) => {
@@ -144,7 +214,8 @@ export function PlayerProfileView({ onGame }: { onGame: OnGame }) {
               {game.outcome && " · " + { win: "Win", loss: "Loss", draw: "Draw" }[game.outcome]}
             </span>
             <small id={deckId}>{game.deck ? [game.deck.name, ...game.deck.commanders].join(" · ") : "Submitted deck unavailable"}</small>
-            {game.can_open && <button type="button" className="quiet-button" aria-labelledby={actionId + " " + summaryId}
+            {accessReady && game.open_block && <small>{gameOpenBlockLabel(game.open_block)}</small>}
+            {accessReady && game.can_open && !game.open_block && <button type="button" className="quiet-button" aria-labelledby={actionId + " " + summaryId}
               aria-describedby={deckId} onClick={() => onGame(game.game_id, game.room_id)}>
               <span id={actionId}>View game</span>
             </button>}

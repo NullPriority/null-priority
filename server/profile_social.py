@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Opt-in public profile projection with viewer-private following."""
+"""Discoverable profiles with explicit opt-out and viewer-private following."""
 
 import asyncio
 from collections.abc import Collection, Mapping
@@ -28,7 +28,7 @@ _PUBLIC_SELECT = """
     FROM profile_social p
     JOIN guest_sessions g ON g.guest_id = p.guest_id
     LEFT JOIN profile_follows f ON f.followed_guest_id = p.guest_id AND f.follower_guest_id = ?
-    WHERE p.is_public = 1 AND g.revoked_at IS NULL
+    WHERE p.is_public = 1 AND g.revoked_at IS NULL AND g.is_system_account = 0
 """
 
 
@@ -54,6 +54,17 @@ def initialize_profile_social(connection: sqlite3.Connection) -> None:
     connection.execute("""
         CREATE INDEX IF NOT EXISTS profile_directory_name
         ON guest_sessions(display_name COLLATE NOCASE, guest_id) WHERE revoked_at IS NULL
+    """)
+    connection.execute("""
+        INSERT OR IGNORE INTO profile_social(guest_id, public_id, is_public)
+        SELECT guest_id, lower(hex(randomblob(16))), 1 FROM guest_sessions WHERE revoked_at IS NULL
+    """)
+    connection.execute("""
+        CREATE TRIGGER IF NOT EXISTS profile_default_discoverable AFTER INSERT ON guest_sessions
+        WHEN NEW.revoked_at IS NULL BEGIN
+            INSERT INTO profile_social(guest_id, public_id, is_public)
+            VALUES (NEW.guest_id, lower(hex(randomblob(16))), 1);
+        END
     """)
 
 
@@ -93,14 +104,18 @@ def _summary(row: sqlite3.Row, viewer: str) -> dict:
 
 def _own_profile(connection: sqlite3.Connection, viewer: str) -> dict:
     row = connection.execute("""
-        SELECT g.display_name, p.public_id, p.is_public
+        SELECT g.display_name, g.is_system_account, p.public_id, p.is_public
         FROM guest_sessions g LEFT JOIN profile_social p ON p.guest_id = g.guest_id
         WHERE g.guest_id = ? AND g.revoked_at IS NULL
     """, (viewer,)).fetchone()
     if row is None:
         raise _not_found()
-    public = bool(row["is_public"])
-    return {"id": row["public_id"] if public else None, "display_name": row["display_name"], "public": public}
+    system_account = bool(row["is_system_account"])
+    public = bool(row["is_public"]) and not system_account
+    return {
+        "id": row["public_id"] if public else None, "display_name": row["display_name"], "public": public,
+        **({"system_account": True} if system_account else {}),
+    }
 
 
 def _community(store: ServerStore, viewer: str) -> dict:
@@ -110,7 +125,7 @@ def _community(store: ServerStore, viewer: str) -> dict:
             SELECT p.public_id, g.guest_id, g.display_name, 1 AS following
             FROM profile_follows f JOIN profile_social p ON p.guest_id = f.followed_guest_id
             JOIN guest_sessions g ON g.guest_id = p.guest_id
-            WHERE f.follower_guest_id = ? AND p.is_public = 1 AND g.revoked_at IS NULL
+            WHERE f.follower_guest_id = ? AND p.is_public = 1 AND g.revoked_at IS NULL AND g.is_system_account = 0
             ORDER BY g.display_name COLLATE NOCASE, g.guest_id LIMIT ?
         """, (viewer, _FOLLOWING_LIMIT)).fetchall()
     return {"profile": profile, "following": [_summary(row, viewer) for row in rows]}
@@ -118,13 +133,10 @@ def _community(store: ServerStore, viewer: str) -> dict:
 
 def _change_visibility(store: ServerStore, viewer: str, public: bool) -> dict:
     with store._connection(write=True) as connection:
-        if public:
-            connection.execute("""
-                INSERT INTO profile_social (guest_id, public_id, is_public) VALUES (?, ?, 1)
-                ON CONFLICT(guest_id) DO UPDATE SET is_public = 1
-            """, (viewer, uuid4().hex))
-        else:
-            connection.execute("UPDATE profile_social SET is_public = 0 WHERE guest_id = ?", (viewer,))
+        connection.execute("""
+            INSERT INTO profile_social (guest_id, public_id, is_public) VALUES (?, ?, ?)
+            ON CONFLICT(guest_id) DO UPDATE SET is_public = excluded.is_public
+        """, (viewer, uuid4().hex, int(public)))
         return _own_profile(connection, viewer)
 
 
@@ -132,13 +144,13 @@ def _search(store: ServerStore, viewer: str, query: str) -> list[dict]:
     with store._connection() as connection:
         if query:
             prefix = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            # Read the indexed prefix in name order and skip guests without an opt-in.
+            # Read the indexed prefix in name order and skip hidden profiles.
             rows = connection.execute("""
                 SELECT p.public_id, g.guest_id, g.display_name, f.followed_guest_id IS NOT NULL AS following
                 FROM guest_sessions g INDEXED BY profile_directory_name
                 CROSS JOIN profile_social p ON p.guest_id = g.guest_id AND p.is_public = 1
                 LEFT JOIN profile_follows f ON f.followed_guest_id = g.guest_id AND f.follower_guest_id = ?
-                WHERE g.revoked_at IS NULL AND g.display_name LIKE ? ESCAPE '\\'
+                WHERE g.revoked_at IS NULL AND g.is_system_account = 0 AND g.display_name LIKE ? ESCAPE '\\'
                 ORDER BY g.display_name COLLATE NOCASE, g.guest_id LIMIT ?
             """, (viewer, prefix, _SEARCH_LIMIT)).fetchall()
         else:

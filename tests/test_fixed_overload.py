@@ -111,20 +111,10 @@ class FixedOverloadModelCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact', self.compile(self.record(**change)).status)
         combined_each = self.record(body='Target creature you control gets +0/+1 and gains hexproof until end of turn.')
         self.assertEqual('exact', self.compile(combined_each).status)
-        each_color = self.record(body='Target creature you control gains protection from each color until end of turn.')
-        normal_only = replace(each_color, oracle_text=each_color.oracle_text.splitlines()[0], keywords=())
+        unclosed_each = self.record(body='Target creature you control gains protection from each color until end of turn.')
+        normal_only = replace(unclosed_each, oracle_text=unclosed_each.oracle_text.splitlines()[0], keywords=())
         self.assertEqual('exact', self.compile(normal_only).status)
-        protection = self.compile(each_color)
-        self.assertEqual('exact', protection.status, protection.material_residuals)
-        ordinary, overloaded = protection.faces[0].nodes
-        self.assertIsNotNone(ordinary.target_schema)
-        self.assertIsNone(overloaded.target_schema)
-        self.assertTrue(all('continuous.ability.temporary_quoted_grant' in node.capability_dependencies
-                            for node in (ordinary, overloaded)))
-        delayed_protection = self.record(
-            body='Target creature you control gains protection from each color until the end of your next turn.',
-        )
-        self.assertNotEqual('exact', self.compile(delayed_protection).status)
+        self.assertNotEqual('exact', self.compile(unclosed_each).status)
         raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
         for cap in (OVERLOAD_CAPABILITY, 'damage.amount.positive', 'target.revalidate_resolution'):
             changed = deepcopy(raw)

@@ -72,15 +72,15 @@ def prepare_token_devour_sacrifices(host,entries,*,reason):
 def commit_token_devour_sacrifices(prepared,*,timestamp,reason):
     if prepared is None:return None
     owner,changes,plans,kinds,sources=prepared
-    snapshots=owner._commit_simultaneous_zone_batch(changes,plans,kinds,{}, {}, {},sources,
+    snapshots,reveals=owner._commit_simultaneous_zone_batch(changes,plans,kinds,{}, {}, {},sources,
         reason=reason,log=False,destination_timestamp=timestamp)
-    return owner,snapshots,plans,kinds
+    return owner,snapshots,plans,kinds,reveals
 
 
 def publish_token_devour_sacrifices(committed,*,reason):
     if committed is None:return
-    owner,snapshots,plans,kinds=committed
-    owner._publish_simultaneous_zone_batch(snapshots,plans,kinds,reason=reason)
+    owner,snapshots,plans,kinds,reveals=committed
+    owner._publish_simultaneous_zone_batch(snapshots,plans,kinds,reason=reason,committed_reveals=reveals)
 
 
 def validate_devour_resume(host,batch,effects,selection,*,error_type):

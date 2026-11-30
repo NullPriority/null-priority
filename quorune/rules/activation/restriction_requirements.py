@@ -38,6 +38,10 @@ def activation_restriction_runtime_dependencies(program):
             required.add(LAND_SUBTYPE_PAIR_CAPABILITY)
         from .public_state_conditions import activation_public_state_dependencies
         required.update(activation_public_state_dependencies(ability.activation_conditions))
+        if any(condition.kind is ActivationConditionKind.GRAVEYARD_DISTINCT_PERMANENT_TYPES
+                for condition in ability.activation_conditions):
+            from .conditions import GRAVEYARD_PERMANENT_TYPES_CAPABILITY
+            required.add(GRAVEYARD_PERMANENT_TYPES_CAPABILITY)
         if ability.activation_limit is ActivationLimit.ONCE_PER_OBJECT:required.add(ACTIVATION_ONCE_PER_OBJECT_CAPABILITY)
         if any(condition.kind in {ActivationConditionKind.CONTROLLER_CAST_INSTANT_SORCERY_THIS_TURN,
                 ActivationConditionKind.OPPONENT_LOST_LIFE_THIS_TURN} for condition in ability.activation_conditions):

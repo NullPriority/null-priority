@@ -18,6 +18,14 @@ def commit_blocking_requirement(combat,*,requirement):
     combat.blocking_requirements=(*combat.blocking_requirements,requirement)
 
 
+def commit_combat_attack_requirements(combat: CombatState, *, subjects):
+    from .temporary_attack_requirement_model import normalize_combat_attack_requirements
+
+    if combat.attackers_declared:
+        raise CombatRelationshipStateError("Current combat attack requirements need the open declaration window")
+    combat.attack_requirements = normalize_combat_attack_requirements((*combat.attack_requirements, *subjects))
+
+
 @dataclass(frozen=True, slots=True)
 class CombatRelationshipRemoval:
     was_attacker: bool

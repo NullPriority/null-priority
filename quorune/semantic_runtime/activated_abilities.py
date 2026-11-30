@@ -124,23 +124,33 @@ def mill_library_cost_runtime_dependencies(program):
     return (MILL_LIBRARY_ACTIVATION_COST_CAPABILITY,)
 
 
-def source_library_bottom_runtime_dependencies(program):
-    from ..activated_ability_descriptor import SOURCE_LIBRARY_BOTTOM_CAPABILITY, SOURCE_LIBRARY_BOTTOM_FIELD
+def fixed_source_destination_runtime_dependencies(program):
+    from ..activated_ability_descriptor import (
+        SOURCE_HAND_RETURN_CAPABILITY, SOURCE_HAND_RETURN_FIELD,
+        SOURCE_LIBRARY_BOTTOM_CAPABILITY, SOURCE_LIBRARY_BOTTOM_FIELD,
+    )
     from ..compiler.activated_costs import activated_ability_cost
 
-    field = SOURCE_LIBRARY_BOTTOM_FIELD
     price = getattr(program, "cost_schema", None) or {}
     catalogs = [handler["ability"] for handler in program.handlers
                 if handler.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID]
-    if field not in price and not any(field in ability for ability in catalogs):
+    destinations = {
+        SOURCE_LIBRARY_BOTTOM_FIELD: SOURCE_LIBRARY_BOTTOM_CAPABILITY,
+        SOURCE_HAND_RETURN_FIELD: SOURCE_HAND_RETURN_CAPABILITY,
+    }
+    declared = tuple(field for field in destinations
+                     if field in price or any(field in ability for ability in catalogs))
+    if not declared:
         return ()
-    if (program.event, program.active_zone) != ("activate", "battlefield") or len(catalogs) != 1 or not program.effects:
-        raise ValueError("Owner-library-bottom requires a cataloged battlefield activation and resolving effect")
+    if (len(declared) != 1 or (program.event, program.active_zone) != ("activate", "battlefield")
+            or len(catalogs) != 1 or not program.effects):
+        raise ValueError("A fixed source destination requires a cataloged battlefield activation and resolving effect")
+    field, = declared
     ability, = activated_abilities_from_descriptors(program.handlers)
-    if (not ability.source_library_bottom or price.get(field) is not True
+    if (not getattr(ability, field) or price.get(field) is not True
             or thaw_value(price) != activated_ability_cost(ability)):
-        raise ValueError("Owner-library-bottom requires the exact compiled source price")
-    return (SOURCE_LIBRARY_BOTTOM_CAPABILITY,)
+        raise ValueError("A fixed source destination requires the exact compiled source price")
+    return (destinations[field],)
 
 
 def source_counter_placement_runtime_dependencies(program):
@@ -263,6 +273,26 @@ def paid_distinct_planeswalker_mana_runtime_dependencies(program):
     return (PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY,)
 
 
+def selected_creature_untap_runtime_dependencies(program):
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..rules.selected_untap_price import CAPABILITY, has_selected_untap_price, selected_untap_choice
+
+    price = getattr(program, "cost_schema", None)
+    catalogs = [handler["ability"] for handler in program.handlers
+                if handler.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID]
+    if CAPABILITY not in program.capability_dependencies and not has_selected_untap_price(price) and not any(
+        any(isinstance(choice, Mapping) and choice.get("kind") == "untap_controlled_creatures"
+            for choice in ability.get("choices", ())) for ability in catalogs
+    ):
+        return ()
+    if (program.event, program.active_zone) != ("activate", "battlefield") or len(catalogs) != 1 or not program.effects:
+        raise ValueError("Selected untaps require the actual cataloged activation")
+    ability, = activated_abilities_from_descriptors(program.handlers)
+    if selected_untap_choice(ability) is None or thaw_value(price) != activated_ability_cost(ability):
+        raise ValueError("The selected untaps must match their printed activation price")
+    return (CAPABILITY,)
+
+
 def activated_catalog_runtime_dependencies(program):
     from ..rules.activation.commander_identity_life import commander_identity_life_draw_runtime_dependencies
     from ..rules.forage import forage_activation_runtime_dependencies
@@ -275,12 +305,13 @@ def activated_catalog_runtime_dependencies(program):
     return (*forage_activation_runtime_dependencies(program), *ability_local_mana_reduction_runtime_dependencies(program),
             *fixed_mana_spend_rule_runtime_dependencies(program), *mill_library_cost_runtime_dependencies(program),
             *paid_distinct_planeswalker_mana_runtime_dependencies(program),
-            *source_counter_placement_runtime_dependencies(program), *source_library_bottom_runtime_dependencies(program),
+            *source_counter_placement_runtime_dependencies(program), *fixed_source_destination_runtime_dependencies(program),
             *land_play_mana_runtime_dependencies(program),
             *land_potential_runtime_dependencies(program), *noted_mana_program_dependencies(program),
             *paid_commander_target_runtime_dependencies(program), *controller_top_exile_runtime_dependencies(program),
             *paid_top_exile_runtime_dependencies(program),
-            *commander_identity_life_draw_runtime_dependencies(program))
+            *commander_identity_life_draw_runtime_dependencies(program),
+            *selected_creature_untap_runtime_dependencies(program))
 
 
 @dataclass(frozen=True, slots=True)
@@ -344,8 +375,12 @@ class ActivatedAbilityCatalogHandler:
                 raise ValueError('Announced activation X requires complete-card admission')
             if compiled.ability_local_mana_reduction is not None and not required:
                 raise ValueError('Ability-local mana reduction requires complete-card admission')
-            if compiled.source_library_bottom and not required:
-                raise ValueError('Owner-library-bottom costs require complete-card admission')
+            from ..rules.selected_untap_price import selected_untap_choice
+
+            if selected_untap_choice(compiled) is not None and not required:
+                raise ValueError("Selected creature untaps require complete-card admission")
+            if (compiled.source_library_bottom or compiled.source_hand_return) and not required:
+                raise ValueError("Fixed source destination costs require complete-card admission")
             if compiled.reconfigure and not required:
                 raise ValueError('Reconfigure requires complete-card admission')
             if compiled.saddle_threshold is not None and not required:
@@ -388,9 +423,13 @@ def activated_ability_catalog_descriptor(
     from ..paid_activation_card_types import has_bounded_sacrifice
     from ..granted_activation_model import has_source_equipment_unattach
 
+    from ..rules.selected_untap_price import selected_untap_choice
+
     requires_complete_card_program = (requires_complete_card_program or has_forage_cost(ability) or ability.chooses_activation_x
         or has_bounded_sacrifice(ability) or ability.ability_local_mana_reduction is not None
-        or ability.source_library_bottom or ability.reconfigure or ability.saddle_threshold is not None or has_source_equipment_unattach(ability))
+        or selected_untap_choice(ability) is not None
+        or ability.source_library_bottom or ability.source_hand_return or ability.reconfigure
+        or ability.saddle_threshold is not None or has_source_equipment_unattach(ability))
     return {
         "handler_id": ACTIVATED_ABILITY_CATALOG_HANDLER_ID,
         "schema_version": 1,

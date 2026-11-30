@@ -17,6 +17,9 @@ from .util import normalize_card_name, stable_json
 
 ENTRY_DESIGNATION_HANDLER_ID = "replacement.zone.entry-designation.v1"
 ENTRY_DESIGNATION_CAPABILITY = "zone.entry.public_designation"
+ENTRY_NUMBER_CAPABILITY = "zone.entry.public_number_designation"
+ENTRY_NUMBER_HANDLER_ID = "replacement.zone.entry-number-designation.v1"
+ENTRY_NUMBER_TEMPLATE = "intrinsic-entry-number-one-to-ten-v1"
 ENTRY_FACTION_CAPABILITY = "zone.entry.faction_designation"
 ENTRY_FACTIONS = ("Brotherhood", "Enclave")
 ENTRY_MARDU_JESKAI_CAPABILITY = "zone.entry.mardu_jeskai_designation"
@@ -83,7 +86,7 @@ BASIC_LAND_ENTRY_LIFE_FIELD = "entry_basic_land_type_life_available"
 BASIC_LAND_ENTRY_PAID_FIELD = "entry_basic_land_type_life_decided"
 ENTRY_DESIGNATION_HANDLER_IDS = (
     BASIC_LAND_ENTRY_HANDLER_ID,
-    ENTRY_DESIGNATION_HANDLER_ID, EXCLUDED_COLOR_ENTRY_HANDLER_ID,
+    ENTRY_DESIGNATION_HANDLER_ID, EXCLUDED_COLOR_ENTRY_HANDLER_ID, ENTRY_NUMBER_HANDLER_ID,
     LIMITED_CREATURE_TYPE_ENTRY_HANDLER_ID, COUNTED_CREATURE_TYPE_ENTRY_HANDLER_ID,
     SELF_CHOSEN_SUBTYPE_ENTRY_HANDLER_ID,
 )
@@ -96,6 +99,7 @@ CONDITIONAL_CHOSEN_CHARACTERISTICS_CAPABILITY = "continuous.characteristics.cond
 
 class EntryDesignationKind(StrEnum):
     COLOR = "color"
+    NUMBER_ONE_TO_TEN = "number_one_to_ten"
     CREATURE_TYPE = "creature_type"
     BASIC_LAND_TYPE = "basic_land_type"
     FACTION = "faction"
@@ -105,10 +109,11 @@ class EntryDesignationKind(StrEnum):
     @property
     def annotation(self) -> Literal[
         "chosen_color", "chosen_creature_type", "chosen_faction", "chosen_jeskai_temur_faction",
-        "chosen_basic_land_type",
+        "chosen_basic_land_type", "chosen_number",
     ]:
         return {
             self.COLOR: "chosen_color",
+            self.NUMBER_ONE_TO_TEN: "chosen_number",
             self.CREATURE_TYPE: "chosen_creature_type",
             self.BASIC_LAND_TYPE: "chosen_basic_land_type",
             self.FACTION: "chosen_faction",
@@ -122,6 +127,8 @@ class EntryDesignationKind(StrEnum):
 
     @property
     def values(self) -> tuple[str, ...]:
+        if self is self.NUMBER_ONE_TO_TEN:
+            return tuple(str(number) for number in range(1, 11))
         if self is self.BASIC_LAND_TYPE:
             return tuple(BASIC_LAND_MANA)
         if self is self.FACTION:
@@ -234,6 +241,9 @@ def validate_designation(kind: EntryDesignationKind, value: object) -> str:
     elif kind is EntryDesignationKind.JESKAI_TEMUR_FACTION:
         if value not in kind.values:
             raise ValueError("This faction choice must be Jeskai or Temur")
+    elif kind is EntryDesignationKind.NUMBER_ONE_TO_TEN:
+        if value not in kind.values:
+            raise ValueError("An entry number must be an integer from 1 through 10")
     elif kind is EntryDesignationKind.BASIC_LAND_TYPE:
         if value not in BASIC_LAND_MANA:
             raise ValueError("A chosen basic land type must use the pinned vocabulary")

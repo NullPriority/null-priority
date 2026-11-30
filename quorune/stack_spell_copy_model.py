@@ -68,7 +68,7 @@ class FixedQualifiedStackCopySpec:
                 }
                 or (self.schema_version == 3) != (self.target_kind == _MIXED_STACK_COPY)
                 or self.source_filter is not None and type(self.source_filter) is not str
-                or self.source_filter not in {None, 'artifact', 'colorless', 'legendary_noncommander'}
+                or self.source_filter not in {None, 'artifact', 'colorless', 'enchantment', 'legendary_noncommander'}
                 or self.source_filter is not None and self.target_kind != 'activated_or_triggered_ability'):
             raise ValueError("Qualified stack copies require one represented target kind and version")
         if (type(self.copy_count) is not int
@@ -110,11 +110,14 @@ class FixedQualifiedStackCopySpec:
         elif self.target_kind == 'triggered_ability':
             schema['predicate'] = 'triggered_ability'
         else:
-            from .ability_source_information import DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER
+            from .ability_source_information import (
+                DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER, ENCHANTMENT_ABILITY_SOURCE_FILTER,
+            )
 
             schema['predicate'] = {
                 'artifact': 'artifact_ability_source',
                 'colorless': 'colorless_ability_source',
+                'enchantment': ENCHANTMENT_ABILITY_SOURCE_FILTER,
                 'legendary_noncommander': DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER,
                 None: 'activated_or_triggered_ability',
             }[self.source_filter]
@@ -132,7 +135,7 @@ def mixed_stack_copy_spec() -> FixedQualifiedStackCopySpec:
 def qualified_stack_copy_specs():
     return (FixedQualifiedStackCopySpec('permanent_spell'), FixedQualifiedStackCopySpec('triggered_ability'),
         mixed_stack_copy_spec(),
-        *(FixedQualifiedStackCopySpec('activated_or_triggered_ability', source) for source in (None, 'artifact', 'colorless', 'legendary_noncommander')))
+        *(FixedQualifiedStackCopySpec('activated_or_triggered_ability', source) for source in (None, 'artifact', 'colorless', 'enchantment', 'legendary_noncommander')))
 
 
 

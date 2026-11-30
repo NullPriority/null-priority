@@ -22,6 +22,10 @@ _REPEATED = re.compile(
     re.I,
 )
 _LINKED_UNTAP = re.compile(r"(?P<action>.+), then untap that land\.?", re.I)
+_TAPPED_BASIC_SEARCH = "Search your library for a basic land card, put it onto the battlefield tapped, then shuffle."
+_LINKED_BASIC_SEARCH = re.compile(
+    r"(?P<action>Earthbend (?:0|[1-9][0-9]*))\. Then " + re.escape(_TAPPED_BASIC_SEARCH), re.I,
+)
 EARTHBEND_GROUP_TARGETS = ("$target_group.target_0.0", "$target_group.target_1.0")
 
 
@@ -31,6 +35,13 @@ def earthbend_target_schema() -> dict:
 
 def repeated_earthbend_target_schema() -> dict:
     return {"groups": [{"id": f"target_{index}", **earthbend_target_schema()} for index in range(2)]}
+
+
+def earthbend_tapped_basic_search():
+    from .library_search_templates import fixed_library_search_effect_template
+
+    search = fixed_library_search_effect_template(_TAPPED_BASIC_SEARCH)
+    return search.compiled() if search is not None else None
 
 
 def _repeated_earthbend(match):
@@ -55,6 +66,9 @@ def earthbend_effect_template(text: str, *, source_name: str):
     untap = _LINKED_UNTAP.fullmatch(normalized)
     if untap is not None:
         normalized = untap["action"]
+    search_link = _LINKED_BASIC_SEARCH.fullmatch(normalized)
+    if search_link is not None:
+        normalized = search_link["action"]
     if fixed := _FIXED.fullmatch(normalized):
         amount = int(fixed["amount"])
     elif query := _QUERY.fullmatch(normalized):
@@ -72,6 +86,14 @@ def earthbend_effect_template(text: str, *, source_name: str):
     if untap is not None:
         effects += ({"op": "untap", "card": "$target.0"},)
         mechanics += ("tap-and-untap",)
+    if search_link is not None:
+        compiled_search = earthbend_tapped_basic_search()
+        if compiled_search is None:
+            return None
+        _, search_effects, _, search_mechanics = compiled_search
+        return "earthbend-then-basic-land-search-v1", (*effects, *search_effects), earthbend_target_schema(), (
+            *mechanics, *search_mechanics,
+        )
     return (
         "targeted-earthbend-v1",
         effects,

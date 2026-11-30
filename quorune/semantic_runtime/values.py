@@ -368,6 +368,15 @@ def _resolve_token_copy_creation(host, value, item):
             for key, child in value.items()}
 
 
+def _resolve_landfall_plains_return(host, value, item):
+    from ..rules.entry_type_return import bind_landfall_return
+
+    try:
+        return bind_landfall_return(host, value, item)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise SemanticNodeError(str(exc)) from exc
+
+
 def _resolve_shared_entry_return(host, value, item):
     from ..rules.entry_type_return import bind_shared_entry_return
 
@@ -508,6 +517,10 @@ def _resolve_effect_mapping(host, value, item):
     if (bound := _resolve_event_fact_mapping(host, value, item)) is not None:
         return bound
     from ..rules.controlled_return import uses_shared_entry_return
+    from ..rules.landfall_plains_return import uses_landfall_return
+
+    if uses_landfall_return(value):
+        return _resolve_landfall_plains_return(host, value, item)
     if uses_shared_entry_return(value):
         return _resolve_shared_entry_return(host, value, item)
     if (bound := _resolve_counted_source_result(host, value, item)) is not None:

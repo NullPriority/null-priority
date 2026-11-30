@@ -13,10 +13,13 @@ from .control_recipient import ControlRecipientChoiceHandler
 from .target_land_type import TargetLandTypeChoiceHandler
 from .chosen_counter_removal import ChosenCounterRemovalHandler
 from .chosen_counter_placement import ChosenCounterPlacementHandler
+from .controlled_attachment_batch import ControlledAttachmentSetChoiceHandler
+from .creature_stat_counter_set import OtherCreatureStatCounterSetHandler
 from .captured_draw_keyword_grant import CapturedCounterKeywordGrantHandler, CapturedDrawKeywordGrantHandler
 from .mutate import MutateMergeChoiceHandler
 from .created_token_counters import CREATED_TOKEN_ATTACHMENT_HANDLERS, CREATED_TOKEN_COUNTER_HANDLERS
 from .created_entry_aura_attachment import CREATED_ENTRY_AURA_ATTACHMENT_HANDLERS
+from .equipment_unattach_protection import EquipmentUnattachProtectionHandler
 from .incubate import INCUBATE_HANDLERS
 from .investigate import SequentialInvestigateHandler
 from .endure import SourceEndureChoiceHandler
@@ -116,10 +119,11 @@ from .ring import RingTemptationChoiceHandler
 from .champion import ChampionExileChoiceHandler, ChampionReturnChoiceHandler
 from .cipher import CipherEncodingChoiceHandler
 from .discard_results import DiscardResultDrawHandler
+from .optional_whole_hand_redraw import OptionalWholeHandRedrawHandler
 from .hand_library_redraw import HandLibraryRedrawHandler
 from .fixed_hand_putback import FixedHandPutbackHandler
 from .linked_exile_copy import LINKED_COPY_HANDLERS
-from .linked_hand_mana import LinkedHandImprintChoice, LinkedInstantImprintChoice
+from .linked_hand_mana import LinkedHandImprintChoice, LinkedInstantImprintChoice, LinkedNonlandImprintChoice
 from .colored_hand_reveals import ColoredHandRevealChoiceHandler
 from .graveyard_return import GraveyardReturnChoiceHandler
 from .targeted_graveyard_exile import TargetedGraveyardExileChoiceHandler
@@ -171,10 +175,12 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             TemporaryCopySubjectChoiceHandler(),
             TemporaryOccurrenceCopyChoiceHandler(),
             DiscardResultDrawHandler(),
+            OptionalWholeHandRedrawHandler(),
             HandLibraryRedrawHandler(),
             FixedHandPutbackHandler(),
             LinkedHandImprintChoice(),
             LinkedInstantImprintChoice(),
+            LinkedNonlandImprintChoice(),
             ColoredHandRevealChoiceHandler(),
             GraveyardReturnChoiceHandler(),
             TargetedGraveyardExileChoiceHandler(),
@@ -182,6 +188,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             *CREATED_TOKEN_COUNTER_HANDLERS,
             *CREATED_TOKEN_ATTACHMENT_HANDLERS,
             *CREATED_ENTRY_AURA_ATTACHMENT_HANDLERS,
+            EquipmentUnattachProtectionHandler(),
             *INCUBATE_HANDLERS,
             SequentialInvestigateHandler(),
             SourceEndureChoiceHandler(),
@@ -237,6 +244,8 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             TargetLandTypeChoiceHandler(),
             ChosenCounterRemovalHandler(),
             ChosenCounterPlacementHandler(),
+            ControlledAttachmentSetChoiceHandler(),
+            OtherCreatureStatCounterSetHandler(),
             CapturedDrawKeywordGrantHandler(),
             CapturedCounterKeywordGrantHandler(),
             *SCRY_CHOICE_HANDLERS,

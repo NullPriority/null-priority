@@ -135,12 +135,11 @@ def _counter_recipient_choice_and_set_dependencies(value: Mapping[str, Any]) -> 
 
 def _delayed_cast_payload_dependencies(value):
     from ..event_spell_copy_model import (
-        NEXT_CAST_COPY_FIELD, NEXT_CAST_COPY_CAPABILITY, next_cast_copy_payload,
+        NEXT_CAST_COPY_FIELD, next_cast_copy_payload,
         SAME_TURN_CAST_KEYWORD_FIELD, SAME_TURN_CAST_KEYWORD_REQUIRED, validate_same_turn_cast_keyword_effect,
     )
     if NEXT_CAST_COPY_FIELD in value:
-        next_cast_copy_payload(value)
-        return (NEXT_CAST_COPY_CAPABILITY,)
+        return next_cast_copy_payload(value).capability_dependencies
     if SAME_TURN_CAST_KEYWORD_FIELD in value:
         validate_same_turn_cast_keyword_effect(value)
         return SAME_TURN_CAST_KEYWORD_REQUIRED
@@ -163,10 +162,39 @@ def _permanent_restriction_payload_dependencies(value: Mapping[str, Any]) -> tup
     return ()
 
 
+def _fixed_characteristic_payload_dependencies(value, version):
+    if value.get("op") != CHARACTERISTIC_OPERATION:
+        return ()
+    from ..resolution_characteristic_model import INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION
+    if version == INDEFINITE_TARGET_CREATURE_OVERWRITE_VERSION:
+        from ..rules.loyalty_creature_overwrite import DEPENDENCIES
+
+        fixed_resolution_characteristic_instruction(value)
+        return DEPENDENCIES
+    if (type(version) is int
+            and version in INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS | {
+                TARGET_CARD_TYPE_ADDITION_VERSION, INDEFINITE_TARGET_LAND_ANIMATION_VERSION,
+                GRANTED_LAND_ANIMATION_VERSION,
+            }):
+        spec, _selection = fixed_resolution_characteristic_instruction(value)
+        return spec.capability_dependencies
+    if version == DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION:
+        fixed_resolution_characteristic_instruction(value)
+        return (DERIVED_CHARACTERISTIC_CAPABILITY,)
+    return ()
+
+
 def _owned_operation_payload_dependencies(value: Mapping[str, Any]) -> tuple[str, ...]:
     """Validate the closed payloads of independently owned instructions."""
+    from ..rules.other_attacker_token_modes import other_attacker_token_payload_dependencies
+
+    if tokens := other_attacker_token_payload_dependencies(value):
+        return tokens
     if counters := _counter_recipient_choice_and_set_dependencies(value):
         return counters
+    from ..rules.temporary_target_interactions import land_count_sign_payload_dependencies
+    if land_count := land_count_sign_payload_dependencies(value):
+        return land_count
     from ..rules.permanent_resolution_choices import permanent_type_destruction_payload_dependencies
     if destruction_choice := permanent_type_destruction_payload_dependencies(value):
         return destruction_choice
@@ -176,8 +204,8 @@ def _owned_operation_payload_dependencies(value: Mapping[str, Any]) -> tuple[str
         return shared_type
     from ..rules.targeted_graveyard_exile import targeted_graveyard_exile_payload_dependencies
     if graveyard_choice := targeted_graveyard_exile_payload_dependencies(value):return graveyard_choice
-    from ..rules.targeted_search_round import target_pair_search_payload_dependencies
-    if target_round := target_pair_search_payload_dependencies(value):return target_round
+    from ..rules.targeted_search_round import targeted_search_round_payload_dependencies
+    if target_round := targeted_search_round_payload_dependencies(value):return target_round
     from ..rules.targeted_library_exile import targeted_library_exile_payload_dependencies
     if targeted_search := targeted_library_exile_payload_dependencies(value):return targeted_search
     from ..rules.gravestorm import gravestorm_payload_dependencies
@@ -263,16 +291,8 @@ def _owned_operation_payload_dependencies(value: Mapping[str, Any]) -> tuple[str
         from ..rules.graveyard_card_targets import public_graveyard_return_payload_dependencies
 
         return public_graveyard_return_payload_dependencies(value)
-    if (value.get("op") == CHARACTERISTIC_OPERATION and type(version) is int
-            and version in INDEFINITE_SOURCE_CHARACTERISTIC_VERSIONS | {
-                TARGET_CARD_TYPE_ADDITION_VERSION, INDEFINITE_TARGET_LAND_ANIMATION_VERSION,
-                GRANTED_LAND_ANIMATION_VERSION,
-            }):
-        spec, _selection = fixed_resolution_characteristic_instruction(value)
-        return spec.capability_dependencies
-    if value.get("op") == CHARACTERISTIC_OPERATION and value.get("schema_version") == DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION:
-        fixed_resolution_characteristic_instruction(value)
-        return (DERIVED_CHARACTERISTIC_CAPABILITY,)
+    if characteristics := _fixed_characteristic_payload_dependencies(value, version):
+        return characteristics
     if restriction := _permanent_restriction_payload_dependencies(value):
         return restriction
     from ..self_zone_move_followups import self_entry_followup_payload_dependencies
@@ -420,10 +440,11 @@ def _affected_quantity_payload_dependencies(
     if value.get("op") == BLIGHT_OPERATION:
         fixed_blight_amount(value)
         return (BLIGHT_CAPABILITY,)
-    from ..rules.endure_model import ENDURE_CAPABILITY, ENDURE_OPERATION, fixed_endure_amount
+    from ..rules.endure_model import ENDURE_OPERATION
     if value.get("op") == ENDURE_OPERATION:
-        fixed_endure_amount(value)
-        return (ENDURE_CAPABILITY,)
+        from ..rules.endure_shapes import endure_payload_dependencies
+
+        return endure_payload_dependencies(value)
     if value == {"op": "shuffle_graveyard_bottom_random", "players": "$targets"}:
         # The reviewed legacy graveyard shuffle already owns its optional target group.
         return ()

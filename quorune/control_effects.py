@@ -533,21 +533,28 @@ def gain_control_of_assignments(
     return tuple(card.ref for card in cards)
 
 
-def execute_permanent_control_exchange(host: ControlEffectHost, intent: Any) -> tuple[str, ...]:
+def execute_permanent_control_exchange(host: ControlEffectHost, intent: Any):
     """Lock both current controllers before committing the two layer-two grants."""
+    from .rules.committed_quantity_followups import CommittedQuantityFollowup
+    from .rules.creature_exchange_payment import energy_exchange_followup
+
+    empty = CommittedQuantityFollowup(()) if intent.energy_followup else ()
     try:
         left, right = (
             host._resolve_object(intent.actor, ref, zones={"battlefield"}) for ref in intent.references
         )
     except GameRuleError:
-        return ()
+        return empty
     if (left.phased_out or right.phased_out or left.controller == right.controller
             or left.controller not in host.active_seats or right.controller not in host.active_seats):
-        return ()
-    return gain_control_of_assignments(
+        return empty
+    committed = gain_control_of_assignments(
         host, actor=intent.actor, assignments=((left.ref, right.controller), (right.ref, left.controller)),
         duration=ContinuousEffectDuration.ZONE_OBJECT, source=intent.source, reason=intent.reason,
     )
+    if intent.energy_followup:
+        return energy_exchange_followup(intent, right, committed=committed)
+    return committed
 
 
 def execute_owner_control_restoration(host: Any,intent: Any) -> tuple[str,...]:

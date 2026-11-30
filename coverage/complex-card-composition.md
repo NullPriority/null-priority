@@ -2,7 +2,7 @@
 title: "Complex card composition benchmark"
 status: "generated"
 authoritative_source: "coverage/complex-card-composition.json"
-verified: "c83cfa0852a84934c349fb49eb3889fd4ee83e19e4e6a2600f8f8bbc862c620a"
+verified: "71b5e1a01d3680b993bb2d999b569914b6d163056ee5ff6b8974929c123eb241"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -43,7 +43,6 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Origin of Captain America | 194 | 36 | 7 | 5 | 3 | 0 | `blocked` |
 | Conceited Witch // Price of Beauty | 191 | 29 | 6 | 4 | 0 | 20 | `exact` |
 | Minsc & Boo, Timeless Heroes | 191 | 35 | 5 | 4 | 13 | 2 | `blocked` |
-| Druid Class | 190 | 32 | 5 | 9 | 0 | 12 | `exact` |
 | Extus, Oriq Overlord // Awaken the Blood Avatar | 190 | 43 | 5 | 4 | 0 | 10 | `exact` |
 | Jace, Vryn's Prodigy // Jace, Telepath Unbound | 187 | 36 | 4 | 5 | 0 | 15 | `exact` |
 | Kaito, Dancing Shadow | 187 | 36 | 6 | 5 | 4 | 2 | `blocked` |
@@ -63,4 +62,5 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Joshua, Phoenix's Dominant // Phoenix, Warden of Fire | 181 | 30 | 5 | 6 | 3 | 10 | `blocked` |
 | Ojer Axonil, Deepest Might // Temple of Power | 181 | 28 | 7 | 5 | 6 | 6 | `blocked` |
 | Huatli, Poet of Unity // Roar of the Fifth People | 180 | 29 | 6 | 6 | 6 | 1 | `blocked` |
+| The Rise of Sozin // Fire Lord Sozin | 180 | 23 | 6 | 5 | 9 | 5 | `blocked` |
 | Animate Dead | 118 | 18 | 4 | 4 | 0 | 5 | `exact` |

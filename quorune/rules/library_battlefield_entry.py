@@ -9,7 +9,8 @@ from ..continuous_effect_state import ResolutionEffectSource, create_resolution_
 from ..entry_counter_model import EffectEntryCounter
 from ..library_battlefield_model import (
     LAND_COUNT_CREATURE_ENTRY_CAPABILITY, LAND_COUNT_CREATURE_ENTRY_VERSION, LIBRARY_SHUFFLE_REMAINDER,
-    validate_land_count_creature_entry, validate_random_revealed_creature_entry,
+    PUBLIC_REVEALED_LAND_GRAVEYARD_CAPABILITY, PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
+    validate_land_count_creature_entry, validate_public_revealed_land_graveyard, validate_random_revealed_creature_entry,
 )
 from .library_partition import commit_ordered_library_partition
 from .random_selection import sample_identity_rows
@@ -54,7 +55,13 @@ def _grant_entry_hexproof(host, *, actor, source_stack_ref, moved, looked):
 
 
 def _finish_library_remainder(host, owner, *, actor, player, arrangement, cards, moved, source_stack_ref, reason,
-                              bounded_entry=False):
+                              bounded_entry=False, replacement_selections=()):
+    if arrangement.remainder_destination == "graveyard":
+        changes = tuple((cards[ref].object_id, "graveyard") for ref in reversed(arrangement.remainder_refs))
+        if changes:
+            owner.move_cards_simultaneously(changes, reason=reason, log=False,
+                                            replacement_selections=replacement_selections)
+        return
     if arrangement.remainder_destination == LIBRARY_SHUFFLE_REMAINDER:
         if arrangement.entry_followup.counters is not None:
             _grant_entry_hexproof(host, actor=actor, source_stack_ref=source_stack_ref, moved=moved, looked=arrangement.looked)
@@ -120,12 +127,45 @@ def _publish_bounded_entry_reveal(host, *, actor, player, arrangement, cards, st
     return True
 
 
+def _validate_public_land_remainder(host, *, actor, player, arrangement, cards, stack_ref,
+                                   looked_are_public, selected_are_public):
+    from .library_selection import LibrarySelectionError
+
+    item = next((value for value in host.state.stack if value.ref == stack_ref), None)
+    program = host.semantics.get(item.semantic_key) if item is not None else None
+    if (item is None or item.controller != actor or actor != player or item.context.get("currently_resolving") is not True
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or PUBLIC_REVEALED_LAND_GRAVEYARD_CAPABILITY not in program.capability_dependencies
+            or not looked_are_public or selected_are_public
+            or not arrangement.entry_tapped or arrangement.entry_followup is not None
+            or arrangement.remainder_order != "chosen" or len(arrangement.selected_refs) > 1):
+        raise LibrarySelectionError("The revealed land entry lost its owning public resolution")
+    effects = tuple(effect for effect in program.effects if effect.get("op") == "fixed_library_selection"
+                    and effect.get("schema_version") == PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION)
+    if len(effects) != 1 or len(arrangement.looked) > effects[0]["look_count"]:
+        raise LibrarySelectionError("The public land selection lost its exact reveal window")
+    try:
+        validate_public_revealed_land_graveyard(effects[0])
+    except ValueError as exc:
+        raise LibrarySelectionError(str(exc)) from exc
+    for ref in arrangement.selected_refs:
+        card = cards[ref]
+        types = host._type_parts(host._effective_card_data(card).get("type_line") or "")[0]
+        if not card.is_card_object or "land" not in types:
+            raise LibrarySelectionError("The selected revealed card is not a current land")
+
+
 def commit_library_battlefield_selection(host,*,actor,player,arrangement,cards,reason,
         source_stack_ref,looked_are_public,selected_are_public,replacement_selections,entry_aura_target_ref=None):
     from ..zone_transitions import ZoneTransitionOwner
     from .library_selection import LibrarySelectionError
-    if arrangement.remainder_destination not in ("library_bottom", LIBRARY_SHUFFLE_REMAINDER):
-        raise LibrarySelectionError('Battlefield selection requires an owned remainder instruction')
+    if arrangement.remainder_destination == "graveyard":
+        _validate_public_land_remainder(
+            host, actor=actor, player=player, arrangement=arrangement, cards=cards, stack_ref=source_stack_ref,
+            looked_are_public=looked_are_public, selected_are_public=selected_are_public,
+        )
+    elif arrangement.remainder_destination not in ("library_bottom", LIBRARY_SHUFFLE_REMAINDER):
+        raise LibrarySelectionError("Battlefield selection requires an owned remainder instruction")
     followup = arrangement.entry_followup
     if followup is not None and (actor != player or not looked_are_public or selected_are_public):
         raise LibrarySelectionError("The revealed entry followup requires its controller's public inspection")
@@ -147,7 +187,7 @@ def commit_library_battlefield_selection(host,*,actor,player,arrangement,cards,r
     ) if changes else ()
     _finish_library_remainder(host, owner, actor=actor, player=player, arrangement=arrangement,
                               cards=cards, moved=moved, source_stack_ref=source_stack_ref, reason=reason,
-                              bounded_entry=bounded_entry)
+                              bounded_entry=bounded_entry, replacement_selections=replacement_selections)
     public_refs=([identity.ref for identity in arrangement.looked] if looked_are_public else
         list(arrangement.selected_refs) if selected_are_public else
         [card.ref for card in moved if card.zone in {'battlefield','graveyard','exile'}])

@@ -1,4 +1,4 @@
-"""Announced mana-value targeting and named persistent creature copies."""
+"""Announced mana-value targets and exact persistent creature copies."""
 
 from __future__ import annotations
 
@@ -11,6 +11,12 @@ from .graveyard_card_targets import PublicGraveyardCardTargetKind, PublicGraveya
 
 ANNOUNCED_GRAVEYARD_COPY_VERSION = "announced_graveyard_copy_version"
 ANNOUNCED_GRAVEYARD_COPY_TEMPLATE = "announced-graveyard-self-copy-v1"
+FLYING_GRAVEYARD_COPY_TEMPLATE = "announced-graveyard-self-copy-with-flying-v2"
+FLYING_GRAVEYARD_COPY_CAPABILITY = "continuous.resolution.announced_graveyard_self_copy_with_flying"
+FLYING_GRAVEYARD_COPY_DEPENDENCIES = (
+    FLYING_GRAVEYARD_COPY_CAPABILITY, ANNOUNCED_ACTIVATION_X_CAPABILITY,
+    "target.revalidate_resolution", "combat.block.flying",
+)
 ANNOUNCED_GRAVEYARD_COPY_CAPABILITY = "continuous.resolution.announced_graveyard_self_copy"
 ANNOUNCED_GRAVEYARD_COPY_DEPENDENCIES = (
     ANNOUNCED_GRAVEYARD_COPY_CAPABILITY, ANNOUNCED_ACTIVATION_X_CAPABILITY, "target.revalidate_resolution",
@@ -39,6 +45,17 @@ def announced_graveyard_copy_effect(name: str) -> dict:
     }
 
 
+def flying_graveyard_copy_effect() -> dict:
+    return {
+        "op": "copy_until_end_of_turn", ANNOUNCED_GRAVEYARD_COPY_VERSION: 2,
+        "source": "$source.zone_object", "target": "$target.0",
+    }
+
+
+def copy_adds_flying(effect) -> bool:
+    return effect.get(ANNOUNCED_GRAVEYARD_COPY_VERSION) == 2
+
+
 def is_announced_graveyard_copy_effect(effect) -> bool:
     return isinstance(effect, Mapping) and ANNOUNCED_GRAVEYARD_COPY_VERSION in effect
 
@@ -50,17 +67,22 @@ def is_announced_graveyard_copy_program(program) -> bool:
 def validate_announced_graveyard_copy_effect(effect, *, resolved=False):
     if (not is_announced_graveyard_copy_effect(effect)
             or type(effect[ANNOUNCED_GRAVEYARD_COPY_VERSION]) is not int
-            or effect[ANNOUNCED_GRAVEYARD_COPY_VERSION] != 1):
-        raise ValueError("A named graveyard copy requires its supported descriptor version")
-    expected = announced_graveyard_copy_effect(effect.get("retained_name"))
+            or effect[ANNOUNCED_GRAVEYARD_COPY_VERSION] not in (1, 2)):
+        raise ValueError("A graveyard copy requires its supported descriptor version")
+    expected = (flying_graveyard_copy_effect() if copy_adds_flying(effect)
+                else announced_graveyard_copy_effect(effect.get("retained_name")))
     if not resolved:
         if dict(effect) != expected:
-            raise ValueError("A named graveyard copy has a closed source and target")
+            raise ValueError("A graveyard copy has a closed source and target")
         return
     if (set(effect) - {"_runtime_source", "reason"} != set(expected)
             or effect["op"] != expected["op"] or type(effect["target"]) is not str or not effect["target"]
             or (effect["source"] is not None and (type(effect["source"]) is not str or not effect["source"]))):
         raise ValueError("A resolved graveyard copy requires its original source and announced target")
+
+
+def announced_graveyard_copy_effect_dependencies(effect):
+    return FLYING_GRAVEYARD_COPY_DEPENDENCIES if copy_adds_flying(effect) else ANNOUNCED_GRAVEYARD_COPY_DEPENDENCIES
 
 
 def announced_graveyard_copy_node_capabilities(*, effects, target_schema, mechanic_ids):
@@ -72,7 +94,7 @@ def announced_graveyard_copy_node_capabilities(*, effects, target_schema, mechan
         return ()
     if thaw_value(target_schema) != owned_graveyard_creature_target_schema():
         return ()
-    return ANNOUNCED_GRAVEYARD_COPY_DEPENDENCIES
+    return announced_graveyard_copy_effect_dependencies(effects[0])
 
 
 def announced_graveyard_copy_runtime_dependencies(program):
@@ -84,6 +106,8 @@ def announced_graveyard_copy_runtime_dependencies(program):
     if (not required or program.event != "activate" or program.active_zone != "battlefield"
             or not exact_mana_only_x_activation_cost(program.cost_schema)):
         raise ValueError("Announced graveyard copy requires one ordinary X battlefield activation")
+    if copy_adds_flying(program.effects[0]):
+        retained_announced_graveyard_ability(program, sorcery_only=True)
     return required
 
 
@@ -95,7 +119,21 @@ def is_closed_announced_graveyard_copy_program(program) -> bool:
     return bool(required) and set(required).issubset(program.capability_dependencies)
 
 
-def prepare_announced_graveyard_copy_values(host, target, *, name, retained_ability) -> FrozenMap:
+def retained_announced_graveyard_ability(program, *, sorcery_only):
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    abilities = activated_abilities_from_descriptors(program.handlers)
+    if len(abilities) != 1:
+        raise ValueError("A graveyard copy requires one source-pinned activation")
+    ability, = abilities
+    if (ability.cost_text != "{X}" or ability.announced_x_symbols != 1 or ability.zones != ("battlefield",)
+            or ability.sorcery_speed is not sorcery_only or ability.activation_conditions
+            or ability.activation_limit is not None):
+        raise ValueError("A graveyard copy requires its ordinary X activation and printed timing")
+    return ability
+
+
+def prepare_announced_graveyard_copy_values(host, target, *, effect, retained_ability) -> FrozenMap:
     """Keep the printed copy exceptions in the same copiable characteristics."""
     from ..ability_fragments import ability_fragment_to_dict
     from ..card_program_faces import selected_face_id
@@ -107,10 +145,15 @@ def prepare_announced_graveyard_copy_values(host, target, *, name, retained_abil
     values = single_face_copy_values(host._copyable_characteristics(target))
     values[COPIABLE_ORACLE_FIELD] = copiable_oracle_id(target)
     values[COPIABLE_FACE_FIELD] = selected_face_id(host.card_record(target), target)
+    flying = copy_adds_flying(effect)
     exception = TokenCopyExceptionSpec(
-        schema_version=3, name=name, add_ability_fragments=(ability_fragment_to_dict(retained_ability),),
+        schema_version=3, name=effect.get("retained_name"),
+        add_keywords=("Flying",) if flying else (),
+        add_ability_fragments=(ability_fragment_to_dict(retained_ability),),
     )
     result = apply_copy_exception(values, exception)
+    if flying:
+        return FrozenMap(result)
     card_types, subtypes, supertypes = type_parts(result["type_line"])
     if "legendary" not in supertypes:
         result["type_line"] = render_layered_type_line({

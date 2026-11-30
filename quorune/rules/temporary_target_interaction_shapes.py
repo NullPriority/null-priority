@@ -18,7 +18,8 @@ from ..rules.permanent_predicate_capability_shapes import (
 from .temporary_target_interactions import (
     TEMPORARY_TARGET_INTERACTION_CAPABILITY, CHOSEN_COLOR_TARGET_GRANT_CAPABILITY,
     CHOSEN_COLOR_TARGET_GRANT_FIELD, CHOSEN_COLOR_TARGET_GRANT_MECHANIC,
-    TargetConditionSpec, chosen_color_target_grant_effect,
+    LAND_COUNT_SIGN_CAPABILITY, LAND_COUNT_SIGN_FIELD, LAND_COUNT_SIGN_MECHANIC,
+    TargetConditionSpec, chosen_color_target_grant_effect, land_count_sign_payload_dependencies,
     TemporaryTargetInteractionError,
 )
 
@@ -154,6 +155,33 @@ def _keyword_choice_capabilities(
     return tuple(sorted(dependencies))
 
 
+def _land_count_sign_capabilities(effects, target_schema, mechanics):
+    from ..replacement.immutable import FrozenMap
+
+    target = DirectPermanentTargetSpec(types_any=("creature",)).to_target_schema()
+    if (FrozenMap(target_schema or {}) != FrozenMap(target) or len(effects) != 1
+            or not {TEMPORARY_TARGET_INTERACTION_MECHANIC, LAND_COUNT_SIGN_MECHANIC,
+                    "cr-115-targets", "cr-611-continuous-effects"} <= mechanics):
+        return ()
+    try:
+        return land_count_sign_payload_dependencies(effects[0])
+    except (TypeError, ValueError):
+        return ()
+
+
+def land_count_sign_runtime_dependencies(program):
+    if (LAND_COUNT_SIGN_MECHANIC not in program.coverage
+            and LAND_COUNT_SIGN_CAPABILITY not in program.capability_dependencies
+            and not any(LAND_COUNT_SIGN_FIELD in effect for effect in program.effects)):
+        return ()
+    cost = (program.cost_schema or {}).get("loyalty_delta")
+    required = _land_count_sign_capabilities(program.effects, program.target_schema, set(program.coverage))
+    if (not required or (program.event, program.active_zone) != ("activate", "battlefield")
+            or type(cost) is not int or cost >= 0):
+        raise ValueError("A land-count sign choice requires its original paid loyalty activation")
+    return required
+
+
 def temporary_target_interaction_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -163,6 +191,8 @@ def temporary_target_interaction_node_capabilities(
     """Recognize one closed temporary program over one direct target."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
+    if LAND_COUNT_SIGN_MECHANIC in mechanics:
+        return _land_count_sign_capabilities(effects, target_schema, mechanics)
     if CHOSEN_COLOR_TARGET_GRANT_MECHANIC in mechanics:
         return _chosen_color_target_grant_capabilities(effects, target_schema, mechanics)
     if (

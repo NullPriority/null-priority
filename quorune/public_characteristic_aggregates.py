@@ -14,10 +14,14 @@ from .public_characteristic_aggregate_model import (
 from .public_quantity_reductions import public_mana_value
 
 
-def reduce_public_characteristic_values(values: Sequence[int | None], reduction: str) -> int:
+def reduce_public_characteristic_values(
+    values: Sequence[int | None], reduction: str, *, minimum_value: int | None = None,
+) -> int:
     """Apply one aggregate to signed values after membership is sealed."""
     if any(type(value) is not int for value in values):
         raise ValueError("A matched current creature stat is unavailable")
+    if reduction == "count_at_least" and type(minimum_value) is int:
+        return sum(value >= minimum_value for value in values)
     if reduction == "distinct_count":
         return len(set(values))
     if reduction == "sum":
@@ -109,4 +113,6 @@ def current_public_characteristic_aggregate(host,controller:str,spec:PublicChara
         else:
             value = exact_numeric_characteristic(card, data, spec.characteristic) if 'creature' in parts[0] else 0
         values.append(value)
+    if spec.minimum_value is not None:
+        return reduce_public_characteristic_values(values, spec.reduction, minimum_value=spec.minimum_value)
     return reduce_public_characteristic_values(values, spec.reduction)

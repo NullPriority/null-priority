@@ -386,6 +386,7 @@ def _own_graveyard_characteristic_target(
             return None
     special: dict[str, dict[str, Any]] = {
         "green": {"colors_any": ("G",)},
+        "nonlegendary": {"supertypes_none": ("legendary",)},
         "multicolored": {"color_count_min": 2},
         "noncreature, nonland": {
             "types_none": ("creature", "land"),

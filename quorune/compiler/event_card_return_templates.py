@@ -399,6 +399,10 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
         ):
             return ("attachment-death-return-and-transform-v1", attachment_death_transform_effects(), None,
                     (EVENT_BATTLEFIELD_RETURN_MECHANIC, MECHANIC, ATTACHMENT_DEATH_TRANSFORM_MECHANIC))
+        from .enchanted_departure_return_templates import attached_death_reattachment_template
+
+        if reattach := attached_death_reattachment_template(body, card_name=card_name):
+            return reattach
         spec = compile_attachment_source_return_body(body)
         if spec is not None:
             return ('attachment-source-return-v1', (spec.effect(),), None, (MECHANIC,))

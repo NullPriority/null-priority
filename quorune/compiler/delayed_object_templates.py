@@ -5,6 +5,22 @@ from ..rules.source_references import SourceReferenceSpec
 from ..damage_recipient_model import DAMAGE_PERMANENT_VARIANT,DAMAGE_PERMANENT_OBJECT
 
 
+def paid_source_owner_hand_template(ability, text, *, source_name, public_timing):
+    if (public_timing is not None or ability.zones != ("battlefield",)
+            or ability.cost_text != "{2}{U}{U}" or ability.mana_ability or ability.sorcery_speed
+            or ability.activation_conditions or ability.activation_limit is not None):
+        return None
+    match = re.fullmatch(
+        r"Return (?P<source>.+?) to its owner['’]s hand at the beginning of the next end step\.",
+        text.strip(), re.I,
+    )
+    if match is None or not SourceReferenceSpec(source_name).matches(match["source"]):
+        return None
+    from ..delayed_object_model import delayed_source_owner_hand_effect
+
+    return "paid-delayed-source-owner-hand-v1", (delayed_source_owner_hand_effect(),), None, (DELAYED_OBJECT_MECHANIC,)
+
+
 def target_death_return_activation_template(ability, text):
     from ..delayed_object_model import (
         TARGET_DEATH_RETURN_MECHANICS, target_death_return_effect, target_death_return_target_schema,

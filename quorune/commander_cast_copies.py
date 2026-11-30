@@ -48,6 +48,45 @@ def commander_cast_copy_trigger_items(host, *, spell, card, program):
     return tuple(result)
 
 
+def bind_delayed_commander_copy_trigger(item, source):
+    """Route the exact cast occurrence to the existing grouped commander copies."""
+    from .event_spell_copy_model import NEXT_CAST_COMMANDER_COPY_CONTEXT
+
+    original = source.item()
+    if (original.kind != "spell" or original.controller != item.controller
+            or item.context.get("stack") != original.ref or item.targets):
+        raise ValueError("The delayed commander copy batch requires its actual triggering spell")
+    spec = SpellCastKeywordTriggerSpec(SpellCastKeywordTriggerKind.COMMANDER_CAST_COPY_NEW_TARGETS)
+    item.semantic_key = COMMANDER_CAST_COPY_KEY
+    item.context.update({NEXT_CAST_COMMANDER_COPY_CONTEXT: 1, "commander_cast_spec": spec.to_dict(),
+                         "commander_cast_instance": 1})
+
+
+def _retain_delayed_commander_copy_template(host, item):
+    from .event_spell_copy_model import EVENT_SPELL_COPY_CONTEXT, NEXT_CAST_COMMANDER_COPY_CONTEXT
+    from .rules.event_spell_copy import resolve_event_spell_copy_source
+    from .storm import spell_copy_template
+
+    if type(item.context[NEXT_CAST_COMMANDER_COPY_CONTEXT]) is not int or item.context[NEXT_CAST_COMMANDER_COPY_CONTEXT] != 1:
+        raise StateInvariantError("Unknown delayed commander copy occurrence version")
+    if (item.kind != "triggered_ability" or item.targets or item.context.get("event") != "spell.cast"
+            or not isinstance(item.context.get("delayed_trigger_ref"), str)
+            or not isinstance(item.context.get("source_logical_object_id"), str)):
+        raise StateInvariantError("Delayed commander copies lost their exact stack source")
+    try:
+        source = resolve_event_spell_copy_source(host, {
+            "stack": item.context["stack"], "copy_source": item.context[EVENT_SPELL_COPY_CONTEXT],
+        })
+        spell = source.item()
+        if spell.kind != "spell":
+            raise ValueError("The original occurrence is not a cast spell")
+        template = spell_copy_template(host, spell, None, retained_source=source)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise StateInvariantError("Delayed commander copies lost their triggering spell") from exc
+    # The copied spell's current controller is independent of the delay's controller.
+    item.context["copy_template"] = {**template, "controller": item.controller, "copy_permanent_spell": False}
+
+
 def commander_cast_copy_template(item):
     from .semantic_runtime.commander_cast_copies import COMMANDER_CAST_COPY_KINDS
 
@@ -72,6 +111,10 @@ def commander_cast_copy_template(item):
 
 
 def validated_commander_cast_copy_trigger(host, item):
+    from .event_spell_copy_model import NEXT_CAST_COMMANDER_COPY_CONTEXT
+
+    if NEXT_CAST_COMMANDER_COPY_CONTEXT in item.context:
+        _retain_delayed_commander_copy_template(host, item)
     template = commander_cast_copy_template(item)
     try:
         count = controller_commander_cast_count(host.state, item.controller)

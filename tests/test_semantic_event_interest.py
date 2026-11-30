@@ -98,6 +98,40 @@ class SemanticEventInterestTests(unittest.TestCase):
         )
         self.assertEqual(["read", "read"], builds)
 
+    def test_spell_cast_shares_the_frame_through_empty_sources_and_refreshes_after_observers(self):
+        from quorune.characteristic_read_frames import memoized_characteristic_read
+        from quorune.trigger_discovery import _iter_event_observers
+
+        host = SimpleNamespace()
+        empty, printed, granted, later = (SimpleNamespace(annotations={}) for _ in range(4))
+        board = {"generation": 1, "grant_present": True}
+        reads = []
+
+        def read_programs(source):
+            generation = memoized_characteristic_read(
+                host, ("trigger-characteristics",), lambda: reads.append(board["generation"]) or board["generation"],
+            )
+            fragments = ["present"] if source is granted and board["grant_present"] else []
+            programs = (self.program("spell.cast"),) if source is printed else ()
+            return "battlefield", {"ability_fragments": fragments, "generation": generation}, programs
+
+        sources = _iter_event_observers(host, (empty, printed, empty, granted, later, granted), "spell.cast", read_programs)
+        source, (_, characteristics, _) = next(sources)
+        self.assertIs(source, printed)
+        self.assertEqual(1, characteristics["generation"])
+
+        board["generation"] = 2
+        source, (_, characteristics, _) = next(sources)
+        self.assertIs(source, granted)
+        self.assertEqual(2, characteristics["generation"])
+
+        board["generation"] = 3
+        board["grant_present"] = False
+        self.assertEqual([], list(sources))
+        self.assertEqual([1, 2, 3], reads)
+        self.assertTrue(_source_may_observe_event(empty, "spell.cast", (), characteristics={"ability_fragments": None}))
+        self.assertFalse(_source_may_observe_event(empty, "spell.cast", (), characteristics={}))
+
     def test_shared_keyword_paths_are_never_filtered(self):
         self.assertTrue(_source_may_observe_event(SimpleNamespace(annotations={}), 'spell.cast', ()))
         for annotations in ({'evoked': True}, {'fixed_blitz_designation': {}}, {'fixed_blitz_designation': False}):

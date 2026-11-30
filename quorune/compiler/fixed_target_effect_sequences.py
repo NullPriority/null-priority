@@ -99,6 +99,9 @@ def _keyword_list(
         TEMPORARY_TARGET_CHARACTERISTIC_KEYWORDS
         if extended else FIXED_TARGET_CHARACTERISTIC_KEYWORDS
     )
+    normalized = " ".join(text.casefold().split())
+    if normalized in vocabulary:
+        return (normalized.title(),)
     values = tuple(
         value.strip().casefold()
         for value in re.split(
@@ -299,6 +302,12 @@ def fixed_source_characteristics_effect_template(
         sorted(value.casefold() for value in source_card_types)
     )
     normalized = _TRAILING_REMINDER.sub("", text.strip()).strip()
+    leading_duration = re.fullmatch(
+        r"Until end of turn, (?P<result>.+ gets [+-]\d+/[+-]\d+ and gains .+?)\.?",
+        normalized, re.IGNORECASE,
+    )
+    if leading_duration is not None:
+        normalized = f"{leading_duration['result']} until end of turn."
     self_stats = re.fullmatch(rf'(?P<subject>{source_self_permanent_pattern()}) gets '
         r'(?P<power>[+-]\d+)/(?P<toughness>[+-]\d+) until end of turn\.?', normalized, re.I)
     if self_stats is not None:

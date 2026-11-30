@@ -105,6 +105,18 @@ def enqueue_token_creation_reflexive(host, parent, consequence):
     return enqueue_resolving_reflexive(host, parent, consequence)
 
 
+def dynamic_reflexive_effects(host, item):
+    from .quest_counter_reflexive import CONTEXT, quest_reflexive_resolution_allowed
+
+    effects = list(item.context.get("dynamic_effects") or [])
+    if CONTEXT not in item.context:
+        return effects
+    try:
+        return effects if quest_reflexive_resolution_allowed(host, item, effects) else []
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
 def _place_reflexive_trigger(host, parent, consequence, *, paid_creature=None, source_id=None, source_context=None):
     retained = {'creature_power_damage_source_lki', 'scalar_reference_snapshots'}
     context = {key: deepcopy(value) for key, value in parent.context.items()

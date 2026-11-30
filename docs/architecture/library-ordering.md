@@ -212,6 +212,14 @@ An optional search for a differently named pair publishes when the private
 selection commits. Exile compensation publishes for each affected player's
 accepted search before the shared land-entry and shuffle instructions.
 
+An ordinary Boast can target one player for an unrestricted private
+library-top search. The revalidated player owns the search round and
+the authenticated chooser receives the available cards. The round
+preserves controlled-search replacements and mandatory finds. It
+shuffles that library, then places the actual surviving find on top
+without revealing it. The existing two-target round still commits
+after collecting its separate APNAP choices.
+
 An any-number creature search offers eligible library cards privately, then
 puts the chosen cards onto the battlefield together under their searcher.
 Destination replacements complete before the shuffle. The unrestricted
@@ -315,6 +323,14 @@ handle its arrival independently of the controller's land plays. The other
 result moves the revealed card directly to hand and keeps its identity public.
 An empty library ends the instruction immediately. Save and replay preserve
 the original reveal and the exact card through any pending entry replacement.
+
+A paid controller-turn ability can require a choice between one current hand
+card and the current library top. The resolving controller receives the hand
+options privately and the top option identifies the position. A saved choice
+retains the offered incarnations. Only the selected card becomes public. A
+revealed creature card enters under the ability's controller through the
+ordinary battlefield move. A revealed noncreature stays in its current zone.
+The ability completes without a choice when both sources are empty.
 
 ## Hideaway and linked play
 
@@ -794,7 +810,11 @@ Amounts may use the existing declared cast-X, public-query or scalar result
 owners. A defined source quantity binds before an optional effect wraps it;
 departure quantities use last-known battlefield information. The resolved amount
 remains fixed throughout the scan and its choices. Zero still performs Discover's
-scan; declining an optional Discover performs none.
+scan. Declining an optional Discover performs none.
+
+A creature-cast power trigger uses the original current stack incarnation at
+cast completion. Its Discover amount comes from the normalized cast's mana
+value and survives removal of the original spell or the trigger source.
 
 A final Saga chapter can pass its public source identity and mana value to a
 triggered life change. The scalar owner reads the same battlefield
@@ -1278,3 +1298,21 @@ loses life equal to their combined mana value. The final instruction offers
 one choice to put all current eligible permanent cards onto the battlefield
 when a creature qualifies and sends the remaining cards to their owners'
 hands. Each step uses the existing search, visibility, life and zone owners.
+
+A public top-library land partition reveals the bounded window before any
+selection. Its controller may choose one revealed land to enter tapped.
+The remaining revealed cards go to their owners' graveyards using the
+ordinary partition and ordering transaction. The current window and its
+selected land stay bound to the revealed incarnations.
+
+An ordinary mana-and-tap activation can return its original battlefield
+source to its owner's hand as a cost. The activation payment checks the
+controller and source incarnation before the zone transition. The ability
+keeps its announced controller and uses that player's library after the
+source changes zones.
+
+A hand activation that discards its own source and announces X can use the
+existing exact target-set count. An owned-graveyard target can exclude
+legendary cards. The submitted number of targets matches X, the same X
+prices every printed mana symbol, and each chosen incarnation is
+revalidated when the ability resolves.

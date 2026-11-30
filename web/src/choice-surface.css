@@ -5,6 +5,25 @@
 .creature-type-tools .choice-filter { flex: 1 1 13rem; }
 .creature-type-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9rem, 100%), 1fr)); gap: .4rem; }
 .creature-type-options .choice-option { min-width: 0; overflow-wrap: anywhere; }
+.game-shell .card-choice-button:hover:not(:disabled) > small { color: var(--accent-ink); }
+
+.mana-color-options { display: flex; flex-wrap: wrap; gap: .4rem; }
+.mana-color-label { display: inline-flex; align-items: center; gap: .35em; }
+.mana-color-options .choice-option:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+@media (max-width: 630px) {
+  .mana-color-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .125rem; }
+  .mana-color-options .choice-option {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+    min-height: 2rem;
+    padding: 0;
+  }
+  .mana-color-options .choice-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+  .mana-color-name { display: none; }
+}
 
 .game-shell .contextual-decision > .contextual-fields { max-block-size: min(30dvh, 20rem); overflow: auto; }
 .game-shell .contextual-decision .card-choice-options { max-height: min(30dvh, 20rem); }
@@ -15,28 +34,65 @@
 .game-shell .decision-panel > .contextual-decision:not(.combat-decision):has(> .contextual-fields) > footer {
   grid-column: 1;
 }
-.game-shell .expanded-table-choice {
-  box-sizing: border-box;
-  width: min(75rem, calc(100vw - 1rem));
-  max-width: none;
-  max-height: calc(100dvh - 1rem);
-  overflow: auto;
-  padding: clamp(.75rem, 2vw, 1.4rem);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  color: inherit;
-  background: var(--surface);
-}
-.expanded-table-choice::backdrop { background: rgb(2 6 4 / 80%); }
-.game-shell .expanded-table-choice .contextual-decision {
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  min-height: min(27rem, 86dvh);
-}
-.game-shell .expanded-table-choice .contextual-decision > .contextual-fields { max-block-size: min(66dvh, 45rem); }
-.game-shell .expanded-table-choice .card-choice-options { max-height: min(56dvh, 35rem); }
-.game-shell .expanded-table-choice .contextual-decision > footer { grid-column: 1; }
 .game-shell .choice-dialog:has(.choice-form-fields) { width: min(68rem, 100%); }
+
+@media (max-height: 580px) {
+  .game-shell .table-bottom-dock:has(.search-decision) { max-block-size: 58dvh; }
+  .game-shell .adaptive-decision-surface:not(:modal, [data-measuring]) > .decision-panel:has(> .search-decision) {
+    align-items: stretch;
+    min-block-size: 0;
+    max-block-size: min(49dvh, 15rem);
+    padding: .35rem .55rem;
+  }
+  .game-shell .contextual-decision.search-decision {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-block-size: 0;
+    gap: .25rem;
+  }
+  .game-shell .adaptive-decision-surface:not(:modal, [data-measuring]) .search-decision > .contextual-fields {
+    flex: 1 1 auto;
+    max-block-size: min(29dvh, 13rem);
+    overflow: auto;
+  }
+  .game-shell .search-decision > footer {
+    flex: none;
+    justify-content: flex-end;
+    gap: .25rem;
+  }
+  .game-shell .search-decision > footer button {
+    min-block-size: 1.85rem;
+    padding: .25rem .48rem;
+    font-size: .73rem;
+  }
+  .game-shell .adaptive-decision-surface:is(:not(:modal), [data-measuring]) .card-choice-search .card-choice-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .game-shell .adaptive-decision-surface:is(:not(:modal), [data-measuring]) .card-choice-search .card-choice-preview {
+    display: none;
+  }
+  .game-shell .search-decision .card-choice-search .choice-filter {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: .3rem;
+    margin-block: .15rem .25rem;
+  }
+  .game-shell .search-decision .card-choice-search .choice-filter input {
+    min-block-size: 1.5rem;
+    padding-block: .13rem;
+  }
+  .game-shell .search-decision .card-choice-search .card-choice-count { margin-block-end: .15rem; }
+  .game-shell .search-decision .card-choice-search .card-choice-options {
+    --picker-card-height: clamp(35px, 10dvh, 62px);
+    height: calc(var(--picker-card-height) + 1.85rem);
+  }
+  .game-shell .search-decision .card-choice-search .card-choice-button {
+    width: min(100%, 5.6rem);
+    height: calc(var(--picker-card-height) + 1.4rem);
+  }
+}
 
 .pinned-table-viewer {
   position: fixed;

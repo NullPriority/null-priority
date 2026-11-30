@@ -1,3 +1,4 @@
+import json
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -393,3 +394,238 @@ class GraveyardCreatureActivationGrantTests(InheritedNativeFixture, unittest.Tes
         self.assertEqual("battlefield", game.state.cards[ooze.object_id].zone)
         self.assertEqual([], game.state.stack)
         self.replay(game, load=True)
+
+
+DRANA = "Drana and Linvala"
+DRANA_PREFIX = "opponent-creature:"
+
+
+class OpponentCreatureActivationGrantTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "drana-linvala.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/drana-linvala-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Opposing creature activations", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def send(self, game, seat, command, *, valid=True):
+        before = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{seat}", command)
+        self.assertEqual(valid, result.ok, result.summary)
+        if not valid:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def start(self, game, source, *, mana=None, other_mana=None):
+        self.assert_closed(game, source)
+        source.acquired_control_turn_count = -1
+        self.prepare(game, active="A", actor="A", mana=mana or {})
+        game.state.config.semantic_policy = "trusted_only"
+        for seat, amount in (other_mana or {}).items():
+            game.state.players[seat].mana_pool.update(amount)
+        self.checkpoint(game)
+
+    def grants(self, game, recipient):
+        return tuple(ability for ability in game.engine._activated_abilities(game.state.cards[recipient.object_id])
+                     if ability.ability_id.startswith(DRANA_PREFIX))
+
+    def rows(self, game, seat):
+        packet = game.packet(f"pilot:{seat}", full=True)
+        return packet["decision"]["ctx"]["legal"]["actions"]
+
+    @staticmethod
+    def command(source, ability, **args):
+        return {"action_id": f"activate:{source.ref}:{ability.ability_id}", **args}
+
+    def test_actual_payer_rebinds_named_and_colored_cost_and_keeps_announced_source_after_removal(self):
+        from quorune.mana_restrictions import ability_mana_spend_context, mana_restriction_allows
+        from quorune.semantic_runtime.mana_spending import current_mana_spending_policy
+
+        game = self.session(1564001)
+        source = self.add(game.engine, DRANA)
+        shivan = self.add(game.engine, "Shivan Dragon", seat="B")
+        own = self.add(game.engine, "Shivan Dragon", ref="drana-own-dragon")
+        marvin = self.add(game.engine, SOURCE)
+        kamahl = self.add(game.engine, "Kamahl, Pit Fighter", seat="C")
+        grave = self.add(game.engine, "Kamahl, Pit Fighter", seat="D", zone="graveyard", ref="drana-graveyard")
+        hidden = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand", ref="drana-hidden-fourth")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        seize = self.add(game.engine, "Word of Seizing", seat="B", zone="hand")
+        for card in (shivan, own, kamahl, bounce, marvin, seize):
+            self.assert_closed(game, card)
+        self.start(game, source, mana={"C": 1}, other_mana={"B": {"C": 3, "R": 2, "U": 1}})
+        self.assertTrue({"flying", "vigilance"} <= game.engine._combat_keywords(source))
+        self.assertNotIn("haste", game.engine._combat_keywords(source))
+        (pump,) = [ability for ability in self.grants(game, source) if ability.mana.get("R") == 1]
+        (ping,) = [ability for ability in self.grants(game, source) if "3 damage" in ability.oracle_line]
+        self.assertEqual(2, len(self.grants(game, source)))
+        self.assertEqual("graveyard", game.state.cards[grave.object_id].zone)
+        context = ability_mana_spend_context("Legendary Creature — Vampire Angel", source_zone="battlefield",
+                                            activation_id=pump.ability_id, payer="A")
+        policy = current_mana_spending_policy(game.engine, "A", context)
+        self.assertTrue(policy.permits("C", "R"))
+        self.assertFalse(policy.permits("W", "C"))
+        self.assertIsNone(current_mana_spending_policy(game.engine, "B", context))
+        self.assertFalse(mana_restriction_allows("artifact_spell_or_ability", context))
+
+        ordinary, = game.engine._activated_abilities(own)
+        bought = self.command(source, pump, pay="manual", payment={"C": 1})
+        self.assertIn(bought["action_id"], {row["id"] for row in self.rows(game, "A")})
+        self.send(game, "A", self.command(own, ordinary, pay="manual", payment={"C": 1}), valid=False)
+        indirectly_granted, = [ability for ability in game.engine._activated_abilities(marvin)
+                               if ":opponent-creature:" in ability.ability_id and ability.mana.get("R") == 1]
+        self.send(game, "A", self.command(marvin, indirectly_granted, pay="manual", payment={"C": 1}), valid=False)
+        self.send(game, "B", bought, valid=False)
+        self.send(game, "A", bought)
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((4, 5, 5), tuple(game.engine._numeric_stat(card.object_id, "power") for card in (source, shivan, own)))
+        self.send(game, "A", self.command(source, ping, targets=["D"]))
+        pending, = game.state.stack
+        self.assertEqual(("A", source.object_id), (pending.controller, pending.source_object_id))
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertFalse(game.state.cards[kamahl.object_id].tapped)
+        self.cast_for(game, "B", seize, [source.ref], reserve={"U": 1})
+        self.resolve_top(game)
+        self.assertEqual("B", game.state.cards[source.object_id].controller)
+        self.assertEqual("A", game.state.stack[-1].controller)
+        self.cast_for(game, "B", bounce, [kamahl.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[kamahl.object_id].zone)
+        self.assertNotIn(ping.ability_id, {ability.ability_id for ability in self.grants(game, source)})
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(37, game.state.players["D"].life)
+        self.assertEqual([40, 40, 40], [game.state.players[seat].life for seat in "ABC"])
+        for seat in "ABC":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
+        self.replay(game, load=True)
+
+    def test_actual_copied_and_granted_mana_and_loyalty_follow_current_creature_and_controller(self):
+        from quorune.attachments import attach_objects
+
+        game = self.session(1564002)
+        source = self.add(game.engine, DRANA)
+        elf = self.add(game.engine, "Llanowar Elves", seat="B")
+        recipient = self.add(game.engine, "Grizzly Bears", seat="C")
+        rite = self.add(game.engine, "Cryptolith Rite", seat="C")
+        loot = self.add(game.engine, "Loot, the Pathfinder", seat="D")
+        walker = self.add(game.engine, "Jace Beleren", seat="B")
+        walker.counters["loyalty"] = 3
+        luxior = self.add(game.engine, "Luxior, Giada's Gift", seat="B")
+        attach_objects(game.state.cards, luxior, walker, source_timestamp=luxior.zone_timestamp, players=game.state.players)
+        copy_spell = self.add(game.engine, "Cackling Counterpart", seat="B", zone="hand")
+        steal = self.add(game.engine, "Word of Seizing", zone="hand")
+        for card in (elf, rite, walker, luxior, copy_spell, steal, loot):
+            self.assert_closed(game, card)
+        self.start(game, source, mana={"C": 3, "R": 2, "W": 1}, other_mana={"B": {"C": 1, "U": 2}})
+        self.assertIn("creature", game.engine._type_parts(game.engine._effective_card_data(walker)["type_line"])[0])
+        inherited = self.grants(game, source)
+        plus, = [ability for ability in inherited if ability.loyalty_delta == 2]
+        expensive, = [ability for ability in inherited if ability.loyalty_delta == -10]
+        local_elf, = [ability for ability in inherited if ability.mana_ability and "{G}" in ability.effect_text]
+        self.send(game, "A", self.command(source, expensive, targets=["B"]), valid=False)
+        hands = {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABCD"}
+        self.send(game, "A", self.command(source, plus))
+        self.assertEqual(2, game.state.cards[source.object_id].counters["loyalty"])
+        self.assertEqual(3, game.state.cards[walker.object_id].counters["loyalty"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({seat: size + 1 for seat, size in hands.items()},
+                         {seat: len(game.state.players[seat].zones["hand"]) for seat in "ABCD"})
+        self.send(game, "A", self.command(source, plus), valid=False)
+
+        self.cast_for(game, "B", copy_spell, [elf.ref])
+        donor_ability, = game.engine._activated_abilities(elf)
+        self.send(game, "B", self.command(elf, donor_ability, mana_output={"G": 1}), valid=False)
+        self.resolve_top(game)
+        new_elf, = [card for card in game.state.cards.values() if card.is_token and card.controller == "B"]
+        self.assertIn("Llanowar Elves", game.engine.display_name(new_elf.object_id))
+        self.assertEqual(2, len([ability for ability in self.grants(game, source)
+                                if ability.mana_ability and "{G}" in ability.effect_text]))
+        self.cast_for(game, "A", steal, [elf.ref], reserve={"W": 1})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("A", game.state.cards[elf.object_id].controller)
+        self.assertNotIn(local_elf.ability_id, {ability.ability_id for ability in self.grants(game, source)})
+        game = self.replay(game, load=True)
+        any_color, = [ability for ability in self.grants(game, source)
+                      if ability.mana_ability and "any color" in ability.oracle_line]
+        rite_branch = self.replay(game, load=True)
+        self.send(rite_branch, "A", self.command(source, any_color, mana_output={"U": 1}))
+        self.assertEqual(1, rite_branch.state.players["A"].mana_pool["U"])
+        self.assertTrue(rite_branch.state.cards[source.object_id].tapped)
+        self.assertFalse(rite_branch.state.cards[recipient.object_id].tapped)
+        self.assertFalse(rite_branch.state.stack)
+        self.replay(rite_branch, load=True)
+
+        paid_mana, = [ability for ability in self.grants(game, source)
+                      if ability.mana_ability and ability.mana.get("G") == 1]
+        command = self.command(source, paid_mana, mana_output={"U": 3}, pay="manual", payment={"W": 1})
+        self.send(game, "A", command)
+        self.assertEqual((0, 3), tuple(game.state.players["A"].mana_pool[color] for color in ("W", "U")))
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertFalse(game.state.cards[loot.object_id].tapped)
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_actual_two_recipients_apply_the_prohibition_and_ordinary_colorless_is_required(self):
+        game = self.session(1564003)
+        source = self.add(game.engine, DRANA)
+        other_source = self.add(game.engine, DRANA, seat="B", ref="drana-opposing-recipient")
+        dragon = self.add(game.engine, "Shivan Dragon", seat="C")
+        displacer = self.add(game.engine, "Eldrazi Displacer", seat="D")
+        bounce = self.add(game.engine, "Unsummon", zone="hand")
+        for card in (other_source, dragon, displacer, bounce):
+            self.assert_closed(game, card)
+        self.start(game, source, mana={"U": 1, "W": 3})
+        self.assertTrue(self.grants(game, source))
+        self.assertTrue(self.grants(game, other_source))
+        old_commands = {row["id"] for row in self.rows(game, "A")}
+        self.assertFalse(any(action.startswith(f"activate:{source.ref}:") for action in old_commands))
+        first = self.grants(game, source)[0]
+        self.send(game, "A", self.command(source, first), valid=False)
+        self.cast_for(game, "A", bounce, [other_source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[other_source.object_id].zone)
+        acquired = self.grants(game, source)
+        colorless, = [ability for ability in acquired if ability.mana.get("C") == 1]
+        pump, = [ability for ability in acquired if ability.mana.get("R") == 1]
+        self.send(game, "A", self.command(source, colorless, targets=[dragon.ref], pay="manual", payment={"W": 3}),
+                  valid=False)
+        self.send(game, "A", self.command(source, pump, pay="auto"))
+        self.assertEqual(2, game.state.players["A"].mana_pool["W"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(4, game.engine._numeric_stat(source.object_id, "power"))
+        self.replay(game, load=True)
+
+    def test_full_printed_scope_and_spending_dependency_fail_closed(self):
+        from quorune.rules.activation.battlefield_grants import OPPONENT_CREATURE_ACTIVATION_GRANT_CAPABILITY
+
+        source = self.db.lookup(DRANA, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        exact = compile_oracle_card(source, **options)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        self.assertEqual(3, len(exact.faces[0].nodes))
+        keyword, prohibit, grant = exact.faces[0].nodes
+        self.assertEqual("keyword_ability", keyword.kind)
+        self.assertNotEqual(prohibit.handlers, grant.handlers)
+        self.assertIn(OPPONENT_CREATURE_ACTIVATION_GRANT_CAPABILITY, grant.capability_dependencies)
+        self.assertIn("mana.spending.as_though", grant.capability_dependencies)
+        whole = compile_best_available_card_program(self.db, source, semantic_registry=SemanticRegistry(), **options)
+        readiness = bind_card_program_runtime(whole, capability_registry=self.registry, profile=PROFILE)
+        self.assertTrue(readiness["strict_capability_ready"], readiness["blockers"])
+        program, = [part for part in whole.abilities if OPPONENT_CREATURE_ACTIVATION_GRANT_CAPABILITY in part.capability_dependencies]
+        for cap in (OPPONENT_CREATURE_ACTIVATION_GRANT_CAPABILITY, "mana.spending.as_though"):
+            kept = tuple(dependency for dependency in program.capability_dependencies if dependency != cap)
+            candidate = replace(program, capability_dependencies=kept,
+                                capability_closure=self.registry.closure(kept, profile=PROFILE).to_dict())
+            self.assertFalse(bind_semantic_program_runtime(candidate, capability_registry=self.registry, profile=PROFILE)["strict"])
+        for original, changed in (("all activated abilities", "all abilities"), ("all creatures your opponents control",
+                                  "all creatures you control"), ("mana of any color", "blue mana of any color")):
+            self.assertNotEqual("exact", compile_oracle_card(
+                replace(source, oracle_text=source.oracle_text.replace(original, changed)), **options).status)
+        with patch("quorune.compiler.battlefield_activation_grant_nodes.battlefield_activation_grant_node", return_value=None):
+            self.assertEqual(1, len(compile_oracle_card(source, **options).material_residuals))

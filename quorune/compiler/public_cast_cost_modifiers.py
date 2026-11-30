@@ -15,6 +15,7 @@ from ..cast_cost_modifiers import (
     PublicCastCostModifierV2Spec,
 )
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+from ..public_characteristic_aggregate_model import CONTROLLED_CREATURES_POWER_QUERY, PublicCharacteristicAggregateSpec
 from ..self_cast_reductions import (
     CastReductionMetric,
     CastReductionMetricKind,
@@ -44,10 +45,17 @@ _DYNAMIC_ADJUSTMENT = re.compile(
     r"to cast for each (?P<metric>.+?)\.?$",
     re.IGNORECASE,
 )
+_OWN_TURN_CREATURE_POWER_REDUCTION = re.compile(
+    r"During your turn, spells you cast cost \{(?P<amount>[1-9][0-9]*)\} less to cast "
+    r"for each creature you control with power (?P<power>[0-9]+) or greater\.",
+    re.IGNORECASE,
+)
 _AFFINITY_GRANT = re.compile(
     r"^(?:(?P<artifact_subject>Artifact creature spells you cast|Spells you cast) have "
     r"affinity for artifacts\.?(?: \(.+\))?|"
-    r"(?P<creature_subject>Instant and sorcery spells you cast) have affinity for creatures\.?)$",
+    r"(?P<creature_subject>Instant and sorcery spells you cast) have affinity for creatures\.?|"
+    r"(?P<aura_subject>Enchantment spells you cast) have affinity for Auras\.?"
+    r"(?: \(They cost \{1\} less to cast for each Aura you control\.\))?)$",
     re.IGNORECASE,
 )
 _VARIABLE_PUBLIC_ADJUSTMENT = re.compile(
@@ -380,6 +388,24 @@ def _fixed_v2_cost_modifier(normalized: str) -> PublicCastCostModifierV2Spec | N
     )
 
 
+def _own_turn_creature_power_reduction(text: str) -> PublicCastCostModifierV2Spec | None:
+    match = _OWN_TURN_CREATURE_POWER_REDUCTION.fullmatch(text)
+    if match is None:
+        return None
+    aggregate = PublicCharacteristicAggregateSpec(
+        "power", "count_at_least", "source_controller", CONTROLLED_CREATURES_POWER_QUERY,
+        schema_version=4, minimum_value=int(match["power"]),
+    )
+    metric = CastReductionMetric(kind=CastReductionMetricKind.PUBLIC_AGGREGATE, schema_version=3, aggregate=aggregate)
+    return _build_v2_cost_modifier(
+        affected_controller=CastCostAffectedController.SOURCE_CONTROLLER,
+        predicates_any=(ObjectQuerySpec(),),
+        mana_adjustment=(("GENERIC", -int(match["amount"])),),
+        turn_relation=CastCostTurnRelation.SOURCE_CONTROLLER_TURN,
+        multiplier=metric.to_dict(),
+    )
+
+
 def public_cast_cost_modifier_v2_template(
     text: str, *, source_name: str = 'source',
 ) -> PublicCastCostModifierV2Spec | None:
@@ -390,6 +416,8 @@ def public_cast_cost_modifier_v2_template(
         "",
         " ".join(text.strip().split()),
     )
+    if power_count := _own_turn_creature_power_reduction(normalized):
+        return power_count
     if normalized.casefold() == "permanent spells you cast that have an adventure cost {1} less to cast.":
         return _build_v2_cost_modifier(
             affected_controller=CastCostAffectedController.SOURCE_CONTROLLER,
@@ -416,13 +444,15 @@ def public_cast_cost_modifier_v2_template(
     affinity = _AFFINITY_GRANT.fullmatch(normalized)
     if affinity is not None:
         artifact_subject = affinity.group("artifact_subject")
-        subject = _subject_spec(artifact_subject or affinity.group("creature_subject"))
+        aura_subject = affinity.group("aura_subject")
+        subject = _subject_spec(artifact_subject or aura_subject or affinity.group("creature_subject"))
         if subject is None:
             return None
-        quality = "artifact" if artifact_subject else "creature"
+        quality = "artifact" if artifact_subject else "enchantment" if aura_subject else "creature"
         query = CastReductionObjectQuery(
             CastReductionQueryScope.CONTROLLER_ZONE,
-            ObjectQuerySpec(zones=("battlefield",), types_all=(quality,)),
+            ObjectQuerySpec(zones=("battlefield",), types_all=(quality,),
+                            subtypes_all=("aura",) if aura_subject else ()),
         )
         return _build_v2_cost_modifier(
             affected_controller=subject[0],

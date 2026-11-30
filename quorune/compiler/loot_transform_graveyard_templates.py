@@ -16,11 +16,22 @@ from .activated_costs import activated_ability_cost
 from .dependency_gate import DependencyGate, explicit_capabilities_gate
 
 
+def _has_opponent_graveyard_activation_gate(ability):
+    from ..activation_condition_model import ActivationConditionKind
+    from ..continuous_conditions import FixedPublicStateFact
+
+    conditions = ability.activation_conditions
+    if len(conditions) != 1 or conditions[0].kind is not ActivationConditionKind.FIXED_PUBLIC_STATE:
+        return False
+    return conditions[0].public_state.fact is FixedPublicStateFact.OPPONENT_GRAVEYARD_COUNT_AT_LEAST
+
+
 def loot_transform_or_graveyard_cast(ability, *, text, source_name, public_timing):
     surface = " ".join(text.split()).replace("’", "'")
     if (
         ability.sorcery_speed and ability.zones == ("battlefield",) and not ability.mana_ability
-        and not ability.activation_conditions and public_timing is None
+        and (not ability.activation_conditions or _has_opponent_graveyard_activation_gate(ability))
+        and public_timing is None
         and re.fullmatch(
             r"Exile .+?, then return it to the battlefield transformed under its owner's control\.",
             surface, re.IGNORECASE,

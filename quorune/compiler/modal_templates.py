@@ -264,6 +264,7 @@ def fixed_nonrepeating_modal_template(
     material_rows: Sequence[MaterialRow],
     *,
     compile_effect: EffectCompiler,
+    allow_announced_x: bool = False,
 ) -> FixedNonrepeatingModalTemplate | None:
     """Lower one complete fixed modal block without repeatable selections."""
 
@@ -303,7 +304,7 @@ def fixed_nonrepeating_modal_template(
         template_id is None
         or not effects
         or not mechanics
-        or contains_declared_effect_amount(effects)
+        or not allow_announced_x and contains_declared_effect_amount(effects)
         or target_schema is not None
         and "modes" in target_schema
         for template_id, effects, target_schema, mechanics in compiled

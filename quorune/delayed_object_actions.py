@@ -297,6 +297,8 @@ def apply_delayed_object_action(host,effect,*,actor,operation,reason):
         )
         return results[0].card_ref if results else None
     action={'op':instruction['action'],'card':card.ref,'reason':reason}
+    if "_replacement_selections" in instruction:
+        action["_replacement_selections"] = instruction["_replacement_selections"]
     if instruction['schema_version']==2:action.update({key:instruction[key] for key in ('counter','amount','source')})
     return host.apply_effect(action,actor=actor)
 

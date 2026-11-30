@@ -2,7 +2,7 @@
 title: "CI escape report"
 status: "generated"
 authoritative_source: "platform/ci-escape-source.json"
-verified: "8be169b23835903d53079b9098fee88b790da28e9eccb7129e8cc026e7d0666d"
+verified: "3b0e2ba968debd8cd21122296bad4e57f92ea207d06c5017f590f3e47a6127fa"
 audience: "maintainers and contributors"
 maintenance: "generated"
 ---
@@ -15,8 +15,8 @@ This report classifies observed deterministic failures that escaped the local qu
 
 - Observation window: 2026-08-25T03:52:06Z through 2026-08-25T20:56:41Z
 - Observed population: tracked recent pull requests (n=4)
-- Escapes: 133
-- Deterministic escapes: 122
+- Escapes: 128
+- Deterministic escapes: 118
 - Current missing impact edges: 0
 - Known flaky tests: 0
 - Average pushes per merged PR: null
@@ -157,11 +157,6 @@ This report classifies observed deterministic failures that escaped the local qu
 | `ci-20261124-pr575-azusa-promoted-saga-admission` | [45428512009](https://github.com/NullPriority/quorune/actions/runs/45428512009) | `source_correctness` | `not_applicable` | Verify the original in the existing admission sentinel and native replay. Keep the two residual boundaries on the variant that returns under its owner's control. The other negative compositions still run in their existing suite. |
 | `ci-20261124-pr575-functional-10-cast-wire-and-promoted-carriers` | [45428512009](https://github.com/NullPriority/quorune/actions/runs/45428512009) | `source_correctness` | `not_applicable` | Read the same required facts from the recorded cast version and retain rejection of unsupported versions. Keep exact supported cost and copy shapes in positive checks and use nearby open cost clauses for the negative checks. Exercise the original copy in the existing native recopy and replay witness. Supply the current contract fields to the two test doubles and use the actual linked-name replacement before checking undefined names. |
 | `ci-20261124-pr575-functional-08-fixture-owners-and-promoted-carriers` | [45428512009](https://github.com/NullPriority/quorune/actions/runs/45428512009) | `source_correctness` | `added` | Exercise the same current composition, targeting, counter, activation and prevention owners with complete fixtures. Preserve native supported cases and reject nearby open counter, Ward and search variants. Route Blood Hound, literal named search and sacrifice Ward owners to their older retention suites. The normalized cast-value repair also passes the two native failures in this shard. |
-| `ci-20261128-pr576-opponent-views-priority-race` | [46179346757](https://github.com/NullPriority/quorune/actions/runs/46179346757) | `flaky_test` | `not_applicable` | Let the test driver own priority from the start and match the observer's live board revision to the accepted projection before exercising settings. Keep the revision, navigation, paging, resize, and persistence assertions. |
-| `ci-20261128-pr576-windows-functional-10-current-contracts` | [46179346757](https://github.com/NullPriority/quorune/actions/runs/46179346757) | `source_correctness` | `not_applicable` | Retain precision of public P/T and exact card closure, populate the scheduled program contract, and patch the relocated self-exile binding owner. Update the inserted postcombat-main and scoped history encoding expectations. Exercise historical private trigger ordering and new automatic ordering independently, keeping multiplicity, exact replay, capability withdrawal and privacy assertions. |
-| `ci-20261128-pr576-windows-functional-09-lifecycle-contracts` | [46179346757](https://github.com/NullPriority/quorune/actions/runs/46179346757) | `source_correctness` | `not_applicable` | Bind test doubles to the real activation and cast contracts. Retain negative and supported attachment cases, exact card bindings, numeric presentation and both priority flags. Require a measured legacy delivery outcome above the unchanged floor. Preserve the historical red-pool marker through phase changes and verify existing current mana and cleanup behavior. |
-| `ci-20261128-pr576-python-functional-08-retained-runtime-and-fixtures` | [46179346757](https://github.com/NullPriority/quorune/actions/runs/46179346757) | `source_correctness` | `not_applicable` | Keep the copy marker and actual scope validation, stop the resolver after a canceled instruction, and retain issued search order for the same authorized preview rows. Refresh current typed fixtures and preserve historical ordering, allowed targets, source identity restrictions and exact replay. |
-| `ci-20261129-pr576-phone-header-wrap` | [46314029378](https://github.com/NullPriority/quorune/actions/runs/46314029378) | `browser_integration` | `not_applicable` | Restore compact turn-summary spacing and single-line phase labels at the existing phone breakpoint. Keep the scrollable routine controls and verify the original live and reconnecting layout assertions. |
 
 ## Measurement limitations
 

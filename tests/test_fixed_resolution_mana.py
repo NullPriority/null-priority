@@ -747,3 +747,162 @@ class PlayerAttackCombatManaTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((6, 0, 3), (self.red(game), self.red(game, "B"),
                                      game.state.cards[ascension.object_id].counters["quest"]))
         self.save_record(game, "roku-ascension-opponent-negative-game-record")
+
+
+class PlayerAttackThresholdNativeTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Aurelia, the Law Above"
+
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        path = Path(temporary.name) / "player-attack-thresholds.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/aurelia-law-above-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.addClassCleanup(cls.db.close)
+        cls.registry = load_default_capability_registry()
+        commander = "Sliver Hivelord"
+        cls.deck = DeckDefinition("Player attack thresholds", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    @classmethod
+    def tearDownClass(cls):
+        pass
+
+    def send(self, game, seat, command, *, accepted=True):
+        initial = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{seat}", command)
+        self.assertEqual(accepted, result.ok, result.summary)
+        if not accepted:
+            self.assertEqual(initial, authoritative_state_hash(game.state))
+
+    def declare(self, game, seat, assignments):
+        self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
+        self.assertEqual([seat], game.state.pending_decision.actors)
+        self.send(game, seat, {"action_id": "attack", "attackers": {
+            source.ref: recipient for source, recipient in assignments
+        }})
+
+    def test_actual_opponent_five_seals_one_declaration_and_resolves_both_results(self):
+        from quorune.rules.attack_declaration_mana import EVENT
+
+        game = self.session(1428005)
+        source = self.add(game.engine, self.source_name, seat="B", ref="aurelia-controlled-by-a")
+        game.engine.change_control(source.object_id, "A", reason="A controls the attack observer")
+        attackers = tuple(self.add(game.engine, name, seat="B", ref=f"aurelia-attacker-{index}")
+                          for index, name in enumerate(("Grizzly Bears", "Runeclaw Bear", "Centaur Courser",
+                                                       "Savannah Lions", "Colossal Dreadmaw")))
+        for card in attackers:
+            card.acquired_control_turn_count = -1
+        planeswalker = self.add(game.engine, "Chandra Nalaar", seat="C")
+        planeswalker.counters["loyalty"] = 6
+        battle = self.add(game.engine, "Invasion of Zendikar // Awakened Skyclave", seat="B")
+        battle.battle_protector = "D"
+        battle.counters["defense"] = 3
+        prevention = self.add(game.engine, "The Wanderer", seat="B")
+        prevention.counters["loyalty"] = 5
+        bounce_attacker = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="aurelia-attacker-bounce")
+        bounce_source = self.add(game.engine, "Unsummon", seat="C", zone="hand", ref="aurelia-source-bounce")
+        self.add(game.engine, "Island", seat="B", ref="aurelia-b-island")
+        self.add(game.engine, "Island", seat="C", ref="aurelia-c-island")
+        hidden = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand", ref="aurelia-hidden-fourth")
+        for card in (source, prevention, bounce_attacker, bounce_source):
+            self.assert_closed(game, card)
+        self.prepare(game, active="B", actor="B")
+        game.state.config.semantic_policy = "trusted_only"
+        self.checkpoint(game)
+        self.declare(game, "B", zip(attackers, ("A", "A", "C", planeswalker.ref, battle.ref), strict=True))
+        choice = game.state.pending_decision
+        self.assertEqual(("trigger.order", ["A"]), (choice.kind, choice.actors))
+        game = self.replay(game, load=True)
+        pending = tuple(item for batch in game.state.pending_trigger_batches for item in batch.items)
+        self.assertEqual(2, len(pending))
+        draw, = [item for item in pending if "three or more" in item.label]
+        damage, = [item for item in pending if "five or more" in item.label]
+        command = {"action_id": "order", "triggers": [draw.ref, damage.ref]}
+        self.send(game, "B", command, accepted=False)
+        self.send(game, "A", {**command, "triggers": [draw.ref]}, accepted=False)
+        self.send(game, "A", command)
+        self.assertEqual([draw.ref, damage.ref], [item.ref for item in game.state.stack])
+        for item in game.state.stack:
+            self.assertEqual(("A", EVENT, "B", 5, []),
+                             (item.controller, item.context["event"], item.context["player"],
+                              item.context["attacker_count"], item.targets))
+        self.cast(game, "B", bounce_attacker, [attackers[-1].ref])
+        self.resolve_top(game)
+        self.assertNotIn(attackers[-1].object_id, game.state.combat.attackers)
+        self.cast(game, "C", game.state.cards[bounce_source.object_id], [source.ref])
+        self.resolve_top(game)
+        self.assertEqual(("hand", "B"), (game.state.cards[source.object_id].zone,
+                                         game.state.cards[source.object_id].owner))
+        life = {seat: game.state.players[seat].life for seat in "ABCD"}
+        draws = {seat: len(game.state.players[seat].draw_history) for seat in "ABCD"}
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"A": 3, "B": 0, "C": -3, "D": -3},
+                         {seat: game.state.players[seat].life - life[seat] for seat in "ABCD"})
+        self.assertEqual({"A": 1, "B": 0, "C": 0, "D": 0},
+                         {seat: len(game.state.players[seat].draw_history) - draws[seat] for seat in "ABCD"})
+        batch, = [event for event in game.state.events
+                  if event.code == "effect.damage" and event.details.get("opponents") == ["B", "C", "D"]]
+        self.assertEqual(("A", 3, 6), (batch.actor, batch.details["assigned_amount"], batch.details["dealt_amount"]))
+        self.assertTrue(batch.details["damage_events"])
+        for event in batch.details["damage_events"]:
+            self.assertEqual((source.object_id, "A", "B", False),
+                             (event["source_object_id"], event["source_controller"], event["source_owner"],
+                              event["combat"]))
+        for seat in "ABC":
+            self.assertNotIn(hidden.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
+        self.replay(game, load=True)
+
+    def test_actual_own_attack_brackets_three_and_five_and_keeps_draw_private(self):
+        for count in (2, 3, 4):
+            with self.subTest(attackers=count):
+                game = self.session(1428000 + count)
+                source = self.add(game.engine, self.source_name)
+                bodies = tuple(self.add(game.engine, name, ref=f"aurelia-own-{index}")
+                               for index, name in enumerate(("Grizzly Bears", "Runeclaw Bear", "Centaur Courser")))
+                for body in bodies:
+                    body.acquired_control_turn_count = -1
+                self.assert_closed(game, source)
+                spec = game.engine._combat_keywords(source)
+                self.assertTrue({"flying", "vigilance", "haste"} <= set(spec))
+                self.prepare(game, active="A", actor="A")
+                game.state.config.semantic_policy = "trusted_only"
+                self.checkpoint(game)
+                card = game.state.cards[game.state.players["A"].zones["library"][-1]]
+                self.declare(game, "A", zip((source, *bodies[:count-1]), ("B", "C", "D", "B")[:count], strict=True))
+                self.assertFalse(game.state.cards[source.object_id].tapped)
+                draws = len(game.state.players["A"].draw_history)
+                if count == 2:
+                    self.assertEqual([], game.state.stack)
+                else:
+                    trigger, = game.state.stack
+                    self.assertIn("three or more", trigger.label)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("hand", game.state.cards[card.object_id].zone)
+                self.assertEqual(draws + int(count >= 3), len(game.state.players["A"].draw_history))
+                for seat in "BCD":
+                    self.assertNotIn(card.ref, json.dumps(game.packet(f"pilot:{seat}", full=True)))
+                self.replay(game, load=True)
+
+    def test_original_thresholds_are_distinct_and_reject_changed_scope_or_results(self):
+        from quorune.rules.attack_declaration_thresholds import CAPABILITY, threshold_condition, threshold_effects
+
+        row = self.db.lookup(self.source_name, fuzzy=False)
+        settings = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        compiled = compile_oracle_card(row, **settings)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        triggers = [node for node in compiled.faces[0].nodes if node.event == "player.attacks"]
+        self.assertEqual(2, len(triggers))
+        for node, minimum in zip(triggers, (3, 5), strict=True):
+            self.assertEqual(threshold_condition(minimum), node.event_condition)
+            self.assertEqual(threshold_effects(minimum), node.effects)
+            self.assertIn(CAPABILITY, node.capability_dependencies)
+            self.assertIsNone(node.target_schema)
+        for old, new in (("five", "four"), ("a player", "an opponent"), ("you gain 3 life", "you gain 4 life")):
+            changed = replace(row, oracle_text=row.oracle_text.replace(old, new))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **settings).status)
+        with patch("quorune.compiler.fixed_public_action_event_bindings._player_attack_threshold_binding", return_value=None):
+            self.assertEqual(2, len(compile_oracle_card(row, **settings).material_residuals))

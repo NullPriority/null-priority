@@ -153,6 +153,18 @@ def _attached_greatest_power_trigger_condition(match) -> AttachedGreatestPowerCo
     return None
 
 
+def _kicked_source_cast_binding(match, *, card_name, compile_binding):
+    if tuple(match[key].casefold() for key in ("prefix", "condition", "body")) != (
+        "when you cast this spell", "it was kicked", "exile target land.",
+    ):
+        return None
+    base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if base is None or base.spell_subject is None or not base.spell_subject.source_spell:
+        return None
+    subject = replace(base.spell_subject, requires_kicked=True)
+    return replace(base, spell_subject=subject, variant=subject.variant)
+
+
 def _other_spell_self_cast_binding(match, *, card_name, compile_binding):
     if (match["prefix"].casefold() != "when you cast this spell"
             or match["condition"].casefold().replace("’", "'") != "you've cast another spell this turn"
@@ -264,6 +276,32 @@ def _source_counter_upkeep_draw_binding(match, *, card_name, compile_binding):
     if base is None or base.event is not FixedCounterTriggerEvent.STEP_BEGIN or base.active_zone != "battlefield":
         return None
     return replace(base, public_state_condition=source_counter_upkeep_draw_condition())
+
+
+def is_counter_end_step_blink_binding(binding):
+    from ..rules.linked_exile_return_shapes import COUNTER_END_STEP_BLINK_BODY, counter_end_step_blink_condition
+
+    return (binding is not None and binding.event is FixedCounterTriggerEvent.STEP_BEGIN
+            and binding.variant == "your end step" and binding.active_zone == "battlefield"
+            and binding.body.casefold().replace("’", "'") == COUNTER_END_STEP_BLINK_BODY
+            and binding.public_state_condition == counter_end_step_blink_condition())
+
+
+def _counter_end_step_blink_binding(match, *, card_name, compile_binding):
+    from ..rules.linked_exile_return_shapes import (
+        COUNTER_END_STEP_BLINK_BODY, counter_end_step_blink_condition,
+    )
+
+    if tuple(match[field].casefold().replace("’", "'") for field in ("prefix", "condition", "body")) != (
+        "at the beginning of your end step", "this enchantment has four or more quest counters on it",
+        COUNTER_END_STEP_BLINK_BODY,
+    ):
+        return None
+    base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
+    if (base is None or (base.event.value, base.active_zone) != ("step.begin", "battlefield")
+            or not is_controller_end_step_schedule(base.event_condition)):
+        return None
+    return replace(base, public_state_condition=counter_end_step_blink_condition())
 
 
 def _opponent_death_toughness_binding(match, *, card_name, compile_binding):
@@ -521,9 +559,33 @@ def _first_most_life_attack_binding(match, *, card_name):
     return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
 
 
+def _grouped_opponent_attack_life_binding(match):
+    if tuple(" ".join(match[key].casefold().split()) for key in ("prefix", "condition", "body")) != (
+        "whenever a player attacks one of your opponents",
+        "that opponent has more life than another of your opponents",
+        "that attacking player draws a card and you put two +1/+1 counters on a creature you control.",
+    ):
+        return None
+    from ..rules.attacked_player_life import (
+        GROUPED_OPPONENT_ATTACK_LIFE_CAPABILITY, GROUPED_OPPONENT_ATTACK_LIFE_TEMPLATE,
+        GROUPED_OPPONENT_ATTACK_LIFE_VARIANT, grouped_opponent_attack_life_condition,
+    )
+    from ..rules.attacking_opponent_library_exile import ATTACKED_PLAYER_OR_WALKER_EVENT
+    from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
+    from .fixed_public_event_trigger_bindings import _spec
+    from .qualified_zone_event_bindings import public_binding_from_spec
+
+    spec = _spec(
+        ATTACKED_PLAYER_OR_WALKER_EVENT, GROUPED_OPPONENT_ATTACK_LIFE_VARIANT, match["body"],
+        GROUPED_OPPONENT_ATTACK_LIFE_TEMPLATE, "trigger-event-normalized-public-action",
+        condition=grouped_opponent_attack_life_condition(), capabilities=(GROUPED_OPPONENT_ATTACK_LIFE_CAPABILITY,),
+    )
+    return public_binding_from_spec(spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent)
+
+
 def _intervening_attack_binding(match, *, card_name):
     first_attack = _first_most_life_attack_binding(match, card_name=card_name)
-    return first_attack or _defended_attack_draw_binding(match)
+    return first_attack or _defended_attack_draw_binding(match) or _grouped_opponent_attack_life_binding(match)
 
 
 def _counter_movement_intervening_binding(match, *, card_name):
@@ -544,7 +606,32 @@ def _counter_movement_intervening_binding(match, *, card_name):
     return None
 
 
+def _loyalty_absence_binding(match):
+    from .fixed_public_event_trigger_bindings import FixedPublicEventBindingSpec
+    from .qualified_zone_event_bindings import public_binding_from_spec
+    from .fixed_counter_trigger_nodes import FixedCounterTriggerBinding
+    from ..rules.loyalty_permission_programs import (
+        LOYALTY_ABSENCE_DEPENDENCIES, LOYALTY_ABSENCE_MECHANIC, loyalty_absence_condition,
+    )
+
+    if (match["prefix"].casefold() != "at the beginning of your end step"
+            or match["condition"].casefold().replace("’", "'")
+            != "you didn't activate a loyalty ability of a planeswalker this turn"
+            or match["body"].casefold() != "you lose 2 life."):
+        return None
+    return public_binding_from_spec(
+        FixedPublicEventBindingSpec(
+            event="step.begin", variant=LOYALTY_ABSENCE_MECHANIC, body=match["body"],
+            template_id="your-end-step-no-planeswalker-loyalty-v1", mechanic="cr-603-handling-triggered-abilities",
+            condition=loyalty_absence_condition(), capabilities=LOYALTY_ABSENCE_DEPENDENCIES,
+        ),
+        binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
+    )
+
+
 def bind_public_intervening_trigger(match, *, card_name, compile_binding, compile_source_binding):
+    if loyalty_absence := _loyalty_absence_binding(match):
+        return loyalty_absence
     if attack := _intervening_attack_binding(match, card_name=card_name):
         return attack
     if match["condition"].casefold() == "you cast it from anywhere other than your hand":
@@ -584,6 +671,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return death
     if counter_draw := _source_counter_upkeep_draw_binding(match, card_name=card_name, compile_binding=compile_binding):
         return counter_draw
+    if blink := _counter_end_step_blink_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return blink
     if tapped_draw := _tapped_draw_damage_binding(match, card_name=card_name, compile_binding=compile_binding):
         return tapped_draw
     if untapped_draw := _opponent_damage_untapped_draw_binding(match):
@@ -600,6 +689,8 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         base = compile_binding(f"{match['prefix']}, {match['body']}", card_name=card_name)
         if base is not None and base.spell_subject is not None and base.spell_subject.source_spell:
             return replace(base, public_state_condition=CONDITION)
+    if kicked := _kicked_source_cast_binding(match, card_name=card_name, compile_binding=compile_binding):
+        return kicked
     if other_spell := _other_spell_self_cast_binding(match, card_name=card_name, compile_binding=compile_binding):
         return other_spell
     attached_maximum = _attached_greatest_power_trigger_condition(match)
@@ -619,6 +710,12 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
         return None if base is None else replace(base, minimum_declared_attack_power=int(power["minimum"]))
     if match["condition"].casefold() == "this card is in your graveyard":
         return _graveyard_source_intervening_binding(match, card_name=card_name, compile_binding=compile_binding)
+    return _bind_public_state_trigger(
+        match, card_name=card_name, compile_binding=compile_binding, compile_source_binding=compile_source_binding,
+    )
+
+
+def _bind_public_state_trigger(match, *, card_name, compile_binding, compile_source_binding):
     token_absence = _each_upkeep_creature_token_absence(match['prefix'], match['condition'])
     keyword_absence = _controller_end_step_creature_keyword_absence(match['prefix'], match['condition'])
     death_absence = _death_keyword_absence(match['prefix'], match['condition'])
@@ -728,9 +825,13 @@ def public_state_source_self_trigger_spec(material_line, *, card_name):
     )
 
 
-def public_trigger_condition_capabilities(condition: PublicTriggerCondition | None) -> tuple[str, ...]:
+def public_trigger_condition_capabilities(condition: PublicTriggerCondition | None, *, binding=None) -> tuple[str, ...]:
     if condition is None:
         return ()
+    from ..rules.linked_exile_return_shapes import COUNTER_END_STEP_BLINK_CAPABILITY
+
+    if is_counter_end_step_blink_binding(binding):
+        return FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY, COUNTER_END_STEP_BLINK_CAPABILITY, "target.revalidate_resolution"
     if isinstance(condition, UpkeepParticipantHandCondition):
         return (FIXED_PUBLIC_STATE_INTERVENING_CAPABILITY, SCHEDULED_PLAYER_CAPABILITY, UPKEEP_HAND_COUNT_CAPABILITY)
     if isinstance(condition, AttachedGreatestPowerCondition):

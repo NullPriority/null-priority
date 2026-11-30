@@ -226,6 +226,9 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
 
     result.update(source_charge_life_trigger_context(source, program))
     result.update(graveyard_quest_source_context(source, program))
+    from .linked_exile_return_shapes import counter_end_step_blink_source_context
+
+    result.update(counter_end_step_blink_source_context(source, program))
     from .public_quantity_mana_shapes import source_counter_mana_trigger_context
 
     result.update(source_counter_mana_trigger_context(source, program))

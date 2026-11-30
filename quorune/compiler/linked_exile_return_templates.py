@@ -14,6 +14,7 @@ from ..linked_exile_return_model import (
     LINKED_PUBLIC_SET_NEXT_COMBAT_VERSION, LinkedPublicSetScope,
     LINKED_EXILE_RETURN_MECHANIC, LINKED_EXILE_RETURN_OPERATION, LINKED_TYPE_ENTRY_COUNTERS_VERSION,
     LINKED_CREATURE_ENTRY_COUNTER_VERSION, LINKED_TRANSFORMED_OWNER_RETURN_VERSION,
+    OWNER_NEXT_END_STEP_TEMPLATE, OWNER_NEXT_END_STEP_TIMING, OWNER_NEXT_END_STEP_VERSION,
     linked_type_entry_counter_target_schema,
 )
 from ..rules.linked_batch_departure_return import linked_batch_departure_target_schema
@@ -48,6 +49,26 @@ _SINGLE_CREATURE_ENTRY_COUNTER_RETURN = (
 )
 _COUNTS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6}
 _LINKED_LEAVE_BODY = re.compile(r"return the exiled card to the battlefield under its owner['’]s control\.", re.I)
+_OWNER_NEXT_END_STEP = re.compile(
+    r"Exile up to one target artifact or creature[.] Return that card to the battlefield under "
+    r"its owner['’]s control at the beginning of that player['’]s next end step[.]", re.I,
+)
+
+
+def _owner_next_end_step_template(text):
+    if _OWNER_NEXT_END_STEP.fullmatch(text) is None:
+        return None
+    from ..rules.linked_exile_return_shapes import owner_next_end_step_target_schema
+
+    spec = LinkedExileReturnSpec(timing=OWNER_NEXT_END_STEP_TIMING, schema_version=OWNER_NEXT_END_STEP_VERSION)
+    binding = "blink:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:24]
+    shared = {"op": LINKED_EXILE_RETURN_OPERATION, "binding_id": binding, "spec": spec.to_dict()}
+    return (
+        OWNER_NEXT_END_STEP_TEMPLATE,
+        ({**shared, "phase": "exile", "cards": "$targets"}, {**shared, "phase": "return"}),
+        owner_next_end_step_target_schema(),
+        (LINKED_EXILE_RETURN_MECHANIC, "cr-115-targets"),
+    )
 
 
 def linked_face_ability_compilers(record, material_rows, effect_template, compile_ability, *,
@@ -350,6 +371,8 @@ def linked_exile_return_effect_template(text: str, *, card_name: str,
         return template, (wrapper,), schema, ("fixed-optional-effect-choice", *mechanics)
     if public_set := _public_set_return_template(normalized):
         return public_set
+    if source_is_permanent is True and (owner_return := _owner_next_end_step_template(normalized)):
+        return owner_return
     parse_text = normalized
     owned_other = normalized.casefold() == (
         "exile another target permanent you own, then return it to the battlefield under your control."

@@ -306,7 +306,6 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/attachment_duration.py",
         "quorune/spell_mana_counts.py",
         "quorune/spell_mana_conditions.py",
-        "quorune/loyalty_usage.py",
         "quorune/ability_fragment_primitives.py",
         "quorune/ability_fragments.py",
         "quorune/object_query_union.py",
@@ -506,6 +505,8 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/riot.py",
         "quorune/trigger_batches.py",
         "quorune/trigger_participation.py",
+        "quorune/compensated_turn_control.py",
+        "quorune/next_creature_cast_entry_model.py",
         "quorune/turn_priority_model.py",
         "quorune/unleash.py",
     }:
@@ -814,6 +815,8 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/targets.py",
         "quorune/token_creation.py",
         "quorune/turn_history.py",
+        "quorune/loyalty_usage.py",
+        "quorune/loyalty_permission_history.py",
         "quorune/trigger_targeting.py",
         "quorune/trigger_processing.py",
         "quorune/object_query.py",
@@ -823,16 +826,17 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
 
 
 def _owner(relative: str, layer: str) -> str:
+    if relative in {"quorune/loyalty_usage.py", "quorune/loyalty_permission_history.py"}:
+        return "activated_abilities"
+    if relative in {"quorune/next_creature_cast_entry_model.py", "quorune/rules/next_creature_cast_entry.py"}:
+        return "trigger_processing"
     if relative == "quorune/next_cast_library_model.py":
         return "casting_activation_and_costs"
     if relative == "quorune/turn_creature_cast_draw_model.py":
         return "trigger_processing"
     if relative == "quorune/declaration_condition_precedence.py":
         return "combat_declaration"
-    if relative in {
-        "quorune/harmonize.py", "quorune/escalate_mana_model.py",
-        "quorune/paid_discard_model.py", "quorune/loyalty_usage.py",
-    }:
+    if relative in {"quorune/harmonize.py", "quorune/escalate_mana_model.py", "quorune/paid_discard_model.py"}:
         return "casting_activation_and_costs"
     if relative == "quorune/recipient_counter_occurrences.py":
         return "counter_placement"
@@ -1476,6 +1480,7 @@ def _owner(relative: str, layer: str) -> str:
     }:
         return "day_night_and_transform"
     if relative in {
+        "quorune/compensated_turn_control.py",
         "quorune/turn_priority_model.py",
         "quorune/turn_priority_owner.py",
         "quorune/turn_step_owner.py",
@@ -1584,6 +1589,9 @@ def build_classifications() -> dict[str, Any]:
                         marker in relative
                         for marker in (
                             "projection",
+                            "match_hand_display",
+                            "game_response_time",
+                            "decision_bookmark_boundary",
                             "pilot",
                             "session",
                             "action_explanations",
@@ -1605,6 +1613,8 @@ def build_classifications() -> dict[str, Any]:
                             "beheld_exile_state.py",
                             "event_spell_copy",
                             "turn_creature_cast_draw_model.py",
+                            "compensated_turn_control.py",
+                            "rules/next_creature_cast_entry.py",
                             "spell_mana_payments.py",
                             "copied_aura_entry.py",
                             "ability_fragment_host.py",
@@ -1623,7 +1633,6 @@ def build_classifications() -> dict[str, Any]:
                             "self_cast_reductions.py",
                             "cast_cost_modifiers.py",
                             "next_spell_cost_model.py",
-                            "loyalty_usage.py",
                             "next_spell_costs.py",
                             "graveyard_target_unions.py",
                             "cast_lifecycles.py",

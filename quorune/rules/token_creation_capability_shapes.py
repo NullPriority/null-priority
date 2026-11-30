@@ -132,11 +132,18 @@ def created_token_haste_closure(effect):
         created_token_keyword_grant, temporary_haste_lifelink_goblin_effect,
     )
     from ..replacement.immutable import FrozenMap
+    from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, CREATED_TOKEN_COMBAT_ATTACK_FIELD
 
     if not isinstance(effect, Mapping) or type(effect.get(CREATED_TOKEN_HASTE_FIELD)) is not int:
         raise ValueError("Created-token haste requires its explicit instruction version")
     keywords = created_token_keyword_grant(effect[CREATED_TOKEN_HASTE_FIELD])
-    base = {key: value for key, value in effect.items() if key != CREATED_TOKEN_HASTE_FIELD}
+    combat_attack = CREATED_TOKEN_COMBAT_ATTACK_FIELD in effect
+    if combat_attack and (type(effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD]) is not int
+                          or effect[CREATED_TOKEN_COMBAT_ATTACK_FIELD] != 1
+                          or effect[CREATED_TOKEN_HASTE_FIELD] != 1 or effect.get("quantity") != 1):
+        raise ValueError("A current combat attack requires one fixed token and its haste grant")
+    base = {key: value for key, value in effect.items()
+            if key not in {CREATED_TOKEN_HASTE_FIELD, CREATED_TOKEN_COMBAT_ATTACK_FIELD}}
     if not fixed_token_effect_shape_is_closed(base) or (
         len(keywords) == 2 and FrozenMap(effect) != FrozenMap(temporary_haste_lifelink_goblin_effect())
     ):
@@ -146,7 +153,10 @@ def created_token_haste_closure(effect):
         raise ValueError("Created-token haste requires a closed creature token definition")
     required, mechanics = creation
     capability = CREATED_TOKEN_HASTE_CAPABILITY if len(keywords) == 1 else CREATED_TOKEN_HASTE_LIFELINK_CAPABILITY
-    return (*required, capability, "continuous.resolution.fixed_keyword_zone_object"), mechanics
+    combat_requirements = (
+        (CREATED_TOKEN_COMBAT_ATTACK_CAPABILITY, "combat.declaration.typed_components") if combat_attack else ()
+    )
+    return (*required, capability, "continuous.resolution.fixed_keyword_zone_object", *combat_requirements), mechanics
 
 
 def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] = ()) -> tuple[str, ...]:

@@ -33,6 +33,7 @@ HAND_TOP_APNAP_EVENT = "choice.library_top"
 HAND_TOP_FIRST = "top_to_bottom"
 HAND_TOP_ORDER_RULES = ("400.7", "401.4", "608.2c", "608.2d", "609.3")
 GRAVEYARD_LIBRARY_ORDER_OPERATION = "put_graveyard_targets_in_library"
+OWN_GRAVEYARD_SHUFFLE_CAPABILITY = "library.shuffle.own_graveyard_targets"
 GRAVEYARD_LIBRARY_ORDER_CAPABILITY = "library.order.graveyard_targets"
 GRAVEYARD_LIBRARY_ORDER_MECHANIC = "ordered-graveyard-library-targets"
 GRAVEYARD_LIBRARY_ORDER_RULES = ("115.3", "400.7", "401.4", "608.2b", "608.2c")
@@ -178,8 +179,9 @@ def validate_graveyard_library_order_effect(value: Mapping[str, Any], *, resolve
         not isinstance(value, Mapping)
         or set(value) != {"op", "cards", "position", "scope"}
         or value["op"] != GRAVEYARD_LIBRARY_ORDER_OPERATION
-        or value["position"] not in ("top", "bottom")
+        or value["position"] not in ("top", "bottom", "shuffle")
         or value["scope"] not in ("own", "opponent")
+        or value["position"] == "shuffle" and value["scope"] != "own"
     ):
         raise ValueError("Graveyard library order fields are closed")
     cards = value["cards"]

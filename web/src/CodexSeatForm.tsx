@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { ApiError, api, type CodexSeatConfiguration, type Room } from "./api";
+import { ApiError, api, type CodexSeatConfiguration, type Room, type SavedDeck } from "./api";
 import "./codex-seat-form.css";
 
 const effortLabels = new Map([
@@ -7,27 +7,31 @@ const effortLabels = new Map([
   ["xhigh", "Extra high"], ["max", "Max"], ["ultra", "Ultra"],
 ]);
 
-export function CodexSeatForm({ roomId, openSeats, refreshConnection, disabled, onAdded }: {
+export function CodexSeatForm({ roomId, openSeats, ownSeat, savedDecks, refreshConnection, disabled, onPaired, onAdded }: {
   roomId: string;
   openSeats: string[];
+  ownSeat?: string;
+  savedDecks: SavedDeck[];
   refreshConnection: number;
   disabled: boolean;
+  onPaired: () => void;
   onAdded: (room: Room, seat: string) => void;
 }) {
   const panel = useRef<HTMLDetailsElement>(null);
-  const summary = openSeats.length ? "Add Codex seat" : "Codex seat connection";
+  const summary = openSeats.length || ownSeat ? "Add Codex seat" : "Codex seat connection";
   const [config, setConfig] = useState<CodexSeatConfiguration>();
   const [settingsAttempt, setSettingsAttempt] = useState(0);
   const [settingsState, setSettingsState] = useState<"unavailable" | "checking">();
   const [code, setCode] = useState("");
-  const [selectedSeat, setSelectedSeat] = useState(openSeats[0] ?? "");
+  const [selectedSeat, setSelectedSeat] = useState("");
+  const [replacementSeat, setReplacementSeat] = useState("");
   const [modelId, setModelId] = useState("");
   const [effort, setEffort] = useState("");
   const [ultrafast, setUltrafast] = useState(false);
-  const [callLimit, setCallLimit] = useState<string>();
   const [name, setName] = useState("");
   const [commander, setCommander] = useState("");
-  const [source, setSource] = useState<"text" | "link">("text");
+  const [source, setSource] = useState<"text" | "link" | "saved">("text");
+  const [savedDeckId, setSavedDeckId] = useState("");
   const [decklist, setDecklist] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
   const [instructions, setInstructions] = useState("");
@@ -44,7 +48,7 @@ export function CodexSeatForm({ roomId, openSeats, refreshConnection, disabled, 
     }).catch((caught) => {
       if (!controller.signal.aborted) {
         const unavailable = settingsAttempt > 0 || refreshConnection > 0
-          || (caught instanceof ApiError && caught.status === 503);
+          || !(caught instanceof ApiError) || caught.status >= 500 || [408, 429].includes(caught.status);
         setSettingsState(unavailable ? "unavailable" : undefined);
       }
     });
@@ -53,7 +57,7 @@ export function CodexSeatForm({ roomId, openSeats, refreshConnection, disabled, 
 
   useEffect(() => {
     if (!openSeats.length && panel.current) panel.current.open = false;
-  }, [openSeats.length]);
+  }, [openSeats.length, ownSeat]);
 
   useEffect(() => {
     if (refreshConnection && panel.current) panel.current.open = true;
@@ -75,16 +79,16 @@ export function CodexSeatForm({ roomId, openSeats, refreshConnection, disabled, 
     </div>
   </details>;
   if (!config?.enabled) return null;
-  const seat = openSeats.includes(selectedSeat) ? selectedSeat : "";
+  const replacingOwnSeat = Boolean(ownSeat) && replacementSeat === ownSeat;
+  const openSeat = openSeats.includes(selectedSeat) ? selectedSeat : openSeats[0];
+  const seat = replacingOwnSeat ? ownSeat : openSeat;
   const model = config.models.find((option) => option.id === modelId) ?? config.models[0];
   const efforts = model?.reasoning_efforts ?? [];
   const selectedEffort = efforts.includes(effort) ? effort : efforts[0];
-  const limitInput = callLimit ?? String(config.default_call_limit);
-  const limit = Number(limitInput);
   const locked = disabled || Boolean(pending);
   const deckSource = source === "text" ? decklist.trim() : sourceUrl.trim();
-  const canAdd = seat && model && selectedEffort && name.trim() && deckSource
-    && Number.isSafeInteger(limit) && limit >= 1 && limit <= config.max_call_limit;
+  const savedDeck = savedDecks.find((deck) => deck.id === savedDeckId) ?? savedDecks[0];
+  const canAdd = seat && model && selectedEffort && (source === "saved" ? savedDeck : name.trim() && deckSource);
 
   async function pair(event: FormEvent) {
     event.preventDefault();
@@ -94,7 +98,8 @@ export function CodexSeatForm({ roomId, openSeats, refreshConnection, disabled, 
     setProblem("");
     setPending("pair");
     try {
-      await api.authorizeCodexSeats(roomId, pairingCode);
+      const result = await api.authorizeCodexSeats(roomId, pairingCode);
+      if (result.connected) onPaired();
       checkSettings();
     } catch (caught) {
       setProblem(caught instanceof Error ? caught.message : "Couldn’t connect this browser to Codex.");
@@ -113,13 +118,16 @@ export function CodexSeatForm({ roomId, openSeats, refreshConnection, disabled, 
         model: model.id,
         reasoning_effort: selectedEffort,
         ultrafast: model.ultrafast && ultrafast,
-        call_limit: limit,
-        name: name.trim(),
-        commander: commander.trim() || undefined,
-        ...(source === "text" ? { decklist: deckSource } : { source_url: deckSource }),
+        ...(source === "saved" ? { saved_deck_id: savedDeck?.id } : {
+          name: name.trim(),
+          commander: commander.trim() || undefined,
+          ...(source === "text" ? { decklist: deckSource } : { source_url: deckSource }),
+        }),
         instructions: instructions.trim() || undefined,
+        ...(replacingOwnSeat ? { replace_own_seat: true } : {}),
       });
       setSelectedSeat("");
+      setReplacementSeat("");
       setName("");
       setCommander("");
       setDecklist("");
@@ -140,8 +148,14 @@ export function CodexSeatForm({ roomId, openSeats, refreshConnection, disabled, 
   return <details ref={panel} className="codex-seat-setup">
     <summary>{summary}</summary>
     <div className="codex-seat-setup-body">
-      <p>Codex uses the configured ChatGPT account’s allowance. The call limit caps requests from this seat.</p>
+      <p>Codex uses the configured ChatGPT account’s allowance.</p>
       {problem && <p className="error-banner" role="alert">{problem}</p>}
+      {config.connected && ownSeat && (replacingOwnSeat ? <>
+        <p>Codex will take your seat ({ownSeat}). You’ll watch the game and can still start it as host.</p>
+        <button type="button" className="secondary-button" disabled={locked}
+          onClick={() => setReplacementSeat("")}>Cancel seat replacement</button>
+      </> : <button type="button" className="secondary-button" disabled={locked}
+        onClick={() => setReplacementSeat(ownSeat)}>Use Codex for my seat</button>)}
       {!config.connected ? <form onSubmit={pair} className="codex-seat-pair">
         <label>Codex pairing code
           <input type="password" autoComplete="off" spellCheck={false} minLength={32} maxLength={128}
@@ -150,16 +164,16 @@ export function CodexSeatForm({ roomId, openSeats, refreshConnection, disabled, 
         <button type="submit" className="secondary-button" disabled={locked || code.trim().length < 32}>
           {pending === "pair" ? "Connecting…" : "Pair Codex"}
         </button>
-      </form> : !openSeats.length ? <p>This browser is paired for Codex seats.</p>
+      </form> : !openSeats.length && !replacingOwnSeat ? <p>This browser is paired for Codex seats.</p>
         : model ? <form onSubmit={add} className="codex-seat-editor">
         <fieldset disabled={locked}>
           <div className="codex-seat-fields">
-            <label>Open seat
-              <select value={seat} onChange={(event) => setSelectedSeat(event.target.value)}>
+            {!replacingOwnSeat && <label>Open seat
+              <select value={seat ?? ""} onChange={(event) => setSelectedSeat(event.target.value)}>
                 <option value="" disabled>Choose an open seat</option>
                 {openSeats.map((option) => <option value={option} key={option}>Seat {option}</option>)}
               </select>
-            </label>
+            </label>}
             <label>Model
               <select value={model.id} onChange={(event) => {
                 const next = config.models.find((option) => option.id === event.target.value);
@@ -175,10 +189,6 @@ export function CodexSeatForm({ roomId, openSeats, refreshConnection, disabled, 
                   <option value={option} key={option}>{effortLabels.get(option) ?? `Effort ${index + 1}`}</option>)}
               </select>
             </label>
-            <label>Call limit
-              <input type="number" min={1} max={config.max_call_limit} step={1} required
-                value={limitInput} onChange={(event) => setCallLimit(event.target.value)} />
-            </label>
           </div>
           <label className="codex-seat-speed">
             <input type="checkbox" checked={model.ultrafast && ultrafast} disabled={!model.ultrafast}
@@ -187,25 +197,36 @@ export function CodexSeatForm({ roomId, openSeats, refreshConnection, disabled, 
             {!model.ultrafast && <small>Unavailable for this model</small>}
           </label>
           <div className="codex-seat-fields">
-            <label>Deck name
-              <input value={name} maxLength={100} required onChange={(event) => setName(event.target.value)} />
-            </label>
-            <label>Commander (optional)
-              <input value={commander} maxLength={160} placeholder="Use the deck’s commander"
-                onChange={(event) => setCommander(event.target.value)} />
-            </label>
             <label>Deck source
-              <select value={source} onChange={(event) => setSource(event.target.value === "link" ? "link" : "text")}>
+              <select value={source} onChange={(event) => {
+                const value = event.target.value;
+                setSource(value === "saved" || value === "link" ? value : "text");
+              }}>
                 <option value="text">Paste deck list</option>
                 <option value="link">Moxfield or Archidekt link</option>
+                <option value="saved" disabled={savedDecks.length === 0}>Saved deck</option>
               </select>
             </label>
+            {source === "saved" ? <label>Your saved deck
+              <select value={savedDeck?.id ?? ""} onChange={(event) => setSavedDeckId(event.target.value)}>
+                {savedDecks.map((deck) => <option value={deck.id} key={deck.id}>{deck.name}</option>)}
+              </select>
+            </label> : <>
+              <label>Deck name
+                <input value={name} maxLength={100} required onChange={(event) => setName(event.target.value)} />
+              </label>
+              <label>Commander (optional)
+                <input value={commander} maxLength={160} placeholder="Use the deck’s commander"
+                  onChange={(event) => setCommander(event.target.value)} />
+              </label>
+            </>}
           </div>
-          {source === "text" ? <label>Pasted deck list
+          {source === "text" && <label>Pasted deck list
             <textarea rows={5} value={decklist} maxLength={32_000} required
               onChange={(event) => setDecklist(event.target.value)} />
             <small>Include the commander in the list or enter it above.</small>
-          </label> : <label>Public deck link
+          </label>}
+          {source === "link" && <label>Public deck link
             <input type="url" value={sourceUrl} maxLength={400} required
               onChange={(event) => setSourceUrl(event.target.value)} />
           </label>}
@@ -213,7 +234,9 @@ export function CodexSeatForm({ roomId, openSeats, refreshConnection, disabled, 
             <textarea rows={3} value={instructions} maxLength={2000}
               onChange={(event) => setInstructions(event.target.value)} />
           </label>
-          <button type="submit" className="secondary-button" disabled={!canAdd}>Add Codex player</button>
+          <button type="submit" className="secondary-button" disabled={!canAdd}>
+            {replacingOwnSeat ? "Replace my seat with Codex" : "Add Codex player"}
+          </button>
         </fieldset>
         {pending === "add" && <p role="status">Checking the deck and adding the Codex player…</p>}
       </form> : <p>No Codex models are available.</p>}

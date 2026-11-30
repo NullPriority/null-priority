@@ -749,7 +749,9 @@ def _source_bound_cost_nodes(*, record, node_id, line, material_line, span,
     from .conditional_flash_nodes import conditional_self_flash_nodes
     flash = conditional_self_flash_nodes(node_id=node_id, line=line, material_line=material_line,
         span=span, source_name=source_name, capability_registry=capability_registry,
-        capability_profile=capability_profile, residuals=residuals)
+        capability_profile=capability_profile, residuals=residuals,
+        commander_target_scope=("aura" in record.type_line.casefold().split()
+            and any(text.strip().casefold() == "enchant creature" for text in record.oracle_text.splitlines())))
     if flash is not None:
         return flash
     from .self_cast_restriction_nodes import self_cast_restriction_nodes
@@ -838,7 +840,7 @@ def compile_early_material_nodes(
     material_line_for: Callable[[str], str],
 ) -> tuple[OracleNode, ...] | None:
     from .deck_copy_limits import DECK_COPY_LIMIT_PREFIX, printed_deck_copy_limit_node
-    from .cycle_or_discard_bindings import cycle_and_death_trigger_nodes
+    from .shared_cast_attack_results import split_zone_trigger_nodes
 
     cast_linked = _cast_linked_permanent_nodes(record=record, face_id=face_id, node_id=node_id, line=line,
         material_line=material_line, span=span, printed_card_types=printed_card_types, trusted_mechanics=trusted_mechanics,
@@ -846,14 +848,14 @@ def compile_early_material_nodes(
     if cast_linked is not None:
         return cast_linked
 
-    cycle_death = cycle_and_death_trigger_nodes(
+    split_zone = split_zone_trigger_nodes(
         node_id=node_id, line=line, material_line=material_line, span=span, source_name=source_name,
         printed_card_types=printed_card_types, effect_template=effect_template, trigger_node=trigger_node,
         trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    if cycle_death is not None:
-        return cycle_death
+    if split_zone is not None:
+        return split_zone
     from .cycling_nodes import cycling_x_token_node
 
     cycling_x = cycling_x_token_node(

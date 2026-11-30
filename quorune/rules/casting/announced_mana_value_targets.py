@@ -112,7 +112,14 @@ def with_announced_target_ranges(host, public_schema, option):
     maximum = _quoted_x_max(option)
     target_maxima = option.get("target_x_maxima", {})
     group_id = option["x_bound_group"]
-    target = next(group for group in public_schema["groups"] if group["id"] == group_id)
+    groups = public_schema.get("groups")
+    if groups is None:
+        from ..announced_x_ordered_modes import CREATURE_EXILE_MODE
+        mode = public_schema.get("mode_schemas", {}).get(CREATURE_EXILE_MODE)
+        if mode is None:
+            return public_schema
+        groups = mode["groups"]
+    target = next(group for group in groups if group["id"] == group_id)
     equality = option.get("announced_x_equality") is True
     legal_values = {ref: _required_x(host, ref) for ref in target["legal_refs"]}
     if equality:

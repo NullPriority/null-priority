@@ -195,6 +195,15 @@ def fixed_nonrepeating_modal_branches(
             and not wizard_cast_mode_limit_matches(target_schema))
     ):
         return None
+    from .announced_x_ordered_modes import bind_ordered_x_modal_targets, uses_ordered_x_modal
+
+    if uses_ordered_x_modal(target_schema):
+        try:
+            target_schema = bind_ordered_x_modal_targets(target_schema, 0)
+        except (TypeError, ValueError, KeyError):
+            return None
+        definitions = target_schema["modes"]
+
     expected_ids = tuple(
         f"mode_{index}" for index in range(1, len(definitions) + 1)
     )

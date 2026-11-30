@@ -499,6 +499,11 @@ missing base characteristic. Conditional, stale or wrong-face declarations do
 not supply it. Copyable values capture that printed fact before later ability
 removal; copied and token values retain their own captured keyword data.
 Whole-card command admission remains a separate authority.
+A permanent-type activation restriction counts distinct current permanent card
+types among physical cards in the activating player's graveyard. Offer and
+commit check the restriction before spending costs. The resolving transform
+then uses its own object and transform-count checks. A separate mana ability
+can count qualifying cards instead of combining their types.
 
 One fixed printed Casualty declaration adds an optional schema-four sacrifice
 price to ordinary casting. Its typed predicate requires one currently controlled
@@ -1037,6 +1042,18 @@ choices. Smaller and exact-size sets automatically keep all their members.
 The continuation checks the saved permanent identities, then submits the
 unselected permanents in one simultaneous sacrifice. Replacement ordering
 and replay use the ordinary sacrifice owner.
+
+A spell can ask each player to choose one creature in APNAP order and move the
+selected creatures together. The optional graveyard return opens only after
+the resolving controller's chosen creature was actually sacrificed. It uses
+the controller's current graveyard, excludes the physical components of that
+creature, and delegates entry and Aura attachment to the public move owner.
+
+One Saga chapter can bind the resolving controller's other creatures as an
+untargeted public set. It applies the temporary stats first and gives that
+same set its permanent keyword counters through the ordinary counter owner.
+The stat modifiers expire at cleanup. Counter replacements and prevention
+apply to the counter placement step.
 
 Alternative-quality hand discards use a typed `alternative_discard_count`
 inside the same APNAP instruction. The affected player can discard one card

@@ -41,6 +41,7 @@ async function submitDeck(
   commander: string,
   deck: string,
 ) {
+  await page.getByTestId("deck-paste-toggle").click();
   await page.getByTestId("deck-name").fill(name);
   await page.getByTestId("commander-name").fill(commander);
   await page.getByTestId("deck-list").fill(deck);
@@ -130,6 +131,9 @@ async function verifyExactReplay(page: Page) {
 async function startDuel(browser: Browser) {
   const hostContext = await browser.newContext();
   const opponentContext = await browser.newContext();
+  for (const context of [hostContext, opponentContext]) {
+    await context.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  }
   const host = await hostContext.newPage();
   const opponent = await opponentContext.newPage();
   await host.route(/\/api\/v1\/rooms$/, async (route) => {
@@ -204,12 +208,16 @@ test("@browser-rules @scry @privacy @persistence ordered Scry is accessible, pri
     expect(decisionId).toBeTruthy();
     await expect(opponent.getByTestId("contextual-decision")).toHaveCount(0);
 
+    await expect(host.getByRole("dialog", { name: "Scry" })).toBeVisible();
+    await choice.getByRole("button", { name: "Minimize choice" }).click();
     await openGameMenu(host);
     await host.getByTestId("stop-reason").fill("Persist the pending ordered-Scry choice");
     await host.getByTestId("stop-game").click();
     await expect(host.getByTestId("game-status")).toHaveText("Paused");
     await expect(opponent.getByTestId("game-status")).toHaveText("Paused");
     await Promise.all([host.reload(), opponent.reload()]);
+    const minimize = host.getByTestId("contextual-decision").getByRole("button", { name: "Minimize choice" });
+    if (await minimize.isVisible()) await minimize.click();
     await openGameMenu(host);
     await expect(host.getByTestId("resume-game")).toBeVisible();
     await host.getByTestId("resume-game").click();
@@ -219,6 +227,9 @@ test("@browser-rules @scry @privacy @persistence ordered Scry is accessible, pri
       decisionId!,
     );
 
+    const show = choice.getByRole("button", { name: "Show choice" });
+    if (await show.isVisible()) await show.click();
+    await expect(host.getByRole("dialog", { name: "Scry" })).toBeVisible();
     await expect(choice).toBeVisible();
     await expect(destinations).toHaveCount(4);
     const refs: string[] = [];
@@ -234,7 +245,8 @@ test("@browser-rules @scry @privacy @persistence ordered Scry is accessible, pri
     await destinations.nth(1).focus();
     const focusedPreview = host.locator(".floating-card-preview");
     await expect(focusedPreview).toContainText("Island");
-    await expect(host.getByRole("region", { name: "Card viewer", exact: true }).getByTestId("card-inspector")).toContainText("Island");
+    await expect(host.getByRole("region", { name: "Card viewer", exact: true, includeHidden: true })
+      .getByTestId("card-inspector")).toContainText("Island");
     await destinations.nth(2).hover();
     await expect(focusedPreview).toContainText("Island");
     const opponentHtml = await opponent.content();

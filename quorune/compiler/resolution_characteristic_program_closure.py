@@ -14,6 +14,19 @@ from ..rules.source_block_defender import (
 
 
 def is_closed_resolution_characteristic_program(program):
+    from ..rules.entry_death_shrink import is_closed_entry_death_shrink_program
+
+    if is_closed_entry_death_shrink_program(program):
+        return True
+
+    from ..rules.loyalty_creature_overwrite import loyalty_creature_overwrite_runtime_dependencies
+
+    try:
+        creature_overwrite = loyalty_creature_overwrite_runtime_dependencies(program)
+    except (KeyError, TypeError, ValueError):
+        return False
+    if creature_overwrite:
+        return set(creature_overwrite) <= set(program.capability_dependencies)
     if len(program.effects) == 1 and is_source_block_defender_instruction(program.effects[0]):
         try:
             required = source_block_defender_runtime_dependencies(program)

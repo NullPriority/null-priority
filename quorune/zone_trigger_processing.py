@@ -92,6 +92,7 @@ def build_zone_change_occurrence(
     transition_kind: ZoneTransitionKind,
     read_ahead_chapter: int | None,
     discard_effect_origin: DiscardEffectOrigin | None = None,
+    discard_was_revealed: bool = False,
 ) -> ZoneChangeOccurrence:
     from .rules.permanent_event_state import current_zone_event_characteristics
     from .token_creation import token_copy_snapshot
@@ -136,6 +137,7 @@ def build_zone_change_occurrence(
         paid_alternative_entry_information=information_for_paid_entry(owner.host, card, departure),
         discard_effect_origin=discard_effect_origin,
         putting_player=departure.putting_player if card.zone == "battlefield" else None,
+        discard_was_revealed=discard_was_revealed,
     )
 
 
@@ -267,7 +269,7 @@ def dispatch_committed_batch_zone_events(host, snapshots, occurrences, *, trigge
 
 
 def _dispatch_batch_zone_members(host, snapshots, occurrences, *, trigger_batch):
-    from .rules.linked_death_token_copy import linked_death_copy_dispatch_facts
+    from .rules.linked_death_token_copy import death_copy_dispatch_facts
 
     for (card, departure), occurrence in zip(snapshots, occurrences, strict=True):
         sources = departure.trigger_sources
@@ -294,7 +296,8 @@ def _dispatch_batch_zone_members(host, snapshots, occurrences, *, trigger_batch)
             trigger_batch=trigger_batch,
             history_pre_recorded=True,
             discard_batch_member=True,
-            **linked_death_copy_dispatch_facts(host, departure, card.zone),
+            **({"discard_was_revealed": True} if occurrence.discard_was_revealed else {}),
+            **death_copy_dispatch_facts(host, departure, card.zone),
             **({"putting_player": occurrence.putting_player} if occurrence.putting_player is not None else {}),
             **({"discard_effect_origin": occurrence.discard_effect_origin} if occurrence.discard_effect_origin is not None else {}),
         )
@@ -374,6 +377,9 @@ def dispatch_zone_change_occurrence(
         if event.kind == "card.leave_graveyard":
             _dispatch_graveyard_departure_lookback(host, occurrence, context, departure, pending)
         if event.kind == "card.discarded":
+            from .rules.sacrifice_battlefield_return import capture_discard_graveyard_arrival
+
+            context = capture_discard_graveyard_arrival(host, card, context, occurrence)
             _dispatch_opponent_source_discard(host, card, occurrence, context, pending)
         if event.kind == "permanent.enter":
             context = _committed_entry_context(host, context, card, occurrence)
@@ -388,6 +394,9 @@ def dispatch_zone_change_occurrence(
 
             context = death_source_exile_context(host, context, occurrence, composition_departures)
             context = death_battlefield_return_context(host, context, occurrence, composition_departures)
+            from .rules.entry_death_shrink import collect_entry_death_shrinks
+
+            collect_entry_death_shrinks(host, context, pending)
             if composition_departures:
                 context = event_library_departure_context(
                     host, context, occurrence, composition_departures, event=event.kind,

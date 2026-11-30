@@ -1,9 +1,11 @@
-"""Canonical serialization of authoritative Game Record checkpoints."""
+"""Canonical serialization of Game Record checkpoints and journals."""
 
 from __future__ import annotations
 
 import copy
 import hashlib
+import json
+import os
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
@@ -117,3 +119,26 @@ def _atomic_checkpoint(path: Path, parts: Iterable[bytes]) -> None:
     with temporary.open("wb") as handle:
         handle.writelines(parts)
     temporary.replace(path)
+
+
+def _atomic_jsonl(
+    path: Path, rows: Iterable[Mapping[str, Any]], *, seal: bool = False,
+) -> str | None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    encode = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode
+    digest = None
+    if seal:
+        hasher = hashlib.sha256()
+        newline = os.linesep.encode("ascii")
+        with temporary.open("wb") as stream:
+            for row in rows:
+                packet = encode(row).encode("utf-8") + newline
+                stream.write(packet)
+                hasher.update(packet)
+        digest = hasher.hexdigest()
+    else:
+        text = "".join(encode(row) + "\n" for row in rows)
+        temporary.write_text(text, encoding="utf-8")
+    temporary.replace(path)
+    return digest

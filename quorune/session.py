@@ -23,6 +23,7 @@ from .profiles import (
 )
 from .rules.action_catalog import concealed_face_down_exile_cards, visible_decision_payload
 from .rules.action_explanations import projected_action_explanations
+from .rules.block_prohibitions import projected_unblockable_attackers
 from .rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from .rules.evidence import _capability_validation_snapshot
 from .semantic_runtime.action_permissions import (
@@ -113,6 +114,7 @@ def _state_projector(
             land_play_permission_options(engine, seat)
         ),
         land_entry_life_resolver=engine._land_entry_life_amount,
+        unblockable_attackers_resolver=lambda refs: projected_unblockable_attackers(engine, refs),
     )
 
 

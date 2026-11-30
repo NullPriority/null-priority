@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import copy
+from functools import lru_cache
+import json
 import re
 from typing import Any, Callable, Iterable, Mapping, Sequence
 
@@ -20,7 +22,7 @@ from .model import CardInstance
 from .morph import MORPH_FACE_DOWN_ANNOTATION
 from .keyword_counters import keyword_counter_abilities
 from .declaration_fragments import DeclarationRestrictionTemplate
-from .util import unique_preserving_order
+from .util import stable_json, unique_preserving_order
 from .ability_fragments import (
     ability_fragment_from_dict,
     ability_fragment_to_dict,
@@ -192,8 +194,32 @@ def _base_characteristic_state(
     )
 
 
-def _copy_effect(
-    card: CardInstance,
+_FLAT_COPY_SCALARS = (str, int, float, bool, type(None))
+
+
+def _copy_effect(card: CardInstance, overrides: Mapping[str, Any]) -> ContinuousEffect | None:
+    if type(overrides) is not dict or type(card.object_id) is not str:
+        return _build_copy_effect(card.object_id, overrides)
+    if not overrides:
+        return None
+    if all(
+        type(key) is str and (
+            type(value) in _FLAT_COPY_SCALARS
+            or (type(value) is list and all(type(item) in _FLAT_COPY_SCALARS for item in value))
+        )
+        for key, value in overrides.items()
+    ):
+        return _cached_copy_effect(card.object_id, stable_json(overrides))
+    return _build_copy_effect(card.object_id, overrides)
+
+
+@lru_cache(maxsize=4096)
+def _cached_copy_effect(object_id: str, encoded: str) -> ContinuousEffect | None:
+    return _build_copy_effect(object_id, json.loads(encoded))
+
+
+def _build_copy_effect(
+    object_id: str,
     overrides: Mapping[str, Any],
 ) -> ContinuousEffect | None:
     copy_values: dict[str, Any] = {}
@@ -252,8 +278,8 @@ def _copy_effect(
     if not copy_values:
         return None
     return ContinuousEffect(
-        effect_id=f"{card.object_id}:copy",
-        source_id=card.object_id,
+        effect_id=f"{object_id}:copy",
+        source_id=object_id,
         layer=Layer.COPY,
         sublayer="1a",
         timestamp=0,

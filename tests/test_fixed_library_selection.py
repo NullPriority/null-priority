@@ -1416,3 +1416,310 @@ class ExpressiveIterationNativeTests(InheritedNativeFixture, unittest.TestCase):
         binding = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
         self.assertFalse(binding["strict"])
         self.assertIn(f"capability:undeclared_runtime_dependency:{capability}", binding["blockers"])
+
+
+
+class PublicRevealedLandPartitionTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "public-land-partition.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "public-revealed-land-graveyard-cards.json",
+        ], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Public land partition", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def prepare_public_selection(self, seed):
+        game = self.session(seed)
+        spell = self.add(game.engine, "Generic Public Land Partition", zone="hand")
+        library = [
+            self.add(game.engine, name, zone="library", ref="reveal:A:" + suffix)
+            for name, suffix in (("Generic Bound Plains", "first-land"),
+                                 ("Generic Bound Body", "creature"),
+                                 ("Generic Bound Plains", "second-land"),
+                                 ("Generic Bound Growth", "spell"),
+                                 ("Generic Bound Body", "hidden-fifth"))
+        ]
+        for ref in reversed(library):
+            game.engine.move_card(ref.object_id, "library", position="top", log=False)
+        hidden = self.add(game.engine, "Generic Bound Plains", zone="hand", seat="D", ref="private:D:land")
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"G": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        return game, library, hidden
+
+    def test_public_land_selection_reveals_only_the_window_and_commits_tapped_entry(self):
+        from common import packet_without_decision_capability
+
+        game, window, hidden = self.prepare_public_selection(673201)
+        first, creature, second, spell, fifth = window
+        for card in window[:4]:
+            self.assertTrue(set("ABCD") <= set(game.state.cards[card.object_id].known_to))
+        self.assertNotIn("B", game.state.cards[fifth.object_id].known_to)
+        view = packet_without_decision_capability(game.packet("pilot:A", full=True))
+        self.assertNotIn(hidden.ref, json.dumps(view))
+        for seat in "BCD":
+            self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+        response = {"action_id": "choose", "cards": {
+            "battlefield": [first.ref], "graveyard": [creature.ref, second.ref, spell.ref],
+        }}
+        before = authoritative_state_hash(game.state)
+        for seat, payload in (
+            ("B", response),
+            ("A", {**response, "cards": {"battlefield": [creature.ref], "graveyard": [first.ref, second.ref, spell.ref]}}),
+            ("A", {**response, "cards": {"battlefield": [first.ref, first.ref], "graveyard": []}}),
+        ):
+            result = game.act("pilot:" + seat, payload)
+            self.assertFalse(result.ok, result.summary)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", response)
+        self.assertTrue(result.ok, result.summary)
+        land = game.state.cards[first.object_id]
+        self.assertTrue(land.tapped)
+        self.assertEqual("battlefield", land.zone)
+        self.assertEqual("library", game.state.cards[fifth.object_id].zone)
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in window[1:4]))
+        self.replay(game, load=True)
+
+    def test_public_land_selection_can_decline_and_move_the_entire_revealed_remainder(self):
+        game, window, _ = self.prepare_public_selection(673202)
+        command = {"action_id": "choose", "cards": {"battlefield": [], "graveyard": [card.ref for card in window[:4]]}}
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in window[:4]))
+        self.assertEqual("library", game.state.cards[window[4].object_id].zone)
+        self.replay(game, load=True)
+
+    def test_public_land_partition_requires_its_exact_finite_query_and_public_destination(self):
+        from quorune.library_battlefield_model import (
+            PUBLIC_REVEALED_LAND_GRAVEYARD_CAPABILITY, validate_public_revealed_land_graveyard,
+        )
+
+        card = self.db.lookup("Generic Public Land Partition", fuzzy=False)
+        def contract():
+            ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            node, = ir.faces[0].nodes
+            self.assertIn(PUBLIC_REVEALED_LAND_GRAVEYARD_CAPABILITY, node.capability_dependencies)
+            for field, value in (("look_count", True), ("entry_tapped", False),
+                                 ("public_reveal", False), ("remainder_destination", "library_bottom")):
+                with self.assertRaises(ValueError):
+                    validate_public_revealed_land_graveyard({**node.effects[0], field: value})
+
+        contract()
+        with patch("quorune.compiler.library_battlefield_templates._REVEALED_LAND_GRAVEYARD") as omitted:
+            omitted.fullmatch.return_value = None
+            with self.assertRaises(AssertionError):
+                contract()
+
+
+class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Shigeki, Jukai Visionary"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "shigeki.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "discarded-card-play-cards.json",
+            fixtures / "shigeki-cards.json",
+        ], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Shigeki witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                 DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+
+    def source_action(self, game, source):
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next((action for action in actions if action["id"].startswith(f"activate:{source.ref}:")), None)
+
+    def test_original_source_return_pays_then_resolves_public_land_partition(self):
+        game = self.session(673210)
+        source = self.add(game.engine, self.source_name, seat="B", ref="paid-source")
+        game.engine.change_control(source.object_id, "A")
+        source.acquired_control_turn_count = -1
+        window = [
+            self.add(game.engine, name, zone="library", ref=f"shigeki-reveal-{index}")
+            for index, name in enumerate(("Generic Bound Plains", "Generic Bound Body",
+                                         "Generic Bound Growth", "Generic Bound Plains", "Generic Bound Body"))
+        ]
+        for card in reversed(window):
+            game.engine.move_card(card.object_id, "library", position="top", log=False)
+        self.prepare(game, mana={"G": 1, "C": 1})
+        self.assert_closed(game, source)
+        self.checkpoint(game)
+        original = source.logical_object_id
+        offer = self.source_action(game, source)
+        self.assertEqual({"return_self_to_hand": 1, "m": {"GENERIC": 1, "G": 1}, "tap": 1},
+                         offer["cost_summary"])
+        command = {"action_id": offer["id"], "pay": "auto"}
+        state = authoritative_state_hash(game.state)
+        rejected = game.act("pilot:B", command)
+        self.assertFalse(rejected.ok)
+        self.assertEqual(state, authoritative_state_hash(game.state))
+        accepted = game.act("pilot:A", command)
+        self.assertTrue(accepted.ok, accepted.summary)
+        moved = game.state.cards[source.object_id]
+        self.assertEqual(("hand", "B"), (moved.zone, moved.owner))
+        self.assertIn(source.object_id, game.state.players["B"].zones["hand"])
+        self.assertNotEqual(original, moved.logical_object_id)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertNotIn(moved.logical_object_id, json.dumps(game.packet("pilot:C", full=True)))
+        self.assertFalse(any("B" in card.known_to for card in window))
+        game = self.replay(game, load=True)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        self.assertTrue(all(set("ABCD") <= set(game.state.cards[card.object_id].known_to) for card in window[:4]))
+        self.assertNotIn("B", game.state.cards[window[4].object_id].known_to)
+        game = self.replay(game, load=True)
+        response = {"action_id": "choose", "cards": {
+            "battlefield": [window[0].ref], "graveyard": [card.ref for card in window[1:4]],
+        }}
+        accepted = game.act("pilot:A", response)
+        self.assertTrue(accepted.ok, accepted.summary)
+        land = game.state.cards[window[0].object_id]
+        self.assertEqual(("battlefield", "A", True), (land.zone, land.controller, land.tapped))
+        self.assertTrue(all(game.state.cards[card.object_id].zone == "graveyard" for card in window[1:4]))
+        self.assertEqual("library", game.state.cards[window[4].object_id].zone)
+        self.replay(game, load=True)
+
+    def test_original_channel_pays_two_x_and_uses_exact_current_owned_nonlegendary_targets(self):
+        game = self.session(673211)
+        source = self.add(game.engine, self.source_name, zone="hand", ref="channel-source")
+        targets = [self.add(game.engine, name, zone="graveyard", ref=f"channel-target-{index}")
+                   for index, name in enumerate(("Generic Bound Body", "Generic Bound Plains"))]
+        legendary = self.add(game.engine, "Generic Bound Commander", zone="graveyard", ref="legendary-target")
+        foreign = self.add(game.engine, "Generic Bound Growth", seat="B", zone="graveyard", ref="foreign-target")
+        hidden = self.add(game.engine, "Generic Bound Body", seat="D", zone="hand", ref="private-channel-control")
+        removal = self.add(game.engine, "Cremate", zone="hand", seat="B", ref="early-removal")
+        self.prepare(game, mana={"G": 2, "C": 4})
+        game.state.players["B"].mana_pool["B"] = 1
+        self.assert_closed(game, source)
+        self.assert_closed(game, removal)
+        self.checkpoint(game)
+        offer = self.source_action(game, source)
+        self.assertEqual(2, offer["cost_summary"]["announced_x_symbols"])
+        self.assertEqual(1, offer["cost_summary"]["discard_self"])
+        command = {"action_id": offer["id"], "pay": "auto", "x": 2}
+        original = authoritative_state_hash(game.state)
+        for principal, refs in (
+            ("A", [targets[0].ref]), ("A", [targets[0].ref, targets[0].ref]),
+            ("A", [targets[0].ref, legendary.ref]), ("A", [targets[0].ref, foreign.ref]),
+            ("B", [card.ref for card in targets]),
+        ):
+            verdict = game.act(f"pilot:{principal}", {**command, "targets": refs})
+            self.assertFalse(verdict.ok, verdict.summary)
+            self.assertEqual(original, authoritative_state_hash(game.state))
+        verdict = game.act("pilot:A", {**command, "targets": [card.ref for card in targets]})
+        self.assertTrue(verdict.ok, verdict.summary)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual(2, game.state.stack[-1].x_value)
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
+        game = self.replay(game, load=True)
+        self.cast(game, "B", removal, [targets[0].ref])
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[targets[0].object_id].zone)
+        self.resolve_top(game)
+        returned = game.state.cards[targets[1].object_id]
+        self.assertEqual(("hand", "A"), (returned.zone, returned.owner))
+        self.assertEqual("graveyard", game.state.cards[legendary.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_original_channel_can_pay_zero_x_without_a_graveyard_target(self):
+        game = self.session(673212)
+        source = self.add(game.engine, self.source_name, zone="hand")
+        self.prepare(game, mana={"G": 2})
+        self.assert_closed(game, source)
+        self.checkpoint(game)
+        offer = self.source_action(game, source)
+        self.assertIsNotNone(offer)
+        command = {"action_id": offer["id"], "pay": "auto", "x": 0, "targets": []}
+        accepted = game.act("pilot:A", command)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual(0, game.state.stack[-1].x_value)
+        self.resolve_top(game)
+        self.replay(game, load=True)
+
+    def test_commander_replacement_preserves_the_paid_return_and_original_resolution(self):
+        game = self.session(673213)
+        source = self.add(game.engine, self.source_name, ref="returning-commander")
+        source.is_commander = True
+        source.commander_designation_id = "shigeki-physical-commander"
+        source.acquired_control_turn_count = -1
+        self.prepare(game, mana={"G": 1, "C": 1})
+        self.assert_closed(game, source)
+        self.checkpoint(game)
+        offer = self.source_action(game, source)
+        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("replacement.order", game.state.pending_decision.kind)
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        game = self.replay(game, load=True)
+        context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        replacement = next(option["id"] for option in context["options"] if not option["id"].startswith("decline:"))
+        choice = {"action_id": "choose", "replacement": replacement}
+        state = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", choice).ok)
+        self.assertEqual(state, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", choice)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("command", game.state.cards[source.object_id].zone)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        game = self.replay(game, load=True)
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        self.replay(game, load=True)
+
+    def test_shigeki_price_requires_its_own_source_and_complete_capability(self):
+        from quorune.activated_ability_descriptor import SOURCE_HAND_RETURN_CAPABILITY
+        from quorune.compiler.activated_costs import parse_compiled_activated_abilities
+        from quorune.rules.activation_zone_change_costs import activation_zone_change_cost_reference
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        card = self.db.lookup(self.source_name, fuzzy=False)
+        result = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", result.status, result.material_residuals)
+        ability = parse_compiled_activated_abilities(card_name=card.name, oracle_text=card.oracle_text,
+                                                      keywords=card.keywords)[0]
+        self.assertTrue(ability.source_hand_return)
+        with patch("quorune.compiler.activated_costs.fixed_source_hand_return_cost",
+                   side_effect=lambda source, _name: source):
+            self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=self.registry).status)
+        for text in (card.oracle_text.replace("Return Shigeki", "Return another creature"),
+                     card.oracle_text.replace("its owner's hand", "your hand")):
+            parsed = parse_compiled_activated_abilities(card_name=card.name, oracle_text=text, keywords=card.keywords)[0]
+            self.assertFalse(parsed.source_hand_return)
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        registration = next(row for row in raw["capabilities"] if row["id"] == SOURCE_HAND_RETURN_CAPABILITY)
+        registration.update(status="blocked", blockers=["Withhold exact return cost"])
+        registry = CapabilityRegistry(raw)
+        registry.mark_evidence_verified(self.registry.evidence_fingerprint)
+        self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=registry).status)
+        response = {"source": "S", "from": "battlefield",
+                    "cost_summary": {"return_self_to_hand": 1, "m": {"G": 1}, "tap": 1}}
+        for origin, destination, reference, expected in (
+            ("battlefield", "hand", "S", "S"),
+            ("battlefield", "hand", "another-source", None),
+            ("battlefield", "library", "S", None),
+            ("hand", "hand", "S", None),
+        ):
+            self.assertEqual(expected, activation_zone_change_cost_reference(
+                response, origin=origin, destination=destination, object_ref=reference,
+            ))

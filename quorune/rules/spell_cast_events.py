@@ -5,19 +5,34 @@ import hashlib
 import math
 from typing import Any, Iterable, Mapping
 
+from ..entry_designations import ENTRY_NUMBER_CAPABILITY
 from ..mana_value_limit import ManaValueLimitSpec
+from ..spell_mana_counts import TREASURE_MANA_SPENT_FIELD
 from ..util import stable_json
 
 
 SPELL_CAST_KEYWORD_CAPABILITY = "trigger.event.spell_cast_keyword"
 CAST_SPELL_KEYWORDS = frozenset({"flying"})
+SOURCE_KICKED_CAST_CAPABILITY = "trigger.condition.source_spell_kicked"
+SOURCE_KICKED_CAST_CAPABILITIES = (
+    SOURCE_KICKED_CAST_CAPABILITY, "trigger.event.normalized_spell_cast", "casting.kicker.fixed_mana",
+)
 SOURCE_POWER_CAST_FIELD = "opposing_noncreature_cast_below_source_power"
 SOURCE_POWER_CAST_CAPABILITY = "trigger.condition.cast_mana_value_below_source_power"
 SOURCE_POWER_CAST_CAPABILITIES = (
     "trigger.event.normalized_spell_cast",
     SOURCE_POWER_CAST_CAPABILITY,
 )
+ENTRY_NUMBER_CAST_FIELD = "opponent_cast_matches_chosen_entry_number"
+ENTRY_NUMBER_CAST_TEMPLATE = "opponent-cast-matches-chosen-entry-number-v1"
+ENTRY_NUMBER_CAST_CAPABILITY = "trigger.condition.opponent_cast_matches_entry_number"
+ENTRY_NUMBER_CAST_CAPABILITIES = (
+    ENTRY_NUMBER_CAPABILITY, ENTRY_NUMBER_CAST_CAPABILITY,
+    "trigger.event.normalized_spell_cast", "trigger.placement.apnap",
+    "life.change.effect", "zone.draw.library_to_hand",
+)
 CREATURE_GROWTH_CAST_FIELD = "controller_cast_creature_with_power_five"
+CONTROLLER_CREATURE_CAST_POWER_FIELD = "controller_cast_creature_spell_power"
 CREATURE_GROWTH_CAST_CAPABILITY = "trigger.event.controller_creature_spell_growth"
 CREATURE_GROWTH_CAST_CAPABILITIES = (
     "trigger.event.normalized_spell_cast",
@@ -112,6 +127,7 @@ class SpellCastEvent:
     mana_spent_total: int | None = None
     schema_version: int = 2
     physical_card: bool | None = None
+    treasure_mana_spent: int | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -144,6 +160,11 @@ class SpellCastEvent:
                 raise SpellCastEventError('Version-seven cast events require actual nonnegative paid mana')
         elif self.mana_spent_total is not None:
             raise SpellCastEventError('Legacy cast events cannot carry paid-mana facts')
+        if self.treasure_mana_spent is not None and (
+            self.mana_spent_total is None or type(self.treasure_mana_spent) is not int
+            or not 0 < self.treasure_mana_spent <= self.mana_spent_total
+        ):
+            raise SpellCastEventError("Treasure payment requires its positive share of actual cast mana")
         object.__setattr__(
             self,
             "types",
@@ -310,6 +331,8 @@ class SpellCastEvent:
             context["mana_spent_total"] = self.mana_spent_total
         if self.schema_version == 8:
             context["physical_card"] = self.physical_card
+        if self.treasure_mana_spent is not None:
+            context[TREASURE_MANA_SPENT_FIELD] = self.treasure_mana_spent
         return context
 
     @classmethod
@@ -360,6 +383,8 @@ class SpellCastEvent:
             expected.add("mana_spent_total")
         if version == 8:
             expected.add("physical_card")
+        if version in {7, 8} and value.get(TREASURE_MANA_SPENT_FIELD) is not None:
+            expected.add(TREASURE_MANA_SPENT_FIELD)
         if set(value) != expected:
             raise SpellCastEventError(
                 "Normalized spell-cast events have a closed schema"
@@ -413,6 +438,7 @@ class SpellCastEvent:
             creature_target_controllers=tuple(arrays["creature_target_controllers"]) if version in {6,7, 8} else None,
             mana_spent_total=value.get('mana_spent_total'),
             physical_card=value.get("physical_card"),
+            treasure_mana_spent=value.get(TREASURE_MANA_SPENT_FIELD),
             targets=(
                 tuple(arrays["targets"])
                 if version in {5, 6, 7, 8}
@@ -647,28 +673,138 @@ def creature_growth_cast_effects():
 
 
 def controlled_creature_spell_power_five(host, condition, context, source):
-    """Read the original spell's effective power while its cast is being dispatched."""
-    from ..object_query import exact_numeric_characteristic
-
     if condition != creature_growth_cast_condition() or condition["value"] is not True:
         raise SpellCastEventError("Creature spell power requires its closed cast condition")
+    power = controlled_creature_spell_power(host, context, source)
+    return power is not None and power >= 5
+
+
+def controlled_creature_spell_power(host, context, source):
+    """Read the original spell's effective power while its cast is being dispatched."""
+    from ..bestow import BESTOW_CAST_OPTION_ID
+    from ..object_query import exact_numeric_characteristic
+
     cast = SpellCastEvent.from_context(context)
     if (source.zone != "battlefield" or source.phased_out
             or cast.controller != source.controller or "creature" not in cast.types):
-        return False
+        return None
+    card, item = _cast_stack_entry(host, cast, rule="Creature spell power")
+    if item.context.get("cost_option") == BESTOW_CAST_OPTION_ID:
+        return None
+    return exact_numeric_characteristic(card, host._effective_card_data(card), "power")
+
+
+def _cast_stack_card(host, cast, *, rule):
+    card, _ = _cast_stack_entry(host, cast, rule=rule)
+    return card
+
+
+def _cast_stack_entry(host, cast, *, rule):
     card = host.state.cards.get(cast.object_id)
     item = next((entry for entry in host.state.stack if entry.ref == cast.stack_ref), None)
     if (card is None or card.zone != "stack" or card.ref != cast.card_ref
             or card.logical_object_id != cast.logical_object_id
             or item is None or item.kind != "spell" or item.card_object_id != card.object_id
             or item.controller != cast.controller):
-        raise SpellCastEventError("Creature spell power requires the original stack incarnation")
-    power = exact_numeric_characteristic(card, host._effective_card_data(card), "power")
-    return power is not None and power >= 5
+        raise SpellCastEventError(f"{rule} requires the original stack incarnation")
+    return card, item
+
+
+def entry_number_cast_condition():
+    return {"field": ENTRY_NUMBER_CAST_FIELD, "op": "truthy", "value": True}
+
+
+def entry_number_cast_effects():
+    return (
+        {"op": "lose_life", "player": "$context.player", "amount": 2},
+        {"op": "draw", "player": "$controller", "count": 1, "private": True},
+    )
+
+
+def opponent_cast_matches_entry_number(host, condition, context, source):
+    """Compare one committed cast against the current source's linked value."""
+    from ..entry_designations import EntryDesignationKind, validate_designation
+    from ..object_query import exact_numeric_characteristic
+
+    if condition != entry_number_cast_condition() or condition["value"] is not True:
+        raise SpellCastEventError("The entry number requires its closed cast comparison")
+    cast = SpellCastEvent.from_context(context)
+    raw = source.annotations.get("chosen_number")
+    if (raw is None or source.zone != "battlefield" or source.phased_out
+            or cast.controller == source.controller):
+        return False
+    number = int(validate_designation(EntryDesignationKind.NUMBER_ONE_TO_TEN, raw))
+    card = _cast_stack_card(host, cast, rule="Entry-number cast comparison")
+    if cast.mana_value == number:
+        return True
+    if "spacecraft" in cast.subtypes or "station" in (cast.keywords or ()):
+        from .station_symbols import compiled_station_symbols
+
+        if compiled_station_symbols(host, card) is not None:
+            return False
+    effective = host._effective_card_data(card)
+    return any(exact_numeric_characteristic(card, effective, stat) == number
+               for stat in ("power", "toughness"))
+
+
+def _entry_number_cast_requirements(program, subscriptions, condition):
+    from ..replacement.immutable import immutable_fingerprint
+
+    if (subscriptions is not None or (program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or immutable_fingerprint(condition) != immutable_fingerprint(entry_number_cast_condition())
+            or program.target_schema is not None or program.cost_schema is not None
+            or program.handlers or program.trigger_limit is not None
+            or "intervening_condition" in program.coverage
+            or immutable_fingerprint(program.effects) != immutable_fingerprint(entry_number_cast_effects())):
+        raise SpellCastEventError("The chosen-number trigger requires one exact cast comparison and two ordered results")
+    return ENTRY_NUMBER_CAST_CAPABILITIES
+
+
+def source_kicked_cast_condition_matches(condition) -> bool:
+    from ..replacement.immutable import immutable_fingerprint
+
+    expected = {"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": "card", "op": "eq", "value": "$source.ref"},
+        {"field": "kicked", "op": "truthy", "value": True},
+    ]}
+    return immutable_fingerprint(condition) == immutable_fingerprint(expected)
+
+
+def recheck_source_kicked_cast(context, source_object_id) -> bool:
+    if (context.get("event") != "spell.cast" or not source_object_id
+            or context.get("object_id") != source_object_id
+            or type(context.get("stack")) is not str or not context["stack"]
+            or type(context.get("controller")) is not str or not context["controller"]):
+        raise SpellCastEventError("The kicked trigger requires its retained source cast")
+    return context.get("kicked") is True
 
 
 def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
+    from .treasure_paid_cast import treasure_cast_dependencies
+    from .discover_capability_shapes import (
+        CAST_CREATURE_DISCOVER_CAPABILITY, CAST_CREATURE_DISCOVER_MECHANIC, cast_creature_discover_dependencies,
+    )
+
+    if treasure := treasure_cast_dependencies(program, subscriptions):
+        return treasure
+
     condition = program.event_condition
+    if (ENTRY_NUMBER_CAST_CAPABILITY in program.capability_dependencies
+            or _uses_cast_condition_field(condition, ENTRY_NUMBER_CAST_FIELD)):
+        return _entry_number_cast_requirements(program, subscriptions, condition)
+    if (CAST_CREATURE_DISCOVER_CAPABILITY in program.capability_dependencies
+            or CAST_CREATURE_DISCOVER_MECHANIC in program.coverage
+            or _uses_cast_condition_field(condition, CONTROLLER_CREATURE_CAST_POWER_FIELD)):
+        return cast_creature_discover_dependencies(program, subscriptions)
+    kicked_source = program.event == "spell.cast" and source_kicked_cast_condition_matches(condition)
+    if SOURCE_KICKED_CAST_CAPABILITY in program.capability_dependencies or kicked_source:
+        if (not kicked_source or subscriptions is not None
+                or (program.event, program.active_zone) != ("spell.cast", "stack")
+                or "intervening_condition" not in program.coverage or program.cost_schema is not None
+                or program.handlers or program.trigger_limit is not None):
+            raise SpellCastEventError("A source's paid kicker requires its exact self-cast trigger")
+        return SOURCE_KICKED_CAST_CAPABILITIES
     if (CREATURE_GROWTH_CAST_CAPABILITY in program.capability_dependencies
             or _uses_cast_condition_field(condition, CREATURE_GROWTH_CAST_FIELD)):
         from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
@@ -688,6 +824,10 @@ def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, 
                 or program.active_zone != "battlefield" or not _is_source_power_cast_condition(condition)):
             raise SpellCastEventError("Source-power comparison requires its exact battlefield cast subscription")
         return SOURCE_POWER_CAST_CAPABILITIES
+    from .modified_aura_cast import modified_aura_cast_runtime_dependencies
+
+    if modified_aura := modified_aura_cast_runtime_dependencies(program, subscriptions):
+        return modified_aura
     if subscriptions is None:
         if program.event != "spell.cast":
             return ()

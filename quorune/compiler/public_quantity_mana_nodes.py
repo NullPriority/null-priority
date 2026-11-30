@@ -12,7 +12,8 @@ from ..fixed_mana_abilities import _without_activation_restriction
 from .paid_sacrifice_amount_templates import paid_sacrifice_activation_mana_output
 from .public_quantity_mana import (
     chosen_devotion_mana_template, chosen_subtype_mana_template,
-    controlled_creature_threshold_mana_template, controlled_land_subtype_pair_mana_template, public_quantity_mana_template,
+    controlled_creature_power_mana_template, controlled_creature_threshold_mana_template,
+    controlled_land_subtype_pair_mana_template, public_quantity_mana_template,
 )
 from .activated_costs import activated_ability_cost, activated_ability_cost_capabilities
 from .dependency_gate import explicit_capabilities_gate
@@ -24,10 +25,13 @@ def public_quantity_activated_mana_node(ability,node_id,line,span,capability_reg
         ability, " ".join(ability.effect_text.split()), source_name=source_name,
     )
     output = (paid_sacrifice_activation_mana_output(ability)
-              or chosen_devotion_mana_template(ability.effect_text)
+              or chosen_devotion_mana_template(
+                  ability.effect_text, tap_only=ability.tap_source and not any(ability.mana.values()),
+              )
               or chosen_subtype_mana_template(ability.effect_text)
               or controlled_land_subtype_pair_mana_template(ability.effect_text)
               or controlled_creature_threshold_mana_template(ability.effect_text)
+              or controlled_creature_power_mana_template(ability.effect_text, source_name=source_name)
               or (public_quantity_mana_template(quantity_text, source_name=source_name)
                   if quantity_text is not None else None))
     if output is None:

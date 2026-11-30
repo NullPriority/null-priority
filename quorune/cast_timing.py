@@ -7,6 +7,9 @@ from typing import Any, Mapping, Protocol, Sequence
 
 CAST_PERMISSION_ACTIVE_ZONE = "playable"
 CAST_PERMISSION_EVENT = "cast.permission"
+COMMANDER_TARGET_FLASH_HANDLER = "permission.cast.commander-target-flash.v1"
+COMMANDER_TARGET_FLASH_CAPABILITY = "timing.cast.commander_target_flash"
+COMMANDER_TARGET_FLASH_SCOPE = "commander_target_this_face"
 PRINTED_FLASH_CAPABILITY = "timing.cast.printed_flash"
 CLASSIC_FLASH_CAPABILITY = "casting.permission.classic_flash_cleanup"
 CLASSIC_FLASH_HANDLER = "permission.cast.classic-flash-cleanup.v1"
@@ -114,17 +117,13 @@ class CastTimingPermission:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version != 1:
-            raise CastTimingPermissionError(
-                "Unsupported cast-timing permission schema version"
-            )
+        supported = {"this_face": 1, COMMANDER_TARGET_FLASH_SCOPE: 2}
+        if (type(self.scope) is not str or type(self.schema_version) is not int
+                or supported.get(self.scope) != self.schema_version):
+            raise CastTimingPermissionError("Unsupported cast-timing permission scope or version")
         if self.timing != "instant":
             raise CastTimingPermissionError(
                 "Only the closed instant-timing permission is represented"
-            )
-        if self.scope != "this_face":
-            raise CastTimingPermissionError(
-                "Cast-timing permission must be pinned to this card face"
             )
 
     def to_dict(self) -> dict[str, Any]:
@@ -193,7 +192,7 @@ def cast_timing_is_legal(
     if not bool(state.config.strict_timing):
         return True
     if "instant" in card_types or any(
-        permission.timing == "instant" for permission in permissions
+        permission.timing == "instant" and permission.scope == "this_face" for permission in permissions
     ):
         return True
     return bool(
@@ -201,6 +200,17 @@ def cast_timing_is_legal(
         and not state.stack
         and state.phase in {"precombat_main", "postcombat_main"}
     )
+
+
+def commander_target_cast_requirement(state, actor, type_line, permissions, *, ignore_timing=False) -> bool | None:
+    """Return whether a commander is mandatory, or None for an unavailable window."""
+    if ignore_timing or cast_timing_is_legal(state, actor, type_line, permissions):
+        return False
+    if "aura" in type_line.casefold().split() and any(
+        permission.scope == COMMANDER_TARGET_FLASH_SCOPE for permission in permissions
+    ):
+        return True
+    return None
 
 
 def canonical_cast_timing_permissions(

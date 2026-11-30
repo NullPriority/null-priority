@@ -211,6 +211,7 @@ class StaticActionPermissionHandler:
     schema_version: int = 1
     family: str = "permission.action.static"
     event: str = ACTION_PERMISSION_EVENT
+    scope: ActionPermissionScope = ActionPermissionScope.CONTROLLER
 
     def validate(
         self,
@@ -248,14 +249,17 @@ class StaticActionPermissionHandler:
         context: ActionPermissionSourceContext,
     ) -> tuple[StaticActionPermission, ...]:
         permission = self.validate(descriptor)
-        return (
+        players = (context.active_seats if self.scope is ActionPermissionScope.ALL_PLAYERS
+                   else (context.source_controller,))
+        return tuple(
             StaticActionPermission(
                 kind=permission,
-                player=context.source_controller,
+                player=player,
                 source_ref=context.source_ref,
                 source_logical_object_id=context.source_logical_object_id,
                 source_semantic_key=context.source_semantic_key,
-            ),
+            )
+            for player in players
         )
 
 
@@ -626,7 +630,8 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
     from .hand_visibility import StaticHandVisibilityHandler
     from .linked_graveyard_exile_play import LinkedGraveyardPlayPermissionHandler
     from .mana_spending import (
-        TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY, mana_spending_handlers, tap_mana_multiplier_handlers,
+        SHARED_ANY_COLOR_SPENDING_CAPABILITY, TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY,
+        mana_spending_handlers, shared_mana_spending_handler, tap_mana_multiplier_handlers,
     )
     capabilities = load_default_capability_registry()
     loyalty_handlers = ()
@@ -665,6 +670,8 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
             StaticHandVisibilityHandler(),
             LinkedGraveyardPlayPermissionHandler(),
             *mana_spending_handlers(),
+            *((shared_mana_spending_handler(),)
+              if capabilities.capability(SHARED_ANY_COLOR_SPENDING_CAPABILITY) is not None else ()),
             *(tap_mana_multiplier_handlers() if capabilities.capability(TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY) is not None else ()),
             *loyalty_handlers,
             *repeated_loyalty,

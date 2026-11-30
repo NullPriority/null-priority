@@ -174,7 +174,9 @@ def death_battlefield_return_context(host, context, occurrence, parts, *, perman
         return context
     from .linked_death_token_copy import CAPABILITY as LINKED_DEATH_TOKEN_COPY_CAPABILITY
 
+    from .attached_death_reattachment import CAPABILITY as ATTACHED_DEATH_REATTACHMENT
     watched = (
+        ("creature.dies", ATTACHED_DEATH_REATTACHMENT),
         ("creature.dies", LINKED_DEATH_TOKEN_COPY_CAPABILITY),
         ("creature.dies", DEATH_BATTLEFIELD_RETURN_CAPABILITY),
         ("creature.dies", OPPOSING_DEATH_DELAYED_RETURN_CAPABILITY),

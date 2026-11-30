@@ -43,6 +43,21 @@ def _evolve_grant_shell(material_line):
     return "Evolve", "evolve", compile_shell
 
 
+def _nonlegendary_artifact_myriad(fragment, capabilities):
+    from ..object_predicate import ObjectQuerySpec
+
+    compiled = fixed_query_quoted_ability_handler(
+        'Artifact creatures you control have "Myriad".',
+        fragment=fragment, fragment_capabilities=capabilities,
+    )
+    if compiled is None:
+        return None
+    template, descriptor, required = compiled
+    predicate = ObjectQuerySpec(zones=("battlefield",), types_all=("artifact", "creature"),
+                                excluded_supertypes=("legendary",))
+    return template, {**descriptor, "condition": {**descriptor["condition"], "predicate": predicate.to_dict()}}, required
+
+
 def _grant_shell(material_line, source_name):
     if re.fullmatch(r"Equipped creature has myriad\.?", material_line.strip(), re.I):
         def compile_equipped_myriad(fragment, capabilities):
@@ -51,6 +66,9 @@ def _grant_shell(material_line, source_name):
                 fragment=fragment, fragment_capabilities=capabilities,
             )
         return "Myriad", "myriad", compile_equipped_myriad
+
+    if re.fullmatch(r"Nonlegendary artifact creatures you control have myriad\.?", material_line.strip(), re.I):
+        return "Myriad", "myriad", _nonlegendary_artifact_myriad
 
     evolve = _evolve_grant_shell(material_line)
     if evolve is not None:

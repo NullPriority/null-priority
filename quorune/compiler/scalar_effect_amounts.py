@@ -211,6 +211,16 @@ def _turn_damage_recovery_template(text: str, source_name: str):
     )
 
 
+def _matches_other_cast_mana_damage(quantity: str, body: str, source_name: str) -> bool:
+    return (
+        quantity.casefold().replace("’", "'") == "the total mana value of other spells you've cast this turn"
+        and re.fullmatch(
+            rf"{SourceReferenceSpec(source_name).regex_pattern} deals X damage to each creature your opponents control\.?",
+            body, re.I,
+        ) is not None
+    )
+
+
 def scalar_effect_amount_template(text: str, *, source_name: str, compile_fixed: Callable,
                                  event: str | None = None, source_event: bool = False):
     """Only replace result slots after complete consumption and fixed-shape proof."""
@@ -318,6 +328,10 @@ def scalar_effect_amount_template(text: str, *, source_name: str, compile_fixed:
         return None
     if producer is None:
         history_fact = _HISTORY.get(" ".join(quantity.casefold().split()))
+        if event is None and multiplier == 1 and _matches_other_cast_mana_damage(quantity, body, source_name):
+            from ..other_spell_history_model import OTHER_CAST_MANA_VALUE_FACT
+
+            history_fact = OTHER_CAST_MANA_VALUE_FACT
         if (event == "step.begin"
                 and body.casefold() == "put x +1/+1 counters on target creature you control"
                 and quantity.casefold().replace("’", "'") == "the number of cards you've drawn this turn minus one"):
@@ -419,7 +433,7 @@ def trigger_scalar_effect_amount_template(text: str, *, binding, source_name: st
     from ..counter_placement_sets import (
         SOURCE_POWER_COMBAT_COUNTER_CONDITION, SOURCE_POWER_COMBAT_TARGET_COUNTER_MECHANIC,
         source_power_combat_counter_effect, source_power_combat_counter_target_schema,
-        source_power_combat_target_counter_effect,
+        source_power_combat_target_counter_effect, source_power_combat_target_haste_effect,
     )
 
     if ((binding.event.value, binding.variant) == ("step.begin", "combat on your turn")
@@ -441,6 +455,15 @@ def trigger_scalar_effect_amount_template(text: str, *, binding, source_name: st
                         r"where X is this creature['’]s power\.?", text.strip(), re.I):
             return ("source-power-combat-creature-counter-set-v1", (source_power_combat_counter_effect(),),
                     None, mechanics)
+        if re.fullmatch(
+            rf"Put X \+1/\+1 counters on another target creature you control, "
+            rf"where X is (?:this creature|{SourceReferenceSpec(source_name).regex_pattern})['’]s power\. "
+            rf"That creature gains haste until end of turn\.", text.strip(), re.I,
+        ):
+            return ("source-power-combat-target-counters-and-haste-v1",
+                    (source_power_combat_target_counter_effect(), source_power_combat_target_haste_effect()),
+                    source_power_combat_counter_target_schema(), (*mechanics, "cr-115-targets",
+                        SOURCE_POWER_COMBAT_TARGET_COUNTER_MECHANIC, "cr-611-continuous-effects", "haste"))
         if re.fullmatch(
             rf"Put a number of \+1/\+1 counters equal to "
             rf"(?:this creature|{SourceReferenceSpec(source_name).regex_pattern})['’]s power "
@@ -542,16 +565,16 @@ def scalar_amount_shape_context(effects, mechanics):
         fixed = source_death_legendary_counter_projection(effects[0]) if len(effects) == 1 else None
         return ((fixed,), set(mechanics) - {SCALAR_AMOUNT_MECHANIC, "declared-effect-amount"}) if fixed is not None else None
 
-    from ..counter_placement_sets import source_power_combat_counter_projection, uses_source_power_combat_counter_set
+    from ..counter_placement_sets import (
+        source_power_combat_counter_sequence_projection, uses_source_power_combat_counter_set,
+    )
 
     if any(uses_source_power_combat_counter_set(effect) for effect in effects):
-        if len(effects) != 1:
-            return None
         try:
-            fixed = source_power_combat_counter_projection(effects[0])
+            fixed = source_power_combat_counter_sequence_projection(effects)
         except (TypeError, ValueError):
             return None
-        return (fixed,), set(mechanics) - {SCALAR_AMOUNT_MECHANIC, "declared-effect-amount"}
+        return fixed, set(mechanics) - {SCALAR_AMOUNT_MECHANIC, "declared-effect-amount"}
     if len(effects) == 1 and effects[0].get("op") == "place_player_counters":
         from ..rules.event_player_result_shapes import combat_damage_energy_fixed_projection
 

@@ -14,6 +14,9 @@ LIBRARY_REVEALED_ENTRY_FOLLOWUP_CAPABILITY = "library.select.revealed_entry_foll
 LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION = 4
 RANDOM_REVEALED_CREATURE_ENTRY_VERSION = 28
 LAND_COUNT_CREATURE_ENTRY_VERSION = 30
+PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION = 32
+PUBLIC_REVEALED_LAND_GRAVEYARD_CAPABILITY = "library.select.revealed_land_then_graveyard"
+REVEALED_CREATURE_AND_LAND_ENTRY_VERSION = 37
 LAND_COUNT_CREATURE_ENTRY_CAPABILITY = "library.select.creature_up_to_controlled_lands"
 PRIVATE_TOP_LAND_ENTRY_VERSION = 7
 PRIVATE_TOP_LAND_OPTIONAL_BOTTOM_VERSION = 8
@@ -122,8 +125,72 @@ def validate_land_count_creature_entry(effect, *, player="$controller"):
         raise ValueError("Land-count creature entry requires the complete private look and optional public selection")
 
 
+def public_revealed_land_graveyard_effect(look_count, *, player="$controller"):
+    from .object_predicate import ObjectQuerySpec
+
+    if type(look_count) is not int or not 1 <= look_count <= 10:
+        raise ValueError("Public land entry requires a bounded fixed reveal count")
+    land = ObjectQuerySpec(zones=("library",), types_all=("land",))
+    return {
+        "op": "fixed_library_selection", "schema_version": PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION,
+        "player": player, "look_count": look_count, "public_reveal": True, "selected_reveal": False,
+        "selection_policy": "up_to_matching", "minimum": 0, "maximum": 1,
+        "predicate_groups": [[land.to_dict()]], "selected_destination": "battlefield",
+        "entry_tapped": True, "mana_value_limit": None, "remainder_destination": "graveyard",
+        "remainder_order": "chosen",
+    }
+
+
+def validate_public_revealed_land_graveyard(effect, *, player="$controller"):
+    value = thaw_value(effect)
+    if (not isinstance(value, Mapping)
+            or any(type(value.get(key)) is not int for key in ("schema_version", "look_count", "minimum", "maximum"))
+            or value.get("public_reveal") is not True or value.get("selected_reveal") is not False
+            or value.get("entry_tapped") is not True
+            or value != public_revealed_land_graveyard_effect(value.get("look_count"), player=player)):
+        raise ValueError("A revealed land selection requires one optional tapped land and the exact graveyard remainder")
+
+
+def revealed_creature_and_land_entry_effect(count, *, player="$controller"):
+    from .object_predicate import ObjectQuerySpec
+
+    creature, land = (
+        ObjectQuerySpec(zones=("library",), types_all=(kind,)).to_dict()
+        for kind in ("creature", "land")
+    )
+    return {
+        "op": "fixed_library_selection", "schema_version": REVEALED_CREATURE_AND_LAND_ENTRY_VERSION,
+        "player": player, "look_count": count, "public_reveal": True, "selected_reveal": False,
+        "selection_policy": "optional_slots" if count > 1 else "up_to_matching",
+        "minimum": 0, "maximum": min(2, count),
+        "predicate_groups": [[creature], [land]] if count > 1 else [[creature, land]],
+        "selected_destination": "battlefield", "entry_tapped": False, "mana_value_limit": None,
+        "remainder_destination": "library_bottom", "remainder_order": "random",
+    }
+
+
+def uses_revealed_creature_and_land_entry(effect):
+    return isinstance(effect, Mapping) and (
+        effect.get("op"), effect.get("schema_version")
+    ) == ("fixed_library_selection", REVEALED_CREATURE_AND_LAND_ENTRY_VERSION)
+
+
 def validate_library_battlefield_effect(effect):
     version = effect.get("schema_version") if isinstance(effect, Mapping) else None
+    if version == PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION:
+        validate_public_revealed_land_graveyard(effect, player=effect.get("player"))
+        return
+    if uses_revealed_creature_and_land_entry(effect):
+        value = thaw_value(effect)
+        player, count = value.get("player"), value.get("look_count")
+        if (type(player) is not str or not player or player.strip() != player
+                or any(type(value.get(field)) is not int for field in
+                       ("schema_version", "look_count", "minimum", "maximum"))
+                or count < 1 or value.get("public_reveal") is not True
+                or value.get("selected_reveal") is not False or value.get("entry_tapped") is not False
+                or value != revealed_creature_and_land_entry_effect(count, player=player)):
+            raise ValueError("Revealed creature and land entry requires its exact public partition")
+        return
     if version == LAND_COUNT_CREATURE_ENTRY_VERSION:
         validate_land_count_creature_entry(effect, player=effect.get("player"))
         return
@@ -241,6 +308,15 @@ def library_battlefield_payload_dependencies(value):
     if value.get("schema_version") == LAND_COUNT_CREATURE_ENTRY_VERSION:
         validate_land_count_creature_entry(value)
         return (LIBRARY_BATTLEFIELD_CAPABILITY, "library.select.fixed_controller", LAND_COUNT_CREATURE_ENTRY_CAPABILITY)
+    if value.get("schema_version") == PUBLIC_REVEALED_LAND_GRAVEYARD_VERSION:
+        validate_public_revealed_land_graveyard(value)
+        return (LIBRARY_BATTLEFIELD_CAPABILITY, "library.select.fixed_controller",
+                "zone.entry.tapped_state", PUBLIC_REVEALED_LAND_GRAVEYARD_CAPABILITY)
+    if uses_revealed_creature_and_land_entry(value):
+        from .semantic_runtime.entry_admission import ENTRY_ADMISSION_CAPABILITY
+
+        validate_library_battlefield_effect(value)
+        return (LIBRARY_BATTLEFIELD_CAPABILITY, "library.select.fixed_controller", ENTRY_ADMISSION_CAPABILITY)
     if value.get('schema_version') not in (3, LIBRARY_REVEALED_ENTRY_FOLLOWUP_VERSION):
         return ()
     validate_library_battlefield_effect(value)

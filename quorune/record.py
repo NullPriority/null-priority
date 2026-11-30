@@ -6,7 +6,7 @@ import json
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Mapping, Sequence
 
 from .carddb import CardDatabase
 from .engine import CommanderEngine
@@ -15,6 +15,7 @@ from . import record_state_provenance
 from .record_checkpoint import (
     RECORD_SCHEMA_VERSION,
     _atomic_checkpoint,
+    _atomic_jsonl,
     _encode_record_checkpoint,
     authoritative_state_hash,
     capability_id,
@@ -145,15 +146,6 @@ def _atomic_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(stable_json(payload), encoding="utf-8")
-    temporary.replace(path)
-
-
-def _atomic_jsonl(path: Path, rows: Iterable[Mapping[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
-    encode = json.JSONEncoder(sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode
-    text = "".join(encode(row) + "\n" for row in rows)
-    temporary.write_text(text, encoding="utf-8")
     temporary.replace(path)
 
 
@@ -769,14 +761,15 @@ def write_record(
     del checkpoint_parts
     _atomic_jsonl(directory / "commands.jsonl", commands)
     # Encode each trace row before advancing the iterator while the writer owns the state.
-    _atomic_jsonl(
-        directory / "events.jsonl",
-        (
-            row
-            for event in state.events
-            if (row := event_for_trace(event, state.config.trace_level, copy_values=False)) is not None
-        ),
+    event_rows = (
+        row
+        for event in state.events
+        if (row := event_for_trace(event, state.config.trace_level, copy_values=False)) is not None
     )
+    if manifest["status"] == "complete" and manifest["trace_level"] == "debug":
+        manifest["events_sha256"] = _atomic_jsonl(directory / "events.jsonl", event_rows, seal=True)
+    else:
+        _atomic_jsonl(directory / "events.jsonl", event_rows)
     _atomic_jsonl(directory / "decisions.jsonl", decisions)
     _atomic_jsonl(
         directory / "opportunities.jsonl",

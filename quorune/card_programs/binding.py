@@ -8,6 +8,7 @@ import hashlib
 from typing import Any, Mapping
 
 from ..semantic_runtime import (
+    SemanticHandlerRegistry,
     default_semantic_handler_registry,
     runtime_component_inventory,
     runtime_component_registry_fingerprint,
@@ -25,6 +26,7 @@ from ..semantic_runtime.activated_abilities import (
 class _DeckComponentInventory:
     handlers: dict[str, dict[str, Any]] | None = None
     fingerprint: str | None = None
+    semantic_handler_fingerprint: tuple[SemanticHandlerRegistry, str] | None = None
 
 
 _DECK_COMPONENT_INVENTORY: ContextVar[_DeckComponentInventory | None] = ContextVar(
@@ -34,7 +36,7 @@ _DECK_COMPONENT_INVENTORY: ContextVar[_DeckComponentInventory | None] = ContextV
 
 @contextmanager
 def deck_component_binding_snapshot():
-    """Reuse the default runtime component inventory within one deck review."""
+    """Reuse default runtime inventory evidence within one deck review."""
 
     token = _DECK_COMPONENT_INVENTORY.set(_DeckComponentInventory())
     try:
@@ -59,6 +61,20 @@ def _binding_component_fingerprint(snapshot):
     if snapshot is not None:
         snapshot.fingerprint = fingerprint
     return fingerprint
+
+
+def _binding_semantic_handler_fingerprint(snapshot, registry):
+    if (
+        snapshot is None
+        or type(registry) is not SemanticHandlerRegistry
+        or not registry._frozen
+    ):
+        return registry.fingerprint
+    cached = snapshot.semantic_handler_fingerprint
+    if cached is None or cached[0] is not registry:
+        cached = (registry, registry.fingerprint)
+        snapshot.semantic_handler_fingerprint = cached
+    return cached[1]
 
 
 def _hash(value: Any) -> str:
@@ -274,7 +290,9 @@ def bind_semantic_program_runtime(
         "capability_evidence_fingerprint": (
             capability_registry.evidence_fingerprint
         ),
-        "semantic_handler_registry_fingerprint": semantic_handlers.fingerprint,
+        "semantic_handler_registry_fingerprint": _binding_semantic_handler_fingerprint(
+            snapshot, semantic_handlers,
+        ),
         "runtime_component_registry_fingerprint": (
             _binding_component_fingerprint(snapshot)
         ),

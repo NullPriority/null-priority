@@ -18,9 +18,12 @@ from .effect_shape_walkers import nested_effects
 
 FIELD = "airbend_other_creatures"
 TARGETED_FIELD = "airbend_selected_permanents"
+TARGETED_CREATURE_VERSION = 2
 CAPABILITY = "keyword_action.airbend_creature_set"
 TARGETED_CAPABILITY = "keyword_action.airbend_targeted_permanent_set"
+SINGLE_CREATURE_CAPABILITY = "keyword_action.airbend_optional_creature_entry"
 TARGETED_TEMPLATE = "airbend-targeted-controlled-nonlands-entry-v1"
+SINGLE_CREATURE_TEMPLATE = "airbend-optional-creature-entry-v1"
 CAST_CAPABILITY = "casting.lifecycle.airbend_exile_incarnation"
 PERMISSION_FIELD = "airbend_exile_permission"
 AIRBEND_EVENT = "player.airbends"
@@ -88,6 +91,14 @@ def airbend_targeted_nonland_effect():
     return {"op": "exile_all", TARGETED_FIELD: 1, "cards": "$targets"}
 
 
+def airbend_targeted_creature_effect():
+    return {"op": "exile_all", TARGETED_FIELD: TARGETED_CREATURE_VERSION, "cards": "$targets"}
+
+
+def airbend_targeted_creature_schema():
+    return {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "up_to": 1}
+
+
 def uses_airbend_creature_set(effect):
     return isinstance(effect, Mapping) and (FIELD in effect or TARGETED_FIELD in effect)
 
@@ -97,29 +108,45 @@ def airbend_effect_payload_dependencies(effect):
         return ()
     targeted = TARGETED_FIELD in effect
     field = TARGETED_FIELD if targeted else FIELD
-    expected = airbend_targeted_nonland_effect() if targeted else airbend_excluding_optional_creature_effect()
+    if targeted:
+        expected = (airbend_targeted_creature_effect() if effect[field] == TARGETED_CREATURE_VERSION
+                    else airbend_targeted_nonland_effect())
+    else:
+        expected = airbend_excluding_optional_creature_effect()
     if type(effect[field]) is not int or FrozenMap(effect) != FrozenMap(expected):
         raise ValueError("Airbend requires an exact closed set instruction")
-    capability = TARGETED_CAPABILITY if targeted else CAPABILITY
+    if targeted:
+        capability = SINGLE_CREATURE_CAPABILITY if effect[field] == TARGETED_CREATURE_VERSION else TARGETED_CAPABILITY
+    else:
+        capability = CAPABILITY
     return capability, CAST_CAPABILITY, "zone.move.fixed_public_set", "zone.change.destination_replacement"
 
 
 def _targeted_airbend_dependencies(effect, target_schema, cost_schema):
     from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
 
-    if (cost_schema is not None or not isinstance(target_schema, Mapping)
-            or FrozenMap(target_schema) != FrozenMap(airbend_targeted_nonland_schema())
-            or target_schema["source_exclusion"] is not True):
+    if cost_schema is not None or not isinstance(target_schema, Mapping):
+        return ()
+    single = effect.get(TARGETED_FIELD) == TARGETED_CREATURE_VERSION
+    expected = airbend_targeted_creature_schema() if single else airbend_targeted_nonland_schema()
+    if FrozenMap(target_schema) != FrozenMap(expected):
+        return ()
+    if single and type(target_schema["up_to"]) is not int:
+        return ()
+    if not single and target_schema["source_exclusion"] is not True:
         return ()
     try:
-        AnnouncedTargetCardinality.from_dict(target_schema["count_parameter"])
         required = airbend_effect_payload_dependencies(effect)
-        singular = {key: value for key, value in target_schema.items() if key != "count_parameter"}
+        if not single:
+            AnnouncedTargetCardinality.from_dict(target_schema["count_parameter"])
+        cardinality = () if single else (ANY_NUMBER_TARGET_CAPABILITY,)
+        field = "up_to" if single else "count_parameter"
+        singular = {key: value for key, value in target_schema.items() if key != field}
         singular["count"] = 1
         predicates = direct_target_predicate_capabilities(singular)
     except (TypeError, ValueError, KeyError):
         return ()
-    return (*required, ANY_NUMBER_TARGET_CAPABILITY, "target.revalidate_resolution", *predicates)
+    return (*required, *cardinality, "target.revalidate_resolution", *predicates)
 
 
 def airbend_node_capabilities(effects, target_schema, cost_schema):
@@ -147,7 +174,8 @@ def airbend_creature_set_program_dependencies(program):
     if not any(uses_airbend_creature_set(effect) for effect in nested_effects((program.effects, program.handlers))):
         return ()
     required = airbend_node_capabilities(program.effects, program.target_schema, program.cost_schema)
-    expected = ("permanent.enter.self", "battlefield") if TARGETED_CAPABILITY in required else ("resolve", "stack")
+    expected = (("permanent.enter.self", "battlefield")
+                if {TARGETED_CAPABILITY, SINGLE_CREATURE_CAPABILITY}.intersection(required) else ("resolve", "stack"))
     if (not required or (program.event, program.active_zone) != expected
             or program.event_condition is not None or program.handlers):
         raise ValueError("Airbend requires the exact resolution kind and announced target shape")

@@ -153,7 +153,9 @@ def is_loyalty_impulse_choice(effect):
 def uses_loyalty_spell_result(effect):
     from ..impulse_access_model import is_loyalty_removal_impulse
 
-    if is_loyalty_impulse_choice(effect) or is_loyalty_removal_impulse(effect):
+    from .reanimation_entry_subtype import uses_colored_entry_reanimation
+
+    if is_loyalty_impulse_choice(effect) or is_loyalty_removal_impulse(effect) or uses_colored_entry_reanimation(effect):
         return True
     from ..private_hand_entry_model import PRIVATE_HAND_COLLECTION_OPERATION, PRIVATE_HAND_SEVEN_PERMANENTS_VERSION
 
@@ -220,6 +222,11 @@ def loyalty_spell_result_capabilities(*, effects, target_schema, active_zone, co
     delta = (cost_schema or {}).get("loyalty_delta")
     if type(delta) is not int or not loyalty_result_cost_is_closed(cost_schema, delta):
         return ()
+    from .reanimation_entry_subtype import COLORED_MECHANIC, entry_subtype_reanimation_node_capabilities
+
+    if delta == -3 and COLORED_MECHANIC in mechanics:
+        result = entry_subtype_reanimation_node_capabilities(effects, target_schema)
+        return (CAPABILITY, *result) if result else ()
     if delta == -6 and target_schema is None and {DRAW_MECHANIC, "cr-122-counters"}.issubset(mechanics):
         if actual == tuple(immutable_fingerprint(effect) for effect in hand_count_counter_instructions()):
             return (CAPABILITY, HAND_COUNT_COUNTERS_CAPABILITY,

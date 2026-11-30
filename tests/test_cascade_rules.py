@@ -929,3 +929,187 @@ class TemporaryCastCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class AsCastManaValueRuntimeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        fixture_root = ROOT / "tests/fixtures"
+        path = Path(cls.temporary.name) / "cast-mana-value-sum.sqlite3"
+        build_fixture_database([
+            fixture_root / "bound-effect-program-cards.json",
+            fixture_root / "fixed-stack-spell-copy-cards.json",
+            fixture_root / "scryfall-exact-lists.json",
+            fixture_root / "cast-mana-value-sum-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("As-cast values", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def prepare_tempest(self, seed):
+        game = self.session(seed)
+        source = self.add(game.engine, "Call Forth the Tempest", zone="hand")
+        first = self.add(game.engine, "Generic Cast Value Two", zone="library", ref="private:A:first-cascade")
+        second = self.add(game.engine, "Generic Cast Value Three", zone="library", ref="private:A:second-cascade")
+        for candidate in (second, first):
+            game.engine.move_card(candidate.object_id, "library", position="top", log=False)
+        creatures = {seat: self.add(game.engine, "Generic Bound Body", seat=seat, ref=f"value-creature-{seat}")
+                     for seat in "ABCD"}
+        for creature in creatures.values():
+            creature.counters["+1/+1"] = 16
+        hidden = self.add(game.engine, "Generic Bound Plains", seat="D", zone="hand", ref="private:D:tempest")
+        self.assert_closed(game, source)
+        return game, source, first, second, creatures, hidden
+
+    def order_tempest_cascades(self, game):
+        self.assertEqual("trigger.order", game.state.pending_decision.kind)
+        batch, = game.state.pending_trigger_batches
+        self.assertEqual(2, len(batch.items))
+        self.assertEqual({"builtin:cascade"}, {item.source_ability_id for item in batch.items})
+        result = game.act("pilot:A", {"action_id": "order", "triggers": [item.ref for item in batch.items]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(3, len(game.state.stack))
+
+    def cascade_response(self, game, card, action):
+        pending = self.resolve(game)
+        self.assertIsNotNone(pending)
+        self.assertEqual("selection.exile_cast", pending.kind)
+        self.assertEqual("exile", game.state.cards[card.object_id].zone)
+        command = {"action_id": action}
+        before = authoritative_state_hash(game.state)
+        denied = game.act("pilot:B", command)
+        self.assertFalse(denied.ok, denied.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+
+    @staticmethod
+    def public_cast_values(game, seat):
+        return [event.amount for event in game.state.turn_history.events
+                if event.kind == "spell_cast" and event.actor == seat]
+
+    def test_tempest_counts_announced_countered_and_free_casts_at_resolution(self):
+        from common import packet_without_decision_capability
+
+        game, source, first, second, creatures, hidden = self.prepare_tempest(20230601)
+        x_spell = self.add(game.engine, "Generic Cast Value X", zone="hand")
+        counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        self.assert_closed(game, counter)
+        game.state.players["B"].mana_pool["U"] = 2
+        self.prepare(game, mana={"C": 7, "R": 4})
+        self.checkpoint(game)
+        action = self.action(game, "A", x_spell)
+        result = game.act("pilot:A", {"action_id": action["id"], "x": 2, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.cast(game, "A", source)
+        self.order_tempest_cascades(game)
+        self.cascade_response(game, first, "cast")
+        first_cast = game.state.stack[-1]
+        self.assertEqual(first.object_id, first_cast.card_object_id)
+        self.cast(game, "B", counter, [first_cast.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[first.object_id].zone)
+        self.cascade_response(game, second, "cast")
+        self.assertEqual(second.object_id, game.state.stack[-1].card_object_id)
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[second.object_id].zone)
+        self.assertEqual([3, 8, 2, 3], self.public_cast_values(game, "A"))
+        self.assertEqual([2], self.public_cast_values(game, "B"))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({"A": 0, "B": 8, "C": 8, "D": 8},
+                         {seat: game.state.cards[body.object_id].marked_damage for seat, body in creatures.items()})
+        for seat in "ABC":
+            packet = packet_without_decision_capability(game.packet("pilot:" + seat, full=True))
+            self.assertNotIn(hidden.ref, json.dumps(packet))
+            self.assertNotIn(hidden.object_id, json.dumps(packet))
+        self.replay(game, load=True)
+
+    def test_tempest_copy_counts_the_original_cast_without_recording_a_copy_cast(self):
+        game, source, first, second, creatures, _ = self.prepare_tempest(20230602)
+        copy_spell = self.add(game.engine, "Reverberate", zone="hand")
+        self.assert_closed(game, copy_spell)
+        self.prepare(game, mana={"C": 5, "R": 5})
+        self.checkpoint(game)
+        offered = self.action(game, "A", source)
+        response = game.act("pilot:A", {"action_id": offered["id"], "pay": "manual",
+                                        "payment": {"C": 5, "R": 3}})
+        self.assertTrue(response.ok, response.summary)
+        self.order_tempest_cascades(game)
+        self.cascade_response(game, first, "decline")
+        self.cascade_response(game, second, "decline")
+        self.assertEqual(1, len(game.state.stack))
+        self.cast(game, "A", copy_spell, [game.state.stack[-1].ref])
+        self.resolve_top(game)
+        self.assertEqual(["spell", "spell_copy"], [item.kind for item in game.state.stack])
+        self.resolve_top(game)
+        self.assertEqual([8, 2], self.public_cast_values(game, "A"))
+        self.assertEqual(10, game.state.cards[creatures["B"].object_id].marked_damage)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(12, game.state.cards[creatures["B"].object_id].marked_damage)
+        self.assertEqual(0, game.state.cards[creatures["A"].object_id].marked_damage)
+        self.replay(game, load=True)
+
+    def test_cast_value_history_rejects_missing_values_and_preserves_legacy_record(self):
+        from quorune.turn_history_model import TurnHistory
+        from quorune.other_spell_history_model import other_cast_spell_mana_value_this_turn
+
+        game = self.session(20230603)
+        spell = self.add(game.engine, "Generic Cast Value Three", zone="hand")
+        self.prepare(game, mana={"C": 3})
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([3], self.public_cast_values(game, "A"))
+        self.assertEqual(3, other_cast_spell_mana_value_this_turn(game.state, player="A"))
+        history = game.state.turn_history.to_dict()
+        saved = self.replay(game, load=True)
+        self.assertEqual(history, saved.state.turn_history.to_dict())
+        broken = json.loads(json.dumps(history))
+        cast, = (row for row in broken["events"] if row["kind"] == "spell_cast")
+        del cast["amount"]
+        with self.assertRaisesRegex(ValueError, "missing its recorded mana value"):
+            TurnHistory.from_dict(broken)
+
+        legacy = self.session(20230604)
+        legacy.state.turn_history.spell_cast_value_history_version = None
+        spell = self.add(legacy.engine, "Generic Cast Value Three", zone="hand")
+        self.prepare(legacy, mana={"C": 3})
+        self.checkpoint(legacy)
+        self.cast(legacy, "A", spell)
+        self.assertIsNone(self.resolve(legacy))
+        self.assertEqual([0], self.public_cast_values(legacy, "A"))
+        self.assertNotIn("spell_cast_value_history_version", legacy.state.turn_history.to_dict())
+        with self.assertRaisesRegex(ValueError, "history is unavailable"):
+            other_cast_spell_mana_value_this_turn(legacy.state, player="A")
+        self.replay(legacy, load=True)
+
+    def test_tempest_cast_value_template_requires_the_exact_quantity_and_affected_set(self):
+        from quorune.other_spell_history_model import OTHER_CAST_MANA_VALUE_CAPABILITY
+
+        card = self.db.lookup("Call Forth the Tempest", fuzzy=False)
+        def verify():
+            ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            bound, = (node for node in ir.faces[0].nodes if OTHER_CAST_MANA_VALUE_CAPABILITY in node.capability_dependencies)
+            self.assertEqual("damage_fixed_set", bound.effects[0]["op"])
+
+        verify()
+        with patch("quorune.compiler.scalar_effect_amounts._matches_other_cast_mana_damage", return_value=False):
+            with self.assertRaises(AssertionError):
+                verify()
+        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        row = next(record for record in raw["capabilities"] if record["id"] == OTHER_CAST_MANA_VALUE_CAPABILITY)
+        row.update(status="blocked", blockers=["committed mana-value history withdrawn"])
+        unavailable = CapabilityRegistry(raw)
+        unavailable.mark_evidence_verified("0" * 64)
+        blocked = compile_oracle_card(card, capability_registry=unavailable, capability_profile="commander_review")
+        self.assertTrue(blocked.material_residuals)

@@ -1,0 +1,79 @@
+.table-command-palette {
+  position: fixed;
+  inset: 0;
+  inline-size: min(34rem, calc(100dvw - 1rem));
+  min-inline-size: 0;
+  max-block-size: min(35rem, calc(100dvh - 1rem));
+  margin: auto;
+  padding: clamp(.55rem, 2dvw, 1rem);
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+
+.table-command-palette[open] {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: .55rem;
+}
+
+.table-command-palette::backdrop { background: rgb(2 6 4 / 82%); }
+
+.table-command-palette > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.table-command-palette h2 { margin: 0; font-size: 1.02rem; }
+
+.table-command-palette label {
+  gap: .25rem;
+  color: var(--muted);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.table-command-palette input { padding: .5rem .65rem; }
+
+.table-command-results {
+  min-block-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline: .2rem;
+  padding-block-end: .2rem;
+}
+.table-command-results > section { display: grid; gap: .2rem; }
+.table-command-results > section + section { margin-block-start: .6rem; }
+.table-command-results h3,
+.table-command-results p {
+  margin: .15rem 0;
+  color: var(--muted);
+  font-size: .72rem;
+}
+
+.table-command-palette .table-command-result {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .5rem;
+  min-inline-size: 0;
+  text-align: start;
+  text-transform: none;
+  letter-spacing: normal;
+  padding: .45rem .55rem;
+  border-color: var(--line);
+  background: var(--surface-raised);
+  color: var(--ink);
+}
+.table-command-result > span,
+.table-command-result > small { min-inline-size: 0; overflow-wrap: anywhere; }
+.table-command-result > small { color: var(--muted); text-align: end; }
+.table-command-palette .table-command-result:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+  background: var(--surface-soft);
+  color: var(--ink);
+  transform: none;
+}

@@ -279,17 +279,17 @@
     font-size: .72rem;
     letter-spacing: .015em;
   }
-  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft) > .decision-panel {
+  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options) > .decision-panel {
     grid-column: 1 / -1; grid-row: 3; max-height: 37dvh;
   }
-  .game-shell .table-bottom-dock:not(.spectator):has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft) > .turn-yield-dock {
+  .game-shell .table-bottom-dock:not(.spectator):has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options) > .turn-yield-dock {
     grid-row: 2;
   }
-  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft) > .hand-and-zones {
+  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options) > .hand-and-zones {
     grid-row: 1 / span 2;
   }
   .game-shell .table-bottom-dock > .hand-and-zones .hand-panel { --hand-viewport-limit: 33dvh; }
-  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft) > .hand-and-zones .hand-panel {
+  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options) > .hand-and-zones .hand-panel {
     --hand-viewport-limit: 17dvh;
   }
 }
@@ -311,11 +311,11 @@
   .game-shell .table-bottom-dock:not(.spectator) > .turn-yield-dock {
     grid-column: 1 / -1;
   }
-  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft) > .hand-and-zones {
+  .game-shell .table-bottom-dock:has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options) > .hand-and-zones {
     grid-column: 1 / -1;
     grid-row: 2;
   }
-  .game-shell .table-bottom-dock:not(.spectator):has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft) > .turn-yield-dock {
+  .game-shell .table-bottom-dock:not(.spectator):has(.combat-decision, .card-choice, .trigger-order-decision, .public-action-draft, .mana-color-options) > .turn-yield-dock {
     grid-row: 4;
   }
   .game-shell .hand-panel > header { column-gap: .3rem; }

@@ -153,10 +153,81 @@ def _retained_legend_partner_copy(*, record, face_id, node_id, line, material_li
                            capability_profile=capability_profile, residuals=[], spec=spec)
 
 
+def _named_legendary_return_copy_nodes(
+    *, record, face_id, node_id, line, material_line, span, source_name, trusted_mechanics,
+    capability_registry, capability_profile, compile_inner, effect_template, trigger_effect_template, material_line_for,
+):
+    from ..delayed_object_model import delayed_source_owner_hand_effect
+    from ..entry_copy import EntryCopySpec, NAMED_LEGENDARY_ENTRY_COPY_QUERY, NAMED_LEGENDARY_ENTRY_COPY_VERSION
+    from ..rules.source_references import SourceReferenceSpec
+    from ..token_copy_recipes import NAMED_LEGENDARY_RETURN_COPY_VERSION, TokenCopyExceptionSpec
+
+    match = re.fullmatch(
+        r'(?:You may have )(?P<source>.+?) enter as a copy of any creature on the battlefield, '
+        r'except its name is (?P<name>.+?), it[\'’]s legendary in addition to its other types, '
+        r'and it has "(?P<ability>[^"]+)"\.?',
+        " ".join(material_line.split()), re.I,
+    )
+    if (match is None or not SourceReferenceSpec(source_name).matches(match["source"])
+            or match["name"] != source_name):
+        return None
+    from .ir_model import SourceSpan
+
+    quoted = match["ability"]
+    child_start = line.find(quoted)
+    if child_start < 0:
+        return None
+    child_span = SourceSpan(span.start + child_start, span.start + child_start + len(quoted), span.line)
+    child_id = f"{node_id}:copy-ability"
+    residuals = []
+    inner = compile_inner(
+        node_id=child_id, line=quoted, material_line=material_line_for(quoted), span=child_span,
+        card_name=source_name, type_line="Creature", keywords=(), trusted_mechanics=trusted_mechanics,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        effect_template=effect_template, trigger_effect_template=trigger_effect_template,
+    )
+    if (inner is None or not inner.exact or residuals or inner.target_schema is not None
+            or inner.effects != (delayed_source_owner_hand_effect(),)):
+        return None
+    plan = attached_granted_ability_plan(
+        node=inner, quoted_text=quoted, oracle_id=record.oracle_id, face_id=face_id, source_line=span.line,
+        card_name=source_name, keywords=(), node_id=child_id,
+    )
+    if plan is None:
+        return None
+    exception = TokenCopyExceptionSpec(
+        schema_version=NAMED_LEGENDARY_RETURN_COPY_VERSION, name=source_name, add_supertypes=("legendary",),
+        add_ability_fragments=(plan.fragment,),
+    )
+    spec = EntryCopySpec(NAMED_LEGENDARY_ENTRY_COPY_QUERY, exception, NAMED_LEGENDARY_ENTRY_COPY_VERSION)
+    outer = entry_copy_node(
+        node_id=node_id, line=line, material_line=material_line, span=span, source_name=source_name,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals, spec=spec,
+    )
+    if outer is None or not outer.exact or residuals:
+        return None
+    dependencies = tuple(sorted(set((*outer.capability_dependencies, *inner.capability_dependencies))))
+    closure = capability_registry.closure(dependencies, profile=capability_profile)
+    if not closure.trusted or closure.blockers:
+        return None
+    return (replace(outer, capability_dependencies=dependencies, capability_closure=closure.reachable,
+                    capability_profile=closure.profile, capability_fingerprint=closure.fingerprint),
+            replace(inner, node_id=child_id, kind=plan.node_kind))
+
+
 def entry_copy_ability_nodes(*,record,face_id,node_id,line,material_line,span,
         source_name,trusted_mechanics,capability_registry,capability_profile,
         compile_inner,effect_template,trigger_effect_template,material_line_for,keyword_node_compiler):
     if capability_registry is None:return None
+    if "legendary in addition to its other types" in material_line.casefold():
+        named = _named_legendary_return_copy_nodes(
+            record=record, face_id=face_id, node_id=node_id, line=line, material_line=material_line, span=span,
+            source_name=source_name, trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,
+            capability_profile=capability_profile, compile_inner=compile_inner, effect_template=effect_template,
+            trigger_effect_template=trigger_effect_template, material_line_for=material_line_for,
+        )
+        if named is not None:
+            return named
     if material_line.casefold().rstrip(".").endswith(" other abilities"):
         retained = _retained_legend_partner_copy(
             record=record, face_id=face_id, node_id=node_id, line=line, material_line=material_line, span=span,

@@ -58,12 +58,14 @@ def fixed_qualified_stack_copy_template(text):
         spec = FixedQualifiedStackCopySpec('activated_or_triggered_ability', 'legendary_noncommander')
     else:
         match = re.fullmatch(r'Copy target (?P<kind>activated or triggered ability|triggered ability) you control'
-            r'(?: from (?P<source>an artifact|a colorless) source)?\. '
+            r'(?: from (?P<source>an artifact|a colorless|an enchantment) source)?\. '
             r'You may choose new targets for the copy\.', text.strip(), re.I)
         if match is None:
             return None
         kind = 'triggered_ability' if match['kind'].casefold() == 'triggered ability' else 'activated_or_triggered_ability'
-        source = {'an artifact': 'artifact', 'a colorless': 'colorless'}.get((match['source'] or '').casefold())
+        source = {'an artifact': 'artifact', 'a colorless': 'colorless', 'an enchantment': 'enchantment'}.get(
+            (match['source'] or '').casefold(),
+        )
         try:spec = FixedQualifiedStackCopySpec(kind, source)
         except ValueError:return None
     return ('fixed-qualified-stack-copy-v1', spec.effects, spec.target_schema, spec.mechanics)
@@ -111,9 +113,16 @@ _NEXT_CAST_COPY_DIRECT = re.compile(
 
 
 def next_cast_copy_template(text):
-    from ..event_spell_copy_model import NEXT_CAST_COPY_MECHANIC, NextCastCopySpec, next_cast_copy_effect
+    from ..event_spell_copy_model import COMMANDER_CAST_COUNT, NEXT_CAST_COPY_MECHANIC, NextCastCopySpec, next_cast_copy_effect
 
     normalized = " ".join(text.split())
+    if normalized.casefold().replace("’", "'") == (
+        "when you next cast an instant or sorcery spell this turn, copy it for each time "
+        "you've cast your commander from the command zone this game. you may choose new targets for the copies."
+    ):
+        spec = NextCastCopySpec("instant_or_sorcery", copies=COMMANDER_CAST_COUNT, schema_version=2)
+        return ("next-cast-commander-count-copy-v1", (next_cast_copy_effect(spec),), None,
+                (NEXT_CAST_COPY_MECHANIC, "cr-603-handling-triggered-abilities"))
     normalized = re.sub(r"^[A-Za-z][A-Za-z'’ -]* [—–] ", "", normalized, count=1)
     match = _NEXT_CAST_COPY.fullmatch(normalized) or _NEXT_CAST_COPY_DIRECT.fullmatch(normalized)
     if match is None:

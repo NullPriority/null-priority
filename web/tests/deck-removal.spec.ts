@@ -48,7 +48,8 @@ test("@browser-lifecycle removes the current saved deck from its editor", async 
   expect(deletions).toEqual([]);
 
   await remove.press("Enter");
-  const button = confirm.getByRole("button", { name: "Remove saved deck", exact: true });
+  await expect(confirm.getByRole("button")).toHaveText(["Remove", "Cancel"]);
+  const button = confirm.getByRole("button", { name: "Remove", exact: true });
   await button.focus();
   await button.press("Enter");
   await expect(workspace).toHaveCount(0);

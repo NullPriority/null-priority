@@ -8,6 +8,7 @@ test("deck review shows every rulings mismatch and can start with reviewed data"
   await page.getByTestId("room-size").selectOption("2");
   await page.getByTestId("create-room").click();
   const list = "1 Deflecting Swat\n1 Deadly Rollick\n49 Mountain\n48 Swamp";
+  await page.getByTestId("deck-paste-toggle").click();
   await page.getByTestId("deck-name").fill("Rulings check witness");
   await page.getByTestId("commander-name").fill("Mishra, Eminent One");
   await page.getByTestId("deck-list").fill(list);
@@ -35,7 +36,7 @@ test("deck review shows every rulings mismatch and can start with reviewed data"
   await expect(swat.getByText("Diagnostic ID", { exact: true })).toBeVisible();
   await expect(swat.getByText(/^Reviewed program/)).toBeVisible();
   await summary.getByRole("button", { name: "Edit saved draft" }).click();
-  await expect(page.getByTestId("deck-list")).toHaveValue(/1 Deflecting Swat/);
+  await expect(page.locator(".visual-deck-editor")).toContainText("Deflecting Swat");
 
   if (process.env.QUORUNE_TEST_REVIEWED_SNAPSHOT !== "1") return;
   const invite = await page.getByTestId("room-invite").textContent();
@@ -52,6 +53,7 @@ test("deck review shows every rulings mismatch and can start with reviewed data"
     await expect(opponent.getByTestId("seat-A")).toContainText("Deck needs review");
     await expect(opponent.getByText("Deflecting Swat", { exact: true })).toHaveCount(0);
     await expect(opponent.getByText("Use earlier card data", { exact: true })).toHaveCount(0);
+    await opponent.getByTestId("deck-paste-toggle").click();
     await opponent.getByTestId("deck-name").fill("Ready witness");
     await opponent.getByTestId("commander-name").fill("Yargle and Multani");
     await opponent.getByTestId("deck-list").fill("99 Swamp");

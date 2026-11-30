@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Choose zero, one, or two cards from the original public Mill receipt."""
+"""Choose cards with the original public Mill receipt and its selection limits."""
 
 from ..replacement.immutable import FrozenMap
 from ..rules.milled_creature_land_to_hand import MILL_HAND_MOVE, mill_hand_choice
@@ -37,7 +37,8 @@ def prepare_milled_hand_choice(effect, context):
             choice=ObjectChoice(
                 field_name="cards", legal_refs=tuple(row.ref for _, row in rows),
                 zones=tuple(dict.fromkeys(row.zone for _, row in rows)),
-                minimum=0, maximum=min(spec.maximum, len(rows)), optional=True, owner_relation="actor",
+                minimum=spec.minimum, maximum=min(spec.maximum, len(rows)),
+                optional=spec.minimum == 0, owner_relation="actor",
             ),
             public_context=FrozenMap({
                 "stack": context.stack_ref, "operation": "choose_option",
@@ -54,9 +55,11 @@ def complete_milled_hand_choice(continuation, response, query):
     candidate_by_ref = {candidate.ref: candidate for candidate, _row in rows}
     selected = response.get("cards", ())
     offered = set(query.choice_candidate_refs())
-    if (not isinstance(selected, (tuple, list)) or len(selected) > spec.maximum
+    if (not isinstance(selected, (tuple, list)) or not spec.minimum <= len(selected) <= spec.maximum
             or any(type(ref) is not str or ref not in candidate_by_ref or ref not in offered for ref in selected)
             or len(set(selected)) != len(selected)):
+        if spec.minimum:
+            raise SemanticChoiceError("Choose exactly one creature from the committed Mill")
         if spec.schema_version == 1:
             raise SemanticChoiceError("Choose up to two distinct cards from the committed Mill")
         raise SemanticChoiceError("Choose at most one land from the committed Mill")

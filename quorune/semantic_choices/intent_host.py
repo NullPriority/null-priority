@@ -325,6 +325,7 @@ class SemanticChoiceIntentHostMixin:
         event_code, detail_key = {
             "chosen_name": ("card.name.chosen", "card_name"),
             "chosen_color": ("color.chosen", "color"),
+            "chosen_number": ("number.chosen", "number"),
             "chosen_creature_type": ("creature_type.chosen", "creature_type"),
             "chosen_basic_land_type": ("land_type.chosen", "basic_land_type"),
             "chosen_faction": ("faction.chosen", "faction"),
@@ -837,6 +838,11 @@ class SemanticChoiceIntentHostMixin:
     def reveal_colored_hand_cards_intent(self, intent):
         from ..effect_runtime.hand_inspection import commit_colored_hand_reveal
         return commit_colored_hand_reveal(self,intent)
+
+    def reveal_selected_hand_card_intent(self, intent):
+        from ..effect_runtime.hand_inspection import commit_selected_resolution_hand_reveal
+
+        return commit_selected_resolution_hand_reveal(self, intent)
 
     def move_library_cards_to_bottom_intent(
         self,

@@ -34,6 +34,7 @@ from ..util import unique_preserving_order
 from ..delayed_object_actions import apply_delayed_object_action
 from ..token_creation import TokenCreationError, create_token_batch
 from .delayed_trigger_results import _apply_delayed_trigger
+from ..rules.next_creature_cast_entry import OPERATION as CAST_ENTRY_COUNTER, apply_next_creature_cast_entry
 from .temporary_target_interactions import (
     temporary_keyword_operations, temporary_target_condition_matches,
 )
@@ -296,17 +297,23 @@ def _apply_created_token_haste(host, effect, *, actor, reason):
     from ..fixed_token_production import CREATED_TOKEN_HASTE_FIELD, created_token_keyword_grant
     from ..rules.token_creation_capability_shapes import created_token_haste_closure
     from ..token_creation import grant_haste_to_created_tokens
+    from ..temporary_attack_requirement_model import CREATED_TOKEN_COMBAT_ATTACK_FIELD
+    from ..rules.temporary_attack_requirements import authorize_created_token_combat_attack, commit_created_token_combat_attacks
 
     public = {key: value for key, value in effect.items() if key not in {"_runtime_source", "_replacement_selections"}}
     if public.get("controller") != actor:
         raise GameRuleError("The resolving controller must own the original token instruction")
     try:
-        created_token_haste_closure({**public, "controller": "$controller"})
+        scoped = {**public, "controller": "$controller"}
+        created_token_haste_closure(scoped)
         source = resolution_effect_source(host, effect)
         item = host.state.stack[-1] if host.state.stack else None
         if (item is None or item.ref != source.stack_ref or item.controller != actor
                 or item.context.get("currently_resolving") is not True):
             raise ValueError("Created-token haste requires its resolving stack instruction")
+        current_combat = CREATED_TOKEN_COMBAT_ATTACK_FIELD in scoped
+        if current_combat:
+            authorize_created_token_combat_attack(host, item, scoped)
         created = host.create_token(
             actor, name=public["name"], quantity=public["quantity"], characteristics=dict(public["characteristics"]),
             tapped=public.get("tapped", False), reason=reason,
@@ -317,6 +324,8 @@ def _apply_created_token_haste(host, effect, *, actor, reason):
             grant_haste_to_created_tokens(
                 host, source, targets, keywords=created_token_keyword_grant(public[CREATED_TOKEN_HASTE_FIELD]),
             )
+            if current_combat:
+                commit_created_token_combat_attacks(host, targets)
         return created
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
@@ -407,10 +416,12 @@ def _apply_create_token(
             effect.get("_replacement_selections") or ()
         ),
     )
-    if reflexive is not None and created:
+    if reflexive is not None:
         from ..rules.reflexive_triggers import enqueue_token_creation_reflexive
+        from ..rules.token_creation_reflexive import committed_token_creation_triggers
 
-        enqueue_token_creation_reflexive(host, *reflexive)
+        if committed_token_creation_triggers(host, reflexive[1], created, creator=actor):
+            enqueue_token_creation_reflexive(host, *reflexive)
     return created
 
 
@@ -1458,7 +1469,29 @@ def _apply_phase_out(host, effect, **context):
     return apply_phase_out_effect(host, effect, **context)
 
 
+def _apply_additional_loyalty(host, effect, *, actor, operation, reason):
+    from ..continuous_effect_state import ResolutionEffectSource
+    from ..loyalty_permission_history import record_additional_loyalty_grant
+    from ..rules.loyalty_permission_programs import is_closed_additional_loyalty_program, validate_bound_additional_loyalty
+
+    try:
+        validate_bound_additional_loyalty(effect, actor)
+        origin = ResolutionEffectSource.from_effect(effect)
+        item = next((entry for entry in host.state.stack if entry.ref == origin.stack_ref), None)
+        if (item is None or item.controller != actor or item.kind not in {"activated_ability", "activated_ability_copy"}
+                or not item.context.get("currently_resolving")):
+            raise ValueError("Additional loyalty requires the resolving activated ability")
+        program = host.semantics.get(item.semantic_key)
+        if (program is None or not is_closed_additional_loyalty_program(program)
+                or not host.semantic_program_is_current_trusted(program)):
+            raise ValueError("Additional loyalty requires a current complete program")
+        record_additional_loyalty_grant(host, actor, item.ref)
+    except (ValueError, TypeError) as exc:
+        raise GameRuleError(str(exc)) from exc
+
+
 HANDLERS = {
+    "grant_additional_planeswalker_loyalty_use": _apply_additional_loyalty,
     'phase_out_permanent': _apply_phase_out,
     'turn_face_up': _apply_turn_face_up,
     'add_subtype': _apply_add_subtype,
@@ -1477,6 +1510,7 @@ HANDLERS = {
     'create_token_batch': _apply_create_token_batch,
     'create_token_if_no_controlled_subtype': _apply_create_token_if_no_controlled_subtype,
     'delayed_trigger': _apply_delayed_trigger,
+    CAST_ENTRY_COUNTER: apply_next_creature_cast_entry,
     'schedule_fixed_object_action': apply_delayed_object_action,
     'resolve_fixed_object_action': apply_delayed_object_action,
     'grant_cast_permission': _apply_grant_cast_permission,

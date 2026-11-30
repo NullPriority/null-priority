@@ -1,0 +1,56 @@
+.room-deck-paste > summary {
+  width: fit-content;
+  color: var(--accent);
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.room-deck-paste-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  padding-block-start: .8rem;
+}
+
+.room-action-bar:not(:has(.room-deck-submit)) { display: contents; }
+.codex-seat-setup[open] ~ .room-action-bar > .start-bar { position: static; }
+
+.room-action-bar:has(.room-deck-submit) {
+  position: sticky;
+  bottom: .5rem;
+  z-index: 5;
+  display: grid;
+  gap: .35rem;
+  margin-top: 1rem;
+}
+
+.room-deck-submit {
+  display: flex;
+  justify-content: flex-end;
+  padding: .4rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.room-action-bar:has(.room-deck-submit) > .start-bar { position: static; margin: 0; }
+
+.room-deck-picker input, .room-deck-picker select, .room-deck-picker textarea {
+  scroll-margin-block-end: min(43dvh, 16rem);
+}
+
+@media (max-width: 660px), (max-height: 650px) {
+  .room-action-bar:has(.room-deck-submit) > .start-bar {
+    max-height: min(27dvh, 11rem);
+    overflow-y: auto;
+    gap: .45rem;
+    padding: .55rem .7rem;
+  }
+  .room-action-bar .room-start-actions > label { min-width: 0; width: auto; flex: 1 1 9rem; }
+  .room-action-bar .room-start-actions select { padding-block: .45rem; }
+}
+
+@media (max-width: 660px) {
+  .room-deck-paste-fields { grid-template-columns: minmax(0, 1fr); }
+  .room-deck-submit > button { width: 100%; }
+}

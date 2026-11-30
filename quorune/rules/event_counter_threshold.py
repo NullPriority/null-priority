@@ -163,7 +163,10 @@ def source_depletion_counter_program_dependencies(program):
 def event_counter_threshold_program_dependencies(program):
     from .life_gain_counter_reset import life_gain_counter_reset_program_dependencies
     from .source_counter_token_release import source_counter_token_release_program_dependencies
+    from .entrant_endure import entrant_endure_program_dependencies
 
+    if endure := entrant_endure_program_dependencies(program):
+        return endure
     if token_release := source_counter_token_release_program_dependencies(program):
         return token_release
     if reset := life_gain_counter_reset_program_dependencies(program):
@@ -192,8 +195,11 @@ def initial_event_counter_threshold(effects, *, source=None, current=None):
     )
 
     from .attack_trigger_copy import initial_counter_observation, uses_quest_copy
+    from .entrant_endure import initial_entrant_endure_observation, uses_entrant_endure
 
     for effect in effects:
+        if uses_entrant_endure(effect):
+            return initial_entrant_endure_observation(source, current)
         if uses_attack_counter_hand_win(effect):
             return initial_attack_win_observation(source, current)
         if uses_quest_copy(effect):
@@ -263,9 +269,12 @@ def pin_event_counter_threshold_departures(host, cards, *, error_type=ValueError
     )
 
     from .attack_trigger_copy import QUEST_CONTEXT, quest_observation
+    from .quest_counter_reflexive import CONTEXT as LANDFALL_QUEST_CONTEXT, quest_reflexive_observation
     from .upkeep_game_win import SOURCE_COUNTER_UPKEEP_WIN_OBSERVATION, source_counter_upkeep_win_observation
+    from .entrant_endure import pin_entrant_endure_departures
 
     cards = tuple(cards)
+    pin_entrant_endure_departures(host, cards, error_type=error_type)
     pin_counter_observation_departures(
         host, cards, context_field=SOURCE_COUNTER_UPKEEP_WIN_OBSERVATION,
         read_observation=source_counter_upkeep_win_observation, error_type=error_type,
@@ -276,6 +285,9 @@ def pin_event_counter_threshold_departures(host, cards, *, error_type=ValueError
     )
     pin_counter_observation_departures(
         host, cards, context_field=QUEST_CONTEXT, read_observation=quest_observation, error_type=error_type,
+    )
+    pin_counter_observation_departures(
+        host, cards, context_field=LANDFALL_QUEST_CONTEXT, read_observation=quest_reflexive_observation, error_type=error_type,
     )
     pin_counter_observation_departures(
         host, cards, context_field=POINT_COUNTER_OBSERVATION,

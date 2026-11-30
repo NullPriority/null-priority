@@ -169,3 +169,225 @@ class CommanderIdentityLifeDrawTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIn(f"activate:{room.ref}:ab1", actions)
                 self.assertNotIn(f"activate:{room.ref}:ab2", actions)
                 self.assertFalse(game.state.cards[room.object_id].tapped)
+
+
+class TomeOfLegendsTests(InheritedNativeFixture, unittest.TestCase):
+    name = "Tome of Legends"
+    partners = ("Rograkh, Son of Rohgahh", "Ishai, Ojutai Dragonspeaker")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "tome-of-legends.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/tome-of-legends-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Partners and pages", [
+            *(DeckEntry(name, 1, "commander") for name in cls.partners), DeckEntry("Plains", 30),
+        ], list(cls.partners))
+
+    def commander(self, game, seat, number):
+        card, = [value for value in game.state.cards.values() if value.owner == seat
+                 and value.is_commander and value.printed_name == self.partners[number]]
+        self.assertIsNotNone(card.commander_designation_id)
+        return card
+
+    def act(self, game, seat, **command):
+        result = game.act("pilot:" + seat, command)
+        self.assertTrue(result.ok, result.summary)
+
+    def reject(self, game, seat, **command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + seat, command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def live(self, game, card):
+        return game.state.cards[card.object_id]
+
+    def pages(self, game, tome):
+        return self.live(game, tome).counters.get("page", 0)
+
+    def triggers(self, game, tome):
+        return [row for row in game.state.stack if row.kind == "triggered_ability" and row.source_object_id == tome.object_id]
+
+    def private_replay(self, game, hidden):
+        for seat in game.engine.active_seats:
+            visible = json.dumps(game.packet("pilot:" + seat, full=True))
+            if seat != hidden.owner:
+                self.assertNotIn(hidden.ref, visible)
+                self.assertNotIn(hidden.object_id, visible)
+                self.assertNotIn(hidden.printed_name, visible)
+        return self.replay(game, load=True)
+
+    def attack_as(self, game, actor, assignments):
+        self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "combat.attackers")
+        self.assertEqual(["pilot:" + actor], game.pending_principals())
+        command = {"action_id": "attack", "attackers": {card.ref: defender for card, defender in assignments}}
+        self.reject(game, "D", **command)
+        self.act(game, actor, **command)
+        while game.state.pending_decision is not None and game.state.pending_decision.kind == "trigger.order":
+            controller, = game.state.pending_decision.actors
+            group = next(group for batch in game.state.pending_trigger_batches for group in batch.groups
+                         if group.controller == controller and len(group.items) > 1)
+            self.act(game, controller, action_id="order", triggers=[item.ref for item in group.items])
+
+    def draw_action(self, game, tome):
+        ability, = (row for row in game.engine._activated_abilities(self.live(game, tome))
+                    if row.source_counter_removal_cost is not None)
+        return f"activate:{tome.ref}:{ability.ability_id}"
+
+    def test_actual_two_commanders_entry_attack_page_draw_and_original_tome_incarnation(self):
+        game = self.session(90303081)
+        tome = self.add(game.engine, self.name, zone="hand", ref="page-ledger")
+        flicker = self.add(game.engine, "Ghostly Flicker", zone="hand")
+        land = self.add(game.engine, "Plains", ref="linked-page-land")
+        self.add(game.engine, "Fervor")
+        hidden = self.add(game.engine, "Humble", zone="hand", ref="private-tome-draw")
+        game.engine.move_card(hidden.object_id, "library", position="top", log=False)
+        first, second = (self.commander(game, "A", n) for n in (0, 1))
+        for card in (tome, flicker, first, second):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 7, "U": 2, "W": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", tome)
+        self.resolve_top(game)
+        self.assertEqual(1, self.pages(game, tome))
+        for commander in (first, second):
+            before = self.pages(game, tome)
+            self.cast(game, "A", commander)
+            self.resolve_top(game)
+            entered, = self.triggers(game, tome)
+            self.assertEqual(("permanent.enter", commander.ref, "A", []),
+                             (entered.context["event"], entered.context["card"], entered.controller, entered.targets))
+            self.assertEqual(before, self.pages(game, tome))
+            if commander is first:
+                old = self.live(game, tome).logical_object_id
+                self.cast(game, "A", flicker, [tome.ref, land.ref])
+                self.resolve_top(game)
+                self.assertNotEqual(old, self.live(game, tome).logical_object_id)
+                self.assertEqual(1, self.pages(game, tome))
+                still_queued, = self.triggers(game, tome)
+                self.assertEqual(old, still_queued.context["source_logical_object_id"])
+            self.resolve_top(game)
+            self.assertEqual(1 if commander is first else before + 1, self.pages(game, tome))
+
+        self.priority(game, "A")
+        action = self.draw_action(game, tome)
+        self.reject(game, "B", action_id=action)
+        pool_before = sum(game.state.players["A"].mana_pool.values())
+        self.act(game, "A", action_id=action)
+        self.assertTrue(self.live(game, tome).tapped)
+        self.assertEqual(1, self.pages(game, tome))
+        self.assertEqual(pool_before - 1, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("library", self.live(game, hidden).zone)
+        game = self.private_replay(game, hidden)
+        self.resolve_top(game)
+        self.assertEqual("hand", self.live(game, hidden).zone)
+        self.attack_as(game, "A", [(self.live(game, first), "B"), (self.live(game, second), "C")])
+        attacks = self.triggers(game, tome)
+        self.assertEqual({first.ref, second.ref}, {entry.context["card"] for entry in attacks})
+        self.assertEqual(2, len(attacks))
+        self.assertTrue(all(item.context["event"] == "creature.attacks" and item.controller == "A" for item in attacks))
+        game = self.private_replay(game, hidden)
+        self.resolve_top(game)
+        self.assertEqual(2, self.pages(game, tome))
+        self.resolve_top(game)
+        self.assertEqual(3, self.pages(game, tome))
+        self.private_replay(game, hidden)
+
+    def test_actual_borrowed_commanders_follow_their_designation_in_both_directions(self):
+        game = self.session(90303082)
+        tome = self.add(game.engine, self.name)
+        tome.counters["page"] = 1
+        mine, foreign = self.commander(game, "A", 0), self.commander(game, "B", 1)
+        for card in (mine, foreign):
+            game.engine.move_card(card.object_id, "battlefield", controller=card.owner, log=False)
+        own_steal = self.add(game.engine, "Act of Treason", zone="hand", ref="A-borrows-B")
+        foreign_steal = self.add(game.engine, "Act of Treason", zone="hand", seat="B", ref="B-borrows-A")
+        hidden = self.add(game.engine, "Humble", zone="hand", seat="D", ref="private-borrowed-commander")
+        for i in range(3):
+            self.add(game.engine, "Mountain", seat="B", ref=f"borrow-mana-{i}")
+        self.prepare(game, mana={"C": 2, "R": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", own_steal, [foreign.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("B", "A"), (self.live(game, foreign).owner, self.live(game, foreign).controller))
+        self.attack_as(game, "A", [(self.live(game, foreign), "C")])
+        self.assertEqual([], self.triggers(game, tome))
+        self.assertEqual(1, self.pages(game, tome))
+        game = self.private_replay(game, hidden)
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main"
+                   and s.state.pending_decision is not None and s.state.pending_decision.kind == "priority")
+        self.cast(game, "B", foreign_steal, [mine.ref])
+        self.resolve_top(game)
+        self.assertEqual(("A", "B"), (self.live(game, mine).owner, self.live(game, mine).controller))
+        self.attack_as(game, "B", [(self.live(game, mine), "C")])
+        attack, = self.triggers(game, tome)
+        self.assertEqual(("A", "B", mine.ref), (attack.controller, attack.context["controller"], attack.context["card"]))
+        game = self.private_replay(game, hidden)
+        self.resolve_top(game)
+        self.assertEqual(2, self.pages(game, tome))
+        self.private_replay(game, hidden)
+
+    def test_actual_commander_copy_does_not_trigger_and_zero_page_cost_cannot_pay(self):
+        game = self.session(90303083)
+        tome = self.add(game.engine, self.name)
+        mine = self.commander(game, "A", 0)
+        game.engine.move_card(mine.object_id, "battlefield", controller="A", log=False)
+        clone = self.add(game.engine, "Clone", zone="hand", seat="B")
+        self.add(game.engine, "Fervor", seat="B")
+        hidden = self.add(game.engine, "Humble", zone="hand", seat="D", ref="private-copy-commander")
+        self.prepare(game, active="B", actor="B", mana={"C": 3, "U": 1})
+        game.state.current_turn = replace(game.state.current_turn, player="B")
+        game.state.last_normal_turn_player = "B"
+        game.state.players["A"].mana_pool["C"] = 1
+        self.checkpoint(game)
+        self.cast(game, "B", clone)
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+        model, = [row for row in options if mine.ref in row["id"] and not row["id"].startswith("decline:")]
+        self.act(game, "B", action_id="choose", replacement=model["id"])
+        self.assertEqual(self.partners[0], game.engine.display_name(clone.object_id))
+        self.assertFalse(self.live(game, clone).is_commander)
+        self.assertIsNone(self.live(game, clone).commander_designation_id)
+        self.assertEqual([], self.triggers(game, tome))
+        self.attack_as(game, "B", [(self.live(game, clone), "C")])
+        self.assertEqual([], self.triggers(game, tome))
+        self.priority(game, "A")
+        self.reject(game, "A", action_id=self.draw_action(game, tome))
+        self.assertEqual(0, self.pages(game, tome))
+        self.assertFalse(self.live(game, tome).tapped)
+        self.private_replay(game, hidden)
+
+    def test_original_page_program_and_occurrence_authority_are_complete(self):
+        from quorune.rules.owned_commander_occurrences import CAPABILITY, owned_commander_event_condition
+        from test_controller_creature_keyword_absence import register_card
+
+        record = self.db.lookup(self.name, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        entry, observed, draw = ir.faces[0].nodes
+        self.assertEqual(("zone.change", "permanent.enter", "activate"), (entry.event, observed.event, draw.event))
+        self.assertEqual(owned_commander_event_condition(), observed.event_condition)
+        result, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(result["strict_capability_ready"], result["blockers"])
+        program, = [row for row in semantics.programs_for_oracle(record.oracle_id) if row.event == "permanent.enter"]
+        deps = [dep for dep in program.capability_dependencies if dep != CAPABILITY]
+        withheld = replace(program, capability_dependencies=deps,
+            capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict())
+        result = bind_semantic_program_runtime(withheld, capability_registry=self.registry, profile=PROFILE)
+        self.assertIn("capability:undeclared_runtime_dependency:" + CAPABILITY, result["blockers"])
+        single = owned_commander_event_condition()
+        single["event_subscriptions"].pop()
+        with self.assertRaises(ValueError):
+            replace(program, event_condition=single)
+        for mutated in (replace(program, coverage=(*program.coverage, "one_or_more_event_batch")),
+                        replace(program, effects=[{**program.effects[0], "card": "$source"}])):
+            self.assertFalse(bind_semantic_program_runtime(
+                mutated, capability_registry=self.registry, profile=PROFILE,
+            )["strict"])
+        from unittest.mock import patch
+        with patch("quorune.compiler.fixed_public_multi_event_bindings.owned_commander_page_node", return_value=None):
+            incomplete = compile_oracle_card(record, **options)
+        self.assertEqual(1, len(incomplete.material_residuals))

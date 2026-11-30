@@ -119,8 +119,10 @@ def _ordinary_witness_price_is_payable(host, seat, source, ability, requirements
     from ...mana_restrictions import ability_mana_spend_context
     from ..chosen_color_draw_price import draw_spend_context
 
-    context = ability_mana_spend_context(str(host._effective_card_data(source).get("type_line") or ""),
-                                        source_zone=source.zone)
+    context = ability_mana_spend_context(
+        str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
+        activation_id=ability.ability_id, payer=seat,
+    )
     return host._cost_is_affordable(seat, requirements,
         exclude_sources={source.object_id} if ability.tap_source else set(),
         spend_context=draw_spend_context(host, source, ability, context))

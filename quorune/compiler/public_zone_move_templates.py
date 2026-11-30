@@ -339,8 +339,11 @@ def _battlefield_set_template(
     )
     if match is None:
         return None
-    parsed = fixed_affected_permanent_query(match.group("subject"),
-        singular=match['quantifier'].casefold() == 'each')
+    subject = match.group("subject")
+    singular = match["quantifier"].casefold() == "each"
+    if destination is PublicZoneDestination.OWNER_HAND and not singular and subject.casefold() == "creature tokens":
+        subject = "token creatures"
+    parsed = fixed_affected_permanent_query(subject, singular=singular)
     relation = _relation(match.group("relation") or "")
     if parsed is None or relation is None:
         return None
@@ -497,6 +500,16 @@ def _graveyard_power_return_template(text: str) -> PublicZoneMoveSetTemplate | N
     if match is None:
         return None
     return PublicZoneMoveSetTemplate(spec=public_graveyard_power_return_spec(int(match["maximum"])))
+
+
+def _artifact_haste_return_template(text: str) -> PublicZoneMoveSetTemplate | None:
+    if " ".join(text.casefold().split()) != (
+        "return all artifact cards from your graveyard to the battlefield. they gain haste until end of turn."
+    ):
+        return None
+    from ..public_zone_moves import artifact_haste_return_spec
+
+    return PublicZoneMoveSetTemplate(spec=artifact_haste_return_spec())
 
 
 def _graveyard_public_move_template(
@@ -741,6 +754,7 @@ def public_zone_move_effect_template(
         or _same_turn_graveyard_return_template(text)
         or _graveyard_set_template(text)
         or _graveyard_power_return_template(text)
+        or _artifact_haste_return_template(text)
         or _graveyard_public_move_template(text)
         or _battlefield_exile_template(text)
         or _battlefield_return_template(text)

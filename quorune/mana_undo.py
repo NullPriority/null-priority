@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, MutableMapping, Protocol
 
+from .rules.mana_pool_payment import ManaPoolAllocation, PoolManaUnit, mana_pool_units
+from .spell_mana_counts import TREASURE_MANA_ORIGIN_VERSION_FIELD
 from .tap_state import set_permanent_tapped
 from .util import normalize_mana_bundle
 
@@ -24,6 +26,8 @@ class ManaUndoHost(Protocol):
         seat: str,
         spent: Mapping[str, int],
         spend_context: str | None,
+        *,
+        pool_allocation: ManaPoolAllocation | None = None,
     ) -> None: ...
 
     def _resolve_object(
@@ -251,6 +255,16 @@ def priority_actions_with_mana_undo(
     return actions
 
 
+def _undo_with_treasure_in_pool(state, seat, bundle):
+    if getattr(state, TREASURE_MANA_ORIGIN_VERSION_FIELD, None) != 1:
+        return None
+    colors = {color for color, _ in bundle}
+    units = mana_pool_units(state.players[seat])
+    if not any(unit.treasure and unit.color in colors for unit in units):
+        return None
+    return ManaPoolAllocation(tuple((PoolManaUnit(color), amount) for color, amount in bundle))
+
+
 def undo_mana_activation(
     host: ManaUndoHost,
     seat: str,
@@ -266,7 +280,9 @@ def undo_mana_activation(
     ):
         raise ManaUndoError("That mana activation can no longer be undone")
     source = host.state.cards[entry.source_object_id]
-    host._apply_mana_spend(seat, dict(entry.bundle), None)
+    allocation = _undo_with_treasure_in_pool(host.state, seat, entry.bundle)
+    host._apply_mana_spend(seat, dict(entry.bundle), None,
+                          **({"pool_allocation": allocation} if allocation is not None else {}))
     set_permanent_tapped(
         host,
         source.ref,

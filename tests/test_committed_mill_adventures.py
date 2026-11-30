@@ -188,3 +188,271 @@ class CommittedMillAdventuresTests(InheritedNativeFixture, unittest.TestCase):
         alternate["oracle_text"] = alternate["oracle_text"].replace("Mill seven cards.", "Mill six cards.")
         changed = replace(original, faces=(original.faces[0], alternate))
         self.assertNotEqual("exact", self.compile_original(changed).status)
+
+
+MANUAL = "Monster Manual // Zoological Study"
+BOOK = "Monster Manual"
+STUDY = "Zoological Study"
+
+
+class RequiredCreatureMillAdventureTests(InheritedNativeFixture, unittest.TestCase):
+    cast_named_face = CommittedMillAdventuresTests.cast_named_face
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        database = Path(cls.temporary.name) / "monster-manual.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/monster-manual-cards.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Monster Manual Adventure", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def send(self, game, seat, command, *, valid=True):
+        before = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{seat}", command)
+        self.assertEqual(valid, result.ok, result.summary)
+        if not valid:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def top_cards(self, game, names, *, seat="A"):
+        cards = tuple(self.add(game.engine, name, seat=seat, zone="library", ref=f"manual-{seat}-library-{index}")
+                      for index, name in enumerate(names))
+        library = game.state.players[seat].zones["library"]
+        for card in cards:
+            library.remove(card.object_id)
+            card.known_to = []
+            card.revealed_to = []
+        library.extend(card.object_id for card in reversed(cards))
+        return cards
+
+    def start(self, game, source, *, mana, other_mana=None):
+        self.assert_closed(game, source)
+        self.prepare(game, active="A", actor="A", mana=mana)
+        game.state.config.semantic_policy = "trusted_only"
+        for seat, colors in (other_mana or {}).items():
+            game.state.players[seat].mana_pool.update(colors)
+        self.checkpoint(game)
+
+    def pending_mill_choice(self, game, seat, expected):
+        choice = self.resolve(game)
+        self.assertIsNotNone(choice)
+        self.assertEqual(("semantic.choice", [seat]), (choice.kind, choice.actors))
+        view = game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]
+        self.assertEqual(set(expected), {row["id"] for row in view["objects"]})
+        for observer in set("ABCD") - {seat}:
+            self.assertIsNone(game.packet(f"pilot:{observer}", full=True)["decision"])
+
+    def select_mill(self, game, seat, cards, *, valid=True):
+        self.send(game, seat, {"action_id": "choose", "cards": [card.ref for card in cards]}, valid=valid)
+
+    def zone(self, game, card):
+        return game.state.cards[card.object_id].zone
+
+    def test_actual_study_recovers_exact_physical_card_and_artifact_chooses_privately_after_removal(self):
+        from quorune.adventure import adventure_cast_permission
+
+        game = self.session(1509001)
+        source = self.add(game.engine, MANUAL, zone="hand")
+        prior = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="manual-prior-bear")
+        opponent_graveyard = self.add(game.engine, "Runeclaw Bear", zone="graveyard", ref="manual-foreign-repeat", seat="C")
+        hidden = self.add(game.engine, "Memnite", zone="hand", ref="manual-private-creature")
+        foreign = self.add(game.engine, "Memnite", zone="hand", seat="D", ref="manual-foreign-hand")
+        hand_land = self.add(game.engine, "Plains", zone="hand", ref="manual-private-land")
+        removal = self.add(game.engine, "Disenchant", zone="hand", seat="B")
+        self.assert_closed(game, removal)
+        first, land, artifact, second, last = self.top_cards(
+            game, ("Grizzly Bears", "Forest", ALTAR, "Runeclaw Bear", "Plains"),
+        )
+        self.start(game, source, mana={"C": 6, "G": 3}, other_mana={"B": {"C": 1, "W": 1}})
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertEqual({BOOK, STUDY}, {row["face"] for row in rows if row.get("card") == source.ref})
+        self.cast_named_face(game, source, STUDY)
+        adventure = game.state.stack[-1]
+        self.assertEqual((source.object_id, 3, []),
+                         (adventure.card_object_id, game.engine._target_snapshot(adventure.ref)["mana_value"], list(adventure.targets)))
+        self.assertEqual({"C": 4, "G": 2}, {color: game.state.players["A"].mana_pool[color] for color in ("C", "G")})
+        self.pending_mill_choice(game, "A", (first.ref, second.ref))
+        game = self.replay(game, load=True)
+        for seat, denied in (("B", [first]), ("A", []), ("A", [first, second]),
+                             ("A", [prior]), ("A", [opponent_graveyard]), ("A", [land]), ("A", [artifact])):
+            self.select_mill(game, seat, denied, valid=False)
+        self.select_mill(game, "A", [first])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["hand", "graveyard", "graveyard", "graveyard", "graveyard"],
+                         [self.zone(game, card) for card in (first, land, artifact, second, last)])
+        self.assertEqual("graveyard", self.zone(game, prior))
+        mill, = [row for row in game.state.events if row.code == "card.mill"]
+        self.assertEqual((5, [first.ref, land.ref, artifact.ref, second.ref, last.ref]),
+                         (mill.details["count"], mill.details["objects"]))
+
+        physical = game.state.cards[source.object_id]
+        self.assertEqual("exile", physical.zone)
+        self.assertTrue(adventure_cast_permission(game.engine, "A", physical))
+        self.assertFalse(adventure_cast_permission(game.engine, "B", physical))
+        game = self.replay(game, load=True)
+        self.cast_named_face(game, game.state.cards[source.object_id], BOOK)
+        item = game.state.stack[-1]
+        self.assertEqual((source.object_id, 4), (item.card_object_id, game.engine._target_snapshot(item.ref)["mana_value"]))
+        self.resolve_top(game)
+        self.assertEqual("battlefield", self.zone(game, source))
+        self.assertFalse(adventure_cast_permission(game.engine, "A", game.state.cards[source.object_id]))
+        self.priority(game, "A")
+        acts = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in acts if row["id"].startswith(f"activate:{source.ref}:")]
+        self.send(game, "D", {"action_id": offer["id"], "pay": "auto"}, valid=False)
+        self.send(game, "A", {"action_id": offer["id"], "pay": "auto"})
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual([], list(game.state.stack[-1].targets))
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.cast_for(game, "B", removal, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", self.zone(game, source))
+
+        choice = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
+        projected = json.dumps(game.packet("pilot:A", full=True)["decision"])
+        self.assertIn(first.ref, projected)
+        self.assertIn(hidden.ref, projected)
+        self.assertNotIn(hand_land.ref, projected)
+        self.assertNotIn(foreign.ref, projected)
+        for actor in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            view = game.packet(actor, full=True)
+            self.assertIsNone(view["decision"])
+            self.assertNotIn(hidden.ref, json.dumps(view))
+        game = self.replay(game, load=True)
+        self.send(game, "A", {"action_id": "choose", "card": hand_land.ref}, valid=False)
+        self.send(game, "D", {"action_id": "choose", "card": hidden.ref}, valid=False)
+        declined = self.replay(game, load=True)
+        self.send(declined, "A", {"action_id": "choose", "card": ""})
+        self.assertEqual("hand", self.zone(declined, hidden))
+        self.replay(declined, load=True)
+        self.send(game, "A", {"action_id": "choose", "card": hidden.ref})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", self.zone(game, hidden))
+        self.assertEqual("hand", self.zone(game, first))
+        self.assertFalse(game.state.cards[hidden.object_id].tapped)
+        self.replay(game, load=True)
+
+    def test_actual_short_replaced_mill_can_choose_creature_beyond_original_five_from_public_exile(self):
+        game = self.session(1509002)
+        for ref in tuple(game.state.players["A"].zones["library"]):
+            game.engine.move_card(ref, "hand", reason="Set short library scenario", log=False)
+        source = self.add(game.engine, MANUAL, zone="hand")
+        outside = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="public-receipt-outside")
+        bruvac = self.add(game.engine, "Bruvac the Grandiloquent", seat="B")
+        rest = self.add(game.engine, "Rest in Peace", seat="C")
+        cards = self.top_cards(game, ("Grizzly Bears",) * 5 + (DRAGON, "Plains"))
+        for control in (bruvac, rest):
+            self.assert_closed(game, control)
+        self.start(game, source, mana={"C": 2, "G": 1})
+        self.cast_named_face(game, source, STUDY)
+        for _ in range(9):
+            choice = self.resolve(game)
+            if choice.kind != "replacement.order":
+                break
+            chooser, = choice.actors
+            options = game.packet(f"pilot:{chooser}", full=True)["decision"]["ctx"]["options"]
+            self.send(game, chooser, {"action_id": "choose", "replacement": options[0]["id"]})
+        self.pending_mill_choice(game, "A", [card.ref for card in cards[:6]])
+        game = self.replay(game, load=True)
+        self.assertEqual(["exile"] * 7, [self.zone(game, card) for card in cards])
+        self.select_mill(game, "A", [outside], valid=False)
+        self.select_mill(game, "A", [cards[6]], valid=False)
+        self.select_mill(game, "A", [cards[5]])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["exile"] * 5 + ["hand", "exile"], [self.zone(game, card) for card in cards])
+        self.assertEqual("exile", self.zone(game, source))
+        self.assertEqual("graveyard", self.zone(game, outside))
+        mill, = [event for event in game.state.events if event.code == "card.mill"]
+        self.assertEqual(7, mill.details["count"])
+        self.replay(game, load=True)
+
+    def test_actual_copied_adventure_uses_its_controller_and_original_countered_has_no_permission(self):
+        from quorune.adventure import ADVENTURE_PERMISSION, adventure_cast_permission
+
+        game = self.session(1509003)
+        source = self.add(game.engine, MANUAL, zone="hand")
+        counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        copy_spell = self.add(game.engine, "Twincast", seat="C", zone="hand")
+        own = self.top_cards(game, ("Grizzly Bears", "Forest", "Forest", "Forest", "Forest"))
+        other = self.top_cards(game, ("Runeclaw Bear", "Forest", "Forest", "Forest", "Forest"), seat="C")
+        for card in (counter, copy_spell):
+            self.assert_closed(game, card)
+        self.start(game, source, mana={"C": 2, "G": 1}, other_mana={"B": {"U": 2}, "C": {"U": 2}})
+        self.cast_named_face(game, source, STUDY)
+        original, = game.state.stack
+        self.cast_for(game, "C", copy_spell, [original.ref])
+        self.resolve_top(game)
+        copied = game.state.stack[-1]
+        self.assertEqual(("spell_copy", "C", STUDY), (copied.kind, copied.controller, copied.chosen_face))
+        self.pending_mill_choice(game, "C", (other[0].ref,))
+        game = self.replay(game, load=True)
+        self.select_mill(game, "A", [other[0]], valid=False)
+        self.select_mill(game, "C", [other[0]])
+        self.assertEqual("hand", self.zone(game, other[0]))
+        self.assertEqual([original.ref], [part.ref for part in game.state.stack])
+        self.assertEqual("stack", self.zone(game, source))
+        self.assertFalse(any(ADVENTURE_PERMISSION in card.annotations for card in game.state.cards.values()))
+        self.cast_for(game, "B", counter, [original.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", self.zone(game, source))
+        self.assertFalse(adventure_cast_permission(game.engine, "A", game.state.cards[source.object_id]))
+        self.assertEqual(["library"] * 5, [self.zone(game, card) for card in own])
+        mills = [row for row in game.state.events if row.code == "card.mill"]
+        self.assertEqual(1, len(mills))
+        self.replay(game, load=True)
+
+    def test_actual_study_without_eligible_cards_resolves_intrinsic_adventure(self):
+        from quorune.adventure import adventure_cast_permission
+
+        game = self.session(1509004)
+        source = self.add(game.engine, MANUAL, zone="hand")
+        outside = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+        mill = self.top_cards(game, ("Plains",) * 5)
+        self.start(game, source, mana={"C": 2, "G": 1})
+        self.cast_named_face(game, source, STUDY)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", self.zone(game, outside))
+        self.assertEqual(["graveyard"] * 5, [self.zone(game, card) for card in mill])
+        physical = game.state.cards[source.object_id]
+        self.assertEqual("exile", physical.zone)
+        self.assertTrue(adventure_cast_permission(game.engine, "A", physical))
+        self.replay(game, load=True)
+
+    def test_both_printed_faces_and_required_mill_runtime_dependency_are_closed(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.milled_creature_land_to_hand import (
+            MILL_REQUIRED_CREATURE_CAPABILITY, MillRequiredCreatureToHand,
+        )
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup(MANUAL, fuzzy=False)
+        args = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(card, **args)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        normal, adventure = ir.faces
+        self.assertEqual((BOOK, STUDY), (normal.face_name, adventure.face_name))
+        ability, = normal.nodes
+        self.assertEqual(("activate", "put_card_from_hand"), (ability.event, ability.effects[0]["op"]))
+        effect, = adventure.nodes[0].effects
+        self.assertEqual(MillRequiredCreatureToHand().effect(), effect)
+        self.assertIn(MILL_REQUIRED_CREATURE_CAPABILITY, adventure.nodes[0].capability_dependencies)
+        report, semantics = register_card(self.db, self.registry, MANUAL)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = [item for item in semantics.programs_for_oracle(card.oracle_id, event="resolve")
+                    if MILL_REQUIRED_CREATURE_CAPABILITY in item.capability_dependencies]
+        kept = tuple(cap for cap in program.capability_dependencies if cap != MILL_REQUIRED_CREATURE_CAPABILITY)
+        missing = replace(program, capability_dependencies=kept, capability_closure=self.registry.closure(kept, profile=PROFILE).to_dict())
+        for wrong in (missing, replace(program, effects=({**effect, "count": 4},)),
+                      replace(program, effects=({**effect, "followup": {**effect["followup"], "schema_version": True}},))):
+            result = bind_semantic_program_runtime(wrong, capability_registry=self.registry, profile=PROFILE)
+            self.assertFalse(result["strict"], result)
+        for left, right in (("Mill five", "Mill four"), ("a creature card", "up to one creature card"),
+                            ("milled this way", "from your graveyard"), ("your hand", "the battlefield")):
+            face = {**card.faces[1], "oracle_text": card.faces[1]["oracle_text"].replace(left, right)}
+            self.assertNotEqual("exact", compile_oracle_card(replace(card, faces=(card.faces[0], face)), **args).status)
+        with patch("quorune.compiler.mill_templates.committed_mill_card_template", return_value=None):
+            self.assertEqual(1, len(compile_oracle_card(card, **args).material_residuals))

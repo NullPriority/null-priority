@@ -17,6 +17,10 @@ def current_turn_controller(state: GameState, actor: str) -> str | None:
     player = state.players.get(actor)
     if player is None or not player.in_game:
         return None
+    from .compensated_turn_control import ACTIVE_GRANTS, current_compensated_turn_controller
+
+    if ACTIVE_GRANTS in player.stats:
+        return current_compensated_turn_controller(state, actor)
     controller = player.stats.get("turn_controlled_by")
     if not isinstance(controller, str) or controller == actor:
         return None

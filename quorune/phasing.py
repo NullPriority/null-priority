@@ -193,7 +193,10 @@ def _commit_phasing(host, transitions, *, tapped_returns=frozenset()):
     from .rules.increment_condition import pin_paid_cast_power_source_departures
     from .continuous_effect_state import expire_counter_bound_attack_restrictions
 
+    from .rules.entrant_endure import pin_endure_entrant_controller_departures
+
     outgoing = tuple(card for card, transition in affected if transition.out)
+    pin_endure_entrant_controller_departures(host, outgoing, error_type=ValueError)
     pin_entry_type_return_departures(host, outgoing, error_type=ValueError)
     pin_entry_creature_type_departures(host, outgoing, error_type=ValueError)
     pin_entrant_power_departures(host, outgoing, error_type=ValueError)

@@ -340,11 +340,19 @@ def _tap_mana_production_handler(normalized: str) -> ActionPermissionHandlerTemp
 
 
 def _static_mana_spending_handler(normalized: str) -> ActionPermissionHandlerTemplate | None:
-    from ..semantic_runtime.mana_spending import MANA_SPENDING_CAPABILITY, MANA_SPENDING_HANDLERS
+    from ..semantic_runtime.mana_spending import (
+        MANA_SPENDING_CAPABILITY, MANA_SPENDING_HANDLERS, shared_mana_spending_handler,
+    )
+
+    clause = " ".join(normalized.casefold().split()).removesuffix(".")
+    if clause == "players may spend mana as though it were mana of any color":
+        owner = shared_mana_spending_handler()
+        return ("all-player-any-color-spending-v1", _descriptor(handler_id=owner.handler_id,
+                permission=owner.permission), owner.capability_dependencies[0])
     spending = {'you may spend white mana as though it were red mana': 0,
                 'you may spend mana as though it were mana of any color': 1,
                 'you can spend mana of any type to cast creature spells': 2}
-    if (index := spending.get(' '.join(normalized.casefold().split()).removesuffix('.'))) is None:
+    if (index := spending.get(clause)) is None:
         return None
     handler,kind=MANA_SPENDING_HANDLERS[index]
     return ('static-mana-spending-v1',_descriptor(handler_id=handler,permission=kind),MANA_SPENDING_CAPABILITY)

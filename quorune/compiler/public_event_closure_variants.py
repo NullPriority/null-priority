@@ -3,7 +3,7 @@ from .received_damage_bindings import RECEIVED_PERMANENT_VARIANTS
 from .qualified_zone_event_bindings import ATTACHED_PLAYER_CREATURE_ENTRY_VARIANT
 from .designation_event_bindings import DESIGNATION_EVENT_VARIANTS
 from ..rules.phase_occurrence_model import PHASE_IN_TOKEN_VARIANT, SPELL_TARGET_PHASE_OUT_VARIANT
-from ..rules.event_damage_sources import COMMANDER_COMBAT_DAMAGE_RESULT
+from ..rules.event_damage_sources import ATTACHED_COMBAT_DAMAGE_RESULT, COMMANDER_COMBAT_DAMAGE_RESULT
 from ..damage_recipient_model import DAMAGE_PERMANENT_VARIANT
 from ..event_card_return import OTHER_LEGENDARY_HAND_RETURN_VARIANT
 from ..rules.enchanted_departure_events import ENCHANTED_DEPARTURE_VARIANT
@@ -29,6 +29,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         OTHER_LEGENDARY_HAND_RETURN_VARIANT,
         "controlled_permanent_transforms_into",
         COMMANDER_COMBAT_DAMAGE_RESULT,
+        ATTACHED_COMBAT_DAMAGE_RESULT,
         DAMAGE_PERMANENT_VARIANT,
         *DIRECT_PLAYER_ATTACK_VARIANTS,
         ATTACHED_PLAYER_CREATURE_ENTRY_VARIANT,
@@ -88,6 +89,7 @@ MULTI_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         "controlled_enchantment_entry_or_room_unlock",
         "enchanted_creature_tap_or_received_damage",
         "independent_dual_event",
+        "opponent_sacrifice_or_permanent_discard",
         "qualified_zone_event_pair",
         GRAVEYARD_CREATURE_TRANSITIONS_VARIANT,
         "source_enters_or_attacks",
@@ -116,6 +118,7 @@ PUBLIC_ACTION_VARIANTS = frozenset(
         "controller_attack_batch",
         "controller_attack_batch_at_least_2",
         "controller_attack_batch_at_least_3",
+        "player_attack_declared_count_threshold",
         "one_or_more_qualified_attack",
         "controller_cycles",
         "controller_discards_one_or_more_cards",

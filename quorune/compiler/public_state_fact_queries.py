@@ -67,6 +67,19 @@ def _condition(
     )
 
 
+def opponent_graveyard_minimum_condition(text: str) -> FixedPublicStateConditionSpec | None:
+    match = re.fullmatch(
+        rf"an opponent has (?P<count>{FIXED_COUNT_PATTERN}) or more cards in their graveyard",
+        text, re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    amount = fixed_number(match["count"])
+    if amount is None or not 0 < amount <= 2147483647:
+        return None
+    return _condition(FixedPublicStateFact.OPPONENT_GRAVEYARD_COUNT_AT_LEAST, parameter=str(amount))
+
+
 def _query_condition(
     *,
     amount: int,

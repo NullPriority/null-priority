@@ -70,6 +70,7 @@ export interface ProjectedView {
   decision: Decision | null;
   definitions: Record<string, Record<string, JsonValue>>;
   events: Record<string, JsonValue>[];
+  tokenArt?: Readonly<Record<string, string>>;
 }
 
 type ProjectionPrincipal = Pick<ProjectedView, "principal" | "state">;
@@ -90,6 +91,7 @@ export function canFollowProjection(
 export async function ingestPacket(
   current: ProjectedView | null,
   packet: DecisionPacket,
+  tokenArt?: Readonly<Record<string, string>>,
 ): Promise<ProjectedView> {
   if (packet.v !== "3.0") throw new Error(`Unsupported protocol ${packet.v}`);
   if (!canFollowProjection(current, packet.mode === "full" ? packet : { principal: packet.principal })) {
@@ -123,6 +125,7 @@ export async function ingestPacket(
     packetNumber: packet.pkt,
     decision: packet.decision,
     definitions,
+    tokenArt,
     // A reconnect receives a full packet from a fresh per-connection cursor,
     // so its packet number restarts and its event tail replaces the previous
     // stream's baseline. Deltas continue to append in delivery order.

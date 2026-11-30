@@ -154,6 +154,10 @@ def committed_mill_card_template(text):
 
         return ("mill-committed-creature-land-hand-choice-v1", (MillCreatureLandToHand().effect(),),
                 None, (MILL_MECHANIC_ID,))
+    if normalized == "mill five cards, then return a creature card milled this way to your hand.":
+        from ..rules.milled_creature_land_to_hand import MILL_REQUIRED_CREATURE_TEMPLATE, MillRequiredCreatureToHand
+
+        return (MILL_REQUIRED_CREATURE_TEMPLATE, (MillRequiredCreatureToHand().effect(),), None, (MILL_MECHANIC_ID,))
     if normalized == "mill three cards. you may put a land card from among them into your hand.":
         from ..rules.milled_creature_land_to_hand import MILL_ATTACK_LAND_TEMPLATE, MillAttackLandToHand
 

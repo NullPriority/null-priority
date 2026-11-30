@@ -35,6 +35,7 @@ async function submitDeck(
   commander: string,
   deck: string,
 ) {
+  await page.getByTestId("deck-paste-toggle").click();
   await page.getByTestId("deck-name").fill(name);
   await page.getByTestId("commander-name").fill(commander);
   await page.getByTestId("deck-list").fill(deck);

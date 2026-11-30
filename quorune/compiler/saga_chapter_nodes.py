@@ -118,6 +118,43 @@ def _opponent_land_tap_and_front_return_chapter(line, *, card_name, declared_cha
     return ("saga-opponent-land-tap-front-return-v1", effects, None, ()), required
 
 
+def _next_creature_cast_entry_chapter(body):
+    from ..next_creature_cast_entry_model import CAPABILITY, schedule_next_creature_entry_effect
+
+    text = without_ability_word_label(body) or body
+    if text.strip().removesuffix(".").casefold() != (
+        "when you next cast a creature spell this turn, that creature enters with an additional +1/+1 counter on it"
+    ):
+        return None
+    result = ("saga-next-creature-cast-entry-v1", (schedule_next_creature_entry_effect(),), None, ())
+    return result, (), (CAPABILITY,)
+
+
+def _graveyard_creatures_and_front_return_chapter(line, *, card_name, declared_chapters):
+    from ..rules.source_references import SourceReferenceSpec, source_self_permanent_type
+    from ..rules.linked_exile_return_shapes import (
+        saga_graveyard_creatures_return_capabilities, saga_graveyard_creatures_return_effects,
+    )
+    from . import regex_working_set as re
+
+    parsed = saga_chapter_line(line)
+    if parsed is None or parsed.chapters != (3,) or declared_chapters != (1, 2, 3):
+        return None
+    match = re.fullmatch(
+        r"Put all creature cards from all graveyards onto the battlefield under your control\. "
+        r"Exile (?P<source>.+?), then return it to the battlefield \(front face up\)\.",
+        without_ability_word_label(parsed.body) or parsed.body, re.IGNORECASE,
+    )
+    if match is None or not (
+        source_self_permanent_type(match["source"]) == "enchantment"
+        or SourceReferenceSpec(card_name).matches(match["source"])
+    ):
+        return None
+    effects = saga_graveyard_creatures_return_effects()
+    required = saga_graveyard_creatures_return_capabilities(effects, None)
+    return (("saga-graveyard-creatures-front-return-v1", effects, None, ()), required) if required else None
+
+
 def _special_chapter_body(
     parsed: SagaChapterLine,
     *,
@@ -135,7 +172,7 @@ def _special_chapter_body(
     if prepared is None and printed_saga and chapter_set_closed and grant is None:
         settlement = _opponent_land_tap_and_front_return_chapter(
             line, card_name=card_name, declared_chapters=declared,
-        )
+        ) or _graveyard_creatures_and_front_return_chapter(line, card_name=card_name, declared_chapters=declared)
         if settlement is not None:
             prepared, grant_dependencies = settlement
     if prepared is None and printed_saga and parsed.chapters == (1,):
@@ -151,6 +188,9 @@ def _special_chapter_body(
             or saga_chapter_per_player_nonsaga_exile(parsed.body)
         )
     if prepared is None and printed_saga and chapter_set_closed:
+        next_creature = _next_creature_cast_entry_chapter(parsed.body)
+        if next_creature is not None:
+            return next_creature
         prepared = (printed_mana_cost_artifact_search_template(parsed.body)
                     or _announced_three_counter_chapter(parsed.body))
     return prepared, children, grant_dependencies

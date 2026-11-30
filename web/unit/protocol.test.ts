@@ -69,7 +69,9 @@ test("an eliminated pilot follows a full public projection with no private retai
     v: "3.0", mode: "full", principal: "pilot:A", base: null,
     view: await stateHash(initialState), state: initialState, view_revision: 1, pkt: 4,
     decision: null, defs: [{ cid: "secret-definition" }], events: [{ id: 1, c: "private" }],
-  });
+  }, { "fixture-token": "a".repeat(24) });
+  assert.deepEqual(initial.tokenArt, { "fixture-token": "a".repeat(24) });
+  assert.deepEqual(initial.state, initialState);
 
   const publicState = { players: { A: { in: 0 } }, rev: 2 };
   const publicPacket = {
@@ -82,6 +84,7 @@ test("an eliminated pilot follows a full public projection with no private retai
   };
   const observing = await ingestPacket(initial, mutablePublicPacket);
   assert.equal(observing.principal, "spectator");
+  assert.equal(observing.tokenArt, undefined);
   assert.deepEqual(Object.keys(observing.definitions), ["public-definition"]);
   assert.deepEqual(observing.events, [{ id: 2, c: "player.eliminated" }]);
 

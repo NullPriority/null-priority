@@ -69,6 +69,27 @@ FORCED_BLOCK_STATUS_CAPABILITIES = ("combat.declaration.typed_components",
     "target.revalidate_resolution", "trigger.event.normalized_public_action")
 
 
+def delayed_source_owner_hand_effect():
+    return {
+        "op": SCHEDULE_OBJECT_ACTION, "schema_version": 1, "object": "$source.zone_object",
+        "action": "bounce", "timing": "next_end_step",
+    }
+
+
+def is_closed_paid_source_owner_hand_program(program):
+    if ((program.event, program.active_zone) != ("activate", "battlefield")
+            or program.target_schema is not None or program.event_condition is not None
+            or tuple(program.effects) != (delayed_source_owner_hand_effect(),)):
+        return False
+    cost = program.cost_schema or {}
+    required = delayed_object_node_capabilities(
+        effects=program.effects, target_schema=None, mechanic_ids=program.coverage,
+    )
+    return (cost.get("text") == "{2}{U}{U}" and cost.get("tap_source") is False
+            and cost.get("sorcery_speed", False) is False and bool(required)
+            and set(required) <= set(program.capability_dependencies))
+
+
 def delayed_source_convert_effect():
     return {
         "op": SCHEDULE_OBJECT_ACTION, "schema_version": DELAYED_SOURCE_CONVERT_VERSION,
@@ -223,6 +244,11 @@ def validate_delayed_object_instruction(effect,*,compiled=False):
     op=effect.get('op');version=effect.get('schema_version');fields={'op','schema_version','object','action'}
     if type(version)is int and version==2:fields.update({'counter','amount','source'})
     if op==SCHEDULE_OBJECT_ACTION:fields.add('timing')
+    if (not compiled and op == RESOLVE_OBJECT_ACTION and type(version) is int and version == 1
+            and effect.get("action") == "bounce" and "_replacement_selections" in effect):
+        if not isinstance(effect["_replacement_selections"], (tuple, list)):
+            raise ValueError("A delayed owner-hand move requires its zone replacement selections")
+        fields.add("_replacement_selections")
     if version == DELAYED_SOURCE_CONVERT_VERSION and not compiled:
         fields.add("expected_transform_count")
     if (op not in {SCHEDULE_OBJECT_ACTION,RESOLVE_OBJECT_ACTION} or set(effect)!=fields

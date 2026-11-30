@@ -29,16 +29,9 @@ def _check_stops(stops: list[str], *, seat_scoped: bool = False) -> None:
         raise ValueError("Priority stops must be distinct represented steps")
 
 
-class TablePreferencesPatch(BaseModel):
+class TableLayoutFields(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
-    autoMana: bool | None = None
-    autoPass: bool | None = None
-    holdNewStack: bool | None = None
-    holdGraveyard: bool | None = None
-    passWithOptionalActivations: bool | None = None
-    priorityStops: StopList | None = None
-    seatPriorityStops: dict[Seat, StopList] | None = None
     handPanelHeight: float | None = Field(default=None, ge=100, le=650)
     handWidth: float | None = Field(default=None, ge=35, le=76)
     handArtFocused: bool | None = None
@@ -54,6 +47,27 @@ class TablePreferencesPatch(BaseModel):
     boardDensity: Literal["comfortable", "compact"] | None = None
     compactPhaseRail: bool | None = None
     activityVisible: bool | None = None
+    seatPatterns: bool | None = None
+
+    @field_validator("rightRailOrder")
+    @classmethod
+    def valid_panels(cls, values: list[RailPanel] | None) -> list[RailPanel] | None:
+        if values is not None and len(set(values)) != 3:
+            raise ValueError("Table rail order must contain each panel once")
+        return values
+
+
+class TablePreferencesPatch(TableLayoutFields):
+    autoMana: bool | None = None
+    autoPass: bool | None = None
+    holdNewStack: bool | None = None
+    holdGraveyard: bool | None = None
+    passWithOptionalActivations: bool | None = None
+    priorityStops: StopList | None = None
+    seatPriorityStops: dict[Seat, StopList] | None = None
+    laptopLayout: TableLayoutFields | None = None
+    phoneLayout: TableLayoutFields | None = None
+    spectatorLayout: TableLayoutFields | None = None
 
     @field_validator("priorityStops")
     @classmethod
@@ -68,14 +82,6 @@ class TablePreferencesPatch(BaseModel):
         for stops in (values or {}).values():
             _check_stops(stops, seat_scoped=True)
         return values
-
-    @field_validator("rightRailOrder")
-    @classmethod
-    def valid_panels(cls, values: list[RailPanel] | None) -> list[RailPanel] | None:
-        if values is not None and len(set(values)) != 3:
-            raise ValueError("Table rail order must contain each panel once")
-        return values
-
 
 class TableColors(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)

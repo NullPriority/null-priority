@@ -6,7 +6,8 @@ from typing import Any, Mapping
 from ..replacement.immutable import FrozenMap
 from ..counter_placement_targets import (
     CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD, CONTROLLED_CREATURE_COUNTER_SNAPSHOTS,
-    CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION, OPPONENT_CREATURE_COUNTER_CHOICE_VERSION,
+    CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION, CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
+    OPPONENT_CREATURE_COUNTER_CHOICE_VERSION,
     controlled_creature_counter_choice_dependencies,
 )
 from ..linked_exile_return_model import is_selected_conditional_exile
@@ -300,6 +301,8 @@ class PublicObjectChoiceHandler:
             refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "deathtouch", 1))
         if effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION:
             refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "vigilance", 1))
+        if effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION:
+            refs = tuple(ref for ref in refs if context.query.counter_placement_allowed(ref, "+1/+1", 2))
         resolved_player = context.actor if opponent else None
         if not refs:
             _controlled_counter_choice_snapshot(effect, (), resolved_player=resolved_player)
@@ -626,7 +629,8 @@ def _owned_public_object_followup(continuation, query, actor, selected, rows):
     if DAMAGE_REDIRECTION_CHOICE in effect:
         return _damage_redirection_followup(continuation, query, actor, rows)
     version = effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD)
-    if version not in {COUNTER_KEYWORDS_VERSION, CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION}:
+    if version not in {COUNTER_KEYWORDS_VERSION, CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
+                       CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION}:
         return ()
     stack = query.stack_object(continuation.stack_ref)
     if stack is None or stack.controller != actor or actor not in query.active_seats or len(selected) != 1:
@@ -643,6 +647,10 @@ def _owned_public_object_followup(continuation, query, actor, selected, rows):
         if not query.counter_placement_allowed(selected[0], "vigilance", 1):
             raise SemanticChoiceError("The selected creature can no longer receive its vigilance counter")
         return ({"op": "place_counters", "card": selected[0], "counter": "vigilance", "amount": 1, "source": "$source"},)
+    if version == CONTROLLED_CREATURE_TWO_COUNTERS_CHOICE_VERSION:
+        if not query.counter_placement_allowed(selected[0], "+1/+1", 2):
+            raise SemanticChoiceError("The selected creature can no longer receive its +1/+1 counters")
+        return ({"op": "place_counters", "card": selected[0], "counter": "+1/+1", "amount": 2, "source": "$source"},)
     return controlled_counter_keywords_results(selected[0])
 
 

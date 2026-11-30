@@ -17,7 +17,7 @@ from pydantic import Field, ValidationError, model_validator
 from quorune import CardDatabase, DeckLoader, deck_list_fingerprint, parse_deck_text
 from quorune.deck import DeckDefinition, MoxfieldFetchError, is_moxfield_source
 from quorune.deck_imports import DeckImportError, public_deck_source
-from quorune.runtime import GameActor
+from quorune.runtime import BROWSER_RESUMABLE_PAUSE_KINDS, GameActor
 
 from .codex_seat_config import CodexSeatConfig, DEFAULT_CODEX_CALL_LIMIT, MAX_CODEX_CALL_LIMIT
 from .deck_readiness import has_integrity_blocker
@@ -39,6 +39,7 @@ _Body = TypeVar("_Body", bound=StrictModel)
 class CodexLobbySettings:
     binary: Path
     pairing_key: bytes = field(repr=False)
+    project_parent: Path | None = None
 
     @classmethod
     def from_environment(cls, environment: Mapping[str, str]) -> CodexLobbySettings | None:
@@ -48,15 +49,18 @@ class CodexLobbySettings:
             return None
         if not binary or not Path(binary).is_absolute() or not pairing_file:
             raise ValueError("Configure the Codex pilot executable and pairing-code file.")
+        pairing_path = Path(pairing_file)
         try:
-            with Path(pairing_file).open("rb") as stream:
+            with pairing_path.open("rb") as stream:
                 raw = stream.read(131)
             code = raw.rstrip(b"\r\n").decode("ascii")
             if len(raw) > 130 or not re.fullmatch(_PAIRING_FORMAT, code):
                 raise ValueError
         except (OSError, ValueError):
             raise ValueError("The Codex pilot pairing-code file is invalid.") from None
-        return cls(Path(binary), sha256(code.encode("ascii")).digest())
+        # A legacy relative file location can change with each release directory.
+        project_parent = pairing_path.parent if pairing_path.is_absolute() else None
+        return cls(Path(binary), sha256(code.encode("ascii")).digest(), project_parent)
 
     def proof(self, request: Request, guest_id: str) -> str | None:
         if "authorization" in request.headers:
@@ -77,10 +81,11 @@ class CodexLobby:
         if settings:
             from .codex_pilot_provider import CodexPilotProvider
 
-            self.provider = CodexPilotProvider(settings.binary)
+            self.provider = CodexPilotProvider(settings.binary, project_parent=settings.project_parent)
         self._catalog: list[dict[str, Any]] = []
         self._catalog_until = 0.0
         self._catalog_lock = asyncio.Lock()
+        self._resume_lock = asyncio.Lock()
         self._provider_slots = asyncio.Semaphore(2)
         self._game_slots: dict[str, asyncio.Semaphore] = {}
         self._game_profiles: dict[str, dict[str, CodexSeatConfig]] = {}
@@ -115,7 +120,7 @@ class CodexLobby:
             return self._catalog
 
     def start(
-        self, game_id: str, actor: GameActor, seats: Mapping[str, CodexSeatConfig], *, after_current: bool = False,
+        self, game_id: str, actor: GameActor, seats: Mapping[str, CodexSeatConfig],
     ) -> None:
         if self._closed or not seats or self.provider is None:
             return
@@ -123,12 +128,6 @@ class CodexLobby:
         prior = self._tasks.get(game_id)
         if prior and not prior[1].done():
             if prior[0] is actor:
-                if after_current:
-                    def restart_after_pause(_finished: asyncio.Task[None]) -> None:
-                        if game_id not in self._tasks:
-                            self.start(game_id, actor, seats)
-
-                    prior[1].add_done_callback(restart_after_pause)
                 return
             prior[1].cancel()
         from .codex_seat_runner import run_codex_seats
@@ -136,7 +135,8 @@ class CodexLobby:
         task = asyncio.create_task(run_codex_seats(
             game_id=game_id, seats=seats, actor=actor, hub=self.hub, provider=self.provider,
             reserve_call=self.store.reserve_codex_call, remember_thread=self.store.remember_codex_thread,
-            release_call=self.store.release_codex_call, provider_slots=self._provider_slots,
+            release_call=self.store.release_codex_call, forget_thread=self.store.forget_codex_thread,
+            provider_slots=self._provider_slots,
             game_slot=self._game_slots.setdefault(game_id, asyncio.Semaphore(1)),
         ), name=f"codex-pilots-{game_id}")
         self._tasks[game_id] = actor, task
@@ -148,6 +148,34 @@ class CodexLobby:
             del self._tasks[game_id]
         if not task.cancelled() and task.exception() is not None:
             _LOG.error("Codex pilot runner ended unexpectedly for game %s", game_id)
+
+    async def resume(
+        self, game_id: str, actor: GameActor, seats: Mapping[str, CodexSeatConfig],
+    ) -> None:
+        self.require_provider()
+        # If the HTTP call is interrupted, complete the same handoff before releasing its lock.
+        handoff = asyncio.create_task(self._resume_with_new_threads(game_id, actor, seats))
+        try:
+            await asyncio.shield(handoff)
+        except asyncio.CancelledError:
+            await asyncio.gather(handoff, return_exceptions=True)
+            raise
+
+    async def _resume_with_new_threads(
+        self, game_id: str, actor: GameActor, seats: Mapping[str, CodexSeatConfig],
+    ) -> None:
+        async with self._resume_lock:
+            lifecycle = await actor.inspect()
+            if (lifecycle["status"] == "paused"
+                    and (lifecycle.get("pause_reason") or {}).get("kind") in BROWSER_RESUMABLE_PAUSE_KINDS):
+                prior = self._tasks.get(game_id)
+                if prior:
+                    prior[1].cancel()
+                    await asyncio.gather(prior[1], return_exceptions=True)
+                await asyncio.to_thread(self.store.rotate_paused_codex_threads, game_id)
+            if (await actor.resume())["changed"]:
+                self.hub.notify(game_id)
+                self.start(game_id, actor, seats)
 
     async def restore(
         self, game_id: str, actor: GameActor, seats: Mapping[str, CodexSeatConfig],
@@ -200,17 +228,24 @@ class _SeatRequest(StrictModel):
     model: str = Field(min_length=1, max_length=80, pattern=r"^[a-zA-Z0-9._-]+$")
     reasoning_effort: str = Field(min_length=1, max_length=16)
     ultrafast: bool = Field(strict=True)
-    call_limit: int = Field(strict=True, ge=1, le=MAX_CODEX_CALL_LIMIT)
-    name: str = Field(min_length=1, max_length=100)
+    call_limit: int = Field(default=DEFAULT_CODEX_CALL_LIMIT, strict=True, ge=1, le=MAX_CODEX_CALL_LIMIT)
+    name: str = Field(default="", max_length=100)
     commander: str | None = Field(default=None, max_length=160)
+    saved_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     decklist: str | None = Field(default=None, max_length=32000)
     source_url: str | None = Field(default=None, max_length=400)
     instructions: str = Field(default="", max_length=2000)
+    replace_own_seat: bool = Field(default=False, strict=True)
 
     @model_validator(mode="after")
     def validate_source(self) -> _SeatRequest:
-        if not self.name.strip() or bool((self.decklist or "").strip()) == bool((self.source_url or "").strip()):
-            raise ValueError("Enter a deck name and either the pasted list or a supported public link.")
+        sources = (self.saved_deck_id, self.decklist, self.source_url)
+        if sum(bool((value or "").strip()) for value in sources) != 1:
+            raise ValueError("Choose a saved deck, a pasted list, or a supported public link.")
+        if self.saved_deck_id and (self.name.strip() or (self.commander or "").strip()):
+            raise ValueError("Use the saved deck as it appears in your library.")
+        if not self.saved_deck_id and not self.name.strip():
+            raise ValueError("Enter a deck name.")
         return self
 
 
@@ -238,11 +273,14 @@ def _require_host(runtime: _Runtime, room_id: str, guest_id: str) -> dict[str, A
     return room
 
 
-def _prepare_deck(runtime: _Runtime, body: _SeatRequest) -> DeckDefinition:
+def _prepare_deck(runtime: _Runtime, body: _SeatRequest, guest_id: str) -> DeckDefinition:
     loader = DeckLoader(runtime.card_db, cache_dir=runtime.settings.game_root.parent / "deck-cache")
     name = body.name.strip()
     commander = (body.commander or "").strip() or None
-    if source := (body.source_url or "").strip():
+    if body.saved_deck_id:
+        deck = runtime.store.saved_deck(guest_id, body.saved_deck_id)
+        loader.resolve_names(deck)
+    elif source := (body.source_url or "").strip():
         parsed = public_deck_source(source)
         if not is_moxfield_source(source) and (parsed is None or parsed[0] != "archidekt"):
             raise ValueError("Enter a public Moxfield or Archidekt deck URL.")
@@ -296,7 +334,7 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
 
     @router.put("/{seat}", dependencies=[Depends(_csrf)])
     async def assign(
-        room_id: str, seat: Literal["B", "C", "D"], request: Request, guest: dict[str, Any] = Depends(_guest),
+        room_id: str, seat: Literal["A", "B", "C", "D"], request: Request, guest: dict[str, Any] = Depends(_guest),
         runtime: _Runtime = Depends(_runtime),
     ) -> dict[str, Any]:
         guest_id = guest["guest_id"]
@@ -306,9 +344,12 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
         target = next((row for row in room["seats"] if row["seat"] == seat), None)
         if target is None:
             raise HTTPException(404, "Seat not found.")
-        if target["guest_id"] is not None or target.get("codex"):
-            raise HTTPException(409, f"Seat {seat} is already occupied.")
         body = await _read_body(request, _SeatRequest, 160 * 1024)
+        if body.replace_own_seat:
+            if not target["mine"] or target.get("codex"):
+                raise HTTPException(409, "You can only hand your own occupied seat to Codex.")
+        elif target["guest_id"] is not None or target.get("codex"):
+            raise HTTPException(409, f"Seat {seat} is already occupied.")
         model = next((row for row in await lobby.catalog() if row["id"] == body.model), None)
         if (model is None or body.reasoning_effort not in model["reasoning_efforts"]
                 or (body.ultrafast and not model["ultrafast"])):
@@ -318,7 +359,7 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
             ultrafast_available=model["ultrafast"],
         )
         try:
-            deck = await asyncio.to_thread(_prepare_deck, runtime, body)
+            deck = await asyncio.to_thread(_prepare_deck, runtime, body, guest_id)
             preflight, prepared = await asyncio.to_thread(
                 runtime.room_rules.review_deck, deck, retained_snapshots=runtime.retained_card_databases,
             )
@@ -327,6 +368,7 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
             deck_id = await asyncio.to_thread(
                 runtime.store.assign_codex_seat,
                 room_id, guest_id, seat, config, deck, fingerprint=deck_list_fingerprint(deck), preflight=preflight,
+                replace_own_seat=body.replace_own_seat, source_deck_id=body.saved_deck_id,
             )
             runtime.room_rules.remember_deck(deck_id, prepared)
             return {"room": await asyncio.to_thread(runtime.store.room, room_id, guest_id)}
@@ -337,7 +379,7 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
 
     @router.patch("/{seat}/speed", dependencies=[Depends(_csrf)])
     async def room_speed(
-        room_id: str, seat: Literal["B", "C", "D"], body: _SpeedRequest, request: Request,
+        room_id: str, seat: Literal["A", "B", "C", "D"], body: _SpeedRequest, request: Request,
         guest: dict[str, Any] = Depends(_guest), runtime: _Runtime = Depends(_runtime),
     ) -> dict[str, Any]:
         guest_id = guest["guest_id"]
@@ -353,7 +395,7 @@ def register_codex_lobby_routes(app: FastAPI) -> None:
 
     @app.patch("/api/v1/games/{game_id}/codex-seats/{seat}/speed", dependencies=[Depends(_csrf)])
     async def game_speed(
-        game_id: str, seat: Literal["B", "C", "D"], body: _SpeedRequest,
+        game_id: str, seat: Literal["A", "B", "C", "D"], body: _SpeedRequest,
         guest: dict[str, Any] = Depends(_guest), runtime: _Runtime = Depends(_runtime),
     ) -> dict[str, Any]:
         guest_id = guest["guest_id"]

@@ -65,12 +65,12 @@ class ProfileSocialTests(unittest.TestCase):
         self.assertEqual(PROFILE_PRIVATE["Cache-Control"], response.headers["Cache-Control"])
         return response.json()["profile"]
 
-    def test_private_default_directory_and_guessing_an_internal_identity(self):
+    def test_discoverable_default_and_guessing_an_internal_identity(self):
         target_guest, target = self.player("Alice Arcane")
         _, viewer = self.player("Bob Blue")
-        self.assertEqual({"profile": {"id": None, "display_name": "Alice Arcane", "public": False}, "following": []},
-                         target.get(COMMUNITY).json())
-        self.assertEqual({"profiles": []}, viewer.get(PROFILES, params={"q": "alice"}).json())
+        original = target.get(COMMUNITY).json()["profile"]
+        self.assertTrue(original["public"])
+        self.assertEqual(original["id"], viewer.get(PROFILES, params={"q": "alice"}).json()["profiles"][0]["id"])
         missing = viewer.get(f"{PROFILES}/{target_guest}")
         self.assertEqual((404, {"detail": "Public profile not found."}), (missing.status_code, missing.json()))
         self.assertEqual([], self.metrics.reads)
@@ -79,7 +79,19 @@ class ProfileSocialTests(unittest.TestCase):
         self.assertNotEqual(target_guest, public["id"])
         expected = {"id": public["id"], "display_name": "Alice Arcane", "following": False}
         self.assertEqual({"profiles": [expected]}, viewer.get(PROFILES, params={"q": "ALice"}).json())
-        self.assertEqual({"profiles": [{**expected, "mine": True}]}, target.get(PROFILES).json())
+        self.assertEqual({"profiles": [{**expected, "mine": True}]}, target.get(PROFILES, params={"q": "Alice"}).json())
+
+    def test_backfill_reopens_only_missing_preferences_and_retains_explicit_opt_out(self):
+        missing_id, missing = self.player("No prior preference")
+        _, hidden = self.player("Explicitly hidden")
+        self.visibility(hidden, False)
+        with self.store._connection(write=True) as connection:
+            connection.execute("DELETE FROM profile_social WHERE guest_id = ?", (missing_id,))
+            initialize_profile_social(connection)
+            initialize_profile_social(connection)
+        self.assertTrue(missing.get(COMMUNITY).json()["profile"]["public"])
+        self.assertFalse(hidden.get(COMMUNITY).json()["profile"]["public"])
+        self.assertEqual([], missing.get(PROFILES, params={"q": "Explicitly hidden"}).json()["profiles"])
 
     def test_directory_is_bounded_treats_wildcards_literally_and_uses_current_names(self):
         _, viewer = self.player("Viewer")
@@ -172,4 +184,4 @@ class ProfileSocialTests(unittest.TestCase):
         withdrawn = viewer.get(route)
         self.assertEqual((404, {"detail": "Public profile not found."}), (withdrawn.status_code, withdrawn.json()))
         self.assertEqual([guest_id, guest_id], self.metrics.reads)
-        self.assertEqual([], viewer.get(PROFILES).json()["profiles"])
+        self.assertEqual([], viewer.get(PROFILES, params={"q": "Projection owner"}).json()["profiles"])

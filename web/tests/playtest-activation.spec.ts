@@ -16,6 +16,7 @@ async function enter(page: Page, seat: string) {
 }
 
 async function registerDeck(page: Page, seat: string) {
+  await page.getByTestId("deck-paste-toggle").click();
   await page.getByTestId("deck-name").fill(`Playtest deck ${seat}`);
   await page.getByTestId("commander-name").fill(commander);
   await page.getByTestId("deck-list").fill(deck(seat === "A"

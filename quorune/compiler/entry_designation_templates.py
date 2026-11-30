@@ -56,7 +56,7 @@ def scope_entry_designation_faces(
     for original in faces:
         face = _scope_entry_player_pair(_scope_entry_opponent_pair(_compose_self_chosen_subtype_entry(original)))
         face = scope_basic_land_entry_pair(_scope_entry_card_name(face))
-        face = _scope_chosen_entry_token_copy(face)
+        face = _scope_chosen_entry_token_copy(_scope_entry_number_cast_pair(face))
         declarations = Counter(
             descriptor["designation"]
             for node in face.nodes
@@ -139,6 +139,21 @@ def _scope_entry_color_characteristic(face: OracleFaceIR) -> OracleFaceIR:
         face, choices, consumers,
         reason="This chosen-color ability requires one exact same-face entry choice",
         blocker="linked entry color ownership",
+    )
+
+
+def _scope_entry_number_cast_pair(face: OracleFaceIR) -> OracleFaceIR:
+    from ..entry_designations import ENTRY_NUMBER_TEMPLATE
+    from ..rules.spell_cast_events import ENTRY_NUMBER_CAST_TEMPLATE
+
+    choices = [node for node in face.nodes if node.template_id == ENTRY_NUMBER_TEMPLATE]
+    consumers = [node for node in face.nodes if node.template_id == ENTRY_NUMBER_CAST_TEMPLATE]
+    if not consumers:
+        return face
+    return _scope_linked_entry_pair(
+        face, choices, consumers,
+        reason="The chosen-number trigger requires one exact same-face entry choice",
+        blocker="linked entry number ownership",
     )
 
 
@@ -501,6 +516,13 @@ def _plain_entry_designation_handler(text: str, *, source_name: str):
         re.IGNORECASE,
     )
     if match is None:
+        if re.fullmatch(rf"As {source} enters, choose a number between 1 and 10\.", text, re.IGNORECASE):
+            from ..entry_designations import ENTRY_NUMBER_CAPABILITY, ENTRY_NUMBER_HANDLER_ID, ENTRY_NUMBER_TEMPLATE
+
+            return ENTRY_NUMBER_TEMPLATE, {
+                "handler_id": ENTRY_NUMBER_HANDLER_ID, "schema_version": 1,
+                "event": "zone.change", "designation": "number_one_to_ten",
+            }, (ENTRY_DESIGNATION_CAPABILITY, ENTRY_NUMBER_CAPABILITY)
         return _listed_creature_type_entry_handler(text, source=source)
     return (
         "intrinsic-entry-designation-v1",

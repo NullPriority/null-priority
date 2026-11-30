@@ -13,7 +13,11 @@ QUALIFIED_HEXPROOF_CAPABILITY='target.protection.hexproof_qualified'
 HEXPROOF_COLORS={'white':'W','blue':'U','black':'B','red':'R','green':'G'}
 HEXPROOF_TYPES={'artifacts':'artifact','battles':'battle','creatures':'creature','enchantments':'enchantment',
     'instants':'instant','lands':'land','planeswalkers':'planeswalker','sorceries':'sorcery'}
-QUALIFIED_HEXPROOF_KEYWORDS=frozenset('hexproof from '+value for value in (*HEXPROOF_COLORS,*HEXPROOF_TYPES,'monocolored','multicolored'))
+ABILITY_HEXPROOF_QUALITY = "activated and triggered abilities"
+QUALIFIED_HEXPROOF_KEYWORDS = frozenset(
+    "hexproof from " + value
+    for value in (*HEXPROOF_COLORS, *HEXPROOF_TYPES, "monocolored", "multicolored", ABILITY_HEXPROOF_QUALITY)
+)
 
 
 def color_hexproof_keywords(colors):
@@ -54,7 +58,10 @@ def qualified_hexproof_prohibits(keywords,source):
     if source is None:return True
     for keyword in variants:
         quality=keyword.removeprefix('hexproof from ')
-        if quality in HEXPROOF_TYPES:
+        if quality == ABILITY_HEXPROOF_QUALITY:
+            if source.kind == "ability":
+                return True
+        elif quality in HEXPROOF_TYPES:
             if source.card_types is None or HEXPROOF_TYPES[quality] in source.card_types:return True
         elif source.colors is None:return True
         elif quality in HEXPROOF_COLORS:

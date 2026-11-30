@@ -335,3 +335,19 @@ def entry_control_exchange_result_template(binding, body):
         "entry-shared-type-control-exchange-v1", (scope.to_effect(),), scope.target_schema(),
         (PERMANENT_CONTROL_EXCHANGE_MECHANIC, "cr-115-targets", "cr-611-continuous-effects"),
     )
+
+
+def creature_exchange_energy_entry_template(body, *, card_name):
+    from ..rules.creature_exchange_payment import MECHANICS, exchange_energy_effect, exchange_energy_schema
+
+    match = re.fullmatch(
+        r"Exchange control of (?P<source>.+?) and target creature an opponent controls\. If you do, "
+        r"you get \{E\}\{E\}\{E\}\{E\}(?: \(four energy counters\))?, then sacrifice that creature "
+        r"unless you pay an amount of \{E\} equal to its mana value\.",
+        " ".join(body.split()), re.IGNORECASE,
+    )
+    if match is None or (source_self_permanent_type(match["source"]) != "creature"
+                         and not SourceReferenceSpec(card_name).matches(match["source"])):
+        return None
+    return ("entry-opposing-creature-exchange-energy-payment-v1", (exchange_energy_effect(),),
+            exchange_energy_schema(), MECHANICS)

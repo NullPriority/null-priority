@@ -16,7 +16,7 @@ from ..ability_fragments import (
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..rules.temporary_target_interactions import (
     TEMPORARY_TARGET_INTERACTION_CAPABILITY, CHOSEN_COLOR_TARGET_GRANT_MECHANIC,
-    TargetConditionSpec, chosen_color_target_grant_effect,
+    LAND_COUNT_SIGN_MECHANIC, TargetConditionSpec, chosen_color_target_grant_effect, land_count_sign_effect,
 )
 from ..rules.temporary_declaration_restrictions import (
     temporary_declaration_restriction,
@@ -132,6 +132,23 @@ def _fixed_protection_template(
             "cr-611-continuous-effects",
             "protection",
         ),
+    )
+
+
+def _land_count_sign_template(text):
+    match = re.fullmatch(
+        r"Target creature gets \+X/\+X or [-−]X/[-−]X until end of turn, where X is the number of "
+        r"(?P<lands>Plains|Islands|Swamps|Mountains|Forests) you control\.?", text, re.I,
+    )
+    if match is None:
+        return None
+    plural = match["lands"].casefold()
+    subtype = plural if plural == "plains" else plural.removesuffix("s")
+    return TemporaryTargetInteractionTemplate(
+        _effects=(land_count_sign_effect(subtype),),
+        _target_schema=_target_schema("any"),
+        _mechanics=(TEMPORARY_TARGET_INTERACTION_MECHANIC, LAND_COUNT_SIGN_MECHANIC,
+                    "cr-115-targets", "cr-611-continuous-effects"),
     )
 
 
@@ -497,6 +514,7 @@ def temporary_target_interaction_effect_template(
     for parser in (
         _fixed_protection_template,
         _chosen_color_target_grants_template,
+        _land_count_sign_template,
         _chosen_protection_template,
         _chosen_keyword_template,
         _conditional_template,

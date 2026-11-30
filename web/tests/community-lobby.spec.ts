@@ -1,10 +1,74 @@
 import { expect, test, type Page } from "@playwright/test";
+import type { PlayerProfile, PublicGame } from "../src/api";
 import { evidence, startPlaytestPod } from "./support/playtest";
 
 async function createGuest(page: Page, name: string) {
   await page.getByTestId("display-name").fill(name);
   await page.getByTestId("create-guest").click();
 }
+
+test("Games and profile history show summaries while replay trust is checked", async ({ page }) => {
+  let finishDirectory = () => {};
+  let finishProfile = () => {};
+  const directoryCheck = new Promise<void>((resolve) => { finishDirectory = resolve; });
+  const profileCheck = new Promise<void>((resolve) => { finishProfile = resolve; });
+  const oldId = "6".repeat(32);
+  const currentId = "7".repeat(32);
+  const created_at = "2026-11-28T12:00:00Z";
+  const newest: PublicGame = {
+    game_id: currentId, created_at, status: "paused", host: "Fast listing fixture", seat_count: 2,
+    format_profile: "commander_duel", visibility: "public", can_rejoin: true,
+  };
+  const old: PublicGame = { ...newest, game_id: oldId };
+  const profile: PlayerProfile = {
+    guest: { guest_id: "4".repeat(32), display_name: "History fixture", expires_at: "2099-01-01" },
+    games: [{
+      game_id: currentId, room_id: "5".repeat(32), status: "complete", created_at,
+      format_profile: "commander_duel", player_count: 2, deck: null, seat: "A", outcome: "win", can_open: true,
+    }],
+    stats: { games: 1, wins: 1, losses: 0, draws: 0 },
+    lifetime: { completed: 1, wins: 1, losses: 0, draws: 0, pending: 0, unavailable: 0, aborted: 0, unfinished: 0 },
+  };
+  await page.route((url) => url.pathname === "/api/v1/public/games", async (route) => {
+    const summary = new URL(route.request().url()).searchParams.get("availability") === "summary";
+    if (!summary) await directoryCheck;
+    await route.fulfill({ json: { games: [newest, summary ? old : {
+      ...old, can_rejoin: false, open_block: "game_rules_build_required",
+    }] } });
+  });
+  await page.route((url) => url.pathname === "/api/v1/me/profile", async (route) => {
+    const summary = new URL(route.request().url()).searchParams.get("availability") === "summary";
+    if (!summary) await profileCheck;
+    await route.fulfill({ json: profile });
+  });
+  try {
+    await page.goto("/#/public");
+    await createGuest(page, "History fixture");
+    const currentRow = page.locator(`li[data-game-id="${currentId}"]`);
+    const oldRow = page.locator(`li[data-game-id="${oldId}"]`);
+    await expect(currentRow).toContainText("Fast listing fixture");
+    await expect(page.getByText("Checking game availability…", { exact: true })).toBeVisible();
+    await expect(currentRow.getByRole("button")).toHaveCount(0);
+    await expect(currentRow.getByRole("link")).toHaveCount(0);
+    finishDirectory();
+    await expect(currentRow.getByRole("button", { name: "Rejoin game" })).toBeVisible();
+    await expect(oldRow).toContainText("Original rules build required");
+    await expect(oldRow.getByRole("button")).toHaveCount(0);
+    await expect(oldRow.getByRole("link")).toHaveCount(0);
+
+    await page.getByRole("link", { name: "Your profile", exact: true }).click();
+    const history = page.getByRole("region", { name: "Recent games", exact: true });
+    await expect(history.getByText(/Seat A · Complete · Win/)).toBeVisible();
+    await expect(history.getByRole("status")).toHaveText("Checking game availability…");
+    await expect(history.getByRole("button", { name: /View game/ })).toHaveCount(0);
+    finishProfile();
+    await expect(history.getByRole("button", { name: /View game/ })).toBeVisible();
+    await expect(history.getByRole("status")).toHaveCount(0);
+  } finally {
+    finishDirectory();
+    finishProfile();
+  }
+});
 
 test("@browser-rules a shareable invite survives guest sign-in and opens the seat form on a phone", async ({ page, browser, baseURL }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -85,7 +149,9 @@ test("@browser-rules the copied invite link works when pasted into the lobby", a
 test("@browser-rules public games are discoverable and private games require an invite", async ({ page, browser, baseURL }, info) => {
   test.setTimeout(180_000);
   const decks = Array.from({ length: 2 }, () => ({ commander: "Yargle and Multani", cards: "99 Swamp" }));
-  const privateGame = await startPlaytestPod(browser, decks, 472);
+  const privateGame = await startPlaytestPod(browser, decks, 472, undefined, undefined, undefined, async (host) => {
+    await host.getByLabel("Table visibility").selectOption("invite");
+  });
   try {
     const publicGame = await startPlaytestPod(browser, decks, 473, undefined, undefined, undefined, async (host) => {
       await host.getByLabel("Table visibility").selectOption("public");
@@ -99,12 +165,13 @@ test("@browser-rules public games are discoverable and private games require an 
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/#/public");
       await createGuest(page, "Public spectator");
-      await expect(page.getByRole("link", { name: "Spectator link" })).toHaveAttribute("href", "#/watch/" + publicId);
+      const publicRow = page.locator("li[data-game-id=" + JSON.stringify(publicId) + "]");
+      await expect(publicRow.getByRole("link", { name: "Spectator link" })).toHaveAttribute("href", "#/watch/" + publicId);
       await expect(page.locator('a[href="#/watch/' + privateId + '"]')).toHaveCount(0);
       await evidence(page, info, "public-list-phone");
 
       await page.goto("/#/watch/" + privateId);
-      await expect(page.getByText("That public game is unavailable.")).toBeVisible();
+      await expect(page.getByText("That game is unavailable.")).toBeVisible();
       await expect(page.getByRole("button", { name: "Watch game" })).toHaveCount(0);
 
       const other = await browser.newContext({ baseURL });
@@ -112,7 +179,7 @@ test("@browser-rules public games are discoverable and private games require an 
         const spectator = await other.newPage();
         await spectator.goto("/#/watch/" + publicId);
         await createGuest(spectator, "Invited public viewer");
-        await expect(spectator.getByRole("heading", { name: "Watch a public game" })).toBeVisible();
+        await expect(spectator.getByRole("heading", { name: "Watch a game", exact: true })).toBeVisible();
         await spectator.getByRole("button", { name: "Watch game" }).click();
         await expect(spectator.getByTestId("watch-mode")).toBeVisible();
         await expect(spectator.getByTestId("own-hand")).toHaveCount(0);

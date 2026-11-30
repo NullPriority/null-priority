@@ -7,6 +7,7 @@ test("@browser-lifecycle visually editing a saved deck keeps its tags and chosen
   await page.getByTestId("display-name").fill("Deck editor playtester");
   await page.getByTestId("create-guest").click();
   await page.getByTestId("create-room").click();
+  await page.getByTestId("deck-paste-toggle").click();
   await page.getByTestId("deck-name").fill("Original editor list");
   await page.getByTestId("commander-name").fill("Krenko, Tin Street Kingpin");
   await page.getByTestId("deck-list").fill(
@@ -34,8 +35,8 @@ test("@browser-lifecycle visually editing a saved deck keeps its tags and chosen
         ],
     } });
   });
-  await page.getByRole("button", { name: "Edit visually", exact: true }).click();
   const editor = page.getByRole("region", { name: "Visual deck editor" });
+  await expect(editor).toBeVisible();
   await editor.getByLabel("Filter cards, types, and tags").fill("Ramp");
   const tower = editor.getByRole("button", { name: /Command Tower/ });
   await expect(tower).toHaveCount(1);
@@ -105,7 +106,7 @@ test("@browser-lifecycle @playtest-rematch finish a game, find saved decks, and 
 
     await expect(opponent.getByTestId("game-over-banner")).toContainText("Seat B wins");
     await evidence(host, info, "finished-game-actions");
-    await host.getByTestId("game-over-banner").getByRole("button", { name: "Decks and games" }).click();
+    await host.getByTestId("game-over-banner").getByRole("button", { name: "Leave room" }).click();
     const saved = host.getByRole("region", { name: "Saved decks" });
     await expect(saved).toContainText("Playtest deck A");
     await expect(saved).not.toContainText("Playtest deck B");
@@ -119,15 +120,18 @@ test("@browser-lifecycle @playtest-rematch finish a game, find saved decks, and 
     await recent.getByRole("button", { name: "View game", exact: true }).click();
     await expect(game).toHaveAttribute("data-game-id", previousId!);
     await expect(host.getByTestId("own-hand")).toHaveCount(0);
-    const rematch = host.getByTestId("game-over-banner").getByRole("button", { name: "Play again with these decks" });
+    const rematch = host.getByTestId("game-over-banner").getByRole("button", { name: "Start a new game" });
     await expect(rematch).toBeVisible();
 
     await rematch.click();
-    await opponent.getByRole("button", { name: "Join the next table" }).click();
-    await expect(host.getByTestId("deck-ready-summary")).toContainText("Playtest deck A");
+    await opponent.bringToFront();
+    await expect(host.getByTestId("deck-ready-summary")).toHaveCount(0);
+    await expect(opponent.getByTestId("submit-deck")).toBeVisible();
+    await expect(opponent.getByTestId("deck-ready-summary")).toHaveCount(0);
+    await opponent.getByTestId("submit-deck").click();
     await expect(opponent.getByTestId("deck-ready-summary")).toContainText("Playtest deck B");
-    await host.getByTestId("unready-deck").click();
-    await expect(host.getByTestId("deck-list")).toHaveValue(/99 Swamp/);
+    await host.getByRole("button", { name: "Edit saved list" }).click();
+    await expect(host.locator(".visual-deck-editor")).toContainText("Swamp");
     await host.getByTestId("deck-name").fill("Rematch deck");
     await host.getByTestId("submit-deck").click();
     await expect(host.getByTestId("deck-ready-summary")).toContainText("Rematch deck");

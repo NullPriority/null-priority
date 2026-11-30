@@ -580,3 +580,149 @@ class OwnedOffBattlefieldFlashTests(InheritedNativeFixture, unittest.TestCase):
                 else:
                     self.assertEqual(before,authoritative_state_hash(game.state))
                 self.replay(game,load=True)
+
+
+
+class CommanderTargetTimingNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        fixtures = ROOT / "tests/fixtures"
+        database = Path(cls.temporary.name) / "commander-target-timing.sqlite3"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "scryfall-exact-lists.json",
+            fixtures / "source-combat-damage-or-death-proliferate-cards.json",
+            fixtures / "crime-cards.json",
+            fixtures / "commander-target-timing-cards.json",
+        ], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Commander-target timing", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    @staticmethod
+    def timely_offer(game, source):
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next((action for action in actions if action["id"] == "cast:" + source.ref), None)
+
+    def test_timely_ward_uses_current_public_commander_targets_at_instant_timing(self):
+        from common import packet_without_decision_capability
+        from quorune.compiled_cast_timing import conditional_flash_authorship
+
+        game = self.session(7028010)
+        aura = self.add(game.engine, "Timely Ward", zone="hand")
+        same_name = self.add(game.engine, "Generic Bound Commander", seat="C", ref="legend-noncommander")
+        hidden = self.add(game.engine, "Generic Bound Plains", seat="D", zone="hand", ref="private:D:commander-timing")
+        blade = self.add(game.engine, "Doom Blade", seat="B", zone="hand")
+        designated, = game.state.players["B"].zones["command"]
+        commander = game.state.cards[designated]
+        game.engine.move_card(designated, "battlefield", controller="B", log=False)
+        game.state.players["B"].mana_pool.update({"C": 1, "B": 1})
+        self.assert_closed(game, aura)
+        self.assertEqual((True, False), conditional_flash_authorship(game.engine, aura))
+        self.prepare(game, actor="A", active="B", mana={"C": 2, "W": 1})
+        self.checkpoint(game)
+        offered = self.timely_offer(game, aura)
+        self.assertIsNotNone(offered)
+        self.assertEqual([commander.ref], offered["target_schema"]["legal_refs"])
+        command = {"action_id": offered["id"], "targets": [commander.ref], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        for principal, bad in (("pilot:C", command), ("pilot:A", {**command, "targets": [same_name.ref]})):
+            result = game.act(principal, bad)
+            self.assertFalse(result.ok, result.summary)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        # Instantly timed casting still creates the ordinary Enchant creature stack target.
+        current = game.state.stack[-1]
+        targets = current.context.get("target_schema") or {}
+        self.assertIsNot(targets.get("commander"), True)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(designated, game.state.cards[aura.object_id].attached_to)
+        self.assertIn("indestructible", {value.casefold() for value in
+                     game.engine._effective_card_data(game.state.cards[designated])["keywords"]})
+        self.cast(game, "B", blade, [commander.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[designated].zone)
+        for seat in "ABC":
+            view = packet_without_decision_capability(game.packet("pilot:" + seat, full=True))
+            self.assertNotIn(hidden.ref, json.dumps(view))
+            self.assertNotIn(hidden.object_id, json.dumps(view))
+        self.replay(game, load=True)
+
+    def test_timely_ward_without_a_commander_uses_ordinary_aura_timing(self):
+        late = self.session(7028011)
+        aura = self.add(late.engine, "Timely Ward", zone="hand")
+        candidate = self.add(late.engine, "Generic Bound Commander", seat="B", ref="merely-legendary")
+        self.prepare(late, actor="A", active="B", mana={"C": 2, "W": 1})
+        self.checkpoint(late)
+        self.assertIsNone(self.timely_offer(late, aura))
+        before = authoritative_state_hash(late.state)
+        result = late.act("pilot:A", {"action_id": "cast:" + aura.ref, "targets": [candidate.ref], "pay": "auto"})
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(before, authoritative_state_hash(late.state))
+        self.replay(late, load=True)
+
+        own = self.session(7028012)
+        aura = self.add(own.engine, "Timely Ward", zone="hand")
+        other = self.add(own.engine, "Generic Bound Body", seat="C", ref="ordinary-aura-target")
+        self.prepare(own, mana={"C": 2, "W": 1})
+        self.checkpoint(own)
+        self.assertIn(other.ref, self.timely_offer(own, aura)["target_schema"]["legal_refs"])
+        self.cast(own, "A", aura, [other.ref])
+        self.assertIsNone(self.resolve(own))
+        self.assertEqual(other.object_id, own.state.cards[aura.object_id].attached_to)
+        self.replay(own, load=True)
+
+    def test_timely_ward_can_be_retargeted_to_an_ordinary_creature_after_casting(self):
+        game = self.session(7028013)
+        aura = self.add(game.engine, "Timely Ward", zone="hand")
+        redirect = self.add(game.engine, "Redirect", seat="B", zone="hand")
+        other = self.add(game.engine, "Generic Bound Body", seat="C", ref="redirected-aura-target")
+        designated, = game.state.players["B"].zones["command"]
+        commander = game.state.cards[designated]
+        game.engine.move_card(designated, "battlefield", controller="B", log=False)
+        game.state.players["B"].mana_pool.update({"U": 2})
+        for card in (aura, redirect):
+            self.assert_closed(game, card)
+        self.prepare(game, actor="A", active="B", mana={"C": 2, "W": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", aura, [commander.ref])
+        self.cast(game, "B", redirect, [game.state.stack[-1].ref])
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
+        schema = pending.payload_by_actor["B"]["legal_actions"][0]["choice_schema"]
+        self.assertIn(other.ref, schema["target_schema"]["legal_refs"])
+        game = self.replay(game, load=True)
+        accepted = game.act("pilot:B", {"action_id": "choose", "targets": [{"ref": other.ref}]})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(other.object_id, game.state.cards[aura.object_id].attached_to)
+        self.replay(game, load=True)
+
+    def test_commander_target_timing_descriptor_is_native_and_closed(self):
+        from quorune.cast_timing import COMMANDER_TARGET_FLASH_CAPABILITY, COMMANDER_TARGET_FLASH_SCOPE
+        from quorune.semantic_runtime.cast_permissions import CommanderTargetFlashPermissionHandler, FlashCastPermissionHandler
+
+        card = self.db.lookup("Timely Ward", fuzzy=False)
+        def contract():
+            ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            quoted, = (node for node in ir.faces[0].nodes if COMMANDER_TARGET_FLASH_CAPABILITY in node.capability_dependencies)
+            handler, = quoted.handlers
+            self.assertEqual(COMMANDER_TARGET_FLASH_SCOPE, CommanderTargetFlashPermissionHandler().validate(handler).scope)
+            forged = {**handler, "handler_id": FlashCastPermissionHandler().handler_id}
+            with self.assertRaises(SemanticNodeError):
+                FlashCastPermissionHandler().validate(forged)
+
+        contract()
+        with patch("quorune.compiler.conditional_flash_nodes.conditional_self_flash_nodes", return_value=None):
+            with self.assertRaises(AssertionError):
+                contract()
+        nearby = replace(card, oracle_text=card.oracle_text.replace("Enchant creature", "Enchant artifact"))
+        blocked = compile_oracle_card(nearby, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertTrue(blocked.material_residuals)

@@ -123,6 +123,7 @@ staging and rerun the check before deployment.
 | `MTG_AUTO_UPDATE_CARDS` | Enable or disable managed refresh |
 | `MTG_CARD_UPDATE_SECONDS` | Manifest-check interval |
 | `MTG_SYSTEM_REFRESH_TOKEN` | Optional operator-only credential for manual refresh. Unset disables manual refresh. |
+| `MTG_SYSTEM_ACCOUNT_OPERATOR` | Durable guest ID of one active Discord-linked account allowed to manage system accounts. Unset hides the manager controls. |
 | `MTG_ALLOWED_ORIGINS` | Additional development/deployment browser origins |
 | `MTG_SECURE_COOKIES` | Require secure cookies behind HTTPS |
 | `MTG_COOKIE_NAMESPACE` | Public port for an additional listener on the same hostname |
@@ -148,7 +149,9 @@ Enter the code in **Alternate artwork** for an owned deck to connect that
 browser. The server sets a private session cookie tied to the current Null
 Priority identity. On a hosted instance, pair over HTTPS with
 `MTG_SECURE_COOKIES=1`. Generation uses the operator's ChatGPT allowance and
-adds the prompt to that operator's Codex session history. Share the pairing
+adds the prompt to that operator's Codex session history. Artwork chats use
+the `Null Priority Artwork` project beside the pairing code file. Each image
+uses a new chat in that project. Share the pairing
 code only with creators authorized to use that allowance. To revoke all
 artwork pairings, replace the code and restart the server. Codex mode uses the
 signed-in client and does not require a platform API key.

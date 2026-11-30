@@ -40,6 +40,7 @@ class CastReductionMetricKind(str, Enum):
     TOTAL_MANA_VALUE = "total_mana_value"
     DEVOTION = "devotion"
     DOMAIN = "domain"
+    OWN_GRAVEYARD_DISTINCT_CARD_TYPES = "own_graveyard_distinct_card_types"
     TURN_FACT = "turn_fact"
     TURN_VALUE = "turn_value"
     SOURCE_COUNTER_COUNT = "source_counter_count"
@@ -321,7 +322,7 @@ class CastReductionMetric:
             ):
                 raise SelfCastReductionError("Devotion reductions require one color")
             return
-        if self.kind is CastReductionMetricKind.DOMAIN:
+        if self.kind in {CastReductionMetricKind.DOMAIN, CastReductionMetricKind.OWN_GRAVEYARD_DISTINCT_CARD_TYPES}:
             if any(
                 (
                     self.queries,
@@ -333,7 +334,7 @@ class CastReductionMetric:
                     self.counter_name is not None,
                 )
             ):
-                raise SelfCastReductionError("Domain reductions carry no open fields")
+                raise SelfCastReductionError("Domain and distinct graveyard-type reductions carry no open fields")
             return
         if self.kind in {
             CastReductionMetricKind.TURN_FACT,
@@ -868,6 +869,10 @@ def cast_reduction_multiplier(
         return _devotion(host, seat, metric.color)
     if metric.kind is CastReductionMetricKind.DOMAIN:
         return _domain(host, seat)
+    if metric.kind is CastReductionMetricKind.OWN_GRAVEYARD_DISTINCT_CARD_TYPES:
+        from .rules.casting.public_conditions import self_graveyard_card_type_multiplier
+
+        return self_graveyard_card_type_multiplier(host, seat, source)
     if metric.kind is CastReductionMetricKind.TURN_FACT:
         assert metric.turn_fact is not None
         return int(_turn_fact_holds(host, seat, metric.turn_fact))

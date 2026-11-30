@@ -79,7 +79,7 @@ _LIFE_LOSS_DIRECTION = "loss"
 
 _SET_FIELDS = {
     "damage": {"amount", "prevented", "prevented_by", "target"},
-    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger",ENTRY_RAD_CHOICE_FIELD},
+    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger",ENTRY_RAD_CHOICE_FIELD},
     "token.create": {"quantity", "created_types", "created_subtypes"},
     "counter.place": {"amount"},
     "counter.add": {"amount", "quantity"},
@@ -831,6 +831,32 @@ def _validate_set_field(event, payload, operation, effect_id):
         or f"{DAY_ENTRY_HANDLER}:{payload.get('object_ref')}:" not in effect_id
     ):
         raise ReplacementEffectError("Initial day requires the original battlefield-entry replacement")
+    if operation.field == "entry_chosen_number":
+        _validate_entry_number(payload, operation.value, effect_id)
+
+
+def _validate_entry_number(payload, value, effect_id):
+    from ..entry_designations import ENTRY_NUMBER_HANDLER_ID, EntryDesignationKind, validate_designation
+
+    kind = EntryDesignationKind.NUMBER_ONE_TO_TEN
+    try:
+        number = validate_designation(kind, value)
+        component = f"{ENTRY_NUMBER_HANDLER_ID}:{payload['object_ref']}:"
+        suffix = f":{number}"
+        if effect_id.startswith("copied-entry:"):
+            form = payload.get("entry_copy_form")
+            donor, separator, intrinsic = effect_id.removeprefix("copied-entry:").partition(f":{component}")
+            if type(form) is not str or not form or not donor or not separator:
+                raise ValueError("A copied entry number requires its committed copy form")
+            # Equivalent donors share one prepared copy form and its intrinsic options.
+            effect_id = component + intrinsic
+            suffix = f"{suffix}:{form}"
+        if (payload.get("destination") != "battlefield" or payload.get("origin") == "battlefield"
+                or payload.get(kind.event_field) is not None
+                or not effect_id.startswith(component) or not effect_id.endswith(suffix)):
+            raise ValueError("The chosen number requires its original entering object")
+    except (KeyError, ValueError) as exc:
+        raise ReplacementEffectError(str(exc)) from exc
 
 
 def _validate_optional_entry_rad_choice(payload, accepted, effect_id):

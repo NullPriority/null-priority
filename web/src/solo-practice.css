@@ -1,0 +1,23 @@
+.solo-practice {
+  display: grid;
+  gap: .55rem;
+  padding: .8rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.solo-practice > :is(h2, h3, p, ul) { margin: 0; }
+.solo-practice > p, .solo-practice-list span { color: var(--muted); }
+.solo-practice-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .45rem .65rem;
+}
+.solo-practice-fields label { display: grid; gap: .2rem; }
+.solo-practice-fields :is(input, select) { max-width: 100%; }
+.solo-practice-list { display: grid; gap: .4rem; padding: 0; list-style: none; }
+.solo-practice-list li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.solo-practice-list li > div { display: grid; min-width: 0; }
+.solo-practice-list li > button { flex: none; }

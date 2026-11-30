@@ -2,8 +2,9 @@ from __future__ import annotations
 
 """Privacy-preserving event journals for committed zone transitions."""
 
+from .discard_effect_origin import DISCARD_EVENT_JOURNAL_VERSION, DiscardEffectOrigin
 from .errors import GameRuleError
-from .model import CardInstance
+from .model import CardInstance, StackItem
 from .paid_discard_model import record_paid_discard_replacement_reveal
 from .replacement.operations import SetField
 from .self_graveyard_exile_model import SELF_GRAVEYARD_SHUFFLE_RESULT, RevealForOwnerLibraryShuffle
@@ -15,6 +16,7 @@ from .zone_transition_model import (
     ZoneMovePlan,
     ZoneTransitionHost,
 )
+from .zone_trigger_events import ZoneTransitionKind
 
 
 def validate_hidden_search_result_journal(card, destination, *, reveal_to, controller, putting_player, hidden_search_result_viewer):
@@ -64,6 +66,14 @@ def journal_self_graveyard_reveals(host, obligations, *, physical_components=Non
                 host._log(card.owner, "card.reveal", "A card was revealed for its owner-library replacement.",
                           {"player": card.owner, "object": card.ref, "card": card.printed_name},
                           changed_objects=[card.object_id], changed_players=[card.owner])
+
+
+def committed_discard_was_revealed(reveals, *, object_id, departure, transition_kind):
+    """Match only the actual pre-move reveal already committed for this hand object."""
+    return transition_kind is ZoneTransitionKind.DISCARD and any(
+        row.object_id == object_id and row.logical_object_id == departure.logical_object_id
+        for row in reveals
+    )
 
 
 def prepare_zone_side_effects(host, prepared):
@@ -142,6 +152,46 @@ def _journal_prevented_zone_move(
     )
 
 
+def _journal_card(card: CardInstance) -> dict[str, str]:
+    return {"ref": card.ref, "name": card.printed_name, "oracle_id": card.oracle_id}
+
+
+def journal_public_stack_source(host: ZoneTransitionHost, item: StackItem) -> dict | None:
+    """Retain only the source identity disclosed by this exact public stack item."""
+    if item.visibility and "spectator" not in item.visibility and not set(host.state.players).issubset(item.visibility):
+        return None
+    try:
+        record = DiscardEffectOrigin.from_resolving_stack(item).to_dict()
+    except ValueError:
+        return None
+    spell = item.kind in {"spell", "spell_copy"}
+    card = host.state.cards.get(item.card_object_id if spell else item.source_object_id)
+    if card is not None and not card.face_down:
+        if spell:
+            return {**record, "name": item.label, "card": {**_journal_card(card), "name": item.label}}
+        if item.label.startswith(card.printed_name + " — ") or item.label == card.printed_name:
+            return {**record, "name": card.printed_name, "card": _journal_card(card)}
+    return record
+
+
+def _discard_details(
+    host: ZoneTransitionHost, plan: ZoneMovePlan, origin: DiscardEffectOrigin | None,
+) -> dict:
+    if plan.prepared_replacement.transition_kind is not ZoneTransitionKind.DISCARD:
+        return {}
+    details = {"player": plan.card.owner}
+    if origin is not None:
+        item = next((entry for entry in host.state.stack if entry.ref == origin.stack_ref), None)
+        if item is not None and (item.controller, item.kind) == (origin.controller, origin.kind):
+            if (source := journal_public_stack_source(host, item)) is not None:
+                details["source"] = source
+    return details
+
+
+def _named_discard(details: dict, card: CardInstance, **extra) -> dict:
+    return {"discard": {**details, "card": _journal_card(card), **extra}} if details else {}
+
+
 def journal_zone_move(
     host: ZoneTransitionHost,
     plan: ZoneMovePlan,
@@ -151,6 +201,8 @@ def journal_zone_move(
     reason: str,
     log: bool,
     unviewed_library_exile: bool = False,
+    discard_effect_origin: DiscardEffectOrigin | None = None,
+    discard_was_revealed: bool = False,
 ) -> None:
     card = plan.card
     if plan.reveal_face_down_departure:
@@ -160,7 +212,11 @@ def journal_zone_move(
              JOURNAL_REASON_FIELD: "face_down_battlefield_departure"},
             changed_objects=[card.object_id], changed_players=[card.owner],
         )
-    if not log:
+    journal_discard = (
+        getattr(host.state, "discard_event_journal_version", None) == DISCARD_EVENT_JOURNAL_VERSION
+        and plan.prepared_replacement.transition_kind is ZoneTransitionKind.DISCARD
+    )
+    if not log and not journal_discard:
         return
     from .private_opponent_library_cast_model import (
         has_private_opponent_library_cast_designation, private_opponent_library_exile_viewer,
@@ -176,22 +232,29 @@ def journal_zone_move(
         and card.zone in {"battlefield", "exile", "stack", "command"}
         and (unviewed_library_exile or not plan.origin_identity_public)
     )
+    discard = _discard_details(host, plan, discard_effect_origin) if journal_discard else {}
+    code = "zone.move" if log else "card.discard"
+    actor = None if log else card.owner
     if private_cast_exile or identity_became_hidden or identity_remains_face_down:
-        host._log(
-            None,
-            "zone.move",
+        public_discard = {"discard": discard} if discard else {}
+        if discard_was_revealed:
+            public_discard = _named_discard(discard, card)
+        public_move = host._log(
+            actor,
+            code,
             f"{card.owner} moved a card: {departure.origin} → {card.zone}.",
             {
                 "from": departure.origin,
                 "to": card.zone,
                 JOURNAL_REASON_FIELD: reason,
+                **public_discard,
             },
             changed_objects=[card.object_id],
             changed_players=[card.owner, card.controller],
         )
         host._log(
-            None,
-            "zone.move.private",
+            actor,
+            code + ".private",
             f"{card.ref} {card.printed_name}: {departure.origin} → {card.zone}.",
             {
                 "object": card.ref,
@@ -199,6 +262,7 @@ def journal_zone_move(
                 "to": card.zone,
                 JOURNAL_REASON_FIELD: reason,
                 "tapped": card.tapped,
+                **_named_discard({} if discard_was_revealed else discard, card, public_move=public_move.event_id),
             },
             visibility=(
                 ["analyst", *([private_cast_viewer] if private_cast_viewer is not None else [])]
@@ -215,8 +279,8 @@ def journal_zone_move(
         )
         return
     host._log(
-        None,
-        "zone.move",
+        actor,
+        code,
         f"{card.ref} {card.printed_name}: {departure.origin} → {card.zone}.",
         {
             "object": card.ref,
@@ -224,6 +288,7 @@ def journal_zone_move(
             "to": card.zone,
             JOURNAL_REASON_FIELD: reason,
             "tapped": card.tapped,
+            **_named_discard(discard, card),
         },
         changed_objects=[card.object_id],
         changed_players=[card.owner, card.controller],

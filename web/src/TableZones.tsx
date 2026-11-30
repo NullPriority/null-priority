@@ -1,4 +1,4 @@
-import { type RefObject, useState } from "react";
+import { Fragment, type ReactNode, type RefObject, useState } from "react";
 import { asList, asRecord, cardImageUrl, cardName, CardInspector, CardTile, FloatingTablePreview } from "./CardSurface";
 import { CardPages } from "./CardPages";
 import type { JsonValue, LegalAction } from "./generated/protocol";
@@ -27,7 +27,7 @@ function zoneCardLabel(card: JsonValue): string {
   return data.fd && data.n !== "?" ? `${cardName(card)} · Face down` : cardName(card);
 }
 
-export function ZonePiles({ seat, player, hidden, selection, highlightedTargets, onOpen, localDock = false }: {
+export function ZonePiles({ seat, player, hidden, selection, highlightedTargets, onOpen, localDock = false, yourDeck }: {
   seat: string;
   player: Record<string, JsonValue>;
   hidden: boolean;
@@ -35,6 +35,7 @@ export function ZonePiles({ seat, player, hidden, selection, highlightedTargets,
   highlightedTargets: string[];
   onOpen: (seat: string, zone: TableZone) => void;
   localDock?: boolean;
+  yourDeck?: ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [peek, setPeek] = useState<{ zone: TableZone; anchor: HTMLElement } | null>(null);
@@ -53,7 +54,7 @@ export function ZonePiles({ seat, player, hidden, selection, highlightedTargets,
           const ref = String(asRecord(card).id ?? "");
           return selection?.refs.includes(ref) || highlightedTargets.includes(ref);
         });
-        return <button type="button" key={zone} className={`zone-pile${targeted ? " zone-target" : ""}`}
+        const pile = <button type="button" className={`zone-pile${targeted ? " zone-target" : ""}`}
           data-testid={`zone-${seat}-${title.toLowerCase()}`} data-target-zone={`${seat}-${zone}`}
           aria-label={`${title} ${count}`} aria-haspopup="dialog" disabled={zone !== "known_top" && count === 0}
           onMouseEnter={(event) => setPeek({ zone, anchor: event.currentTarget })}
@@ -72,6 +73,7 @@ export function ZonePiles({ seat, player, hidden, selection, highlightedTargets,
             {!collapsed && subtitle && <small>{subtitle}</small>}
           </span>
         </button>;
+        return <Fragment key={zone}>{pile}{localDock && zone === "known_top" && yourDeck}</Fragment>;
       })}
     </div>
     {!localDock && <button type="button" className="zone-pile-toggle link-button" aria-controls={container}

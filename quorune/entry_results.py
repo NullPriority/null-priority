@@ -178,10 +178,12 @@ def commit_entry_designations(
     faction: str | None = None,
     basic_land_type: str | None = None,
     jeskai_temur_faction: str | None = None,
+    number: str | None = None,
 ) -> None:
     """Retain entry choices through the canonical card-designation intent owner."""
     choices = (
         (EntryDesignationKind.COLOR, color),
+        (EntryDesignationKind.NUMBER_ONE_TO_TEN, number),
         (EntryDesignationKind.CREATURE_TYPE, creature_type),
         (EntryDesignationKind.BASIC_LAND_TYPE, basic_land_type),
         (EntryDesignationKind.FACTION, faction),

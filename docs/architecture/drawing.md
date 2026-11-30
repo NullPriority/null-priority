@@ -137,6 +137,14 @@ contribute zero. The controller's follow-up uses normal draw permissions and
 replacements. Both phases remain within the same resolving stack frame and
 Game Record v3 continuation. The result carries no drawn-card identities.
 
+A grouped attack declaration with at least two attackers can queue one draw
+trigger for each applicable observing source. The trigger keeps the original
+attacking seat and the committed recipients of the whole declaration. The
+draw is skipped when any creature directly attacked the resolving ability's
+controller. Attacking a planeswalker or a battle does not directly attack that
+player. Changes to attackers after declaration leave the result intact.
+A qualifying result uses the usual private draw pipeline for the attacker.
+
 The Brotherhood instruction attaches an observer to each opponent draw in
 APNAP order. The draw transaction counts actual committed draws for its
 original resolving stack frame, including draws produced by a replacement.
@@ -266,6 +274,13 @@ intentionally enclosing game procedures, not CR 121 draw events. The ordinary
 intent executor rejects a
 `DrawCardsIntent` that has not been routed through the coordinator, preventing
 a future producer from bypassing replacement, replay, or privacy handling.
+
+A bounded optional discard followed by a same-count conditional draw uses
+the existing private subset choice. Declining or selecting zero leaves the
+hand and library untouched. The resolving controller chooses the cards, pays
+the discard through the ordinary movement owner, then draws that number
+through the draw coordinator. The same sequence can resolve inside an
+ordinary Saga chapter.
 
 An ordinary battlefield activation can schedule one fixed replacement for its
 resolving controller's next draw this turn. The duration journal retains the

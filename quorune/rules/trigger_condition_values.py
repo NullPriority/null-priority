@@ -45,6 +45,13 @@ def _keyword_intervening_condition_actual(
 
 def _extended_action_condition_actual(host,condition,*,source,context):
     field=condition.get('field')
+    from .event_damage_sources import GOADED_ATTACK_FIELD, declared_attacker_is_goaded
+
+    if field == GOADED_ATTACK_FIELD:
+        try:
+            return True, declared_attacker_is_goaded(host, condition, context)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
     from ..fixed_counter_movement_model import SOURCE_HAS_COUNTERS
     from ..permanent_designations import INFINITY_SOURCE_FIELD, current_harnessed
 
@@ -73,6 +80,18 @@ def _extended_action_condition_actual(host,condition,*,source,context):
         CAST_CREATURE_SET_COPY_CONDITION, cast_creature_set_copy_condition_value,
     )
     try:
+        from .loyalty_permission_programs import LOYALTY_ABSENCE_FIELD, absent_planeswalker_loyalty_value
+
+        if field == LOYALTY_ABSENCE_FIELD:
+            return True, absent_planeswalker_loyalty_value(host, condition, context, source.controller)
+        from .treasure_paid_cast import FIELD as TREASURE_CAST_FIELD, cast_condition_holds
+
+        if field == TREASURE_CAST_FIELD:
+            return True, cast_condition_holds(condition, context)
+        from .owned_commander_occurrences import ATTACK_FIELD, ENTRY_FIELD, owned_commander_occurrence_holds
+
+        if field in (ATTACK_FIELD, ENTRY_FIELD):
+            return True, owned_commander_occurrence_holds(host, source, condition, context)
         if field == END_STEP_ADVANTAGE_FIELD:
             return True, opposing_end_step_advantage_value(host, condition, context, source.controller)
         if field == ENTRANT_LAND_ADVANTAGE_FIELD:
@@ -91,6 +110,14 @@ def _extended_action_condition_actual(host,condition,*,source,context):
             return True, entrant_name_absence_actual(host, condition, context, source.controller)
         if field == DEFENDED_ATTACK_DRAW_FIELD:
             return True, defended_attack_count_actual(condition, context, source.controller)
+        from .attacked_player_life import (
+            GROUPED_OPPONENT_ATTACK_LIFE_FIELD, grouped_opponent_attack_life_condition, grouped_opponent_attack_life_holds,
+        )
+
+        if field == GROUPED_OPPONENT_ATTACK_LIFE_FIELD:
+            if condition != grouped_opponent_attack_life_condition() or condition["value"] is not True:
+                raise ValueError("The grouped attack requires its exact life comparison")
+            return True, grouped_opponent_attack_life_holds(host, context, source.controller, at_declaration=True)
         if field == CAST_CREATURE_SET_COPY_CONDITION:
             return True, cast_creature_set_copy_condition_value(host, condition, context, source)
         if field == CAST_TARGET_COPY_CONDITION_FIELD:
@@ -110,13 +137,21 @@ def _extended_action_condition_actual(host,condition,*,source,context):
             seat = resolve_seat(host, source)
             return True, seat is not None and context.get("player") == seat
         from .spell_cast_events import (
-            CREATURE_GROWTH_CAST_FIELD, SOURCE_POWER_CAST_FIELD, controlled_creature_spell_power_five,
-            opposing_noncreature_cast_below_source_power,
+            CONTROLLER_CREATURE_CAST_POWER_FIELD, CREATURE_GROWTH_CAST_FIELD, ENTRY_NUMBER_CAST_FIELD,
+            SOURCE_POWER_CAST_FIELD, controlled_creature_spell_power, controlled_creature_spell_power_five,
+            opponent_cast_matches_entry_number, opposing_noncreature_cast_below_source_power,
         )
+        if field == ENTRY_NUMBER_CAST_FIELD:
+            return True, opponent_cast_matches_entry_number(host, condition, context, source)
         if field == SOURCE_POWER_CAST_FIELD:
             return True, opposing_noncreature_cast_below_source_power(host, condition, context, source)
         if field == CREATURE_GROWTH_CAST_FIELD:
             return True, controlled_creature_spell_power_five(host, condition, context, source)
+        if field == CONTROLLER_CREATURE_CAST_POWER_FIELD:
+            from .discover_capability_shapes import cast_creature_discover_minimum
+
+            cast_creature_discover_minimum(condition)
+            return True, controlled_creature_spell_power(host, context, source)
         from .increment_condition import PAID_CAST_POWER_FIELD, paid_cast_power_actual
 
         if field == PAID_CAST_POWER_FIELD:
@@ -127,6 +162,10 @@ def _extended_action_condition_actual(host,condition,*,source,context):
         if field==BLOCK_CHARACTERISTIC_CONDITION:
             from .block_characteristics import block_counterpart_matches
             return True,block_counterpart_matches(condition,context)
+        from .modified_aura_cast import FIELD as MODIFIED_AURA_CAST_FIELD, modified_aura_cast_holds
+
+        if field == MODIFIED_AURA_CAST_FIELD:
+            return True, modified_aura_cast_holds(host, condition, context, source)
         if field==QUALIFIED_SPELL_ORDINAL_FIELD:
             from .spell_history_ordinals import qualified_spell_cast_number
             return True,qualified_spell_cast_number(host.state,condition,context)

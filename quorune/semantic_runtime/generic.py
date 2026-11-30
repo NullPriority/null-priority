@@ -65,10 +65,11 @@ class DrawHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
+        from ..rules.attack_batches import OTHER_ATTACK_DRAW_FIELD
         from ..rules.die_roll_draw import ROLL_FIELD
 
-        if ROLL_FIELD in effect:
-            raise SemanticNodeError("A single d20 draw must be bound by its resolving instruction")
+        if ROLL_FIELD in effect or OTHER_ATTACK_DRAW_FIELD in effect:
+            raise SemanticNodeError("A contextual draw must be bound by its resolving instruction")
         node = DrawNode(
             player=context.query.require_known_seat(
                 str(effect.get("player") or context.actor)

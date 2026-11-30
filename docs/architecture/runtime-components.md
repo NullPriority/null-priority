@@ -16,6 +16,13 @@ source selector still checks earlier-layer source eligibility and layer-six
 dependency participation. Historical absence retains the prior cutoff. See
 [ADR 0160](../adr/0160-versioned-completed-characteristic-queries.md).
 
+The global colorless setting uses the live layer-five source timestamp for
+permanents, spells and off-battlefield physical cards. Spell copies keep
+their underlying copiable values. As-though any-color spending can come
+from a source that applies to all active seats. The existing payment owner
+uses actual mana units, preserves spending restrictions and requires actual
+colorless mana for a colorless symbol.
+
 `rules/live_modifier_quantities.py` reads the current source controller's
 nonnegative life value, current opponents' canonical poison counts, or an
 attached recipient's current colors and mana value. Player elimination and
@@ -119,6 +126,13 @@ opponent rosters produce no intent; short libraries contribute only available
 cards. The historical `all_active_players` scope retains its recipient contract.
 No pre-mill hidden card identities enter the descriptor or public projection.
 
+A mandatory creature return from Mill uses the same public receipt. The
+resolving player chooses exactly one eligible creature when a candidate
+exists. Mill amount replacement can supply more candidates than the printed
+count. A face-up card that arrives in another public zone remains eligible
+through its original incarnation, and both the choice and move recheck that
+incarnation. The empty cohort completes without a choice.
+
 Forest and Swamp entry payment uses the immutable putting player in the
 normalized land arrival. That player can put one -1/-1 counter on a creature
 they control. An unpaid cost resolves the printed source damage against the
@@ -126,6 +140,13 @@ same player. The pending choice seals the original arrival, the eligible
 creature incarnations, and the damage source needed for replay.
 An automatic return from a source-departure effect has no putting player.
 A resolving triggered return instruction uses the player who follows it.
+
+A controller's end-step return can target one creature card in their
+graveyard. Resolution revalidates that incarnation before comparing its
+current graveyard mana value with the resolving controller's experience.
+The selected instruction uses the ordinary battlefield return or owner-hand
+movement. Experience acquired while the trigger waits counts toward the
+battlefield result, including experience added by proliferating.
 
 A sole cast target copy counts distinct announced references and checks that
 the one original target is a battlefield artifact or creature controlled by
@@ -149,6 +170,12 @@ discard occurrences supply `previous_controller`. Damage must guarantee a
 player recipient and individual source or public attacks supply their defending
 player. Entry events supply the entering `controller`; death events supply
 `previous_controller`. Aggregate attack events do not supply a unique defender.
+A grouped own-attack modal can sample the count or greatest power of current
+attacking creatures, excluding only the source's original incarnation. Mode
+announcement uses the ordinary trigger owner. After the selected branch samples
+the quantity, the ordinary token owner creates it or asks for its combat
+recipient. Entering attacking creates no declaration event.
+
 Each subscribed occurrence must supply the same referenced player field before
 program promotion. One or two complete
 fixed leaves preserve printed order and require an explicit subject per clause;
@@ -161,6 +188,12 @@ is applied. Source departure does not remove that count, and zero produces no
 life change. Both the event-player and public-query amount owners are required.
 This composition accepts positive schema-1 amounts; declared quantities and
 committed received-damage amounts retain their separate scopes.
+
+The attacking-player declaration can carry its locked total of declared
+creatures across all combat recipients. Independent thresholds can create
+two triggers from one declaration. Draw, noncombat damage and life then
+resolve through their ordinary effect owners using the trigger controller.
+
 `That creature's controller` is an object-information request under CR 608.2h.
 Only a death occurrence supplies that departed incarnation's controller through
 `previous_controller`; re-entry creates a new object and does not replace it.
@@ -519,6 +552,14 @@ cast fact. A copy of the conditional extra-turn spell uses its own resolving
 controller. Historical extra-turn and intrinsic cast payloads keep their
 earlier formats.
 
+Ordered destruction, fixed draw and an extra turn may compose in one
+spell body using independent permanent and player target groups. Each
+result keeps its own revalidated target. The resolving controller
+receives the extra turn when at least one target remains legal. A
+terminal self-exile instruction uses the ordinary resolving spell
+destination. When every target is illegal, the ordinary targeting
+failure puts the spell into its owner's graveyard.
+
 Two intrinsic cast restrictions use the shared proposal timing check for
 the current opponent's upkeep and the rest of that turn after its first
 actual upkeep finishes. The turn owner supplies the completed-step fact,
@@ -646,6 +687,13 @@ Revealed cards shuffled in a library receive fresh incarnations, and an
 applied shuffle still happens if a commander changes its final destination.
 A merged departure applies one replacement to its physical components and
 shuffles each associated library once for that effect.
+
+An any-number own-graveyard target result can move its surviving cards
+simultaneously into the controller's library and shuffle it. The resolving
+target owner preserves the distinction between an empty announcement, which
+still shuffles, and an announced set without surviving legal targets, which
+cannot resolve. The move and shuffle use their existing replacement-aware
+intent owners in sequence.
 
 Tap-for-mana replacement effects multiply the actual qualifying activated
 mana bundle after costs are paid. The base mode still determines the
@@ -981,6 +1029,15 @@ Discovery itself is read-only; ordinary timing, cost, control,
 zone-transition, cast, land-play, and commit rules remain authoritative in
 their existing owners. Unrepresented wording fails closed rather than falling
 back to current Oracle text.
+
+Live battlefield activation grants evaluate current public creature catalogs
+in layer-six dependency and timestamp order. An opposing-creature grant
+binds each acquired ability to its recipient and scopes the any-color
+spending assumption to that activation occurrence and payer. Offers,
+affordability, filtered-mana plans and payment use the same scoped context.
+The ordinary cost owners retain restricted units, actual colors, colorless
+and snow costs, timing and nonmana costs. Losing a donor changes future
+offers. An activation already announced retains its bound source.
 
 The pinned activation catalog carries optional strict `power_up` pricing data
 beside its distinct once-per-incarnation limit. Existing fixed cost options
@@ -1537,6 +1594,16 @@ workflow. Architectural rationale remains in
 [ADR 0011](../adr/0011-counter-placement-event-and-mutation-owner.md), and
 [ADR 0008](../adr/0008-runtime-trust-and-governance-hardening.md).
 
+### Aura affinity and modified cast targets
+
+The ordinary total-cost modifier can count Auras controlled by the
+caster, including Auras attached to another player's permanents. Each
+source applies to enchantment spell costs. The committed Aura spell's
+original battlefield targets use current public attachment and counter
+facts. A qualifying target queues one private draw for the source
+controller. The queued draw keeps its controller if the Aura later
+loses its target.
+
 ### Fixed attached otherwise stats
 
 Complete fixed additive P/T alternatives on an enchanted creature use the
@@ -1654,6 +1721,15 @@ existing payment/usage transaction is delegated to
 owners. Mana still resolves immediately for the current activator. Departure
 clears the designation and re-entry obtains a fresh choice.
 
+### Endure from an original creature entry
+
+The trigger retains the original nontoken entrant and the original counter
+source. The amount counts every counter on the source at resolution or at
+its last known battlefield state after departure. Endure applies to the
+entrant's original incarnation using its current or last-known controller.
+A positive amount uses the existing counter or Spirit choice. At zero the
+instruction has no result.
+
 ### Entry color exclusions and tapped paragraphs
 
 `replacement.zone.entry-color-exclusion.v2` validates one excluded canonical
@@ -1670,6 +1746,16 @@ them; the zone owner stores one choice and tapped state on the entering
 incarnation. Unknown exclusions, ambiguous subjects, conditional prefixes and
 unrepresented sibling clauses remain residual. Chosen-color mana and spending
 restrictions continue through their existing shared output and payment owners.
+
+### Own-turn spell reduction by creature power
+
+The fixed casting modifier can use a public count of controlled
+battlefield creatures whose current effective power meets a fixed
+minimum. The count includes the provider if it qualifies. Offer and
+submission both use the ordinary total-cost calculation for the current
+controller's turn. The result reduces generic mana after increases and
+before the final price locks. Colored mana, explicit colorless mana and
+additional nonmana costs retain their own payment rules.
 
 ### Fixed Spree mode costs
 
@@ -1813,6 +1899,13 @@ instances and other source forms remain residual.
 A linked Food grant reads the source’s current battlefield ability and gives
 its controller’s Food artifacts a layer-six reference to the original ability
 pair. The public graveyard trigger records only a committed exile incarnation.
+
+A targeted graveyard exile can also authorize a copied creature token as a
+committed follow-up. The exact resolving activation retains the public
+graveyard incarnation's copiable snapshot. The canonical token copy owner
+uses that snapshot to apply the fixed colors, creature subtype, and base
+power and toughness. Copied abilities and applicable physical faces still
+follow ordinary token creation and entry.
 The activation query reads Layer 6 characteristics from current face-up linked
 creature cards. It binds trusted, represented battlefield activations and
 intrinsic mana abilities without recursively reading the donor's activation
@@ -1934,6 +2027,16 @@ holder's recorded battlefield departure and exact physical graveyard arrivals.
 It follows the holder after type changes and returns surviving permanent cards
 together, tapped under their owners' control, through ordinary entry replacement.
 
+### Creature exchanges with an energy payment
+
+A whole entry trigger can submit the original source and its revalidated
+opposing creature to the atomic control exchange. A committed swap schedules
+the ordinary player-counter placement before one energy payment at the
+exchanged object's current mana value. A declined or unaffordable price uses
+the canonical sacrifice action if the original trigger controller controls
+that object. The two current controllers determine the exchange. The trigger
+controller retains the energy decision even when two other seats trade.
+
 ### Committed creature activations
 
 A creature-activation trigger reads the authenticated activator and the original
@@ -1942,6 +2045,15 @@ use this occurrence. Ordinary trigger placement waits for priority, including
 when the mana was activated during payment. A turn-limited observer claims its
 use at discovery inside the same transaction. Mana undo is available only when
 no trigger observed the activation and the ordinary undo requirements pass.
+
+### Current stack targets in Choose one spells
+
+A resolving Choose one spell can use the current target of another spell as a
+target predicate in one branch. Runtime admission validates the entire modal
+shape, then requires that the stack-subject branch contain its own ordinary
+counter and exact target declaration. The caster chooses the mode and target
+during casting. Resolution revalidates the chosen branch against the original
+stack spell's current targets.
 
 ### Typed token children in modal branches
 
@@ -1959,6 +2071,14 @@ abilities use the existing runtime owners, current token controller, normal
 activation costs and timing. The creator spell can leave without removing a
 token's ability. No runtime Oracle parsing or new token engine is introduced.
 
+### Token counts from a selected player
+
+A scoped public count retains its selected player reference through modal
+target grouping. The token instruction queries the legal target player's
+current creatures. It creates the fixed token for the spell's controller.
+A departed player produces zero tokens for that branch. Later selected
+instructions read the battlefield after the earlier instruction commits.
+
 ### Half quantities in player results
 
 `HalfQuantitySpec` is a closed version-1 quantity with divisor two and explicit
@@ -1966,6 +2086,23 @@ up/down rounding. It clamps negative effect results to zero under CR 107.1b.
 The compiler pairs it with existing represented player and selector shells.
 The existing `lose_life` instruction reads a typed half amount at its current-life boundary and delegates
 the complete batch to the canonical life-change owner.
+
+Two committed opponent events can feed one optional graveyard return. The
+sacrifice branch uses the nontoken permanent's prior controller. The discard
+branch needs a known permanent card. The zone owner can retain the authenticated
+pre-move reveal when a replacement redirects a discard to a hidden zone.
+Deferred casting costs carry that fact with the original paid discard.
+An authenticated reveal qualifies the discard without making its new hidden
+incarnation available for return. Both branches retain only actual graveyard
+incarnations that can be returned. The resolving controller gets the optional
+choice only while one remains eligible. A redirected event can still trigger
+without producing an entry. Aura placement uses its ordinary non-target
+attachment choice.
+
+A battlefield tap result can bind one targeted payer to a single round of the
+same object-payment coordinator. The target can sacrifice a legal nonland
+permanent, discard a card privately, or decline and lose the fixed life amount.
+The other seats do not receive a payment choice.
 
 Fractional `choose_cards_apnap` counts retain the existing instruction and zone
 owners. Before collection starts, `selection/fractional_counts.py` seals each
@@ -2040,6 +2177,15 @@ inspects the arriving card. The departure uses a version-one lookback
 subscription and the canonical pre-move source snapshot. Existing
 graveyard-departure subscriptions retain their recorded timing.
 
+## Landfall return with a Plains alternative
+
+The trigger targets an own nonland permanent card at announcement. Resolution
+revalidates that graveyard incarnation before offering any destination. The
+entered land's public identity persists with the trigger. The type check uses
+its current characteristics while it remains present and its last known
+battlefield characteristics after departure. Hand return and the Plains-only
+battlefield alternative use the existing destination and Aura-entry owners.
+
 ## Graveyard Unearth grants
 
 A current battlefield ability can add a fixed-cost Unearth activation to matching cards
@@ -2070,6 +2216,16 @@ activation itself remains targetable by a copy effect, and the copy owner
 suppresses creation when the producer is the selected occurrence.
 
 
+## Persistent graveyard copies with a retained activation
+
+An ordinary sorcery-speed X activation quotes one own graveyard creature card
+of exactly the announced mana value. Resolution uses the original source and
+the revalidated model. The persistent copy keeps the model's printed values
+and adds Flying and the original activation as copiable values. The retained
+activation keeps its timing through later copies. Copying preserves the current
+object's counters and continuous effects, while a newly copied limited ability
+receives a fresh use.
+
 ## Turn-retained mana from a source attack
 
 The complete self-attack clause resolves as a fixed red and green bundle for
@@ -2079,3 +2235,20 @@ end-of-turn retention. Ordinary mana still empties at step and phase
 boundaries, and the remainder of this bundle empties at cleanup. A live
 source, a subsequent control change, and the chosen spending order do not
 extend that duration.
+
+The controlled Aura count reads both ends of each live attachment. An Aura
+controlled by the requesting player contributes when its recipient is currently
+a creature. The read uses the types available before power and toughness
+modifiers. An attached static modifier and a draw instruction use the same
+quantity through their existing owners.
+
+## Treasure mana in committed casts
+
+Mana retains its Treasure origin through the ordinary pool and exact
+payment allocation, including when the producing permanent paid a sacrifice
+cost. The payer can distinguish those units from otherwise identical mana.
+Undoing a reversible ordinary activation preserves the Treasure units.
+The cast event records the Treasure share of its completed payment and the
+announced spell mana value. A level-three Class observer can use both facts to
+apply untargeted damage to current opponents. Markerless Game Record v3
+checkpoints retain the earlier mana lot and cast-event representations.

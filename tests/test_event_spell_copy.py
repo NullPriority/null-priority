@@ -19,6 +19,10 @@ from quorune.rules.event_spell_copy import capture_event_spell_copy_source,resol
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.active_turn_second_action import (
+    ActiveTurnSecondAction, CAPABILITY as SECOND_ACTION_CAPABILITY,
+    active_turn_second_action_runtime_dependencies,
+)
 from scripts.build_test_database import build_fixture_database
 
 
@@ -2012,3 +2016,265 @@ class MagecraftRummageOrdinalTests(InheritedNativeFixture, unittest.TestCase):
                         ("unspent red mana","unspent blue mana")):
             changed=replace(card,oracle_text=card.oracle_text.replace(old,new))
             self.assertNotEqual("exact",compile_oracle_card(changed,capability_registry=self.registry).status)
+
+
+class ActiveTurnSecondActionNativeTests(InheritedNativeFixture, unittest.TestCase):
+    name = "The Council of Four"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "active-turn-interactions.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/the-council-of-four-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Four-seat action turns", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def scene(self, seed):
+        game = self.session(seed)
+        source = self.add(game.engine, self.name, ref="council-permanent")
+        self.assert_closed(game, source)
+        return game, source
+
+    def reject(self, game, seat, **command):
+        baseline = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + seat, command).ok)
+        self.assertEqual(baseline, authoritative_state_hash(game.state))
+
+    def add_top(self, game, name, seat, ref):
+        card = self.add(game.engine, name, seat=seat, zone="library", ref=ref)
+        card.known_to = []
+        card.revealed_to = []
+        return card
+
+    def own_main(self, game, seat):
+        def reached(session):
+            return (session.state.active_player == seat and session.state.step == "main"
+                    and session.state.priority_player == seat)
+
+        for _ in range(4):
+            self.until(game, lambda session: reached(session) or (
+                session.state.pending_decision is not None
+                and session.state.pending_decision.kind == "cleanup.discard"
+            ))
+            if reached(game):
+                return
+            principal, = game.pending_principals()
+            choice = game.packet(principal, full=True)["decision"]["ctx"]
+            filler = [row["id"] for row in choice["hand"] if not row["id"].startswith("council-")]
+            self.assertGreaterEqual(len(filler), choice["count"])
+            result = game.act(principal, {"action_id": "discard", "cards": filler[:choice["count"]]})
+            self.assertTrue(result.ok, result.summary)
+        self.fail("The requested active player's main phase did not arrive")
+
+    def triggers(self, game, source, action):
+        return [item for item in game.state.stack if item.kind == "triggered_ability"
+                and item.source_object_id == source.object_id and item.context.get("event") == action.value]
+
+    def draws(self, game, seat):
+        return [row for row in game.state.players[seat].draw_history
+                if row["turn_sequence"] == game.state.turn_sequence]
+
+    def knights(self, game):
+        return [card for card in game.state.cards.values() if card.zone == "battlefield"
+                and card.is_token and card.printed_name == "Knight Token"]
+
+    def assert_private(self, game, card):
+        for principal in (*("pilot:" + seat for seat in "ABCD" if seat != card.owner), "spectator"):
+            packet = json.dumps(game.packet(principal, full=True))
+            self.assertNotIn(card.ref, packet)
+            self.assertNotIn(card.object_id, packet)
+
+    def test_native_second_draw_is_one_private_result_per_own_turn(self):
+        game, source = self.scene(603121501)
+        own_draw = self.add(game.engine, "Divination", zone="hand", ref="council-actual-multiple-draw")
+        off_draw = self.add(game.engine, "Quick Study", seat="B", zone="hand", ref="council-off-turn-study")
+        on_draws = {
+            seat: self.add(game.engine, spell, seat=seat, zone="hand", ref=f"council-study-{seat}")
+            for seat, spell in (("B", "Divination"), ("C", "Quick Study"))
+        }
+        for seat in "BC":
+            for number in range(3):
+                self.add(game.engine, "Island", seat=seat, ref=f"council-mana-{seat}-{number}")
+        top = self.add_top(game, "Mountain", "A", "council-extra-draw-hidden")
+        self.add_top(game, "Plains", "A", "council-second-actual-draw")
+        self.add_top(game, "Plains", "A", "council-first-actual-draw")
+        self.prepare(game, mana={"C": 2, "U": 1})
+        game.state.players["B"].mana_pool.update({"C": 2, "U": 1})
+        self.checkpoint(game)
+
+        self.cast(game, "B", off_draw)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, len(self.draws(game, "B")))
+        self.assertFalse(self.triggers(game, source, ActiveTurnSecondAction.DRAW))
+        self.assertFalse(self.draws(game, "A"))
+
+        self.cast(game, "A", own_draw)
+        self.resolve_top(game)
+        trigger, = self.triggers(game, source, ActiveTurnSecondAction.DRAW)
+        self.assertEqual(("A", "A", 2),
+                         (trigger.controller, trigger.context["player"], trigger.context["draw_ordinal"]))
+        self.assertEqual(2, len(self.draws(game, "A")))
+        self.assert_private(game, top)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(3, len(self.draws(game, "A")))
+        self.assertEqual("hand", game.state.cards[top.object_id].zone)
+        self.assert_private(game, top)
+        self.assertFalse(game.state.stack)
+
+        previous_turn = game.state.turn_sequence
+        for seat in "BC":
+            self.own_main(game, seat)
+            self.assertGreater(game.state.turn_sequence, previous_turn)
+            previous_turn = game.state.turn_sequence
+            self.assertEqual(1, len(self.draws(game, seat)))
+            self.assertFalse(self.draws(game, "A"))
+            self.assertFalse(self.triggers(game, source, ActiveTurnSecondAction.DRAW))
+            self.cast(game, seat, on_draws[seat])
+            self.resolve_top(game)
+            trigger, = self.triggers(game, source, ActiveTurnSecondAction.DRAW)
+            self.assertEqual(("A", seat, 2),
+                             (trigger.controller, trigger.context["player"], trigger.context["draw_ordinal"]))
+            self.assertEqual(3, len(self.draws(game, seat)))
+            child = game.state.cards[game.state.players["A"].zones["library"][-1]]
+            self.assert_private(game, child)
+            game = self.replay(game, load=True)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual([child.ref], [row["object"] for row in self.draws(game, "A")])
+            self.assert_private(game, child)
+        self.replay(game, load=True)
+
+    def test_native_second_cast_excludes_copies_land_plays_and_other_turns(self):
+        game, source = self.scene(603601502)
+        copier = self.add(game.engine, "Double Vision", ref="council-real-copy-observer")
+        self.assert_closed(game, copier)
+        first = self.add(game.engine, "Divination", zone="hand", ref="council-first-spell")
+        second = self.add(game.engine, "Memnite", zone="hand", ref="council-second-spell")
+        third = self.add(game.engine, "Ornithopter", zone="hand", ref="council-third-spell")
+        land = self.add(game.engine, "Plains", zone="hand", ref="council-real-land-play")
+        off_spells = (
+            self.add(game.engine, "Quick Study", seat="B", zone="hand", ref="council-off-cast-first"),
+            self.add(game.engine, "Think Twice", seat="B", zone="hand", ref="council-off-cast-second"),
+        )
+        on_spells = {
+            seat: tuple(self.add(game.engine, name, seat=seat, zone="hand", ref=f"council-{seat}-{ordinal}")
+                        for ordinal, name in enumerate(("Memnite", "Ornithopter"), 1))
+            for seat in "BC"
+        }
+        self.prepare(game, mana={"C": 2, "U": 1})
+        game.state.players["B"].mana_pool.update({"C": 3, "U": 2})
+        self.checkpoint(game)
+
+        for card in off_spells:
+            self.cast(game, "B", card)
+            self.assertIsNone(self.resolve(game))
+            self.assertFalse(self.knights(game))
+        self.priority(game, "A")
+        command = {"action_id": f"play-land:{land.ref}"}
+        self.reject(game, "D", **command)
+        play = game.act("pilot:A", command)
+        self.assertTrue(play.ok, play.summary)
+        self.assertFalse(game.state.stack)
+
+        self.cast(game, "A", first)
+        self.resolve_top(game)
+        copy, = [item for item in game.state.stack if item.kind == "spell_copy"]
+        self.assertEqual("A", copy.controller)
+        self.assertFalse(self.triggers(game, source, ActiveTurnSecondAction.CAST))
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(self.knights(game))
+
+        self.cast(game, "A", second)
+        knight_trigger, = self.triggers(game, source, ActiveTurnSecondAction.CAST)
+        self.assertEqual(("A", "A", 2),
+                         (knight_trigger.controller, knight_trigger.context["controller"],
+                          knight_trigger.context["caster_spell_number"]))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        first_knight, = self.knights(game)
+        self.assertEqual(("A", "A"), (first_knight.owner, first_knight.controller))
+        characteristics = game.engine._effective_card_data(first_knight)
+        self.assertEqual(("Creature — Knight", ["W"]), (characteristics["type_line"], characteristics["colors"]))
+        self.assertEqual((2, 2), tuple(game.engine._numeric_stat(first_knight.object_id, stat)
+                                      for stat in ("power", "toughness")))
+        self.cast(game, "A", third)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, len(self.knights(game)))
+
+        for count, seat in enumerate("BC", 2):
+            self.own_main(game, seat)
+            first, second = on_spells[seat]
+            self.cast(game, seat, first)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(count - 1, len(self.knights(game)))
+            self.cast(game, seat, second)
+            witness, = self.triggers(game, source, ActiveTurnSecondAction.CAST)
+            self.assertEqual(("A", seat, 2),
+                             (witness.controller, witness.context["controller"], witness.context["caster_spell_number"]))
+            game = self.replay(game, load=True)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(count, len(self.knights(game)))
+            self.assertEqual({"A"}, {token.controller for token in self.knights(game)})
+        self.replay(game, load=True)
+
+    def test_native_prohibited_second_draw_stays_uncommitted_and_private(self):
+        game, source = self.scene(603121504)
+        limiter = self.add(game.engine, "Narset, Parter of Veils", seat="D", ref="council-draw-limiter")
+        limiter.counters["loyalty"] = 5
+        self.assert_closed(game, limiter)
+        draw = self.add(game.engine, "Divination", zone="hand", ref="council-attempted-double-draw")
+        remains = self.add_top(game, "Mountain", "A", "council-prohibited-card")
+        successful = self.add_top(game, "Plains", "A", "council-only-committed-draw")
+        self.prepare(game, mana={"C": 2, "U": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", draw)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([successful.ref], [row["object"] for row in self.draws(game, "A")])
+        self.assertEqual(1, sum(event.code == "card.draw.prohibited" for event in game.state.events))
+        self.assertEqual("library", game.state.cards[remains.object_id].zone)
+        self.assertFalse(self.triggers(game, source, ActiveTurnSecondAction.DRAW))
+        self.assert_private(game, successful)
+        self.assert_private(game, remains)
+        self.replay(game, load=True)
+
+    def test_source_spans_and_active_player_predicates_are_required(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        game, source = self.scene(603601503)
+        card = self.db.by_oracle_id(source.oracle_id)
+        settings = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **settings)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual(2, len(ir.faces[0].nodes))
+        for node, action in zip(ir.faces[0].nodes, ActiveTurnSecondAction, strict=True):
+            self.assertEqual(node.text, card.oracle_text[node.span.start:node.span.end])
+            self.assertEqual((action.value, action.condition, (action.effect,)),
+                             (node.event, node.event_condition, node.effects))
+            self.assertIn(SECOND_ACTION_CAPABILITY, node.capability_dependencies)
+        with patch("quorune.compiler.active_turn_ordinal_nodes._second_action", return_value=None):
+            self.assertEqual(2, len(compile_oracle_card(card, **settings).material_residuals))
+
+        for phrase, replacement in (("second", "third"), ("during their turn", "only during combat"),
+                                    ("2/2 white Knight", "3/3 black Knight")):
+            changed = replace(card, oracle_text=card.oracle_text.replace(phrase, replacement, 1))
+            self.assertNotEqual("exact", compile_oracle_card(changed, **settings).status)
+
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        for program in (row for row in programs if SECOND_ACTION_CAPABILITY in row.capability_dependencies):
+            action = ActiveTurnSecondAction(program.event)
+            self.assertEqual(action.dependencies, active_turn_second_action_runtime_dependencies(program))
+            wrong_condition = {"all": [*action.condition["all"][1:]]}
+            broken = replace(program, event_condition=wrong_condition)
+            with self.assertRaises(ValueError):
+                active_turn_second_action_runtime_dependencies(broken)
+            self.assertFalse(bind_semantic_program_runtime(broken, capability_registry=self.registry,
+                                                          profile="commander_review")["strict"])
+            deps = tuple(dep for dep in program.capability_dependencies if dep != SECOND_ACTION_CAPABILITY)
+            missing = replace(program, capability_dependencies=deps,
+                              capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+            self.assertFalse(bind_semantic_program_runtime(missing, capability_registry=self.registry,
+                                                          profile="commander_review")["strict"])

@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
 from contextlib import closing
 import json
 from pathlib import Path
 import shutil
 import sqlite3
 import tempfile
-from threading import Event
+from threading import Barrier, Event
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -16,9 +20,285 @@ from common import DB_PATH, ROOT
 from quorune import CardDatabase
 from quorune.card_programs.binding import bind_card_program_runtime
 from quorune.card_programs.trust import FORMAT_PROFILE_CAPABILITIES
-from quorune.record import database_fingerprint, replay_record
-from server import ServerSettings, create_app
+from quorune.record import ENGINE_VERSION, database_fingerprint, replay_record
+from quorune.record_checkpoint import RECORD_SCHEMA_VERSION
+from quorune.record_trust import RecordRulesMismatch, verify_record_build
+from server import ServerSettings, community_games, create_app
 from server.app import COOKIE_NAME, CSRF_COOKIE_NAME, _websocket_origin_allowed
+from server.community_games import _RuntimeTrustCache, describe_game_open_status, warm_game_list_availability
+from server.game_reconnect_presence import BrowserGameReconnect, GameReconnectPresence, HumanGameSeat, current_human_game_seats
+from server.store import ServerStore, utc_now
+from server.spectator_delay import SpectatorDelayBuffer
+
+
+class GameDirectoryTrustTests(unittest.TestCase):
+    def test_restart_warms_existing_game_trust_without_delaying_health_or_checking_manifests(self):
+        snapshot = {"schema_version": 2, "capability_registry_fingerprint": "current"}
+        provenance_started, allow_provenance, warm_finished = Event(), Event(), Event()
+        waiting_requests = Barrier(3, timeout=5)
+
+        def load_provenance():
+            provenance_started.set()
+            if not allow_provenance.wait(timeout=10):
+                raise AssertionError("Health request did not complete while provenance was held")
+            return snapshot
+
+        def observe_warm(store):
+            try:
+                return warm_game_list_availability(store)
+            finally:
+                warm_finished.set()
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            settings = ServerSettings(card_db=DB_PATH, database=root / "server.sqlite3", game_root=root / "games",
+                                      image_cache=root / "images", static_dir=root / "web")
+            store = ServerStore(settings.database)
+            guest, token = store.create_guest("Existing directory viewer")
+            room, _ = store.create_room(guest["guest_id"], seed=5, player_count=2, visibility="public")
+            game_id, now = "1" * 32, utc_now()
+            record = settings.game_root / game_id
+            record.mkdir(parents=True)
+            manifest_path = record / "manifest.json"
+            manifest = {"game_id": game_id, "schema_version": RECORD_SCHEMA_VERSION,
+                        "engine_version": ENGINE_VERSION, "runtime_trust": snapshot}
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            with store._connection(write=True) as connection:
+                connection.execute("INSERT INTO games VALUES (?, ?, ?, ?, ?, ?, ?)",
+                                   (game_id, room["room_id"], "paused", str(record), 1, now, now))
+            authority = root / "authority.json"
+            authority.write_text("current", encoding="utf-8")
+            trust = _RuntimeTrustCache((authority,))
+            get_trust = trust.get
+
+            def observe_read():
+                if provenance_started.is_set() and not allow_provenance.is_set():
+                    waiting_requests.wait()
+                return get_trust()
+
+            app = create_app(settings)
+            with patch.object(community_games, "_game_open_block", wraps=community_games._game_open_block) as check_manifest, patch(
+                "server.community_games._GAME_OPEN_TRUST", trust,
+            ), patch.object(
+                trust, "get", side_effect=observe_read,
+            ), patch(
+                "server.app.warm_game_list_availability", side_effect=observe_warm,
+            ), patch("quorune.record_trust.runtime_trust_provenance", side_effect=load_provenance) as load, TestClient(
+                app, headers={"Authorization": f"Bearer {token}"},
+            ) as client, ThreadPoolExecutor(2) as requests:
+                try:
+                    self.assertTrue(provenance_started.wait(timeout=5))
+                    self.assertEqual("ok", client.get("/api/v1/health").json()["status"])
+                    preview = client.get("/api/v1/public/games", params={"availability": "summary"})
+                    self.assertEqual(200, preview.status_code)
+                    self.assertEqual(game_id, preview.json()["games"][0]["game_id"])
+                    check_manifest.assert_not_called()
+                    public = requests.submit(client.get, "/api/v1/public/games")
+                    recent = requests.submit(client.get, "/api/v1/me/games")
+                    waiting_requests.wait()
+                    self.assertFalse(public.done())
+                    self.assertFalse(recent.done())
+                finally:
+                    allow_provenance.set()
+                self.assertTrue(warm_finished.wait(timeout=5))
+
+                verified = public.result(timeout=5).json()["games"][0]
+                self.assertTrue(verified["can_rejoin"])
+                self.assertNotIn("open_block", verified)
+                recent_row = recent.result(timeout=5).json()["games"][0]
+                self.assertEqual(game_id, recent_row["game_id"])
+                self.assertNotIn("open_block", recent_row)
+                self.assertEqual(1, load.call_count)
+
+                manifest["runtime_trust"] = {**snapshot, "runtime_component_inventory": []}
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                incompatible = client.get("/api/v1/public/games").json()["games"][0]
+                self.assertFalse(incompatible["can_rejoin"])
+                self.assertEqual("game_rules_build_required", incompatible["open_block"])
+                self.assertEqual(1, load.call_count)
+            self.assertFalse(app.state.runtime._background)
+
+    def test_empty_library_skips_warming_provenance(self):
+        with tempfile.TemporaryDirectory() as temp:
+            store = ServerStore(Path(temp) / "server.sqlite3")
+            with patch("server.community_games._GAME_OPEN_TRUST.get") as get_trust:
+                warm_game_list_availability(store)
+            get_trust.assert_not_called()
+
+    def test_failed_startup_warm_cannot_publish_trust_and_verified_read_retries(self):
+        snapshot = {"schema_version": 2, "capability_registry_fingerprint": "current"}
+        row = {"game_id": "2" * 32, "can_rejoin": True}
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            authority = root / "authority.json"
+            authority.write_text("current", encoding="utf-8")
+            record = root / row["game_id"]
+            record.mkdir()
+            (record / "manifest.json").write_text(json.dumps({
+                "game_id": row["game_id"], "schema_version": RECORD_SCHEMA_VERSION,
+                "engine_version": ENGINE_VERSION, "runtime_trust": snapshot,
+            }), encoding="utf-8")
+            trust = _RuntimeTrustCache((authority,))
+            with patch("server.community_games._GAME_OPEN_TRUST", trust), patch(
+                "quorune.record_trust.runtime_trust_provenance", side_effect=[ValueError("startup failure"), snapshot],
+            ) as load:
+                store = MagicMock(spec=ServerStore)
+                connection = store._connection.return_value.__enter__.return_value
+                connection.execute.return_value.fetchone.return_value = (1,)
+                warm_game_list_availability(store)
+                self.assertIsNone(trust._snapshot)
+                self.assertEqual([row], describe_game_open_status([row], root))
+                self.assertEqual(2, load.call_count)
+
+    def test_listings_share_trust_and_recheck_changed_authority_bytes(self):
+        original = {"schema_version": 2, "capability_registry_fingerprint": "original"}
+        revised = {**original, "capability_registry_fingerprint": "revised"}
+        games = [{"game_id": str(index) * 32, "can_rejoin": True} for index in (1, 2)]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            authority = root / "authority.json"
+            authority.write_bytes(b"original")
+            for row in games:
+                path = root / row["game_id"]
+                path.mkdir()
+                (path / "manifest.json").write_text(json.dumps({
+                    "game_id": row["game_id"], "schema_version": RECORD_SCHEMA_VERSION,
+                    "engine_version": ENGINE_VERSION, "runtime_trust": original,
+                }), encoding="utf-8")
+            trust = _RuntimeTrustCache((authority,))
+            with patch("server.community_games._GAME_OPEN_TRUST", trust), patch(
+                "quorune.record_trust.runtime_trust_provenance", side_effect=[original, revised, revised],
+            ) as load:
+                self.assertEqual(games, describe_game_open_status(games, root))
+                self.assertEqual(games, describe_game_open_status(games, root))
+                self.assertEqual(1, load.call_count)
+                authority.write_bytes(b"modified")
+                updated = describe_game_open_status(games, root)
+                self.assertEqual([False, False], [row["can_rejoin"] for row in updated])
+                self.assertTrue(all(row["open_block"] == "game_rules_build_required" for row in updated))
+                self.assertEqual(2, load.call_count)
+                with self.assertRaises(RecordRulesMismatch):
+                    verify_record_build({"schema_version": RECORD_SCHEMA_VERSION, "engine_version": ENGINE_VERSION,
+                                         "runtime_trust": original}, record_schema=RECORD_SCHEMA_VERSION,
+                                        engine_version=ENGINE_VERSION)
+                self.assertEqual(3, load.call_count)
+
+    def test_warm_list_readers_share_a_snapshot_without_serializing_exact_hashes(self):
+        snapshot = {"schema_version": 2}
+        with tempfile.TemporaryDirectory() as temp:
+            authority = Path(temp) / "authority.json"
+            authority.write_bytes(b"current")
+            trust = _RuntimeTrustCache((authority,))
+            gate = Barrier(2, timeout=5)
+            read_digests = trust._authority_digests
+
+            def rendezvous():
+                gate.wait()
+                return read_digests()
+
+            with patch("quorune.record_trust.runtime_trust_provenance", return_value=snapshot) as load:
+                self.assertIs(snapshot, trust.get())
+                with patch.object(trust, "_authority_digests", side_effect=rendezvous), ThreadPoolExecutor(2) as workers:
+                    first, second = workers.submit(trust.get), workers.submit(trust.get)
+                    self.assertIs(snapshot, first.result(timeout=8))
+                    self.assertIs(snapshot, second.result(timeout=8))
+                self.assertEqual(1, load.call_count)
+
+
+class SpectatorDelayBufferTests(unittest.TestCase):
+    def test_released_frames_keep_captured_log_redaction_and_restarts_wait(self):
+        from fastapi import HTTPException
+
+        buffer = SpectatorDelayBuffer(5)
+        previous = {"id": 2, "summary": "A face-down card", "code": "zone.move"}
+        buffer.capture(observed_at=10, wire={"packet": {"state": {"event": 2}}, "game": {"status": "active"}},
+                       log_rows=[previous])
+        previous["summary"] = "Never mutate the captured redaction"
+        buffer.capture(observed_at=12, wire={"packet": {"state": {"event": 10}}, "game": {"status": "paused"}},
+                       log_rows=[{"id": 2, "summary": "Later public identity"}, {"id": 10, "summary": "New event"}])
+        self.assertIsNone(buffer.release(14.999))
+        with self.assertRaises(HTTPException) as warming:
+            buffer.event_page(14.999, after=0, limit=2, newest=True, before=None)
+        self.assertEqual(425, warming.exception.status_code)
+        self.assertEqual("active", buffer.release(15).wire["game"]["status"])
+        self.assertEqual(["A face-down card"], [
+            row["summary"] for row in buffer.event_page(16.999, after=0, limit=200, newest=True, before=None)["events"]
+        ])
+        self.assertEqual("paused", buffer.release(17).wire["game"]["status"])
+        self.assertEqual([10, 2], [
+            row["id"] for row in buffer.event_page(17, after=0, limit=200, newest=True, before=None)["events"]
+        ])
+        self.assertEqual(2, buffer.event_page(17, after=0, limit=10, newest=True, before=10)["next_before"])
+        self.assertEqual(10, buffer.event_page(17, after=10, limit=10, newest=False, before=None)["next_after"])
+        after_restart = SpectatorDelayBuffer(5)
+        self.assertIsNone(after_restart.release(1_000))
+        after_restart.capture(observed_at=1_000, wire={"packet": {"state": {"event": 20}}, "game": {"status": "paused"}},
+                              log_rows=[])
+        self.assertIsNone(after_restart.release(1_004.999))
+        self.assertEqual(20, after_restart.release(1_005).wire["packet"]["state"]["event"])
+
+
+class GameReconnectPresenceTests(unittest.TestCase):
+    def test_grace_counts_streams_and_clears_on_return_expiry_or_deliberate_tab_leave(self):
+        now_ms = 0
+        scheduled: list[tuple[int, Callable[[], None], Event]] = []
+        changes: list[str] = []
+
+        def schedule(delay, callback):
+            canceled = Event()
+            scheduled.append((now_ms + round(delay * 1000), callback, canceled))
+            return SimpleNamespace(cancel=canceled.set)
+
+        def advance(milliseconds):
+            nonlocal now_ms
+            now_ms += milliseconds
+            due = [entry for entry in scheduled if entry[0] <= now_ms]
+            scheduled[:] = [entry for entry in scheduled if entry[0] > now_ms]
+            for _, callback, canceled in due:
+                if not canceled.is_set():
+                    callback()
+
+        player = HumanGameSeat("game", "guest", "B")
+        presence = GameReconnectPresence(changes.append, schedule=schedule)
+        first = presence.attach(player, "tab-1")
+        second = presence.attach(player, "tab-2")
+        presence.detach(first, unexpected=True)
+        presence.detach(first, unexpected=True)
+        self.assertEqual(set(), presence.reconnecting_occupants("game"))
+        self.assertEqual([], changes)
+        presence.detach(second, unexpected=True)
+        self.assertEqual({player}, presence.reconnecting_occupants("game"))
+        self.assertEqual(["game"], changes)
+        advance(14_999)
+        self.assertEqual({player}, presence.reconnecting_occupants("game"))
+        advance(1)
+        self.assertEqual(set(), presence.reconnecting_occupants("game"))
+        self.assertEqual(["game", "game"], changes)
+
+        old = presence.attach(player, "tab-2")
+        presence.detach(old, unexpected=True)
+        presence.attach(HumanGameSeat("other-game", "guest", "B"), "tab-2")
+        self.assertEqual({player}, presence.reconnecting_occupants("game"))
+        returned = presence.attach(player, "tab-3")
+        self.assertEqual(set(), presence.reconnecting_occupants("game"))
+        other_tab = presence.attach(player, "tab-4")
+        presence.leave("game", "guest", "tab-3")
+        presence.detach(returned, unexpected=True)
+        self.assertEqual(set(), presence.reconnecting_occupants("game"))
+        presence.detach(other_tab, unexpected=True)
+        self.assertEqual({player}, presence.reconnecting_occupants("game"))
+        presence.leave("game", "guest", "tab-3")
+        self.assertEqual({player}, presence.reconnecting_occupants("game"))
+        presence.leave("game", "guest", "tab-4")
+        self.assertEqual(set(), presence.reconnecting_occupants("game"))
+        final = presence.attach(player, "tab-4")
+        presence.detach(final, unexpected=True)
+        presence.close()
+        self.assertEqual(set(), presence.reconnecting_occupants("game"))
+        self.assertTrue(all(canceled.is_set() for _, _, canceled in scheduled))
+        count = len(changes)
+        advance(15_000)
+        self.assertEqual(count, len(changes))
 
 
 class ServerApplicationTests(unittest.TestCase):
@@ -661,6 +941,166 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual(303, migrated.status_code)
             exchange.assert_called_once()
 
+    def test_themed_deck_artwork_requires_commander_approval_and_resumes_exact_owned_faces(self):
+        import base64
+        from dataclasses import replace
+        import struct
+        from unittest.mock import Mock
+        import zlib
+
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+        from server.openai_artwork_provider import OpenAIArtworkSettings
+
+        # Different valid PNG bytes make the retained art identity observable.
+        def png(color):
+            def chunk(kind, data):
+                return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+            return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(b"\x00" + color)) + chunk(b"IEND", b""))
+
+        generated, retained = png(b"\x00\x00\xff"), png(b"\x00\xff\x00")
+        provider = Mock()
+        provider.generate.side_effect = [generated, TimeoutError("private example"), generated, generated]
+        card_db = Path(self.temp.name) / "batch-cards.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/hand-library-redraw-cards.json"], card_db)
+        self.settings = replace(self.settings, card_db=card_db, artwork_openai=OpenAIArtworkSettings("unused-test-key"))
+
+        def restart():
+            with patch("server.app.OpenAIArtworkProvider", return_value=provider):
+                self.restart_client()
+
+        restart()
+        owner = self.client.post("/api/v1/guests", json={"display_name": "Artwork owner"}).json()
+        auth = self.auth(owner["access_token"])
+        room = self.client.post("/api/v1/rooms", headers=auth, json={}).json()["room"]
+        commander = "Arjun, the Shifting Flame"
+        deck = DeckDefinition("Private list title", [DeckEntry("Forest", 4), DeckEntry(commander, 1, "commander"),
+            DeckEntry("Valakut Awakening // Valakut Stoneforge"), DeckEntry("Forest", 3)], [commander],
+            source="https://example.invalid/private-deck-list")
+        runtime = self.client.app.state.runtime
+        kept_oracle = runtime.card_db.lookup("Forest", fuzzy=False).oracle_id
+        saved = runtime.store.save_deck(owner["guest"]["guest_id"], room["room_id"], deck,
+                                        fingerprint="batch-test", preflight={})
+        path = "/api/v1/me/decks/" + saved["deck_id"] + "/artwork"
+        revision = {"deck_revision": self.client.get(path, headers=auth).json()["deck_revision"]}
+
+        def batch():
+            return self.client.get(path + "/batch", headers=auth).json()["batch"]
+
+        def post(suffix, **value):
+            return self.client.post(path + suffix, headers=auth, json={**revision, **value})
+
+        self.assertIsNone(batch())
+        self.assertEqual(409, post("/batch/sample").status_code)
+        self.assertEqual(200, self.client.put(path + "/theme", headers=auth,
+                         json={**revision, "theme": "Brass observatories"}).status_code)
+        existing = post("/candidates/import", oracle=kept_oracle, face=0, png=base64.b64encode(retained).decode()).json()["candidate"]
+        self.assertEqual(200, self.client.put(path + f"/candidates/{existing}/review", headers=auth,
+                         json={**revision, "approved": True}).status_code)
+        original = post("/revisions", name="Existing approved art", candidates=[existing]).json()["revision"]
+        self.assertEqual(200, self.client.put(path + "/selection", headers=auth,
+                         json={**revision, "revision": original}).status_code)
+
+        sample = post("/batch/sample")
+        self.assertEqual(202, sample.status_code, sample.text)
+        self.assertTrue(sample.json()["batch"]["active"])
+        state = batch()
+        batch_id = state["id"]
+        sample_id = state["commander"]["candidate"]
+        self.assertEqual((commander, "ready", 4), (state["commander"]["name"], state["commander"]["status"], state["total"]))
+        self.assertEqual(409, post("/batch/run", batch=batch_id).status_code)
+        self.assertEqual(1, provider.generate.call_count)
+        self.assertEqual(404, self.client.get(path + "/batch", headers=self.auth(self.guest("Other owner")[0])).status_code)
+        self.assertEqual(409, self.client.post(path + "/batch/run", headers=auth,
+                         json={"deck_revision": "0" * 64, "batch": batch_id}).status_code)
+        sample_preview = self.client.get(path + f"/candidates/{sample_id}/image", headers=auth)
+        self.assertEqual(commander, sample_preview.json()["card"]["name"])
+        self.assertEqual(200, self.client.put(path + f"/candidates/{sample_id}/review", headers=auth,
+                         json={**revision, "approved": True}).status_code)
+        self.assertTrue(batch()["commander"]["approved"])
+        self.assertEqual(202, post("/batch/run", batch=batch_id).status_code)
+        paused = batch()
+        self.assertEqual({"ready": 1, "skipped": 1, "waiting": 1, "running": 0, "failed": 1}, paused["counts"])
+        self.assertNotIn("private example", json.dumps(paused))
+        self.assertEqual(2, provider.generate.call_count)
+        restart()
+        self.assertEqual(paused, batch())
+        self.assertEqual(202, post("/batch/run", batch=batch_id).status_code)
+        self.assertEqual({"ready": 3, "skipped": 1, "waiting": 0, "running": 0, "failed": 0}, batch()["counts"])
+        self.assertEqual(4, provider.generate.call_count)
+        calls = [entry.kwargs for entry in provider.generate.call_args_list]
+        self.assertEqual({"Brass observatories"}, {entry["theme"] for entry in calls})
+        self.assertIn("iconic portrait", calls[0]["subject"])
+        self.assertEqual(calls[1], calls[2])
+        self.assertIn("dramatic moment", calls[1]["subject"])
+        self.assertIn("environmental scene", calls[3]["subject"])
+        for entry in calls:
+            self.assertNotIn(deck.source, entry["subject"])
+            self.assertNotIn(deck.name, entry["subject"])
+            self.assertNotIn(kept_oracle, entry["subject"])
+        self.assertEqual(409, post("/batch/run", batch=batch_id).status_code)
+        applied = post("/batch/apply", batch=batch_id, name="The observatory")
+        self.assertEqual(200, applied.status_code, applied.text)
+        selected = applied.json()["revision"]
+        self.assertEqual(selected, post("/batch/apply", batch=batch_id, name="Duplicate").json()["revision"])
+        workspace = self.client.get(path, headers=auth).json()
+        self.assertEqual(selected, workspace["selected_revision"])
+        self.assertEqual(4, len(next(row for row in workspace["revisions"] if row["id"] == selected)["faces"]))
+        image = lambda seal: self.client.get(path + f"/revisions/{seal}/faces/{kept_oracle}/0/image", headers=auth).json()
+        self.assertEqual(image(original), image(selected))
+
+    def test_themed_deck_artwork_fences_interrupted_workers_and_stops_after_one_inflight_face(self):
+        import base64
+        from unittest.mock import Mock
+
+        from server.deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkStore
+        from server.deck_artwork_batch import BatchFace, DeckArtworkBatches
+
+        png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgCP0PAAGtAVWRWINUAAAAAElFTkSuQmCC")
+        store = ArtworkStore(Path(self.temp.name) / "leases.sqlite3")
+        batches = DeckArtworkBatches(store)
+        deck = ArtworkDeck("owner", "deck", "digest")
+        another = ArtworkDeck("different-owner", "another-deck", "other-digest")
+        plan = [BatchFace(f"oracle-{face}", 0, f"Card {face}", f"digest-{face}", f"Subject {face}") for face in range(3)]
+        store.theme(deck, "Original world")
+        store.theme(another, "Different world")
+        lost_lease = batches.sample(deck, plan, "codex")
+        with self.assertRaisesRegex(ArtworkConflict, "already running"):
+            batches.sample(another, plan, "codex")
+        self.assertIsNone(batches.read(another))
+        candidate, digest, _, _ = batches._next(deck, lost_lease)
+        with store.connection(write=True) as db:
+            db.execute("UPDATE art_deck_batches SET lease_until=0 WHERE lease=?", (lost_lease,))
+        self.assertTrue(batches.read(deck)["interrupted"])
+
+        batches = DeckArtworkBatches(store)
+        resume_lease = batches.sample(deck, plan, "codex")
+        self.assertFalse(batches._finish(deck, lost_lease, candidate, digest, png, None))
+        make_image = Mock(return_value=png)
+        batches.work(deck, resume_lease, make_image)
+        after_sample = batches.read(deck)
+        self.assertNotEqual(candidate, after_sample["commander"]["candidate"])
+        self.assertEqual("failed", store.generation_status(deck, candidate)["status"])
+        make_image.assert_called_once_with(theme="Original world", subject="Subject 0")
+        store.review(deck, after_sample["commander"]["candidate"], True, plain_face_digest=plan[0].digest)
+        with self.assertRaisesRegex(ArtworkConflict, "provider changed"):
+            batches.resume(deck, plan, "openai", after_sample["id"])
+
+        def pause_then_return(**prompt):
+            self.assertEqual("Subject 1", prompt["subject"])
+            batches.pause(deck, after_sample["id"])
+            return png
+
+        batches.work(deck, batches.resume(deck, plan, "codex", after_sample["id"]), pause_then_return)
+        status = batches.read(deck)
+        self.assertFalse(status["active"])
+        self.assertEqual({"ready": 2, "skipped": 0, "waiting": 1, "running": 0, "failed": 0}, status["counts"])
+        make_image.reset_mock()
+        batches.work(deck, batches.resume(deck, plan, "codex", after_sample["id"]), make_image)
+        make_image.assert_called_once_with(theme="Original world", subject="Subject 2")
+        self.assertEqual(3, batches.read(deck)["counts"]["ready"])
+
     def test_deck_artwork_keeps_private_face_revisions_and_retries_an_approved_provider(self):
         import base64
         from dataclasses import replace
@@ -728,7 +1168,8 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(transport.call_args_list[0].args[1], transport.call_args_list[1].args[1])
         upstream = json.loads(transport.call_args.args[1])
         self.assertEqual({"model", "n", "size", "quality", "output_format", "prompt"}, set(upstream))
-        self.assertTrue(upstream["prompt"].endswith("Theme: Private fern\nIllustration: A brass lamp"))
+        direction = json.loads(upstream["prompt"].rsplit("\n", 1)[-1])
+        self.assertEqual({"theme": "Private fern", "subject": "A brass lamp"}, direction)
         self.assertNotIn(card.oracle_id, str(upstream))
         self.assertNotIn(deck.source, str(upstream))
         self.assertNotIn(deck.name, str(upstream))
@@ -1174,6 +1615,7 @@ class ServerApplicationTests(unittest.TestCase):
         prompt = {**revision, "oracle": card.oracle_id, "face": 0, "subject": "Sunlit branches"}
         self.assertEqual(200, self.client.put(path + "/theme", json={**revision, "theme": "A quiet forest"}, headers=headers).status_code)
         self.assertEqual(403, self.client.post(generate, json=prompt, headers=headers).status_code)
+        self.assertEqual(403, self.client.post(path + "/batch/sample", json=revision, headers=headers).status_code)
         self.assertEqual([], self.client.get(path, headers=headers).json()["candidates"])
         provider.generate.assert_not_called()
         self.assertEqual(403, self.client.post(authorize, json={**revision, "code": code},
@@ -1267,7 +1709,8 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertNotIn("test-secret-placeholder", repr(settings))
         transport = Mock()
         provider = OpenAIArtworkProvider(settings, transport=transport)
-        for change in ({"theme": "x" * 401}, {"subject": "x" * 401}, {"theme": " "}):
+        for change in ({"theme": "x" * 4001}, {"theme": "leaf " * 201}, {"subject": "x" * 401},
+                       {"reference": "x" * 121}, {"theme": " "}):
             with self.subTest(change=change), self.assertRaises(ArtworkGenerationError):
                 provider.generate(**{"theme": "Fern", "subject": "Lamp", **change})
         transport.assert_not_called()
@@ -1446,10 +1889,11 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(200, updated.status_code, updated.text)
         self.assertEqual({"accent": "#ffffff", "background": "#123abc"}, updated.json()["colors"])
         merged = self.client.patch(endpoint, headers=first_headers, json={
-            "guest_id": first_id, "preferences": {"priorityStops": ["draw"]},
+            "guest_id": first_id, "preferences": {"priorityStops": ["draw"], "seatPatterns": True},
         })
         self.assertEqual(200, merged.status_code, merged.text)
-        self.assertEqual({"autoPass": False, "handWidth": 41, "priorityStops": ["draw"]}, merged.json()["preferences"])
+        self.assertEqual({"autoPass": False, "handWidth": 41, "priorityStops": ["draw"], "seatPatterns": True},
+                         merged.json()["preferences"])
 
         wrong_owner = self.client.patch(endpoint, headers=second_headers, json={
             "guest_id": first_id, "preferences": {"autoPass": True},
@@ -1457,7 +1901,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(403, wrong_owner.status_code)
         self.assertEqual({"guest_id": second_id, "preferences": None, "colors": None},
                          self.client.get(endpoint, headers=second_headers).json())
-        for bad in ({"handWidth": True}, {"privateDeck": "artifact"}, {"priorityStops": ["unknown"]}):
+        for bad in ({"handWidth": True}, {"privateDeck": "artifact"}, {"priorityStops": ["unknown"]}, {"seatPatterns": "true"}):
             with self.subTest(bad=bad):
                 invalid = self.client.patch(endpoint, headers=first_headers,
                     json={"guest_id": first_id, "preferences": bad})
@@ -1487,6 +1931,7 @@ class ServerApplicationTests(unittest.TestCase):
         record_path.mkdir(parents=True)
         (record_path / "manifest.json").write_text(json.dumps({
             "game_id": game_id, "status": status, "winner": winner, "draw": draw,
+            "schema_version": RECORD_SCHEMA_VERSION, "engine_version": ENGINE_VERSION,
             "private_probe": "private artifact cannot appear in public APIs",
         }), encoding="utf-8")
         with closing(sqlite3.connect(self.settings.database)) as connection:
@@ -1499,26 +1944,149 @@ class ServerApplicationTests(unittest.TestCase):
                     (game_id, room_id, status, str(record_path)),
                 )
 
+    def test_public_spectator_delay_settings_are_retired_on_restart(self):
+        owner_token, _ = self.guest("Public host")
+        host = self.auth(owner_token)
+        opened = self.client.post("/api/v1/rooms", headers=host, json={"visibility": "public"}).json()
+        room_id = opened["room"]["room_id"]
+        endpoint = f"/api/v1/rooms/{room_id}/spectator-delay"
+        with self.client.app.state.runtime.store._connection(write=True) as connection:
+            connection.execute(
+                "INSERT INTO room_spectator_delay (room_id, delay_seconds) VALUES (?, 5)", (room_id,),
+            )
+        self.restart_client()
+        room = self.client.get(f"/api/v1/rooms/{room_id}", headers=host)
+        self.assertEqual(200, room.status_code, room.text)
+        self.assertNotIn("spectator_delay_seconds", room.json()["room"])
+        response = self.client.put(endpoint, headers={**host, "Origin": "http://testserver"},
+                                   json={"delay_seconds": 5})
+        self.assertEqual(405, response.status_code)
+
+    def test_delayed_viewer_waits_without_learning_live_actor_build_failure(self):
+        from server.app import GameRulesBuildRequired
+        from server.spectator_delay import configure_spectator_delay
+
+        host_token, _ = self.guest("Warm-up host")
+        viewer_token, _ = self.guest("Warm-up watcher")
+        runtime = self.client.app.state.runtime
+        store = runtime.store
+        host_id = store.authenticate(host_token)["guest_id"]
+        viewer_id = store.authenticate(viewer_token)["guest_id"]
+        room, _ = store.create_room(host_id, seed=19, player_count=2, visibility="public")
+        configure_spectator_delay(store, room["room_id"], host_id, 5)
+        game_id = "f" * 32
+        self._insert_community_record(room["room_id"], game_id, status="active")
+        store.watch_public_game(game_id, viewer_id)
+
+        attempted, release = Event(), Event()
+
+        async def unavailable(_game_id):
+            attempted.set()
+            if not await asyncio.to_thread(release.wait, 8):
+                raise AssertionError("The held viewer waited on live actor hydration.")
+            raise GameRulesBuildRequired()
+
+        game = f"/api/v1/games/{game_id}"
+        with patch.object(runtime, "actor", side_effect=unavailable) as load:
+            try:
+                for suffix in ("", "/state?full=true", "/events?after=0", "/events/history"):
+                    response = self.client.get(game + suffix, headers=self.auth(viewer_token))
+                    self.assertEqual(425, response.status_code, response.text)
+                    self.assertEqual("spectator_delay_waiting", response.json()["detail"]["code"])
+                    self.assertNotIn("game_rules_build_required", response.text)
+                self.assertTrue(attempted.wait(5))
+                with self.client.websocket_connect(
+                    game + "/stream", headers={"Origin": "http://testserver", "Cookie": f"{COOKIE_NAME}={viewer_token}"},
+                ) as socket:
+                    self.assertEqual({"type": "spectator_delay_waiting"}, socket.receive_json())
+                self.assertEqual(1, load.await_count)
+            finally:
+                release.set()
+            owner = self.client.get(game, headers=self.auth(host_token))
+            self.assertEqual(409, owner.status_code, owner.text)
+            self.assertEqual("game_rules_build_required", owner.json()["detail"]["code"])
+
+    def test_game_reconnect_excludes_system_codex_and_spectator_streams(self):
+        store = self.client.app.state.runtime.store
+        guests = [self.guest(name)[0] for name in ("Human A", "System B", "Codex C", "Human D", "Viewer")]
+        owner, system, codex, human, viewer = [store.authenticate(token)["guest_id"] for token in guests]
+        room, invite = store.create_room(owner, seed=5, player_count=4, visibility="public")
+        for seat, guest_id in zip("BCD", (system, codex, human), strict=True):
+            store.join_room(guest_id, invite_code=invite, seat=seat)
+        store.join_spectator(viewer, invite_code=invite)
+        game_id = "e" * 32
+        self._insert_community_record(room["room_id"], game_id, status="active")
+        with store._connection(write=True) as connection:
+            connection.execute("UPDATE guest_sessions SET is_system_account=1 WHERE guest_id=?", (system,))
+            connection.execute("""
+                INSERT INTO room_codex_seats(room_id, seat, model, reasoning_effort, ultrafast, call_limit, instructions)
+                VALUES (?, 'C', 'fixture', 'medium', 0, 1, '')
+            """, (room["room_id"],))
+
+        expected = {HumanGameSeat(game_id, owner, "A"), HumanGameSeat(game_id, human, "D")}
+        self.assertEqual(expected, current_human_game_seats(store, game_id))
+        live_changes = []
+        presence = GameReconnectPresence(live_changes.append, schedule=lambda *_: SimpleNamespace(cancel=lambda: None))
+        for guest, seat, principal in (
+            (system, "B", "pilot:B"), (codex, "C", "pilot:C"), (viewer, None, "spectator"),
+        ):
+            watcher = BrowserGameReconnect(presence, store, game_id, guest, seat, "tab")
+            watcher.observe(principal)
+            watcher.transport_lost()
+            watcher.finish(lambda: None)
+        self.assertEqual([], live_changes)
+        self.assertEqual([], presence.seats_for_game(store, game_id))
+
+        former_pilot = BrowserGameReconnect(presence, store, game_id, human, "D", "tab")
+        former_pilot.observe("pilot:D")
+        former_pilot.observe("spectator")
+        former_pilot.transport_lost()
+        former_pilot.finish(lambda: None)
+        self.assertEqual([], presence.seats_for_game(store, game_id))
+
+        stream = BrowserGameReconnect(presence, store, game_id, owner, "A", "tab")
+        stream.observe("pilot:A")
+        stream.transport_lost()
+        stream.finish(lambda: None)
+        self.assertEqual(["A"], presence.seats_for_game(store, game_id))
+        self.assertEqual((room["room_id"], "A"), store.game_access(game_id, owner))
+        store.update_game_state(game_id, 0, "aborted")
+        self.assertEqual([], presence.seats_for_game(store, game_id))
+        presence.close()
+
     def test_public_game_browse_is_authenticated_and_never_grants_a_seat_or_private_game_access(self):
         from server.store import StoreForbidden
 
         owner, _ = self.guest("Public host")
         watcher, _ = self.guest("Public observer")
         host, observer = self.auth(owner), self.auth(watcher)
-        public_room = self.client.post("/api/v1/rooms", headers=host,
-            json={"visibility": "public"}).json()["room"]
-        private_room = self.client.post("/api/v1/rooms", headers=host, json={}).json()["room"]
+        public_room = self.client.post("/api/v1/rooms", headers=host, json={}).json()["room"]
+        private_room = self.client.post("/api/v1/rooms", headers=host, json={"visibility": "invite"}).json()["room"]
         self.assertEqual(("public", "invite"), (public_room["visibility"], private_room["visibility"]))
-        public_game, private_game = "1" * 32, "2" * 32
+        public_game, private_game, finished_game = "1" * 32, "2" * 32, "3" * 32
         self._insert_community_record(public_room["room_id"], public_game, status="active")
-        self._insert_community_record(private_room["room_id"], private_game, status="active")
+        self._insert_community_record(private_room["room_id"], private_game, status="paused")
+        finished_room = self.client.post("/api/v1/rooms", headers=host, json={}).json()["room"]
+        self._insert_community_record(finished_room["room_id"], finished_game, status="complete", winner="A")
         endpoint = "/api/v1/public/games"
         self.client.cookies.clear()
         self.assertEqual(401, self.client.get(endpoint).status_code)
-        rows = self.client.get(endpoint, headers=observer).json()["games"]
-        self.assertEqual([public_game], [row["game_id"] for row in rows])
-        self.assertEqual({"game_id", "created_at", "status", "format_profile", "seat_count", "host"}, set(rows[0]))
-        self.assertEqual([], self.client.get(endpoint + "/" + private_game, headers=observer).json()["games"])
+        rows = {row["game_id"]: row for row in self.client.get(endpoint, headers=observer).json()["games"]}
+        self.assertEqual({public_game: "public", private_game: "invite"},
+                         {game_id: row["visibility"] for game_id, row in rows.items()})
+        fields = {"game_id", "created_at", "status", "format_profile", "seat_count", "host", "visibility", "can_rejoin"}
+        self.assertEqual(fields, set(rows[public_game]))
+        self.assertEqual(fields, set(rows[private_game]))
+        self.assertEqual("Public host", rows[public_game]["host"])
+        self.assertEqual("", rows[private_game]["host"])
+        self.assertTrue(all(not row["can_rejoin"] for row in rows.values()))
+        owned = self.client.get(endpoint, headers=host).json()["games"]
+        self.assertTrue(all(row["can_rejoin"] for row in owned))
+        self.assertEqual([], self.client.get(endpoint + "/" + finished_game, headers=host).json()["games"])
+        profile = self.client.get("/api/v1/me/profile", headers=host).json()["games"]
+        self.assertEqual("complete", next(row["status"] for row in profile if row["game_id"] == finished_game))
+        self.assertEqual([rows[private_game]],
+                         self.client.get(endpoint + "/" + private_game, headers=observer).json()["games"])
         self.assertEqual(404, self.client.post(endpoint + "/" + private_game + "/watch", headers=observer).status_code)
         admitted = self.client.post(endpoint + "/" + public_game + "/watch", headers=observer)
         self.assertEqual({"game_id": public_game, "room_id": public_room["room_id"]}, admitted.json())
@@ -1588,6 +2156,13 @@ class ServerApplicationTests(unittest.TestCase):
         record(19, owner, status="active")
         record(20, other, winner="A")
         profile = "/api/v1/me/profile"
+
+        with patch("server.store.read_profile_outcome", side_effect=AssertionError("summary indexed outcomes")):
+            overview = self.client.get(profile, params={"availability": "summary"}, headers=owner)
+        self.assertEqual(200, overview.status_code, overview.text)
+        self.assertEqual(18, overview.json()["lifetime"]["pending"])
+        self.assertEqual(12, len(overview.json()["games"]))
+        self.assertTrue(all(row["outcome"] is None for row in overview.json()["games"]))
 
         with patch("server.store.read_profile_outcome", wraps=read_profile_outcome) as reader:
             first = self.client.get(profile, headers=owner).json()
@@ -1757,6 +2332,166 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual(0, connection.execute("SELECT COUNT(*) FROM rooms").fetchone()[0])
             self.assertEqual(2, connection.execute("SELECT COUNT(*) FROM decks").fetchone()[0])
 
+    def test_saved_revision_pair_keeps_public_history_private_and_read_only(self):
+        owner, _ = self.guest("Revision owner")
+        peer, _ = self.guest("Public deck peer")
+        auth, peer_auth = self.auth(owner), self.auth(peer)
+        runtime = self.client.app.state.runtime
+        self.client.cookies.clear()
+        commander = {"name": "Krenko, Tin Street Kingpin", "quantity": 1, "board": "commander", "tags": []}
+        mountain = {
+            "name": "Mountain", "quantity": 99, "board": "mainboard", "tags": ["before"],
+            "printing": {"set_code": "m21", "collector_number": "269", "language": "ja"},
+        }
+        prior_entries = [commander, mountain]
+        current_entries = [commander, {
+            **mountain, "quantity": 98, "board": "mainboard", "tags": ["current"],
+            "printing": {"set_code": "dmu", "collector_number": "272", "language": "en"},
+        }]
+
+        def save(headers, body):
+            response = self.client.post("/api/v1/me/decks/draft", headers=headers, json=body)
+            self.assertEqual(200, response.status_code, response.text)
+            return response.json()["deck"]
+
+        def compare(deck_id, headers, *, legality=False):
+            endpoint = f"/api/v1/me/decks/{deck_id}/previous-revision" + ("/legality" if legality else "")
+            response = self.client.get(endpoint, headers=headers)
+            self.assertEqual("no-store", response.headers["Cache-Control"])
+            return response
+
+        def stored_decks():
+            with closing(sqlite3.connect(self.settings.database)) as connection:
+                return connection.execute("SELECT * FROM decks ORDER BY deck_id").fetchall()
+
+        first = save(auth, {"name": "Original deck", "entries": prior_entries, "public": True,
+                            "origin": {"source_url": "https://moxfield.com/decks/OwnedHistory001"}})
+        self.assertEqual({"previous": None}, compare(first["id"], auth).json())
+        self.assertEqual({"comparison": None}, compare(first["id"], auth, legality=True).json())
+        body = {"name": "Published deck", "entries": current_entries, "previous_id": first["id"]}
+        current = save(auth, body)
+        current_id = current["id"]
+        public_url = f"/api/v1/public/decks/{current_id}"
+        public = self.client.get(public_url, headers=peer_auth)
+        self.assertEqual(200, public.status_code, public.text)
+        self.assertNotIn("tags", public.json()["deck"]["entries"][1])
+        self.assertEqual(404, self.client.get(f"/api/v1/public/decks/{first['id']}").status_code)
+        for check_legality in (False, True):
+            for deck_id, credential, expected in (
+                (current_id, peer_auth, 404), (current_id, {}, 401), (first["id"], auth, 404),
+            ):
+                self.assertEqual(expected, compare(deck_id, credential, legality=check_legality).status_code)
+
+        expected_pair = {
+            "previous": {"revision": 1, "deck": {"name": "Original deck", "commanders": [commander["name"]],
+                                                "entries": prior_entries}},
+            "current": {"revision": 2, "deck": {"name": "Published deck", "commanders": [commander["name"]],
+                                               "entries": current_entries}},
+        }
+        before = stored_decks()
+        result = compare(current_id, auth)
+        self.assertEqual(200, result.status_code, result.text)
+        self.assertEqual(expected_pair, result.json())
+        self.assertEqual(before, stored_decks())
+
+        hidden = save(auth, {**body, "previous_id": current_id, "public": False})
+        self.assertEqual({**current, "public": False}, hidden)
+        self.assertEqual(404, self.client.get(public_url, headers=peer_auth).status_code)
+        self.assertEqual(expected_pair, compare(current_id, auth).json())
+        self.assertEqual(current, save(auth, {**body, "previous_id": current_id, "public": True}))
+
+        copied = self.client.post(public_url + "/copy", headers=peer_auth)
+        self.assertEqual(201, copied.status_code, copied.text)
+        copy_id = copied.json()["deck"]["id"]
+        self.assertEqual({"previous": None}, compare(copy_id, peer_auth).json())
+        copy_body = {"name": "Edited private copy", "previous_id": copy_id,
+                     "entries": public.json()["deck"]["entries"]}
+        copy_revision = save(peer_auth, copy_body)
+        self.assertFalse(copy_revision["public"])
+        copy_history = compare(copy_revision["id"], peer_auth).json()
+        self.assertEqual("Published deck", copy_history["previous"]["deck"]["name"])
+        self.assertEqual([], copy_history["previous"]["deck"]["entries"][1]["tags"])
+        self.assertEqual(404, compare(copy_id, peer_auth).status_code)
+        self.assertEqual(404, compare(copy_revision["id"], auth).status_code)
+
+        owner_id = self.client.get("/api/v1/me", headers=auth).json()["guest"]["guest_id"]
+        room_id = self.client.post("/api/v1/rooms", headers=auth, json={"player_count": 2}).json()["room"]["room_id"]
+        submitted = runtime.store.save_deck(
+            owner_id, room_id, runtime.store.saved_deck(owner_id, current_id), fingerprint="history-proof", preflight={},
+        )["deck_id"]
+        self.assertEqual(404, compare(submitted, auth).status_code)
+        self.assertEqual(404, compare(submitted, auth, legality=True).status_code)
+        self.assertEqual(expected_pair, compare(current_id, auth).json())
+        self.assertEqual(200, self.client.delete(f"/api/v1/me/decks/{current_id}", headers=auth).status_code)
+        self.assertEqual(404, compare(current_id, auth).status_code)
+
+    def test_saved_revision_legality_evaluates_only_the_requested_pair_in_one_catalog(self):
+        from datetime import date
+
+        from server.deck_workspace import _validate_commander
+
+        owner, _ = self.guest("Legality owner")
+        auth = self.auth(owner)
+        runtime = self.client.app.state.runtime
+        library = "/api/v1/me/decks/"
+        commander = {"name": "Krenko, Tin Street Kingpin", "quantity": 1, "board": "commander"}
+        mountain = {"name": "Mountain", "quantity": 99, "board": "mainboard"}
+
+        def save(entries, previous_id=None):
+            response = self.client.post(library + "draft", headers=auth, json={
+                "name": "Legality history", "entries": entries, "previous_id": previous_id,
+            })
+            self.assertEqual(200, response.status_code, response.text)
+            return response.json()["deck"]["id"]
+
+        def assess(deck_id):
+            return self.client.get(library + deck_id + "/previous-revision/legality", headers=auth)
+
+        def stored_decks():
+            with closing(sqlite3.connect(self.settings.database)) as connection:
+                return connection.execute("SELECT * FROM decks ORDER BY deck_id").fetchall()
+
+        first = save([commander, mountain])
+        second = save([commander, {**mountain, "quantity": 98},
+                       {"name": "Island", "quantity": 1, "board": "mainboard"}], first)
+        unrelated = save([commander, {**mountain, "quantity": 97}])
+        before = stored_decks()
+        with (
+            patch("server.deck_workspace._validate_commander", wraps=_validate_commander) as validate,
+            patch.object(runtime.room_rules, "review_deck", side_effect=AssertionError("A read prepared game rules")),
+        ):
+            self.assertEqual(200, self.client.get(library + second, headers=auth).status_code)
+            self.assertEqual(200, self.client.get(library + second + "/previous-revision", headers=auth).status_code)
+            self.assertEqual(404, assess(first).status_code)
+            self.assertEqual({"comparison": None}, assess(unrelated).json())
+            validate.assert_not_called()
+
+            response = assess(second)
+            self.assertEqual(200, response.status_code, response.text)
+            self.assertEqual("no-store", response.headers["Cache-Control"])
+            result = response.json()["comparison"]
+            self.assertEqual(database_fingerprint(runtime.card_db)["metadata_hash"], result["catalog"])
+            self.assertEqual(date.today().isoformat(), result["checked_on"])
+            self.assertEqual({"revision": 1, "available": True, "issues": []}, result["previous"])
+            self.assertEqual(2, result["current"]["revision"])
+            self.assertTrue(result["current"]["available"])
+            self.assertTrue(any("Island" in issue and "outside commander identity" in issue
+                                for issue in result["current"]["issues"]), result)
+            self.assertEqual(2, validate.call_count)
+            old, new = validate.call_args_list
+            self.assertIs(old.args[0], new.args[0])
+            self.assertIs(runtime.card_db, new.args[0].card_db)
+            self.assertEqual(old.kwargs["as_of"], new.kwargs["as_of"])
+            self.assertEqual(before, stored_decks())
+
+            third = save([commander, {**mountain, "name": "Missing Fixture Card ZZ742"}], second)
+            self.assertEqual(404, assess(second).status_code)
+            latest = assess(third).json()["comparison"]
+            self.assertTrue(latest["previous"]["available"])
+            self.assertFalse(latest["current"]["available"])
+            self.assertEqual([], latest["current"]["issues"])
+            self.assertIn("Missing Fixture Card ZZ742", latest["current"]["problem"])
+
     def test_library_workspace_reviews_import_and_uses_normal_room_submission(self):
         from quorune.rules.capabilities import load_default_capability_registry
         from quorune.semantics import SemanticRegistry
@@ -1810,8 +2545,6 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertIsNot(preflight_authorities[0], preflight_authorities[1])
 
     def test_checked_saved_workspace_submission_reuses_exact_owned_revision(self):
-        import os
-
         from quorune.deck import DeckLoader
         from server import deck_readiness
 
@@ -1837,12 +2570,9 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual(1, review.call_count)
             submitted = self.client.put(endpoint, headers=auth, json=request)
             self.assertEqual(200, submitted.status_code, submitted.text)
-            workspace_preflight = checked.json()["preflight"]
-            self.assertIn("affected_rows", workspace_preflight)
-            self.assertEqual(
-                {key: value for key, value in workspace_preflight.items() if key != "affected_rows"},
-                submitted.json()["preflight"],
-            )
+            checked_preflight = checked.json()["preflight"]
+            self.assertEqual([], checked_preflight.pop("affected_rows"))
+            self.assertEqual(checked_preflight, submitted.json()["preflight"])
             self.assertEqual(1, review.call_count)
             self.assertEqual(404, self.client.post(check_url, headers=self.auth(outsider), json={
                 **draft, "previous_id": revision,
@@ -1851,28 +2581,13 @@ class ServerApplicationTests(unittest.TestCase):
             with patch.object(DeckLoader, "commander_legality_issues", return_value=[{
                 "message": "The active catalog rejects this list.", "confirmable": False,
             }]):
-                denied_check = self.client.post(check_url, headers=auth, json={**draft, "previous_id": revision})
-                self.assertEqual(200, denied_check.status_code, denied_check.text)
-                self.assertIsNone(denied_check.json()["preflight"])
+                rejected_check = self.client.post(check_url, headers=auth, json={**draft, "previous_id": revision})
+                self.assertEqual(200, rejected_check.status_code, rejected_check.text)
+                self.assertIsNone(rejected_check.json()["preflight"])
+                self.assertTrue(rejected_check.json()["legality_issues"])
                 denied = self.client.put(endpoint, headers=auth, json=request)
             self.assertEqual(409, denied.status_code, denied.text)
             self.assertEqual(1, review.call_count)
-
-            edited_entries = [draft["entries"][0], {**draft["entries"][1], "quantity": 98},
-                              {"name": "Lightning Bolt", "quantity": 1, "board": "mainboard"}]
-            edited = self.client.post(check_url, headers=auth, json={
-                **draft, "previous_id": revision, "entries": edited_entries,
-            })
-            self.assertEqual(200, edited.status_code, edited.text)
-            self.assertIsNotNone(edited.json()["preflight"])
-            self.assertEqual(2, review.call_count)
-
-            current = self.settings.card_db.stat()
-            os.utime(self.settings.card_db, ns=(current.st_atime_ns, current.st_mtime_ns + 2_000_000_000))
-            refreshed = self.client.post(check_url, headers=auth, json={**draft, "previous_id": revision})
-            self.assertEqual(200, refreshed.status_code, refreshed.text)
-            self.assertEqual(checked.json(), refreshed.json())
-            self.assertEqual(3, review.call_count)
 
     def test_checked_saved_workspace_falls_back_for_changes_and_stale_inputs(self):
         import os
@@ -1919,10 +2634,13 @@ class ServerApplicationTests(unittest.TestCase):
             os.utime(self.settings.card_db, ns=(current.st_atime_ns, current.st_mtime_ns + 2_000_000_000))
             submit()
             self.assertEqual(6, review.call_count)
+            checked_stale = self.client.post(check_url, headers=auth, json={**draft, "previous_id": revision})
+            self.assertEqual(200, checked_stale.status_code, checked_stale.text)
+            self.assertEqual(7, review.call_count)
             successor = self.client.post(save_url, headers=auth, json=edited).json()["deck"]["id"]
             submit(status=404)
             submit(name=edited["name"], saved_id=successor)
-            self.assertEqual(7, review.call_count)
+            self.assertEqual(8, review.call_count)
 
     def test_library_workspace_share_is_private_read_only_and_revocable(self):
         from server.store import token_hash
@@ -2107,7 +2825,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(200, response.status_code, response.text)
         carried = response.json()["room"]["seats"][0]
         self.assertEqual(saved["deck_id"], carried["deck"]["deck_id"])
-        self.assertTrue(carried["ready"])
+        self.assertFalse(carried["ready"])
         self.assertEqual([], self.client.get("/api/v1/me/decks", headers=auth).json()["decks"])
 
     def test_rematch_keeps_a_discord_relogin_and_an_active_guest_on_their_own_seats(self):
@@ -2264,27 +2982,40 @@ class ServerApplicationTests(unittest.TestCase):
 
     def test_websocket_origin_accepts_exact_same_origin_and_rejects_foreign(self):
         configured = ("http://127.0.0.1:5173",)
-        self.assertTrue(
-            _websocket_origin_allowed(
-                "http://127.0.0.1:8000",
-                "127.0.0.1:8000",
-                configured,
-            )
-        )
-        self.assertTrue(
-            _websocket_origin_allowed(
-                "http://127.0.0.1:5173",
-                "127.0.0.1:8000",
-                configured,
-            )
-        )
-        self.assertFalse(
-            _websocket_origin_allowed(
-                "https://attacker.example",
-                "127.0.0.1:8000",
-                configured,
-            )
-        )
+        for origin, host, scheme, expected in (
+            ("http://127.0.0.1:8000", "127.0.0.1:8000", "ws", True),
+            ("https://example.test", "example.test:443", "wss", True),
+            ("https://example.test:443", "example.test", "https", True),
+            ("http://example.test", "example.test:80", "http", True),
+            ("http://example.test", "example.test", "wss", False),
+            ("https://example.test", "example.test", "ws", False),
+            ("https://example.test:8443", "example.test", "wss", False),
+            ("https://elsewhere.test", "example.test", "wss", False),
+            ("https://example.test/table", "example.test", "wss", False),
+            ("http://127.0.0.1:5173", "example.test", "wss", True),
+            (None, "example.test", "wss", True),
+            ("", "example.test", "wss", False),
+        ):
+            with self.subTest(origin=origin, host=host, scheme=scheme):
+                self.assertEqual(expected, _websocket_origin_allowed(origin, host, scheme, configured))
+
+    def test_secure_stream_applies_scheme_before_projection_and_keeps_raw_clients(self):
+        from starlette.websockets import WebSocketDisconnect
+
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        url = f"wss://testserver/api/v1/games/{game_id}/stream"
+        headers = {"cookie": f"{COOKIE_NAME}={tokens[0]}"}
+        with self.assertRaises(WebSocketDisconnect) as denied:
+            with self.client.websocket_connect(url, headers={**headers, "origin": "http://testserver"}):
+                self.fail("The wrong-scheme origin was accepted")
+        self.assertEqual(1008, denied.exception.code)
+
+        for origin in ({}, {"origin": "https://testserver"}):
+            with self.subTest(origin=origin), self.client.websocket_connect(url, headers={**headers, **origin}) as stream:
+                packet = stream.receive_json()["packet"]
+                self.assertEqual("pilot:A", packet["principal"])
+                self.assertIn("hand", packet["state"]["players"]["A"])
+                self.assertNotIn("hand", packet["state"]["players"]["B"])
 
     def test_submitted_deck_readiness_separates_snapshot_drift_and_private_card_reasons(self):
         from unittest.mock import patch
@@ -2575,24 +3306,14 @@ class ServerApplicationTests(unittest.TestCase):
             with self.subTest(options=options):
                 invalid = self.client.post(start_path, headers=self.auth(alice), json=options)
                 self.assertEqual(422, invalid.status_code, invalid.text)
-        runtime = self.client.app.state.runtime
-        commit = runtime._create_and_commit_game
-        commit_loads = []
         add = GameManager.add
-
-        def checked_commit(*args, **kwargs):
-            # Room preparation uses a separate validation operation.
-            with patch.object(CapabilityRegistry, "from_path", wraps=CapabilityRegistry.from_path) as loader:
-                service = commit(*args, **kwargs)
-            commit_loads.append(loader.call_count)
-            return service
 
         async def checked_add(manager, *args, **kwargs):
             self.assertIsNone(_VALIDATION_REGISTRY.get())
             return await add(manager, *args, **kwargs)
 
         with (
-            patch.object(runtime, "_create_and_commit_game", side_effect=checked_commit),
+            patch.object(CapabilityRegistry, "from_path", wraps=CapabilityRegistry.from_path) as loader,
             patch.object(GameManager, "add", checked_add),
         ):
             started = self.client.post(
@@ -2600,8 +3321,8 @@ class ServerApplicationTests(unittest.TestCase):
                 headers=self.auth(alice),
                 json={"first_player": "B"},
             )
+        self.assertEqual(1, loader.call_count)
         self.assertEqual(200, started.status_code, started.text)
-        self.assertEqual([1], commit_loads)
         self.assertEqual("commander_duel", started.json()["profile"])
         game_id = started.json()["game_id"]
         summary = self.client.get(
@@ -2919,6 +3640,32 @@ class ServerApplicationTests(unittest.TestCase):
         before = {path.name: path.read_bytes() for path in directory.iterdir() if path.is_file()}
         self.restart_client()
 
+        runtime = self.client.app.state.runtime
+        with (
+            patch("server.app.describe_game_open_status", side_effect=AssertionError("summary checked availability")),
+            patch("server.community_routes.describe_game_open_status", side_effect=AssertionError("summary checked availability")),
+        ):
+            for endpoint in ("/api/v1/me/games", "/api/v1/me/profile", "/api/v1/public/games",
+                             f"/api/v1/public/games/{game_id}"):
+                summary = self.client.get(endpoint, params={"availability": "summary"}, headers=owner)
+                self.assertEqual(200, summary.status_code, summary.text)
+                summary_row = next(row for row in summary.json()["games"] if row["game_id"] == game_id)
+                self.assertNotIn("open_block", summary_row)
+                self.assertNotIn("runtime_trust", summary_row)
+        directory_row = next(row for row in self.client.get("/api/v1/public/games", headers=owner).json()["games"]
+                             if row["game_id"] == game_id)
+        self.assertFalse(directory_row["can_rejoin"])
+        self.assertEqual("game_rules_build_required", directory_row["open_block"])
+        self.assertNotIn("runtime_trust", directory_row)
+        self.assertIsNone(runtime._game_actor(game_id))
+        history_row = next(row for row in self.client.get("/api/v1/me/games", headers=owner).json()["games"]
+                           if row["game_id"] == game_id)
+        self.assertEqual("game_rules_build_required", history_row["open_block"])
+        profile_row = next(row for row in self.client.get("/api/v1/me/profile", headers=owner).json()["games"]
+                           if row["game_id"] == game_id)
+        self.assertFalse(profile_row["can_open"])
+        self.assertEqual("game_rules_build_required", profile_row["open_block"])
+
         refused = self.client.get(f"{base}/state?full=true", headers=owner)
         self.assertEqual(409, refused.status_code, "Cold load must reject mismatched rules before projecting a hand")
         detail = refused.json()["detail"]
@@ -2951,6 +3698,10 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(before, {path.name: path.read_bytes() for path in directory.iterdir() if path.is_file()})
 
         manifest_path.write_bytes(original)
+        restored = self.client.get("/api/v1/public/games/" + game_id, headers=owner).json()["games"][0]
+        self.assertTrue(restored["can_rejoin"])
+        self.assertNotIn("open_block", restored)
+        self.assertIsNone(runtime._game_actor(game_id))
         reopened = self.client.get(f"{base}/state?full=true", headers=owner)
         self.assertEqual(200, reopened.status_code, reopened.text)
         self.assertEqual(packet["view_revision"], reopened.json()["packet"]["view_revision"])
@@ -3360,6 +4111,171 @@ class ServerApplicationTests(unittest.TestCase):
         after = self.client.get(f"{base}/state?full=true", headers=self.auth(tokens[1])).json()["packet"]
         self.assertEqual(revision, after["view_revision"])
 
+    def test_spectator_sharing_requires_separate_current_seat_consent_and_rechecks_after_wait(self):
+        game_id, tokens, room_id = self.create_ready_game(2)
+        wager, _ = self.guest("Card share observer")
+        stranger, _ = self.guest("Outside observer")
+        watcher = self.auth(wager)
+        host, player = map(self.auth, tokens)
+        outsider = self.auth(stranger)
+        joined = self.client.post("/api/v1/rooms/watch", headers=watcher, json={"invite_code": self.last_ready_invite})
+        self.assertEqual(200, joined.status_code, joined.text)
+        base = f"/api/v1/games/{game_id}"
+        shares = f"{base}/spectator-shares"
+        store = self.client.app.state.runtime.store
+        actor = self.client.app.state.runtime.manager.get(game_id)
+        before = store.game_row(game_id)
+        command_count = len(actor.service.session.commands)
+
+        self.assertEqual(403, self.client.get(f"{shares}/viewer", headers=outsider).status_code)
+        self.assertEqual(403, self.client.post(shares, headers=player, json={"seat": "B", "scope": "deck"}).status_code)
+        hand = self.client.post(shares, headers=watcher, json={"seat": "B", "scope": "hand"}).json()
+        deck = self.client.post(shares, headers=watcher, json={"seat": "B", "scope": "deck"}).json()
+        self.assertEqual("pending", hand["status"])
+        self.assertEqual("pending", deck["status"])
+        self.assertNotEqual(hand["id"], deck["id"])
+        hand_path, deck_path = shares + "/" + hand["id"], shares + "/" + deck["id"]
+        self.assertEqual(403, self.client.get(f"{hand_path}/content", headers=watcher).status_code)
+        self.assertEqual(403, self.client.put(hand_path, headers=host, json={"decision": "approve"}).status_code)
+        self.assertEqual({"requests": []}, self.client.get(f"{shares}/owner", headers=host).json())
+        owner_rows = self.client.get(f"{shares}/owner", headers=player).json()["requests"]
+        self.assertEqual({("hand", "pending"), ("deck", "pending")}, {(row["scope"], row["status"]) for row in owner_rows})
+
+        self.assertEqual({"status": "approved"}, self.client.put(hand_path, headers=player, json={"decision": "approve"}).json())
+        self.assertEqual(403, self.client.get(f"{deck_path}/content", headers=watcher).status_code)
+        self.assertEqual(403, self.client.get(f"{hand_path}/content", headers=outsider).status_code)
+        captured = self.client.get(f"{hand_path}/content", headers=watcher)
+        self.assertEqual(200, captured.status_code, captured.text)
+        self.assertEqual("private, no-store", captured.headers["Cache-Control"])
+        self.assertEqual({"scope", "cards"}, set(captured.json()))
+        visible_hand = self.client.get(f"{base}/state?full=true", headers=player).json()["packet"]["state"]["players"]["B"]["hand"]
+        self.assertEqual(sorted(row["n"] for row in visible_hand), sorted(
+            row["name"] for row in captured.json()["cards"] for _ in range(row["quantity"])
+        ))
+        self.assertTrue(all(set(row) == {"name", "cid", "quantity", "printing"} for row in captured.json()["cards"]))
+        for private_row in visible_hand:
+            self.assertNotIn(private_row["id"], captured.text)
+        public = self.client.get(f"{base}/state?full=true", headers=watcher).json()["packet"]
+        self.assertIsNone(public["decision"])
+        self.assertNotIn("hand", public["state"]["players"]["B"])
+        self.assertNotIn("known_top", public["state"]["players"]["B"])
+
+        self.assertEqual({"status": "approved"}, self.client.put(deck_path, headers=player, json={"decision": "approve"}).json())
+        own_deck = self.client.get(f"{base}/my-deck", headers=player).json()
+        shared_deck = self.client.get(f"{deck_path}/content", headers=watcher)
+        self.assertEqual({"scope": "deck", **own_deck}, shared_deck.json())
+        self.assertEqual(200, shared_deck.status_code, shared_deck.text)
+        self.assertEqual(403, self.client.get(f"{base}/my-deck", headers=watcher).status_code)
+
+        ready, resume = Event(), Event()
+        original = actor.hand_display
+
+        async def hold_display(seat):
+            result = await original(seat)
+            ready.set()
+            if not await asyncio.to_thread(resume.wait, 10):
+                raise AssertionError("The owner did not get a chance to revoke during the read")
+            return result
+
+        with patch.object(actor, "hand_display", side_effect=hold_display), ThreadPoolExecutor(max_workers=1) as worker:
+            delayed = worker.submit(self.client.get, f"{hand_path}/content", headers=watcher)
+            try:
+                self.assertTrue(ready.wait(10))
+                self.assertEqual({"status": "revoked"}, self.client.put(hand_path, headers=player, json={"decision": "revoke"}).json())
+            finally:
+                resume.set()
+            late = delayed.result(timeout=12)
+        self.assertEqual(403, late.status_code, late.text)
+        self.assertNotIn('"cards"', late.text)
+        self.assertEqual(200, self.client.get(f"{deck_path}/content", headers=watcher).status_code)
+
+        with store._connection(write=True) as connection:
+            connection.execute("UPDATE room_guest_admission SET seat_token='replacement-seat' WHERE room_id=? "
+                               "AND guest_id=(SELECT guest_id FROM room_seats WHERE room_id=? AND seat='B')",
+                               (room_id, room_id))
+        self.assertEqual(403, self.client.get(f"{deck_path}/content", headers=watcher).status_code)
+        replacement = self.client.post(shares, headers=watcher, json={"seat": "B", "scope": "deck"}).json()
+        self.assertNotEqual(replacement["id"], deck["id"])
+        self.assertEqual("pending", replacement["status"])
+        replacement_path = shares + "/" + replacement["id"]
+        self.assertEqual({"status": "approved"},
+                         self.client.put(replacement_path, headers=player, json={"decision": "approve"}).json())
+        self.assertEqual(200, self.client.delete(f"{base}/room-membership", headers=player).status_code)
+        self.assertEqual(403, self.client.get(f"{replacement_path}/content", headers=watcher).status_code)
+        self.assertEqual(before, store.game_row(game_id))
+        self.assertEqual(command_count, len(actor.service.session.commands))
+
+    def test_current_decision_bookmarks_are_private_and_preserve_exact_replay(self):
+        game_id, tokens, room_id = self.create_ready_game(2)
+        owner, peer = map(self.auth, tokens)
+        viewer_token, _ = self.guest("Bookmark spectator")
+        viewer = self.auth(viewer_token)
+        joined = self.client.post("/api/v1/rooms/watch", headers=viewer, json={"invite_code": self.last_ready_invite})
+        self.assertEqual(200, joined.status_code, joined.text)
+        path = f"/api/v1/games/{game_id}"
+        bookmark_path = f"{path}/decision-bookmarks"
+        history = "/api/v1/me/decision-bookmarks"
+        for index, headers in enumerate((owner, peer)):
+            packet = self.client.get(path + "/state?full=true", headers=headers).json()["packet"]
+            decision = packet["decision"]
+            result = self.client.post(path + "/commands", headers=headers, json={
+                "protocol_version": "3.0", "game_id": game_id, "command_id": f"bookmark-keep-{index}",
+                "decision_id": decision["id"], "action_id": "keep", "capability": decision["cap"],
+                "expected_view_revision": packet["view_revision"], "choices": {},
+            })
+            self.assertTrue(result.json()["receipt"]["ok"], result.text)
+        packet = self.client.get(path + "/state?full=true", headers=owner).json()["packet"]
+        self.assertEqual("pilot:A", packet["principal"])
+        self.assertIsNone(self.client.get(path + "/state?full=true", headers=peer).json()["packet"]["decision"])
+        body = {
+            "decision_id": packet["decision"]["id"], "expected_view_revision": packet["view_revision"],
+            "label": "  My private priority bookmark  ",
+        }
+        runtime = self.client.app.state.runtime
+        actor = runtime.manager.get(game_id)
+        session = actor.service.session
+        record = self.settings.game_root / game_id
+        before = {file: (record / file).read_bytes() for file in ("manifest.json", "checkpoint.json", "commands.jsonl", "events.jsonl")}
+        with patch.object(runtime, "actor", side_effect=AssertionError("spectator cannot request a bookmark actor")) as load_actor:
+            self.assertEqual(403, self.client.post(bookmark_path, headers=viewer, json=body).status_code)
+            load_actor.assert_not_called()
+        self.assertEqual(403, self.client.post(bookmark_path, headers=peer, json=body).status_code)
+        self.assertEqual(409, self.client.post(bookmark_path, headers=owner, json={**body, "decision_id": "stale"}).status_code)
+        self.assertEqual(409, self.client.post(bookmark_path, headers=owner, json={**body, "expected_view_revision": 12345}).status_code)
+        for invalid in ({"label": "\x00"}, {"label": " "}, {"label": "x" * 81}, {"expected_view_revision": True}, {"capability": "extra"}):
+            self.assertEqual(422, self.client.post(bookmark_path, headers=owner, json={**body, **invalid}).status_code)
+
+        saved = self.client.post(bookmark_path, headers=owner, json=body)
+        self.assertEqual(200, saved.status_code, saved.text)
+        self.assertEqual("private, no-store", saved.headers["Cache-Control"])
+        row = saved.json()["bookmark"]
+        self.assertEqual({
+            "id": row["id"], "game_id": game_id, "seat": "A", "decision_id": body["decision_id"],
+            "state_revision": body["expected_view_revision"], "command_count": len(session.commands),
+            "event_sequence": session.state.event_sequence, "label": body["label"].strip(), "created_at": row["created_at"],
+        }, row)
+        self.assertEqual(row, self.client.post(bookmark_path, headers=owner, json=body).json()["bookmark"])
+        private = self.client.get(history, headers=owner)
+        self.assertEqual("private, no-store", private.headers["Cache-Control"])
+        self.assertEqual({"bookmarks": [row]}, private.json())
+        for headers in (viewer, peer):
+            denied_history = self.client.get(history, headers=headers, params={"bookmark_id": row["id"], "game_id": game_id})
+            self.assertEqual({"bookmarks": []}, denied_history.json())
+        self.assertEqual(401, self.client.get(history, headers=self.auth("invalid-session")).status_code)
+
+        self.assertEqual(200, self.client.delete(path + "/room-membership", headers=owner).status_code)
+        self.assertEqual((room_id, "A"), runtime.store.game_access(game_id, runtime.store.authenticate(tokens[0])["guest_id"]))
+        self.assertEqual(row, self.client.post(bookmark_path, headers=owner, json=body).json()["bookmark"])
+        self.assertEqual(before, {file: (record / file).read_bytes() for file in before})
+        with CardDatabase(self.settings.card_db) as database:
+            self.assertTrue(replay_record(record, database, verify=True)["ok"])
+
+        paused = self.client.post(path + "/stop", headers=owner, json={"reason": "Bookmark pause test"})
+        self.assertEqual(200, paused.status_code, paused.text)
+        self.assertEqual(409, self.client.post(bookmark_path, headers=owner, json=body).status_code)
+        self.restart_client()
+        self.assertEqual({"bookmarks": [row]}, self.client.get(history, headers=owner).json())
+
     def test_spectator_projection_public_log_and_restart_are_read_only(self):
         game_id, tokens, room_id = self.create_ready_game()
         spectator, _ = self.guest("Table watcher")
@@ -3443,6 +4359,27 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertFalse(
             any(event["code"] in {"card.draw.private", "library.look"} for event in public_events)
         )
+        history_path = f"/api/v1/games/{game_id}/events/history"
+        self.assertEqual(403, self.client.get(history_path, headers=self.auth(outsider)).status_code)
+        self.assertEqual(422, self.client.get(history_path + "?before=0", headers=self.auth(spectator)).status_code)
+        descending = []
+        before = None
+        while True:
+            params = {"limit": 2, **({"before": before} if before is not None else {})}
+            page = self.client.get(history_path, params=params, headers=self.auth(spectator))
+            self.assertEqual(200, page.status_code, page.text)
+            payload = page.json()
+            descending.extend(payload["events"])
+            if not payload["has_more"]:
+                break
+            cursor = payload["next_before"]
+            self.assertEqual(payload["events"][-1]["id"], cursor)
+            if before is not None:
+                self.assertLess(cursor, before)
+            before = cursor
+        self.assertEqual(list(reversed(public_events)), descending)
+        self.assertEqual({"events": [], "next_before": None, "has_more": False},
+                         self.client.get(history_path, params={"before": 1}, headers=self.auth(spectator)).json())
 
         seat_packet = self.client.get(
             f"/api/v1/games/{game_id}/state?full=true",
@@ -3708,6 +4645,61 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual(first + 1, updated["packet"]["view_revision"])
             self.assertEqual(first + 1, updated["game"]["state_revision"])
             self.assertNotIn("pilot:A", updated["game"]["pending_principals"])
+
+    def test_websocket_tab_offer_selects_one_principal_or_denies_before_projection(self):
+        from httpx2 import Headers
+        from starlette.websockets import WebSocketDisconnect
+
+        from server.request_auth import TAB_PROTOCOL_PREFIX, _tab_cookie_name
+
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        tab_a, tab_b, tab_without_cookie = "a" * 32, "b" * 32, "c" * 32
+        selector_a = TAB_PROTOCOL_PREFIX + tab_a
+        selector_b = TAB_PROTOCOL_PREFIX + tab_b
+        missing_selector = TAB_PROTOCOL_PREFIX + tab_without_cookie
+        malformed_selector = TAB_PROTOCOL_PREFIX + "invalid"
+        cookies = "; ".join((
+            f"{COOKIE_NAME}={tokens[1]}",
+            f"{_tab_cookie_name(tab_a)}={tokens[0]}",
+            f"{_tab_cookie_name(tab_b)}={tokens[1]}",
+        ))
+
+        def connect(*header_values):
+            headers = Headers([
+                ("origin", "http://testserver"),
+                ("cookie", cookies),
+                *(("sec-websocket-protocol", value) for value in header_values),
+            ])
+            return self.client.websocket_connect(f"/api/v1/games/{game_id}/stream", headers=headers)
+
+        for header_values, selected, principal in (
+            ((selector_a,), selector_a, "pilot:A"),
+            (("unrelated, " + selector_a,), selector_a, "pilot:A"),
+            ((), None, "pilot:B"),
+            (("unrelated",), None, "pilot:B"),
+        ):
+            with self.subTest(header_values=header_values), connect(*header_values) as socket:
+                self.assertEqual(selected, socket.accepted_subprotocol)
+                packet = socket.receive_json()["packet"]
+                self.assertEqual(principal, packet["principal"])
+                own, other = ("A", "B") if principal == "pilot:A" else ("B", "A")
+                self.assertIn("hand", packet["state"]["players"][own])
+                self.assertNotIn("hand", packet["state"]["players"][other])
+
+        for header_values in (
+            (f"{selector_a}, {selector_b}",),
+            (selector_a, selector_b),
+            (missing_selector,),
+            (malformed_selector,),
+        ):
+            with self.subTest(header_values=header_values), connect(*header_values) as socket:
+                self.assertIsNone(socket.accepted_subprotocol)
+                terminal = socket.receive_json()
+                self.assertEqual(("terminal", "game_access_lost"), (terminal["type"], terminal["code"]))
+                self.assertNotIn("packet", terminal)
+                with self.assertRaises(WebSocketDisconnect) as closed:
+                    socket.receive_json()
+                self.assertEqual(4401, closed.exception.code)
 
     def test_logout_closes_only_the_websocket_with_the_revoked_credential(self):
         from starlette.websockets import WebSocketDisconnect
@@ -3999,12 +4991,19 @@ class ServerApplicationTests(unittest.TestCase):
         packet_b_before = before_restart.json()["packet"]
         self.assertIsNotNone(packet_b_before["decision"])
 
+        # Rebuild the receipt from the durable journal on first access after restart.
+        with ServerStore(self.settings.database)._connection(write=True) as connection:
+            connection.execute("DELETE FROM idempotency_records WHERE game_id = ?", (game_id,))
         self.restart_client()
 
-        recovered = self.client.get(
-            f"/api/v1/games/{game_id}/state?full=true",
-            headers=self.auth(tokens[1]),
-        )
+        repository = self.client.app.state.runtime.idempotency
+        with patch.object(repository, "put", wraps=repository.put) as hydrate:
+            recovered = self.client.get(
+                f"/api/v1/games/{game_id}/state?full=true",
+                headers=self.auth(tokens[1]),
+            )
+        hydrate.assert_called_once()
+        self.assertEqual((game_id, "pilot:A", envelope_a["command_id"]), hydrate.call_args.args[:3])
         self.assertEqual(200, recovered.status_code, recovered.text)
         packet_b = recovered.json()["packet"]
         self.assertEqual("pilot:B", packet_b["principal"])
@@ -4256,6 +5255,7 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual({"completed": 1, "wins": index, "losses": 1 - index, "draws": 0, "pending": 0,
                               "unavailable": 0, "aborted": 0, "unfinished": 0}, outcome)
         next_table = f"/api/v1/games/{game_id}/rematch"
+        self.assertIsNone(self.client.get(next_table, headers=self.auth(tokens[1])).json()["room"])
         too_early = self.client.post(next_table, headers=self.auth(tokens[1]))
         self.assertEqual(409, too_early.status_code, too_early.text)
         opened = self.client.post(next_table, headers=self.auth(tokens[0]))
@@ -4263,7 +5263,8 @@ class ServerApplicationTests(unittest.TestCase):
         room = opened.json()["room"]
         self.assertNotEqual(payload["game"]["room_id"], room["room_id"])
         self.assertIsNone(room["game_id"])
-        self.assertTrue(all(seat["ready"] for seat in room["seats"]))
+        self.assertTrue(all(not seat["ready"] for seat in room["seats"]))
+        self.assertEqual(room["room_id"], self.client.get(next_table, headers=self.auth(tokens[1])).json()["room"]["room_id"])
         for token in tokens[:2]:
             reused = self.client.post(next_table, headers=self.auth(token))
             self.assertEqual(room["room_id"], reused.json()["room"]["room_id"])
@@ -4406,16 +5407,18 @@ class ServerApplicationTests(unittest.TestCase):
         finally:
             connection.close()
         self.assertEqual("paused", status)
+        self.assertTrue(recovered.json()["game"]["can_resume"])
+        outsider_token, _ = self.guest("Unrelated visitor")
         forbidden_resume = self.client.post(
             f"/api/v1/games/{game_id}/resume",
-            headers=self.auth(tokens[1]),
+            headers=self.auth(outsider_token),
             json={},
         )
-        self.assertEqual(403, forbidden_resume.status_code)
+        self.assertEqual(403, forbidden_resume.status_code, forbidden_resume.text)
 
         resumed = self.client.post(
             f"/api/v1/games/{game_id}/resume",
-            headers=self.auth(tokens[0]),
+            headers=self.auth(tokens[1]),
             json={},
         )
         self.assertEqual(200, resumed.status_code, resumed.text)

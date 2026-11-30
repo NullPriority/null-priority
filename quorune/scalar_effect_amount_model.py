@@ -70,10 +70,12 @@ class ScalarAmountOrigin(StrEnum):
 
 
 CHARACTERISTICS = frozenset({"power", "toughness", "mana_value"})
+from .other_spell_history_model import OTHER_CAST_MANA_VALUE_CAPABILITY, OTHER_CAST_MANA_VALUE_FACT
+
 CONTROLLER_DAMAGE_RECEIVED_FACT = "damage_received"
 CONTROLLER_EXCESS_DRAWS_FACT = "cards_drawn_after_first"
 HISTORY_FACTS = frozenset({
-    CONTROLLER_DAMAGE_RECEIVED_FACT, CONTROLLER_EXCESS_DRAWS_FACT,
+    CONTROLLER_DAMAGE_RECEIVED_FACT, CONTROLLER_EXCESS_DRAWS_FACT, OTHER_CAST_MANA_VALUE_FACT,
     "life_gained", "life_lost", "spells_cast", "cards_drawn",
     "permanents_sacrificed", "creatures_died", "creatures_entered",
     "cards_discarded",
@@ -238,8 +240,10 @@ class ScalarEffectAmountSpec:
         from .public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
 
         damage_history = (PUBLIC_HISTORY_QUERY_CAPABILITY,) if self.history_fact == CONTROLLER_DAMAGE_RECEIVED_FACT else ()
+        cast_value = (PUBLIC_HISTORY_QUERY_CAPABILITY, OTHER_CAST_MANA_VALUE_CAPABILITY
+                      ) if self.history_fact == OTHER_CAST_MANA_VALUE_FACT else ()
         draw_history = ("zone.draw.library_to_hand",) if self.history_fact == CONTROLLER_EXCESS_DRAWS_FACT else ()
-        return tuple(sorted({*self.history_count_capabilities, *damage_history, *draw_history,
+        return tuple(sorted({*self.history_count_capabilities, *damage_history, *cast_value, *draw_history,
             *((PAID_ACTIVATION_DAMAGE_MANA_VALUE_CAPABILITY,)
               if self.origin is ScalarAmountOrigin.PAID_ACTIVATION_DAMAGE_MANA_VALUE else ()),
             *((SOURCE_COUNTER_KIND_COUNT_CAPABILITY,) if self.schema_version == SOURCE_COUNTER_KIND_COUNT_VERSION else ()),

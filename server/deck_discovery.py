@@ -1,0 +1,195 @@
+"""Queries and allowlisted deck data for the library and public deck browser."""
+
+import json
+import sqlite3
+from typing import Any, Literal, TypedDict
+
+from quorune import DeckDefinition
+from quorune.card_printing import CardPrinting
+from quorune.deck import DeckEntry
+
+
+PUBLIC_DECK_PAGE_SIZE = 24
+PUBLIC_DECK_MAX_PAGE = 10_000
+PORTABLE_DECK_MAX_BYTES = 2_000_000
+PUBLICATION_NOTE_LIMIT = 500
+DeckPublicationKind = Literal["curated", "challenge"]
+
+
+class DeckPublicationEdit(TypedDict):
+    kind: DeckPublicationKind | None
+    note: str
+
+_ACTIVE_PUBLIC_DRAFT = """
+    library_public = 1 AND library_removed_at IS NULL
+    AND json_type(preflight_json, '$.library_draft') = 'object'
+"""
+_PUBLIC_PRINTING_FIELDS = ("scryfall_id", "set_code", "collector_number", "language", "finish")
+
+
+def library_publication(preflight: dict[str, Any]) -> DeckPublicationEdit | None:
+    publication = preflight.get("library_publication")
+    if not isinstance(publication, dict) or publication.get("kind") not in ("curated", "challenge"):
+        return None
+    note = publication.get("note", "")
+    return {"kind": publication["kind"], "note": note[:PUBLICATION_NOTE_LIMIT] if isinstance(note, str) else ""}
+
+
+def library_deck_summary(row: sqlite3.Row) -> dict[str, Any]:
+    preflight = json.loads(row["preflight_json"])
+    draft = preflight.get("library_draft")
+    publication = library_publication(preflight) if draft is not None else None
+    return {
+        "id": row["deck_id"], "name": row["name"],
+        "commanders": json.loads(row["definition_json"]).get("commanders", []),
+        "public": bool(row["library_public"]),
+        **({"draft": draft} if draft is not None else {}),
+        **({"publication": publication} if publication is not None else {}),
+    }
+
+
+def library_draft_metadata(
+    previous: sqlite3.Row | None, publication: DeckPublicationEdit | None,
+) -> tuple[dict[str, Any] | None, DeckPublicationEdit | None]:
+    preflight = json.loads(previous["preflight_json"]) if previous is not None else {}
+    prior_draft = preflight.get("library_draft")
+    listing = library_publication(preflight) if prior_draft is not None else None
+    if publication is not None:
+        listing = publication if publication["kind"] is not None else None
+    return prior_draft, listing
+
+
+def update_library_publication(
+    connection: sqlite3.Connection, row: sqlite3.Row, visible: bool, listing: DeckPublicationEdit | None,
+) -> dict[str, Any]:
+    summary = library_deck_summary(row)
+    preflight_json = row["preflight_json"]
+    if summary.get("publication") != listing:
+        preflight = json.loads(preflight_json)
+        if listing is None:
+            preflight.pop("library_publication", None)
+        else:
+            preflight["library_publication"] = listing
+        preflight_json = json.dumps(preflight)
+    if visible != summary["public"] or preflight_json != row["preflight_json"]:
+        connection.execute("UPDATE decks SET library_public=?, preflight_json=? WHERE deck_id=?",
+                           (visible, preflight_json, row["deck_id"]))
+    summary["public"] = visible
+    if listing is None:
+        summary.pop("publication", None)
+    else:
+        summary["publication"] = listing
+    return summary
+
+
+def list_library_decks(connection: sqlite3.Connection, guest_id: str) -> list[dict[str, Any]]:
+    # Prefer a saved draft to an identical frozen table submission. Keep the
+    # group's latest use for library ordering and the room-only fallback.
+    rows = connection.execute(
+        """
+        WITH library AS (
+            SELECT deck_id, name, definition_json, preflight_json, library_public,
+                   MAX(created_at) OVER (PARTITION BY definition_json) AS latest,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY definition_json
+                       ORDER BY (json_type(preflight_json, '$.library_draft') = 'object') DESC,
+                                created_at DESC, deck_id DESC
+                   ) AS position
+            FROM decks WHERE owner_guest_id = ? AND library_removed_at IS NULL
+        )
+        SELECT deck_id, name, definition_json, preflight_json, library_public
+        FROM library WHERE position = 1 ORDER BY latest DESC, deck_id DESC LIMIT 16
+        """,
+        (guest_id,),
+    )
+    return [library_deck_summary(row) for row in rows]
+
+
+def list_public_decks(connection: sqlite3.Connection, query: str, page: int) -> dict[str, Any]:
+    connection.create_function("unicode_casefold", 1, str.casefold, deterministic=True)
+    query = query.strip().casefold()
+    rows = connection.execute(
+        f"""
+        SELECT deck_id, name, json_extract(definition_json, '$.commanders') AS commanders,
+               json_extract(preflight_json, '$.library_publication.kind') AS publication_kind
+        FROM decks WHERE {_ACTIVE_PUBLIC_DRAFT}
+        AND (
+            ? = '' OR instr(unicode_casefold(name), ?) > 0 OR EXISTS (
+                SELECT 1 FROM json_each(definition_json, '$.commanders') AS commander
+                WHERE instr(unicode_casefold(commander.value), ?) > 0
+            )
+        )
+        ORDER BY created_at DESC, deck_id DESC LIMIT ? OFFSET ?
+        """,
+        (query, query, query, PUBLIC_DECK_PAGE_SIZE + 1, (page - 1) * PUBLIC_DECK_PAGE_SIZE),
+    ).fetchall()
+    return {
+        "decks": [
+            {
+                "id": row["deck_id"], "name": row["name"], "commanders": json.loads(row["commanders"])[:4],
+                **({"publication_kind": row["publication_kind"]}
+                   if row["publication_kind"] in ("curated", "challenge") else {}),
+            }
+            for row in rows[:PUBLIC_DECK_PAGE_SIZE]
+        ],
+        "has_more": page < PUBLIC_DECK_MAX_PAGE and len(rows) > PUBLIC_DECK_PAGE_SIZE,
+    }
+
+
+def public_deck_row(connection: sqlite3.Connection, deck_id: str) -> sqlite3.Row | None:
+    return connection.execute(
+        f"""SELECT deck_id, owner_guest_id, definition_json, preflight_json, created_at
+            FROM decks WHERE deck_id = ? AND {_ACTIVE_PUBLIC_DRAFT}""",
+        (deck_id,),
+    ).fetchone()
+
+
+def _public_printing(printing: CardPrinting | None) -> dict[str, Any]:
+    details = printing.to_dict() if printing else {}
+    return {field: details[field] for field in _PUBLIC_PRINTING_FIELDS if field in details}
+
+
+def public_deck_definition(row: sqlite3.Row) -> DeckDefinition:
+    original = DeckDefinition.from_dict(json.loads(row["definition_json"]))
+    entries = [
+        DeckEntry(entry.name, entry.quantity, entry.board, printing=CardPrinting.from_dict(_public_printing(entry.printing)))
+        for entry in original.entries
+    ]
+    return DeckDefinition(original.name, entries, list(original.commanders))
+
+
+def public_deck_details(row: sqlite3.Row) -> dict[str, Any]:
+    deck = public_deck_definition(row)
+    publication = library_publication(json.loads(row["preflight_json"]))
+    return {
+        "id": row["deck_id"],
+        "name": deck.name,
+        "commanders": deck.commanders,
+        "saved_at": row["created_at"],
+        **({"publication": publication} if publication is not None else {}),
+        "entries": [
+            {
+                "name": entry.name, "quantity": entry.quantity, "board": entry.board,
+                **({"printing": _public_printing(entry.printing)} if entry.printing else {}),
+            }
+            for entry in deck.entries
+        ],
+    }
+
+
+def export_public_deck(connection: sqlite3.Connection, deck_id: str) -> bytes | None:
+    row = public_deck_row(connection, deck_id)
+    if row is None:
+        return None
+    deck = public_deck_definition(row)
+    payload = {
+        "format": "quorune-deck",
+        "version": 1,
+        "revision": {"id": row["deck_id"], "saved_at": row["created_at"]},
+        "deck": {
+            "name": deck.name,
+            "commanders": deck.commanders,
+            "entries": [entry.to_dict() for entry in deck.entries],
+        },
+    }
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8", "backslashreplace") + b"\n"

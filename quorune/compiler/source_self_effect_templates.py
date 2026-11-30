@@ -61,7 +61,11 @@ def _battlefield_departure_entry_phase_out(body):
             thaw_value(BATTLEFIELD_PHASE_HOLD_SCHEMA), (PHASE_OUT_MECHANIC, BATTLEFIELD_PHASE_HOLD_MECHANIC, "cr-115-targets"), None)
 
 
-def _entry_target_effect(body):
+def _entry_target_effect(body, *, card_name):
+    from .fixed_control_templates import creature_exchange_energy_entry_template
+
+    if exchange := creature_exchange_energy_entry_template(body, card_name=card_name):
+        return (*exchange, None)
     from ..creature_subtypes import canonical_creature_subtype
     from ..rules.conditional_artifact_results import UNTAP_MECHANICS, entry_untap_subtype_result
 
@@ -77,6 +81,16 @@ def _entry_target_effect(body):
 
     if airbend := entry_targeted_airbend_template(body):
         return airbend
+    if " ".join(body.casefold().replace("’", "'").split()) == (
+        "for each opponent, you may put up to one target creature card from that player's graveyard "
+        "onto the battlefield under your control."
+    ):
+        from ..rules.opponent_graveyard_trigger_return import (
+            MECHANIC, opponent_graveyard_return_effect, opponent_graveyard_target_schema,
+        )
+
+        return ("opponent-graveyard-targeted-entry-v1", (opponent_graveyard_return_effect(),),
+                opponent_graveyard_target_schema(), (MECHANIC, "cr-115-targets"), None)
     if " ".join(body.split()).casefold() != "up to one target creature phases out.":
         return None
     from ..phasing_model import PHASE_OUT_MECHANIC, optional_entry_phase_out_effect, optional_entry_phase_out_schema
@@ -227,7 +241,7 @@ def compile_source_self_zone_effect(body,*,card_name,event_phrase,effect_templat
         return ("entry-private-search-play-v1", (private_search_play_effect(),), None,
                 (PRIVATE_SEARCH_PLAY_MECHANIC,), None)
     if event_phrase == "enters" and (optional := _battlefield_departure_entry_phase_out(body)
-            or _entry_target_effect(body) or commander_battlefield_entry_result(body)) is not None:
+            or _entry_target_effect(body, card_name=card_name) or commander_battlefield_entry_result(body)) is not None:
         return optional
     if event_phrase == "enters":
         from .searched_pair_templates import searched_pair_entry_template

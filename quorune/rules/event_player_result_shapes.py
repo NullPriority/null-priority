@@ -305,7 +305,7 @@ def _read_damaged_player_artifact_observation(context):
     return observed
 
 
-def _current_artifact_count(host, player):
+def current_artifact_count(host, player):
     from ..object_predicate import ObjectQuerySpec
     from ..object_query import object_matches_query
 
@@ -328,7 +328,7 @@ def pin_damaged_player_artifact_treasure_departures(host, departing):
         if player not in departing:
             return None
         if player not in counts:
-            counts[player] = _current_artifact_count(host, player)
+            counts[player] = current_artifact_count(host, player)
         return replace(observation, last_known_count=counts[player]).to_dict()
 
     pin_trigger_context_entry(host, DAMAGED_PLAYER_ARTIFACT_TREASURE_CONTEXT, capture)
@@ -343,7 +343,7 @@ def bind_damaged_player_artifact_treasures(host, item, effect):
     player = host.state.players.get(observation.player)
     if player is None:
         raise ValueError("Artifact Treasures lost their original player")
-    count = (_current_artifact_count(host, observation.player) if player.in_game else observation.last_known_count)
+    count = (current_artifact_count(host, observation.player) if player.in_game else observation.last_known_count)
     if count is None:
         raise ValueError("Artifact Treasures lost their departure count")
     if count == 0:
@@ -453,6 +453,11 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
         return unblocked_defender_poison_node_capabilities(effects, target_schema)
     if any(uses_damaged_player_artifact_treasures(effect) for effect in effects):
         return _damaged_player_artifact_treasure_capabilities(effects, target_schema)
+    from .combat_damaged_player_metrics import FIELD, node_dependencies
+
+    if any(FIELD in effect for effect in effects):
+        required = node_dependencies(effects, target_schema)
+        return (*required, EVENT_PLAYER_RESULT_CAPABILITY) if required else ()
     if EVENT_PLAYER_DAMAGE_MECHANIC in set(mechanic_ids):
         return fixed_event_player_damage_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanic_ids)
     if EVENT_PLAYER_RESULT_MECHANIC not in set(mechanic_ids) or target_schema is not None or not 1<=len(effects)<=2:return ()
@@ -514,6 +519,13 @@ def is_closed_fixed_event_player_result_program(program):
     required=fixed_event_player_result_node_capabilities(effects=program.effects,
         target_schema=program.target_schema,mechanic_ids=program.coverage)
     if not required or not set(required).issubset(program.capability_dependencies):return False
+    from .combat_damaged_player_metrics import CAPABILITY as METRIC_CAPABILITY, program_dependencies
+
+    if METRIC_CAPABILITY in required:
+        try:
+            return set(program_dependencies(program)) <= set(program.capability_dependencies)
+        except (TypeError, ValueError):
+            return False
     if DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY in required:
         try:
             return set(damaged_player_artifact_treasure_runtime_dependencies(program)) <= set(program.capability_dependencies)

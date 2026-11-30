@@ -13,6 +13,7 @@ EVENT_PLAYER_DISCARD_RESULT_CAPABILITY = 'zone.discard.event_player_whole_hand_r
 EVENT_PLAYER_DISCARD_RESULT_VERSION = 3
 SELECTED_LAND_DISCARD_RESULT_VERSION = 4
 ORDERED_OPPONENTS_DISCARD_VERSION = 7
+ORDERED_SELECTED_HAND_DISCARD_VERSION = 8
 ORDERED_OPPONENTS_DISCARD_CAPABILITY = "zone.discard.ordered_opponents_whole_hand"
 SELECTED_LAND_DISCARD_FIELD = '_selected_lands'
 DISCARD_GRAVEYARD_ORDER_FIELD = "_graveyard_arrival_order"
@@ -49,7 +50,43 @@ def is_ordered_opponents_discard(effect):
             and effect.get("schema_version") == ORDERED_OPPONENTS_DISCARD_VERSION)
 
 
+def ordered_selected_hand_discard_effect(actor, players):
+    return {"op": DISCARD_RESULT_OPERATION, "schema_version": ORDERED_SELECTED_HAND_DISCARD_VERSION,
+            "actor": actor, "players": list(players), "reduction": "none", "offset": 0}
+
+
+def is_ordered_selected_hand_discard(effect):
+    return (isinstance(effect, Mapping) and effect.get("op") == DISCARD_RESULT_OPERATION
+            and effect.get("schema_version") == ORDERED_SELECTED_HAND_DISCARD_VERSION)
+
+
+def is_ordered_group_discard(effect):
+    return is_ordered_opponents_discard(effect) or is_ordered_selected_hand_discard(effect)
+
+
+def ordered_group_discard_players(effect, apnap_order):
+    if is_ordered_opponents_discard(effect):
+        return tuple(player for player in apnap_order if player != effect["actor"])
+    from .target_cardinality import ordered_selected_players
+
+    selected = ordered_selected_players(effect["players"], apnap_order)
+    if selected != tuple(effect["players"]):
+        raise ValueError("An ordered discard must preserve its accepting APNAP seats")
+    return selected
+
+
 def validate_discard_draw(effect):
+    if is_ordered_selected_hand_discard(effect):
+        actor = effect.get("actor")
+        players = effect.get("players")
+        if (type(actor) is not str or not actor or actor.startswith("$")
+                or type(effect["schema_version"]) is not int or type(effect.get("offset")) is not int
+                or not isinstance(players, (list, tuple)) or not players
+                or any(type(player) is not str or not player or player.startswith("$") for player in players)
+                or len(set(players)) != len(players)
+                or FrozenMap(effect) != FrozenMap(ordered_selected_hand_discard_effect(actor, players))):
+            raise ValueError("An ordered selected discard requires its whole-hand recipients")
+        return
     if is_ordered_opponents_discard(effect):
         actor = effect.get("actor")
         if (type(actor) is not str or not actor or type(effect["schema_version"]) is not int

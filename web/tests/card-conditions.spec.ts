@@ -1,10 +1,15 @@
 import { expect, test, type Page } from "@playwright/test";
 
-async function mount(page: Page, mode: string, imageAvailable = true) {
-  await page.route(/\/api\/v1\/cards\/.+\/image\?/, (route) => imageAvailable ? route.fulfill({
-    contentType: "image/svg+xml",
-    body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"/>',
-  }) : route.fulfill({ status: 404 }));
+async function mount(page: Page, mode: string, imageAvailable = true, images?: URL[], frontResponse?: Promise<void>) {
+  await page.route(/\/api\/v1\/cards\/.+\/image\?/, async (route) => {
+    const url = new URL(route.request().url());
+    images?.push(url);
+    if (url.searchParams.get("face") === "0") await frontResponse;
+    return imageAvailable ? route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="63" height="88"/>',
+    }) : route.fulfill({ status: 404 });
+  });
   await page.goto("/");
   await page.evaluate(async (mode) => {
     const support = "/tests/support/card-condition-surface.tsx";
@@ -58,7 +63,8 @@ test("@browser-rules card viewer keeps conditions current-face only and preserve
 });
 
 test("@browser-rules face-down and hover card viewers retain their visibility boundaries", async ({ page }) => {
-  const hidden = await mount(page, "face-down");
+  const hiddenImages: URL[] = [];
+  const hidden = await mount(page, "face-down", true, hiddenImages);
   const viewer = page.getByTestId("card-inspector-expanded");
   await expect(viewer.getByText("Face-down card", { exact: true })).toBeVisible();
   await expect(viewer.getByText("This card’s identity is hidden.", { exact: true })).toBeVisible();
@@ -66,9 +72,36 @@ test("@browser-rules face-down and hover card viewers retain their visibility bo
   await expect(viewer.getByRole("button", { name: "Westvale Cult Leader" })).toHaveCount(0);
   await expect(hidden.getByText("Current 2/2", { exact: true })).toBeVisible();
   await expect(hidden.locator('[data-counter-name="vigilance"]')).toContainText("1 ×");
+  expect(hiddenImages).toHaveLength(0);
 
-  const compact = await mount(page, "hover");
+  const hoverImages: URL[] = [];
+  const compact = await mount(page, "hover", true, hoverImages);
   await expect(page.getByTestId("hover-card-preview")).toBeVisible();
   await expect(compact.locator('[data-counter-name="shadow"]')).toContainText("1 ×");
   await expect(compact.locator('[data-counter-name="shadow"] .card-inspector-counter-detail')).toHaveCount(0);
+  await expect.poll(() => hoverImages.map((url) => url.searchParams.get("face"))).toEqual(["0"]);
+});
+
+test("@browser-rules card viewer warms the alternate face of its exact printing while the front loads", async ({ page }) => {
+  const images: URL[] = [];
+  const { promise, resolve } = Promise.withResolvers<void>();
+  try {
+    await mount(page, "printing", true, images, promise);
+    const viewer = page.getByTestId("card-inspector-expanded");
+    const art = viewer.locator(".inspector-art img");
+    const other = viewer.getByRole("button", { name: "Westvale Cult Leader" });
+    await expect(other).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => images.map((url) => url.searchParams.get("face"))).toEqual(["0", "1"]);
+    expect(await art.evaluate((image: HTMLImageElement) => image.complete)).toBe(false);
+    const warmed = images[1];
+    expect(warmed.pathname).toBe("/api/v1/cards/2d8eba16/image");
+    expect(Object.fromEntries(warmed.searchParams)).toEqual({
+      size: "large", face: "1", edition: "soi", collector: "21", language: "en", fallback: "true",
+    });
+    await other.click();
+    await expect(art).toHaveAttribute("src", warmed.pathname + warmed.search);
+    await expect.poll(() => art.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(63);
+  } finally {
+    resolve();
+  }
 });

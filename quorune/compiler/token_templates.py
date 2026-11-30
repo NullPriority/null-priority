@@ -17,6 +17,7 @@ from ..fixed_token_production import (
     CREATED_TOKEN_HASTE_FIELD,
     FOOD_TOKEN_CHARACTERISTICS,
     GOLD_TOKEN_CHARACTERISTICS,
+    POWERSTONE_TOKEN_CHARACTERISTICS,
     TREASURE_TOKEN_CHARACTERISTICS,
     TOKEN_LITERAL_NAME_VERSION_FIELD,
     FixedTokenCreationTemplate,
@@ -151,12 +152,9 @@ _TOKEN_DEFINITIONS: dict[str, Mapping[str, Any]] = {
     },
     "powerstone token": {
         "name": "Powerstone",
-        "type_line": "Token Artifact — Powerstone",
-        "display_text": (
-            "{T}: Add {C}. This mana can't be spent to cast a nonartifact "
-            "spell."
-        ),
-        "ability_profile": "tap_colorless_restricted_v1",
+        "type_line": POWERSTONE_TOKEN_CHARACTERISTICS["type_line"],
+        "display_text": POWERSTONE_TOKEN_CHARACTERISTICS["display_text"],
+        "ability_profile": POWERSTONE_TOKEN_CHARACTERISTICS["activated_ability_profile"],
     },
     "junk token": {
         "name": "Junk",

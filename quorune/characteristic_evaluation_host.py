@@ -917,10 +917,14 @@ class CharacteristicEvaluationHostMixin:
                 runtime_effects = (*runtime_effects, *compiled_conditional_flash_stack_effects(self, card),
                     *stack_cascade_grant_effects(self, card), *stack_ripple_grant_effects(self, card))
         if card.zone != "battlefield":
-            from .rules.cross_zone_characteristics import cross_zone_type_effects_for_card
+            from .rules.cross_zone_characteristics import cross_zone_color_effects_for_card, cross_zone_type_effects_for_card
             from .semantic_runtime.continuous_registry import off_battlefield_ability_grant_effects
 
-            runtime_effects = (*runtime_effects, *cross_zone_type_effects_for_card(self, card, maximum_layer=maximum_layer))
+            runtime_effects = (
+                *runtime_effects,
+                *cross_zone_type_effects_for_card(self, card, maximum_layer=maximum_layer),
+                *cross_zone_color_effects_for_card(self, card, maximum_layer=maximum_layer),
+            )
             if _enforce_static_component_applicability:
                 runtime_effects += off_battlefield_ability_grant_effects(self, card, maximum_layer=maximum_layer)
         enchanted, equipped, modified = (

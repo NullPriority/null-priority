@@ -1,11 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { activityAction, activityRowSummary, activityTurns } from "../src/activityPresentation.ts";
+import { deckSubmissionNotice } from "../src/deckSubmissionNotice.ts";
 import type { LegalAction } from "../src/generated/protocol.ts";
 
 import { actionTitle, activationCostLabel, cardActionCost, decisionDetail, isMandatorySelection, needsActivationConfirmation, orderedTableSeats, phyrexianCastCostLabels, presentTurn, publicEventSummary, summarizeTableActivity, visibleActionLabel } from "../src/tablePresentation.ts";
 
 const pass = { id: "pass", action: "pass", label: "Pass priority" };
+
+test("verified deck cards get the green success message independently of the format audit", () => {
+  const preflight = { trusted_only_ready: false, card_rules_ready: true };
+  assert.deepEqual(deckSubmissionNotice({ preflight, format_legality: { status: "legal" } }), {
+    kind: "success", message: "All cards passed rules verification.",
+  });
+  assert.equal(deckSubmissionNotice({
+    preflight: { ...preflight, card_rules_ready: false }, format_legality: { status: "legal" },
+  }).kind, "warning");
+  assert.equal(deckSubmissionNotice({ preflight, format_legality: { status: "preview_override_confirmed" } }).kind, "warning");
+});
 
 test("table seating rotates from the viewer independently of the starting player", () => {
   assert.deepEqual(orderedTableSeats(["D", "A", "B", "C"], "A"), ["B", "C", "D", "A"]);

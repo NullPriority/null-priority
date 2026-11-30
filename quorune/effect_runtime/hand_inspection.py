@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..discard_effect_origin import DISCARD_EVENT_JOURNAL_VERSION
 from ..errors import GameRuleError
 from ..rules.hand_inspection import InspectHandIntent
+from ..zone_transition_journal import journal_public_stack_source
 
 
 def validate_entry_hand_reveal(host: Any,selection: Any) -> Any:
@@ -36,9 +38,27 @@ def commit_selected_hand_reveal(host: Any, selection: Any, *, source_ref: str, s
     actor=selection['player'];card=host.state.cards.get(selection['object_id'])
     if card is not None and card.logical_object_id==selection['logical_object_id']:
         card.known_to=sorted(set(card.known_to).union(host.seats))
+    source = _hand_inspection_source(host, source_ref)
     host._log(actor,'card.reveal',summary,
-        {'player':actor,'object':selection['ref'],'card':selection['name'],'source':source_ref},
+        {'player':actor,'object':selection['ref'],'card':selection['name'],'source':source_ref, **source},
         changed_objects=[selection['object_id']],changed_players=[actor])
+
+
+def commit_selected_resolution_hand_reveal(host, intent):
+    """Publish the exact resolving controller's chosen hand incarnation."""
+    item = next((entry for entry in host.state.stack if entry.ref == intent.stack_ref), None)
+    card = host.state.cards.get(intent.object_id)
+    if (item is None or item.controller != intent.actor or not item.context.get("currently_resolving")
+            or card is None or not card.is_card_object or card.face_down):
+        raise GameRuleError("Selected hand reveal requires its exact resolving controller and card")
+    snapshot = {
+        "object_id": intent.object_id, "logical_object_id": intent.logical_object_id,
+        "ref": intent.ref, "player": intent.actor, "oracle_id": card.oracle_id, "name": card.printed_name,
+    }
+    validate_entry_hand_reveal(host, snapshot)
+    commit_selected_hand_reveal(host, snapshot, source_ref=intent.source_ref,
+                                summary="A selected hand card was revealed.")
+    return card.ref
 
 
 def commit_colored_hand_reveal(host: Any, intent: Any) -> tuple[str, ...]:
@@ -131,6 +151,7 @@ def commit_hand_inspection(
             "objects": list(intent.refs),
             "public": intent.public,
             "reason": intent.reason,
+            **_hand_inspection_source(host, intent.source_stack_ref),
         },
         visibility=(None if intent.public else [intent.actor, "analyst"]),
         importance=1,
@@ -138,6 +159,17 @@ def commit_hand_inspection(
         changed_players=[intent.player],
     )
     return intent.refs
+
+
+def _hand_inspection_source(host, source_stack_ref):
+    if (source_stack_ref is None
+            or getattr(host.state, "discard_event_journal_version", None) != DISCARD_EVENT_JOURNAL_VERSION):
+        return {}
+    item = next((entry for entry in host.state.stack if entry.ref == source_stack_ref), None)
+    if item is not None and item.context.get("currently_resolving"):
+        if (source := journal_public_stack_source(host, item)) is not None:
+            return {"source_event": source}
+    return {}
 
 
 def begin_opening_hand_reveal(host,selection):

@@ -148,6 +148,8 @@ GRANTED_NINJUTSU_VERSION = 9
 HAND_NINJUTSU_GRANT_CAPABILITY = "continuous.ability.hand_ninjutsu_grant"
 GRANTOR_REDIRECTION_VERSION = 10
 GRANTED_LOYALTY_VERSION = 11
+SORCERY_ANNOUNCED_X_GRANT_VERSION = 12
+_ANNOUNCED_X_GRANT_VERSIONS = (7, SORCERY_ANNOUNCED_X_GRANT_VERSION)
 CONTROLLED_PLANESWALKER_LOYALTY_GRANT_CAPABILITY = "continuous.ability.controlled_planeswalker_loyalty_grant"
 CONTROLLED_PLANESWALKER_RED_LOYALTY_GRANT_CAPABILITY = "continuous.ability.controlled_planeswalker_red_loyalty_grant"
 _LOYALTY_CHILD_TEXT = {0: "proliferate", -12: "take an extra turn after this one",
@@ -194,7 +196,10 @@ class GrantedActivatedAbilitySpec:
     loyalty_delta: int | None = None
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, 6, 7, *_INCARNATION_BOUND_GRANT_VERSIONS, GRANTOR_REDIRECTION_VERSION, GRANTED_LOYALTY_VERSION}:
+        if type(self.schema_version) is not int or self.schema_version not in {
+            1, 2, 3, 4, 5, 6, *_ANNOUNCED_X_GRANT_VERSIONS, *_INCARNATION_BOUND_GRANT_VERSIONS,
+            GRANTOR_REDIRECTION_VERSION, GRANTED_LOYALTY_VERSION,
+        }:
             raise AbilityFragmentError(
                 "Unsupported granted activated-ability schema version"
             )
@@ -285,15 +290,16 @@ class GrantedActivatedAbilitySpec:
             object.__setattr__(self, "source_counter_removal_cost", GRANTED_SPORE_COUNTER_COST)
         elif price is not None:
             raise AbilityFragmentError("Granted source-counter costs require schema version 6")
-        if self.schema_version == 7:
+        if self.schema_version in _ANNOUNCED_X_GRANT_VERSIONS:
+            sorcery_only = self.schema_version == SORCERY_ANNOUNCED_X_GRANT_VERSION
             if (type(self.announced_x_symbols) is not int or self.announced_x_symbols != 1
-                    or self.cost_text != "{X}"
+                    or self.cost_text != "{X}" or self.sorcery_speed is not sorcery_only
                     or any((self.mana, self.tap_source, self.untap_source, self.sacrifice_source,
-                            self.life_payment, self.choices, self.mana_ability, self.sorcery_speed,
+                            self.life_payment, self.choices, self.mana_ability,
                             self.mana_spend_restriction, self.fixed_mana_outputs))):
-                raise AbilityFragmentError("Announced-X grants require one ordinary X price")
+                raise AbilityFragmentError("Announced-X grants require one ordinary X price and their printed timing")
         elif self.announced_x_symbols is not None:
-            raise AbilityFragmentError("Announced-X grants require schema version 7")
+            raise AbilityFragmentError("Announced-X grants require a versioned X price")
 
         if self.schema_version in _INCARNATION_BOUND_GRANT_VERSIONS:
             self._validate_off_battlefield_grant()
@@ -377,7 +383,7 @@ class GrantedActivatedAbilitySpec:
             return GRAVEYARD_UNEARTH_GRANT_CAPABILITY
         if self.schema_version == GRANTED_NINJUTSU_VERSION:
             return HAND_NINJUTSU_GRANT_CAPABILITY
-        if self.schema_version == 7:
+        if self.schema_version in _ANNOUNCED_X_GRANT_VERSIONS:
             return "activation.mana_cost.announced_x"
         if self.schema_version == 6:
             return GRANTED_SOURCE_COUNTER_CAPABILITY
@@ -473,7 +479,7 @@ class GrantedActivatedAbilitySpec:
             or (value.get("schema_version") == 4 and set(value) != extended)
             or (value.get("schema_version") == 5 and set(value) != attachment_extended)
             or (value.get("schema_version") == 6 and set(value) != source_counter_fields)
-            or (value.get("schema_version") == 7 and set(value) != announced_x_fields)
+            or (value.get("schema_version") in _ANNOUNCED_X_GRANT_VERSIONS and set(value) != announced_x_fields)
             or (value.get("schema_version") in _INCARNATION_BOUND_GRANT_VERSIONS
                 and set(value) != incarnation_bound_fields)
             or (value.get("schema_version") == GRANTOR_REDIRECTION_VERSION and set(value) != grantor_bound_fields)

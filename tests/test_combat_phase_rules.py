@@ -718,5 +718,223 @@ class DefendedAttackDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn("capability:undeclared_runtime_dependency:" + DEFENDED_ATTACK_DRAW_CAPABILITY, result["blockers"])
 
 
+BREENA = "Breena, the Demagogue"
+
+
+class GroupedOpponentAttackLifeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "breena-demagogue.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/breena-demagogue-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Sliver Hivelord"
+        cls.deck = DeckDefinition("Grouped opponent attacks", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def send(self, game, seat, command, *, valid=True):
+        before = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{seat}", command)
+        self.assertEqual(valid, result.ok, result.summary)
+        if not valid:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def start(self, game, source, *, attacker="B", life=(5, 25, 40, 40)):
+        self.assert_closed(game, source)
+        for seat, value in zip("ABCD", life, strict=True):
+            game.state.players[seat].life = value
+        self.prepare(game, active=attacker, actor=attacker)
+        game.state.current_turn = replace(game.state.current_turn, player=attacker)
+        game.state.last_normal_turn_player = attacker
+        game.state.config.semantic_policy = "trusted_only"
+        self.checkpoint(game)
+
+    def declared(self, game, seat, assignments):
+        self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
+        self.send(game, seat, {"action_id": "attack", "attackers": {
+            card.ref: recipient for card, recipient in assignments
+        }})
+
+    def bodies(self, game, count, *, seat="B"):
+        rows = tuple(self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"breena-attacker-{index}")
+                     for index in range(count))
+        for card in rows:
+            card.acquired_control_turn_count = -1
+        return rows
+
+    def draws(self, game, seat):
+        return len(game.state.players[seat].draw_history)
+
+    def test_actual_two_qualifying_opponents_use_grouped_declared_player_and_untargeted_counters(self):
+        game = self.session(1575001)
+        source = self.add(game.engine, BREENA)
+        wall = self.add(game.engine, "Wall of Denial")
+        walker = self.add(game.engine, "Chandra Nalaar", seat="C")
+        walker.counters["loyalty"] = 6
+        attacks = self.bodies(game, 5)
+        drawn = [game.state.cards[key].ref for key in game.state.players["B"].zones["library"][-2:]]
+        self.assert_closed(game, wall)
+        self.start(game, source, life=(60, 25, 40, 40))
+        self.assertIn("flying", game.engine._combat_keywords(source))
+        self.assertIn("shroud", game.engine._combat_keywords(wall))
+        self.declared(game, "B", zip(attacks, ("C", "C", "D", "A", walker.ref), strict=True))
+        decision = game.state.pending_decision
+        self.assertEqual(("trigger.order", ["A"]), (decision.kind, decision.actors))
+        game = self.replay(game, load=True)
+        group = game.state.pending_trigger_batches[0].groups[0]
+        targets = {item["context"]["defender"]: item for item in group.items}
+        self.assertEqual({"C", "D"}, set(targets))
+        self.assertEqual(["B", "B"], [item["context"]["player"] for item in targets.values()])
+        order = [targets["D"].ref, targets["C"].ref]
+        self.send(game, "B", {"action_id": "order", "triggers": order}, valid=False)
+        self.send(game, "A", {"action_id": "order", "triggers": order})
+        self.assertTrue(all(not item.targets and item.controller == "A" for item in game.state.stack))
+        before = self.draws(game, "B")
+        for index in range(2):
+            choice = self.resolve(game)
+            self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
+            self.assertEqual(before + index + 1, self.draws(game, "B"))
+            view = game.packet("pilot:A", full=True)["decision"]["ctx"]
+            self.assertEqual({source.ref, wall.ref}, {row["id"] for row in view["objects"]})
+            for seat in "BCD":
+                self.assertIsNone(game.packet(f"pilot:{seat}", full=True)["decision"])
+            if not index:
+                game = self.replay(game, load=True)
+                for seat, refs in (("B", [wall.ref]), ("A", []), ("A", [attacks[0].ref]), ("A", [source.ref, wall.ref])):
+                    self.send(game, seat, {"action_id": "choose", "objects": refs}, valid=False)
+            self.send(game, "A", {"action_id": "choose", "objects": [wall.ref]})
+            self.assertEqual((index + 1) * 2, game.state.cards[wall.object_id].counters["+1/+1"])
+        self.assertIsNone(self.resolve(game))
+        for viewer in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+            visible = json.dumps(game.packet(viewer, full=True))
+            self.assertTrue(all(ref not in visible for ref in drawn))
+        self.assertTrue(all(ref in json.dumps(game.packet("pilot:B", full=True)) for ref in drawn))
+        self.replay(game, load=True)
+
+    def test_actual_intervening_life_recheck_tied_declaration_and_walker_only_controls(self):
+        for index, case in enumerate(("intervening_failure", "initial_tie", "walker")):
+            with self.subTest(case=case):
+                game = self.session(1575010 + index)
+                source = self.add(game.engine, BREENA)
+                body, = self.bodies(game, 1)
+                if case == "intervening_failure":
+                    change = self.add(game.engine, "Revitalize", seat="B", zone="hand")
+                    for payment in range(2):
+                        self.add(game.engine, "Plains", seat="B", ref=f"breena-life-change-payment-{payment}")
+                    self.assert_closed(game, change)
+                elif case == "initial_tie":
+                    change = self.add(game.engine, "Lightning Bolt", zone="hand")
+                    self.add(game.engine, "Mountain")
+                    self.assert_closed(game, change)
+                else:
+                    walker = self.add(game.engine, "Chandra Nalaar", seat="C")
+                    walker.counters["loyalty"] = 6
+                life = {"intervening_failure": (5, 36, 38, 42), "initial_tie": (5, 40, 40, 40),
+                        "walker": (5, 25, 40, 40)}[case]
+                self.start(game, source, life=life)
+                self.declared(game, "B", ((body, walker.ref if case == "walker" else "C"),))
+                self.assertEqual(int(case == "intervening_failure"), len(game.state.stack))
+                if case == "intervening_failure":
+                    game = self.replay(game, load=True)
+                    self.cast_for(game, "B", change)
+                    self.resolve_top(game)
+                    self.assertEqual(39, game.state.players["B"].life)
+                elif case == "initial_tie":
+                    self.cast_for(game, "A", change, ["B"])
+                    self.resolve_top(game)
+                    self.assertEqual(37, game.state.players["B"].life)
+                before = self.draws(game, "B")
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(before, self.draws(game, "B"))
+                self.assertEqual({}, game.state.cards[source.object_id].counters)
+                self.replay(game, load=True)
+
+    def test_actual_attacking_controller_and_opponent_draw_with_no_creature_to_choose(self):
+        for index, attacker in enumerate("AB"):
+            with self.subTest(attacker=attacker):
+                game = self.session(1575020 + index)
+                source = self.add(game.engine, BREENA)
+                source.acquired_control_turn_count = -1
+                body = source if attacker == "A" else self.bodies(game, 1)[0]
+                removal = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+                self.add(game.engine, "Island", seat="C")
+                self.assert_closed(game, removal)
+                self.start(game, source, attacker=attacker)
+                self.declared(game, attacker, ((body, "C"),))
+                trigger, = game.state.stack
+                self.assertEqual(("A", attacker, "C", []),
+                                 (trigger.controller, trigger.context["player"], trigger.context["defender"], list(trigger.targets)))
+                self.cast_for(game, "C", removal, [source.ref])
+                self.resolve_top(game)
+                self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                self.assertEqual([], game.state.players["A"].zones["battlefield"])
+                game = self.replay(game, load=True)
+                before = self.draws(game, attacker)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(before + 1, self.draws(game, attacker))
+                self.replay(game, load=True)
+
+    def test_actual_attacker_or_defender_leaving_keeps_the_correct_independent_result(self):
+        for index, departing in enumerate("BC"):
+            with self.subTest(departing=departing):
+                game = self.session(1575030 + index)
+                source = self.add(game.engine, BREENA)
+                body, = self.bodies(game, 1)
+                self.start(game, source, life=(5, 25, 40, 30))
+                self.declared(game, "B", ((body, "C"),))
+                self.assertEqual(1, len(game.state.stack))
+                self.priority(game, departing)
+                self.send(game, departing, {"action_id": "concede", "choices": {"confirm_concede": True}})
+                self.assertFalse(game.state.players[departing].in_game)
+                game = self.replay(game, load=True)
+                before = self.draws(game, "B")
+                choice = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
+                self.assertEqual(before + int(departing == "C"), self.draws(game, "B"))
+                game = self.replay(game, load=True)
+                self.send(game, "A", {"action_id": "choose", "objects": [source.ref]})
+                self.assertEqual(2, game.state.cards[source.object_id].counters["+1/+1"])
+                self.replay(game, load=True)
+
+
+    def test_original_complete_body_and_live_condition_authority_fail_closed(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.attacked_player_life import (
+            GROUPED_OPPONENT_ATTACK_LIFE_CAPABILITY, grouped_opponent_attack_life_condition,
+            grouped_opponent_attack_life_effects,
+        )
+        from test_controller_creature_keyword_absence import register_card
+
+        card = self.db.lookup(BREENA, fuzzy=False)
+        profile = "commander_review"
+        opts = {"capability_registry": self.registry, "capability_profile": profile}
+        compiled = compile_oracle_card(card, **opts)
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        keyword, trigger = compiled.faces[0].nodes
+        self.assertEqual("Flying", keyword.text)
+        self.assertEqual(grouped_opponent_attack_life_condition(), trigger.event_condition)
+        self.assertEqual(grouped_opponent_attack_life_effects(), trigger.effects)
+        self.assertIsNone(trigger.target_schema)
+        report, semantics = register_card(self.db, self.registry, BREENA)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = [value for value in semantics.programs_for_oracle(card.oracle_id)
+                    if GROUPED_OPPONENT_ATTACK_LIFE_CAPABILITY in value.capability_dependencies]
+        kept = tuple(cap for cap in program.capability_dependencies if cap != GROUPED_OPPONENT_ATTACK_LIFE_CAPABILITY)
+        dropped = replace(program, capability_dependencies=kept, capability_closure=self.registry.closure(kept, profile=profile).to_dict())
+        for suspect in (dropped, replace(program, event_condition=None),
+                        replace(program, effects=({**program.effects[0], "player": "$controller"}, program.effects[1]))):
+            self.assertFalse(bind_semantic_program_runtime(suspect, capability_registry=self.registry, profile=profile)["strict"])
+        for old, new in (("one of your opponents", "you"), ("more life", "less life"),
+                         ("a creature you control", "target creature you control")):
+            altered = replace(card, oracle_text=card.oracle_text.replace(old, new))
+            self.assertNotEqual("exact", compile_oracle_card(altered, **opts).status)
+        with patch("quorune.compiler.public_trigger_conditions._grouped_opponent_attack_life_binding", return_value=None):
+            self.assertEqual(1, len(compile_oracle_card(card, **opts).material_residuals))
+
+
+
 if __name__ == "__main__":
     unittest.main()

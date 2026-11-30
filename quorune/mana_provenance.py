@@ -31,6 +31,7 @@ class ManaProvenanceLot:
     snow: bool = False
     restriction: str | None = None
     retention: str | None = None
+    treasure: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.bundle, tuple) or any(
@@ -55,6 +56,8 @@ class ManaProvenanceLot:
             )
         if type(self.snow) is not bool:
             raise ManaProvenanceError("mana provenance snow flag is invalid")
+        if type(self.treasure) is not bool:
+            raise ManaProvenanceError("Treasure mana provenance flag is invalid")
         if self.restriction is not None and (
             not isinstance(self.restriction, str)
             or not self.restriction.strip()
@@ -74,6 +77,7 @@ class ManaProvenanceLot:
             raise ManaProvenanceError("mana provenance retention is invalid")
         if (
             not self.snow
+            and not self.treasure
             and self.restriction is None
             and self.retention is None
         ):
@@ -89,6 +93,7 @@ class ManaProvenanceLot:
         snow: bool = False,
         restriction: str | None = None,
         retention: str | None = None,
+        treasure: bool = False,
     ) -> "ManaProvenanceLot":
         normalized = normalize_mana_bundle(bundle)
         return cls(
@@ -100,14 +105,15 @@ class ManaProvenanceLot:
             snow=snow,
             restriction=restriction,
             retention=retention,
+            treasure=treasure,
         )
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> "ManaProvenanceLot":
-        if not isinstance(value, Mapping) or set(value) not in {
+        if not isinstance(value, Mapping) or set(value) - {"treasure"} not in {
             frozenset({"bundle", "snow", "restriction"}),
             frozenset({"bundle", "snow", "restriction", "retention"}),
-        }:
+        } or "treasure" in value and value["treasure"] is not True:
             raise ManaProvenanceError("mana provenance lot fields are invalid")
         bundle = value["bundle"]
         if not isinstance(bundle, Mapping):
@@ -127,6 +133,7 @@ class ManaProvenanceLot:
             snow=value["snow"],
             restriction=value["restriction"],
             retention=value.get("retention"),
+            treasure=value.get("treasure", False),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -137,6 +144,8 @@ class ManaProvenanceLot:
         }
         if self.retention is not None:
             result["retention"] = self.retention
+        if self.treasure:
+            result["treasure"] = True
         return result
 
 
@@ -253,6 +262,7 @@ def add_mana(
     snow: bool = False,
     restriction: str | None = None,
     retention: str | None = None,
+    treasure: bool = False,
 ) -> None:
     normalized = normalize_mana_bundle(bundle)
     if not any(normalized.values()):
@@ -262,17 +272,19 @@ def add_mana(
     for color in _COLORS:
         pool[color] += normalized[color]
     player.mana_pool = pool
-    if snow or restriction is not None or retention is not None:
+    if snow or restriction is not None or retention is not None or treasure:
         lot = ManaProvenanceLot.create(
             normalized,
             snow=snow,
             restriction=restriction,
             retention=retention,
+            treasure=treasure,
         )
         if lots and (
             lots[-1].snow == lot.snow
             and lots[-1].restriction == lot.restriction
             and lots[-1].retention == lot.retention
+            and lots[-1].treasure == lot.treasure
         ):
             merged = normalize_mana_bundle(dict(lots[-1].bundle))
             for color, amount in lot.bundle:
@@ -282,6 +294,7 @@ def add_mana(
                 snow=lot.snow,
                 restriction=lot.restriction,
                 retention=lot.retention,
+                treasure=lot.treasure,
             )
         else:
             lots.append(lot)
@@ -635,6 +648,7 @@ class ManaProvenanceHostMixin:
         restriction: str | None = None,
         snow_source: bool = False,
         retention: str | None = None,
+        treasure_source: bool = False,
     ) -> None:
         add_mana(
             self.state.players[seat],
@@ -642,6 +656,7 @@ class ManaProvenanceHostMixin:
             snow=snow_source,
             restriction=restriction,
             retention=retention,
+            treasure=treasure_source,
         )
 
     def _mana_source_is_snow(self, source_ref: str) -> bool:

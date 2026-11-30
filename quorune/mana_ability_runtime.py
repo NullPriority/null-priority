@@ -213,6 +213,7 @@ def mana_modes_for_ability(
                 side_effects=tuple(side_effects) or mode.side_effects,
                 requires_choice=bool(ability.choices) or mode.requires_choice,
                 tap_source=ability.tap_source,
+                devotion_color=mode.devotion_color,
             )
             for mode in modes
         )
@@ -271,9 +272,7 @@ def _independent_land_mana_types(host, seat, land, ability, *, legacy):
         return _land_ability_colors(host, seat, land, ability)
     quantity = public_quantity_output(ability)
     if quantity is not None:
-        from .public_quantity_mana_model import CHOSEN_DEVOTION_MANA_VERSION
-
-        if quantity.schema_version == CHOSEN_DEVOTION_MANA_VERSION:
+        if quantity.chosen_devotion:
             from .devotion import current_devotion
 
             return {color for color in quantity.colors if current_devotion(host, seat, (color,))}
@@ -452,7 +451,10 @@ def _priced_mana_modes(host, seat, source, ability, modes):
         options = targetless_activation_prices(host, seat, source, ability)
     else:
         return ()
-    context = ability_mana_spend_context(str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone)
+    context = ability_mana_spend_context(
+        str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
+        activation_id=ability.ability_id, payer=seat,
+    )
     policy = current_mana_spending_policy(host, seat, context)
     return tuple(
         replace(mode, price=ManaModePrice(ability.ability_id, option, context, policy))

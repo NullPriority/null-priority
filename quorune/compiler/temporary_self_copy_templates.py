@@ -145,12 +145,14 @@ def announced_artifact_self_copy_template(ability, *, source_name, text, public_
 def announced_graveyard_self_copy_template(ability, *, source_name, text, public_timing):
     if (ability.cost_text != "{X}" or ability.announced_x_symbols != 1
             or ability.zones != ("battlefield",) or public_timing is not None
-            or ability.sorcery_speed or ability.activation_conditions or ability.activation_limit is not None):
+            or ability.activation_conditions or ability.activation_limit is not None):
         return None
     source = SourceReferenceSpec(source_name).regex_pattern
+    subject = rf"(?:{source}|{source_self_permanent_pattern()}) becomes a copy of target creature card in your "
+    if ability.sorcery_speed:
+        return _flying_graveyard_self_copy_template(text, subject=subject)
     match = re.fullmatch(
-        rf"(?:{source}|{source_self_permanent_pattern()}) becomes a copy of target creature card in your "
-        r"graveyard with mana value X, except its name is (?P<name>.+?), "
+        subject + r"graveyard with mana value X, except its name is (?P<name>.+?), "
         r"it['’]s legendary in addition to its other types, and it has this ability\.?",
         " ".join(text.split()), re.IGNORECASE,
     )
@@ -162,5 +164,21 @@ def announced_graveyard_self_copy_template(ability, *, source_name, text, public
 
     return (
         ANNOUNCED_GRAVEYARD_COPY_TEMPLATE, (announced_graveyard_copy_effect(source_name),),
+        owned_graveyard_creature_target_schema(), ("cr-115-targets",),
+    )
+
+
+def _flying_graveyard_self_copy_template(text, *, subject):
+    from ..rules.announced_graveyard_copy import (
+        FLYING_GRAVEYARD_COPY_TEMPLATE, flying_graveyard_copy_effect, owned_graveyard_creature_target_schema,
+    )
+
+    if re.fullmatch(
+        subject + r"graveyard with mana value X, except it has flying and this ability\.?",
+        " ".join(text.split()), re.IGNORECASE,
+    ) is None:
+        return None
+    return (
+        FLYING_GRAVEYARD_COPY_TEMPLATE, (flying_graveyard_copy_effect(),),
         owned_graveyard_creature_target_schema(), ("cr-115-targets",),
     )

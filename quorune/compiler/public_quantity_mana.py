@@ -28,6 +28,7 @@ from ..public_quantity_mana_model import (
     CHOSEN_DEVOTION_MANA_VERSION, CHOSEN_SUBTYPE_QUANTITY_MANA_VERSION,
     CONTROLLED_LAND_SUBTYPE_PAIR_MANA_VERSION, ControlledLandSubtypePairManaAmount,
     CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION, ControlledCreatureThresholdManaAmount,
+    CONTROLLED_CREATURE_POWER_MANA_VERSION, TAP_DEVOTION_MANA_VERSION,
     chosen_devotion_mana_count,
     PublicQuantityManaOutput as PublicQuantityManaTemplate,
     chosen_subtype_quantity_mana_count,
@@ -74,14 +75,14 @@ def _amount(value: str, *, source_name: str, count: bool):
     return None
 
 
-def chosen_devotion_mana_template(text: str) -> PublicQuantityManaTemplate | None:
+def chosen_devotion_mana_template(text: str, *, tap_only: bool = False) -> PublicQuantityManaTemplate | None:
     if " ".join(text.strip().split()).casefold() != (
         "choose a color. add an amount of mana of that color equal to your devotion to that color."
     ):
         return None
     return PublicQuantityManaTemplate(
         "choose_one", tuple(sorted("WUBRG")), chosen_devotion_mana_count(),
-        schema_version=CHOSEN_DEVOTION_MANA_VERSION,
+        schema_version=TAP_DEVOTION_MANA_VERSION if tap_only else CHOSEN_DEVOTION_MANA_VERSION,
     )
 
 
@@ -127,6 +128,25 @@ def controlled_creature_threshold_mana_template(text: str) -> PublicQuantityMana
         return None
     return PublicQuantityManaTemplate("fixed", (match["color"].upper(),), ControlledCreatureThresholdManaAmount(minimum),
                                       schema_version=CONTROLLED_CREATURE_THRESHOLD_MANA_VERSION)
+
+
+def controlled_creature_power_mana_template(text: str, *, source_name: str) -> PublicQuantityManaTemplate | None:
+    match = re.fullmatch(
+        r"Add one mana of any color\. If you control a creature with power (?P<minimum>[1-9][0-9]?) "
+        r"or greater, add two mana of any one color instead\.",
+        " ".join(text.split()),
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    quantity = resolution_quantity(
+        f"creature you control with power {match['minimum']} or greater", source_name=source_name,
+    )
+    if quantity is None:
+        return None
+    return PublicQuantityManaTemplate(
+        "choose_one", tuple(sorted("WUBRG")), quantity, schema_version=CONTROLLED_CREATURE_POWER_MANA_VERSION,
+    )
 
 
 def public_quantity_mana_template(text: str, *, source_name: str) -> PublicQuantityManaTemplate | None:

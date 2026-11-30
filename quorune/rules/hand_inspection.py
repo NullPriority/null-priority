@@ -77,6 +77,7 @@ class InspectHandIntent:
     public: bool
     keep_revealed: bool = True
     scoped_stack_ref: str | None = None
+    source_stack_ref: str | None = None
 
     def __post_init__(self) -> None:
         if any(
@@ -92,6 +93,9 @@ class InspectHandIntent:
             or len(refs) != len(set(refs))
             or type(self.public) is not bool
             or type(self.keep_revealed) is not bool
+            or (self.source_stack_ref is not None and (
+                type(self.source_stack_ref) is not str or not self.source_stack_ref
+            ))
             or (self.scoped_stack_ref is not None and (
                 type(self.scoped_stack_ref) is not str or not self.scoped_stack_ref
                 or not self.public or not self.keep_revealed or not 1 <= len(refs) <= 3

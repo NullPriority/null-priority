@@ -695,6 +695,7 @@ def _activation_cost_field(
     )
     from .combat_entry_activations import FIXED_UNBLOCKED_ATTACKER_RETURN_COST_KIND
     from .rules.activation_costs import FIXED_TAP_ACTIVATION_COST_KIND
+    from .rules.selected_untap_price import COST_KIND as SELECTED_CREATURE_UNTAP_COST
     from .station import STATION_COST_KIND
 
     labels = {
@@ -706,6 +707,7 @@ def _activation_cost_field(
         RETURN_ONE_TO_OWNER_HAND_COST: "Return to owner's hand",
         FIXED_UNBLOCKED_ATTACKER_RETURN_COST_KIND: "Return unblocked attacker to owner's hand",
         FIXED_TAP_ACTIVATION_COST_KIND: "Tap",
+        SELECTED_CREATURE_UNTAP_COST: "Untap creatures",
         STATION_COST_KIND: "Tap a creature to station",
     }
     if kind in ("crew", "saddle"):
@@ -771,7 +773,16 @@ def build_action_form(
     field. The engine still revalidates every submitted value.
     """
 
-    fields = _schema_fields(action.get("choice_schema"), context)
+    schema = action.get("choice_schema")
+    if (decision_kind == "semantic.choice" and action.get("id") == "choose"
+            and context.get("operation") == "put_card_from_hand" and isinstance(schema, Mapping)
+            and schema.get("field") == "card" and schema.get("minimum") == 0
+            and schema.get("maximum") == 1 and schema.get("optional") is True):
+        # The persisted bounds describe the offer; this continuation takes one
+        # scalar reference or an omitted reference when the player declines.
+        schema = {"field": "card", "type": "object_ref", "optional": True,
+                  "legal_refs": schema.get("legal_refs")}
+    fields = _schema_fields(schema, context)
     equip_variants = _equip_payment_variants(action, context) if action.get("action") == "activate" else None
     if equip_variants is None and not any(field["name"] == "cost_cards" for field in fields):
         cost_field = _activation_cost_field(action, context)

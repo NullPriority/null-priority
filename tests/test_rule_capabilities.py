@@ -5,6 +5,7 @@ from dataclasses import replace
 import json
 import os
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -125,10 +126,14 @@ class CapabilityValidationSnapshotTests(unittest.TestCase):
                 with _capability_validation_snapshot():
                     load_default_capability_registry()
                 timestamp = source.stat().st_mtime_ns
-                raw = json.loads(registry_text)
-                changed = registry_text.replace('"registry_version": ' + str(raw['registry_version']),
-                    '"registry_version": ' + str(raw['registry_version'] + 1), 1)
-                self.assertNotEqual(registry_text, changed)
+                version = str(json.loads(registry_text)["registry_version"])
+                changed_version = version[:-1] + ("1" if version[-1] != "1" else "2")
+                changed, edits = re.subn(
+                    rf'("registry_version"\s*:\s*){version}\b',
+                    lambda match: match[1] + changed_version,
+                    registry_text, count=1,
+                )
+                self.assertEqual(edits, 1)
                 self.assertEqual(len(registry_text.encode()), len(changed.encode()))
                 source.write_text(changed, encoding="utf-8")
                 os.utime(source, ns=(timestamp,timestamp))
@@ -139,9 +144,12 @@ class CapabilityValidationSnapshotTests(unittest.TestCase):
                 from quorune.rules.evidence_storage import unpack_evidence_document
                 raw = unpack_evidence_document(json.loads(evidence_text))
                 timestamp = index.stat().st_mtime_ns
-                changed = evidence_text.replace('"fingerprint": "' + raw['fingerprint'] + '"',
-                    '"fingerprint": "' + '0'*64 + '"', 1)
-                self.assertNotEqual(evidence_text, changed)
+                changed, edits = re.subn(
+                    rf'("fingerprint"\s*:\s*"){raw["fingerprint"]}"',
+                    lambda match: match[1] + "0" * 64 + '"',
+                    evidence_text, count=1,
+                )
+                self.assertEqual(edits, 1)
                 self.assertEqual(len(evidence_text.encode()), len(changed.encode()))
                 index.write_text(changed, encoding="utf-8")
                 os.utime(index, ns=(timestamp,timestamp))
@@ -243,7 +251,7 @@ class ComponentResolutionTests(unittest.TestCase):
 
     def test_absent_parent_probes_share_only_the_current_validation_snapshot(self):
         with TemporaryDirectory() as directory:
-            package = Path(directory).resolve(strict=True) / "quorune"
+            package = Path(directory) / "quorune"
             rules = package / "rules"
             rules.mkdir(parents=True)
             module = package / "witness.py"
@@ -732,6 +740,26 @@ class CapabilityRegistryTests(unittest.TestCase):
             CapabilityRegistryError, "version must be positive"
         ):
             CapabilityRegistry(value)
+
+    def test_registry_validates_string_lists_and_owns_nested_applicability(self):
+        value = _registry_value()
+        row = value["capabilities"][0]
+        inputs = row["applicability"]["inputs"]
+        registry = CapabilityRegistry(value)
+        applicable_inputs = inputs.copy()
+        inputs.append("external mutation")
+        result = registry.capability(row["id"])
+        self.assertEqual(applicable_inputs, result["applicability"]["inputs"])
+        result["applicability"]["inputs"].append("returned mutation")
+        self.assertEqual(
+            applicable_inputs, registry.capability(row["id"])["applicability"]["inputs"]
+        )
+
+        for malformed in ("not a list", [1], ["\u2003"], ["duplicate", "duplicate"]):
+            with self.subTest(malformed=malformed):
+                row["applicability"]["inputs"] = malformed
+                with self.assertRaisesRegex(CapabilityRegistryError, r"applicability\.inputs"):
+                    CapabilityRegistry(value)
 
     def test_unreviewed_node_shape_has_no_capability_mapping(self):
         self.assertEqual(

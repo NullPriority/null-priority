@@ -325,3 +325,269 @@ class CommanderCastBothModesTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.public_alternative_costs.fixed_public_alternative_condition_met", return_value=True):
             with self.assertRaisesRegex(AssertionError, "No commander permits exactly one mode"):
                 witness(5764111)
+
+
+class JeskaiWillNativeTests(InheritedNativeFixture, unittest.TestCase):
+    NAME = "Will of the Jeskai"
+    PRICE = {"C": 3, "R": 1}
+    REDRAW = "mode_1"
+    FLASHBACK = "mode_2"
+
+    @classmethod
+    def setUpClass(cls):
+        from os import environ
+
+        cls.temporary = TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        source = Path(environ.get("QUORUNE_JESKAI_FIXTURE", str(fixtures / "will-of-the-jeskai-cards.json")))
+        parts = [source]
+        supports = {
+            "commander-cast-both-modes-cards.json": {"Plains", "Forest", "Mountain", "Isamaru, Hound of Konda",
+                                                   "Act of Aggression", "Raging Goblin"},
+            "targeted-graveyard-exile-cards.json": {"Shock", "Cremate", "Pull from Eternity"},
+            "bargain-cards.json": {"Divination"},
+            "fixed-stack-spell-copy-cards.json": {"Twincast"},
+            "global-alternative-cost-cards.json": {"Omniscience"},
+            "type-replacement-grant-cards.json": {"Minimus Containment"},
+        }
+        for filename, names in supports.items():
+            fixture = json.loads((fixtures / filename).read_bytes())
+            cards = [card for card in fixture["cards"] if card["name"] in names]
+            assert {card["name"] for card in cards} == names, filename
+            ids = {card["oracle_id"] for card in cards}
+            rulings = [row for row in fixture.get("rulings", ()) if row["oracle_id"] in ids]
+            file = folder / filename
+            file.write_text(json.dumps({**fixture, "cards": cards, "rulings": rulings}), encoding="utf-8")
+            parts.append(file)
+        database = folder / "will-of-the-jeskai.sqlite3"
+        build_fixture_database(parts, database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Will of the Jeskai", [DeckEntry(commander, 1, "commander"),
+            DeckEntry("Plains", 30)], [commander])
+
+    actions = CommanderCastBothModesTests.actions
+    commander = staticmethod(CommanderCastBothModesTests.commander)
+    current = staticmethod(CommanderCastBothModesTests.card)
+
+    def world(self, seed, *, commander=None):
+        game = self.session(seed)
+        source = self.add(game.engine, self.NAME, zone="hand")
+        self.assert_closed(game, source)
+        for seat in "ABCD":
+            for object_id in tuple(game.state.players[seat].zones["hand"]):
+                if object_id != source.object_id:
+                    game.engine.move_card(object_id, "outside", log=False)
+        if commander is not None:
+            original = self.commander(game, commander)
+            game.engine.move_card(original.object_id, "battlefield", controller="A", log=False)
+        return game, source
+
+    def start(self, game, *, mana=None):
+        self.prepare(game, mana=dict(self.PRICE if mana is None else mana))
+        self.checkpoint(game)
+
+    def accept(self, game, actor, command):
+        result = game.act(f"pilot:{actor}", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def reject(self, game, actor, command):
+        from quorune.projection import StateProjector
+
+        before = authoritative_state_hash(game.state)
+        def views():
+            return {seat: StateProjector(self.db, game.state)._snapshot(f"pilot:{seat}") for seat in "ABCD"}
+        original = views()
+        result = game.act(f"pilot:{actor}", command)
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.assertEqual(original, views())
+
+    def command(self, game, source, modes, **details):
+        offer = self.action(game, "A", self.current(game, source))
+        return {"action_id": offer["id"], "modes": list(modes), "pay": "auto", **details}
+
+    def assert_owner_privacy(self, game, card, owner):
+        ref = self.current(game, card).ref
+        for seat in "ABCD":
+            packet = json.dumps(game.packet(f"pilot:{seat}", full=True))
+            self.assertEqual(seat == owner, json.dumps(ref) in packet, (seat, ref))
+
+    def assert_grants(self, game, seat, expected):
+        from quorune.rules.target_graveyard_flashback import GRAVEYARD_FLASHBACK_STATS_FIELD
+        from quorune.temporary_graveyard_escape import current_temporary_graveyard_grants
+
+        found = {card.object_id for card in game.state.cards.values() if
+                 current_temporary_graveyard_grants(
+                     game.state, seat, card, field=GRAVEYARD_FLASHBACK_STATS_FIELD)}
+        self.assertEqual({card.object_id for card in expected}, found)
+
+    def choose_redraw(self, game, *, accepted, witness=None):
+        history = []
+        for seat in "ABCD":
+            decision = self.resolve(game)
+            self.assertIsNotNone(decision)
+            self.assertEqual(("semantic.choice", [seat]), (decision.kind, decision.actors))
+            self.assertEqual(history, decision.payload_by_actor[seat]["previous_choices"])
+            if witness is not None and seat == "B":
+                self.assert_owner_privacy(game, witness, "A")
+                bad = {"action_id": "choose", "choice": "discard_and_draw", "cards": [witness.ref]}
+                self.reject(game, seat, bad)
+                self.reject(game, "C", {"action_id": "choose", "choice": "decline"})
+                game = self.replay(game, load=True)
+            choice = "discard_and_draw" if seat in accepted else "decline"
+            self.accept(game, seat, {"action_id": "choose", "choice": choice})
+            history.append({"player": seat, "choice": choice})
+        return game
+
+    def order_hands(self, game, grants_by_seat):
+        for seat, cards in grants_by_seat.items():
+            decision = self.resolve(game)
+            self.assertEqual(("semantic.choice", [seat]), (decision.kind, decision.actors))
+            schema = decision.payload_by_actor[seat]["legal_actions"][0]["choice_schema"]
+            self.assertEqual("bottom_to_top", schema["order"])
+            self.assertEqual({card.ref for card in cards}, set(schema["legal_refs"]))
+            for card in cards:
+                self.assertEqual("hand", self.current(game, card).zone)
+                self.assert_owner_privacy(game, card, seat)
+            self.accept(game, seat, {"action_id": "choose", "cards": [card.ref for card in cards]})
+        self.assertIsNone(self.resolve(game))
+
+    def test_real_jeskai_printed_branches_are_closed(self):
+        card = self.db.lookup(self.NAME, fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(card.oracle_text, card.oracle_text[node.span.start:node.span.end])
+        self.assertIn(COMMANDER_CAST_BOTH_MODES_CAPABILITY, node.capability_dependencies)
+        for old, new in (("Each instant and sorcery", "Each creature"), ("discard their hand", "discard a card"),
+                         ("as you cast", "as you resolve")):
+            with self.subTest(changed=new):
+                mutant = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                self.assertNotEqual(card.oracle_text, mutant.oracle_text)
+                altered = compile_oracle_card(mutant, capability_registry=self.registry, capability_profile=PROFILE)
+                self.assertNotEqual("exact", altered.status)
+
+    def test_actual_both_modes_discard_together_before_drawing_and_granting_flashback(self):
+        from optional_result_followup_fixture import OptionalResultFollowupFixture
+
+        game, source = self.world(51072610, commander="B")
+        borrowed = self.commander(game, "B")
+        self.assertEqual(("B", "A"), (borrowed.owner, borrowed.controller))
+        reaction = self.add(game.engine, "Act of Aggression", seat="B", zone="hand")
+        game.state.players["B"].mana_pool.update({"C": 3, "R": 2})
+        shock = self.add(game.engine, "Shock", zone="hand")
+        own_land = self.add(game.engine, "Forest", zone="hand", ref="jeskai-hidden-land-a")
+        foreign_spell = self.add(game.engine, "Divination", seat="D", zone="hand")
+        foreign_land = self.add(game.engine, "Mountain", seat="D", zone="hand", ref="jeskai-hidden-land-d")
+        held = self.add(game.engine, "Raging Goblin", seat="C", zone="hand")
+        old_spell = self.add(game.engine, "Divination", zone="graveyard", ref="jeskai-old-divination")
+        self.assert_closed(game, reaction)
+        self.start(game, mana={"C": 3, "R": 2})
+        offer = self.action(game, "A", source)
+        self.assertEqual(2, offer["target_schema"]["max_modes"])
+        self.accept(game, "A", self.command(game, source, (self.FLASHBACK, self.REDRAW),
+                                            pay="manual", payment=dict(self.PRICE)))
+        self.assertEqual(1, game.state.players["A"].mana_pool["R"])
+        original = game.state.stack[-1]
+        self.assertEqual([self.REDRAW, self.FLASHBACK], original.modes)
+        self.priority(game, "B")
+        action = self.action(game, "B", reaction)
+        mana_only, = [option for option in action["cost_options"] if not option.get("additional_life")]
+        self.accept(game, "B", {"action_id": action["id"], "cost_option": mana_only["id"],
+                    "targets": [borrowed.ref], "pay": "auto"})
+        self.resolve_top(game)
+        self.assertEqual("B", self.current(game, borrowed).controller)
+        self.assertEqual([self.REDRAW, self.FLASHBACK], game.state.stack[-1].modes)
+        self.assertFalse(game.state.players["B"].zones["hand"])
+        game = self.choose_redraw(game, accepted={"A", "B", "D"}, witness=shock)
+        game = self.replay(game, load=True)
+        self.order_hands(game, {"A": (own_land, shock), "D": (foreign_land, foreign_spell)})
+        self.assertEqual([5, 5, 1, 5], [len(game.state.players[seat].zones["hand"]) for seat in "ABCD"])
+        self.assert_owner_privacy(game, held, "C")
+        self.assert_grants(game, "A", (shock, old_spell))
+        self.assert_grants(game, "D", ())
+        self.assertEqual("graveyard", self.current(game, source).zone)
+        self.priority(game, "A")
+        offer = self.action(game, "A", self.current(game, shock))
+        option, = offer["cost_options"]
+        self.assertTrue(option["id"].startswith("granted-flashback:"))
+        self.assertEqual(1, option["requirements"]["R"])
+        self.accept(game, "A", {"action_id": offer["id"], "cost_option": option["id"],
+                    "targets": ["C"], "pay": "auto"})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("exile", 38), (self.current(game, shock).zone, game.state.players["C"].life))
+        OptionalResultFollowupFixture.finish_turn(self, game)
+        self.assert_grants(game, "A", ())
+        self.replay(game, load=True)
+
+    def test_free_cast_without_commander_admits_one_mode_and_preserves_private_hands(self):
+        game, source = self.world(51072611)
+        giver = self.add(game.engine, "Omniscience")
+        old_spell = self.add(game.engine, "Shock", zone="graveyard")
+        secret = self.add(game.engine, "Forest", seat="D", zone="hand")
+        self.assert_closed(game, giver)
+        self.start(game, mana={})
+        offer = self.action(game, "A", source)
+        self.assertEqual(1, offer["target_schema"]["max_modes"])
+        option, = offer["cost_options"]
+        self.assertTrue(option["id"].startswith("battlefield-alternative:"))
+        command = self.command(game, source, (self.FLASHBACK,), cost_option=option["id"])
+        for modes in ([], [self.REDRAW, self.FLASHBACK], [self.FLASHBACK, self.FLASHBACK]):
+            self.reject(game, "A", {**command, "modes": modes})
+        self.accept(game, "A", command)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([0, 0, 0, 1], [len(game.state.players[seat].zones["hand"]) for seat in "ABCD"])
+        self.assert_grants(game, "A", (old_spell,))
+        self.assert_owner_privacy(game, secret, "D")
+        self.replay(game, load=True)
+
+    def test_mode_lock_survives_the_real_commander_funding_the_cast(self):
+        game, source = self.world(51072613, commander="A")
+        commander = self.commander(game, "A")
+        aura = self.add(game.engine, "Minimus Containment", zone="hand")
+        old_spell = self.add(game.engine, "Shock", zone="graveyard", ref="jeskai-funding-shock")
+        self.assert_closed(game, aura)
+        self.start(game, mana={"C": 5, "W": 1})
+        self.cast_for(game, "A", aura, [commander.ref], reserve={"C": 3})
+        self.resolve_top(game)
+        self.assertTrue(commander.is_commander)
+        self.assertEqual(({"artifact"}, {"treasure"}), game.engine._effective_type_parts(commander)[:2])
+        offer = self.action(game, "A", source)
+        self.assertEqual(2, offer["target_schema"]["max_modes"])
+        command = self.command(game, source, (self.REDRAW, self.FLASHBACK), pay="manual",
+                               mana=[{"source": commander.ref, "bundle": {"R": 1}}], payment=dict(self.PRICE))
+        self.accept(game, "A", command)
+        self.assertEqual([self.REDRAW, self.FLASHBACK], game.state.stack[-1].modes)
+        self.assertNotEqual("battlefield", self.current(game, commander).zone)
+        if game.state.pending_decision.kind == "state.commander_zone":
+            self.accept(game, "A", {"action_id": "remain", "choice": "remain"})
+        game = self.replay(game, load=True)
+        game = self.choose_redraw(game, accepted=set())
+        self.assertIsNone(self.resolve(game))
+        self.assert_grants(game, "A", (old_spell,))
+        self.replay(game, load=True)
+
+    def test_copy_keeps_the_modes_and_grants_only_its_new_controllers_graveyard(self):
+        game, source = self.world(51072612, commander="A")
+        copier = self.add(game.engine, "Twincast", seat="B", zone="hand")
+        spell_a = self.add(game.engine, "Shock", zone="graveyard", ref="jeskai-copy-a-spell")
+        spell_b = self.add(game.engine, "Shock", seat="B", zone="graveyard", ref="jeskai-copy-b-spell")
+        self.assert_closed(game, copier)
+        game.state.players["B"].mana_pool["U"] = 2
+        self.start(game)
+        self.accept(game, "A", self.command(game, source, (self.REDRAW, self.FLASHBACK)))
+        original = game.state.stack[-1]
+        self.cast_for(game, "B", copier, [original.ref])
+        self.resolve_top(game)
+        copy = game.state.stack[-1]
+        self.assertEqual(("spell_copy", "B", [self.REDRAW, self.FLASHBACK]), (copy.kind, copy.controller, copy.modes))
+        game = self.choose_redraw(game, accepted=set())
+        self.assert_grants(game, "A", ())
+        self.assert_grants(game, "B", (spell_b, copier))
+        game = self.choose_redraw(game, accepted=set())
+        self.assertIsNone(self.resolve(game))
+        self.assert_grants(game, "A", (spell_a,))
+        self.replay(game, load=True)

@@ -9,12 +9,14 @@ from .mana_source_counter_payment_model import (
     LAND_MANA_TAP_VERSION_FIELD, land_mana_tap_event_fields, read_land_mana_tap_event_version,
 )
 from .spell_resolution_name_codec import spell_name_provenance_fields, validate_spell_name_provenance
+from .spell_mana_counts import TREASURE_MANA_ORIGIN_VERSION_FIELD, treasure_mana_origin_version
 
 from .cast_event_type_model import cast_event_type_snapshot_fields, read_cast_event_type_snapshot_version
 from .cast_source_placement_model import cast_placement_state_fields, read_target_announcement_timing_version
 from .evolve import EVOLVE_ENTRANT_LKI_VERSION_FIELD, evolve_entrant_lki_fields, evolve_entrant_lki_version
 from .discard_effect_origin import (
-    DISCARD_EFFECT_ORIGIN_VERSION_FIELD, discard_effect_origin_version_fields, validate_discard_effect_provenance,
+    DISCARD_EVENT_JOURNAL_VERSION_FIELD, discard_state_fields, read_discard_event_journal_version,
+    validate_discard_effect_provenance,
 )
 from .model import unearth_leave_replacement_version, upkeep_completion_version
 from .library_search_model import (
@@ -101,7 +103,9 @@ def _validate_combat_relationship_format(format_value: Mapping[str, Any], state:
 
 _QUALIFIED_HISTORY_VERSION_FIELDS = (
     "spell_origin_history_version", "graveyard_type_history_version", "spell_mana_history_version",
-    "spell_color_history_version", "creature_spell_counter_history_version", "crime_history_version",
+    "spell_color_history_version", "spell_cast_value_history_version",
+    "creature_spell_counter_history_version", "crime_history_version",
+    "treasure_cast_history_version",
     "committed_occurrence_history_version", "damage_life_history_version", "permanent_death_history_version",
     "death_name_history_version", "first_life_gain_history_version", "public_movement_history_version",
     "venture_history_version", "plus_one_counter_placement_history_version", "land_play_history_version",
@@ -134,9 +138,11 @@ def format_state_versions(state: Any) -> dict[str, int]:
     stack_authority = stack_resolution_authority_version(getattr(state, "stack_resolution_authority_version", None))
     departed_turns = getattr(state, "departed_turn_boundary_version", None)
     unearth = unearth_leave_replacement_version(getattr(state, "unearth_leave_replacement_version", None))
+    treasure_mana = treasure_mana_origin_version(getattr(state, TREASURE_MANA_ORIGIN_VERSION_FIELD, None))
     return {
         **_combat_relationship_format_fields(state),
         **spell_name_provenance_fields(state),
+        **({TREASURE_MANA_ORIGIN_VERSION_FIELD: treasure_mana} if treasure_mana is not None else {}),
         **({'declare_attack_cast_version': 1}
            if declare_attack_cast_version(getattr(state, 'declare_attack_cast_version', None)) == 1 else {}),
         **({"upkeep_completion_version": 1}
@@ -179,7 +185,7 @@ def format_state_versions(state: Any) -> dict[str, int]:
         **committed_library_search_fields(getattr(state, "committed_library_search_version", None)),
         **land_entry_payment_validation_fields(getattr(state, LAND_ENTRY_PAYMENT_VALIDATION_FIELD, None)),
         **evolve_entrant_lki_fields(getattr(state, EVOLVE_ENTRANT_LKI_VERSION_FIELD, None)),
-        **discard_effect_origin_version_fields(getattr(state, DISCARD_EFFECT_ORIGIN_VERSION_FIELD, None)),
+        **discard_state_fields(state),
         **({'explore_action_version':state.explore_action_version} if getattr(state,'explore_action_version',None) is not None else {}),
         **({'transform_timestamp_version':state.transform_timestamp_version} if getattr(state,'transform_timestamp_version',None) is not None else {}),
         **({"modal_dfc_transform_version": state.modal_dfc_transform_version}
@@ -229,6 +235,10 @@ def _validate_token_state_versions(format_value: Mapping[str, Any], state: Any) 
 def _validate_mana_payment_versions(format_value: Mapping[str, Any], state: Any) -> None:
     if read_mana_auto_payment_preference_version(format_value) != getattr(state, "mana_auto_payment_preference_version", None):
         raise ValueError("Game Record automatic mana payment preference differs from initial state")
+    current = treasure_mana_origin_version(format_value.get(TREASURE_MANA_ORIGIN_VERSION_FIELD))
+    if (current != getattr(state, TREASURE_MANA_ORIGIN_VERSION_FIELD, None)
+            or current is None and TREASURE_MANA_ORIGIN_VERSION_FIELD in format_value):
+        raise ValueError("Treasure mana provenance does not match the initial checkpoint")
     if read_land_mana_tap_event_version(format_value) != getattr(state, LAND_MANA_TAP_VERSION_FIELD, None):
         raise ValueError("Land mana tap provenance does not match the initial checkpoint")
     if read_mana_source_counter_payment_version(format_value)!=getattr(state,'mana_source_counter_payment_version',None):
@@ -241,6 +251,8 @@ def _validate_effect_versions(format_value: Mapping[str, Any], state: Any) -> No
     if read_rad_trigger_version(format_value) != state.rad_trigger_version:
         raise ValueError("Inherent rad ability provenance does not match the initial checkpoint")
     validate_discard_effect_provenance(format_value, state)
+    if read_discard_event_journal_version(format_value) != getattr(state, DISCARD_EVENT_JOURNAL_VERSION_FIELD, None):
+        raise ValueError("Discard event journal version does not match the initial checkpoint")
     evolve_lki = evolve_entrant_lki_version(format_value.get(EVOLVE_ENTRANT_LKI_VERSION_FIELD))
     if (evolve_lki != getattr(state, EVOLVE_ENTRANT_LKI_VERSION_FIELD, None)
             or evolve_lki is None and EVOLVE_ENTRANT_LKI_VERSION_FIELD in format_value):

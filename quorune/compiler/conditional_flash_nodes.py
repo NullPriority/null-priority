@@ -5,7 +5,10 @@ from __future__ import annotations
 from . import regex_working_set as re
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..cast_timing import CAST_PERMISSION_ACTIVE_ZONE, CAST_PERMISSION_EVENT
+from ..cast_timing import (
+    CAST_PERMISSION_ACTIVE_ZONE, CAST_PERMISSION_EVENT, COMMANDER_TARGET_FLASH_SCOPE, CastTimingPermission,
+)
+from ..semantic_runtime.cast_permissions import CommanderTargetFlashPermissionHandler
 from ..rules.source_references import SourceReferenceSpec
 from ..semantic_runtime.conditional_flash import (
     CONDITIONAL_FLASH_CAPABILITY, ConditionalFlashPermissionHandler, ConditionalFlashKeywordHandler,
@@ -15,7 +18,7 @@ from .static_runtime_nodes import runtime_handler_node
 
 
 def conditional_self_flash_nodes(*, node_id, line, material_line, span, source_name,
-        capability_registry, capability_profile, residuals):
+        capability_registry, capability_profile, residuals, commander_target_scope=False):
     from .surcharge_flash_nodes import surcharge_flash_node
     paid=surcharge_flash_node(node_id=node_id,line=line,material_line=material_line,span=span,
         capability_registry=capability_registry,capability_profile=capability_profile,residuals=residuals)
@@ -35,6 +38,18 @@ def conditional_self_flash_nodes(*, node_id, line, material_line, span, source_n
         actual=match is not None
     if match is None:
         return None
+    if commander_target_scope and not actual and match["condition"].casefold() == "it targets a commander":
+        handler = CommanderTargetFlashPermissionHandler()
+        timing = CastTimingPermission(scope=COMMANDER_TARGET_FLASH_SCOPE, schema_version=2)
+        descriptor = {"handler_id": handler.handler_id, "schema_version": 1, "event": handler.event,
+                      "permission": timing.to_dict()}
+        return (runtime_handler_node(
+            node_id=node_id, line=line, span=span,
+            compiled=("commander-target-flash-v1", descriptor, handler.capability_dependencies),
+            kind="static_ability", event=handler.event, active_zone=CAST_PERMISSION_ACTIVE_ZONE,
+            dependency_reason="A commander-target timing permission requires its typed cast authority",
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        ),)
     condition=fixed_public_state_condition(match['condition'],source_name=source_name)
     if condition is None:
         return None

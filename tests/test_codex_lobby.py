@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from contextlib import closing
+from datetime import datetime, timedelta, timezone
+from functools import partial
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -14,7 +16,9 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from common import DB_PATH
-from quorune import parse_deck_text
+from quorune import deck_list_fingerprint, parse_deck_text
+from quorune.carddb import CardDatabase
+from quorune.record import replay_record
 from server import ServerSettings, create_app
 from server.codex_lobby import CodexLobbySettings
 
@@ -68,14 +72,26 @@ class CodexLobbyTests(TestCase):
             "ultrafast": True, "call_limit": 1, "decklist": _DECK, "instructions": _PROFILE,
         }
 
+    def test_absolute_pairing_file_supplies_the_project_parent(self):
+        pairing = self.db.parent / "pairing.txt"
+        pairing.write_text(_CODE, encoding="ascii")
+        configured = CodexLobbySettings.from_environment({
+            "QUORUNE_CODEX_PILOT_EXECUTABLE": str(self.db.parent / "codex.exe"),
+            "QUORUNE_CODEX_PILOT_PAIRING_CODE_FILE": str(pairing),
+        })
+        self.assertEqual(pairing.parent, configured.project_parent)
+        self.assertIsNone(CodexLobbySettings(configured.binary, configured.pairing_key).project_parent)
+
     def guest(self, name, tab):
         headers = {"X-Commander-Tab": tab}
         response = self.client.post("/api/v1/guests", headers=headers, json={"display_name": name})
         self.assertEqual(201, response.status_code, response.text)
         return {**headers, "X-CSRF-Token": response.json()["csrf_token"]}
 
-    def room(self, seats=2):
-        response = self.client.post("/api/v1/rooms", headers=self.host, json={"player_count": seats, "seed": 17})
+    def room(self, seats=2, *, visibility="invite"):
+        response = self.client.post(
+            "/api/v1/rooms", headers=self.host, json={"player_count": seats, "seed": 17, "visibility": visibility},
+        )
         self.assertEqual(201, response.status_code, response.text)
         payload = response.json()
         return "/api/v1/rooms/" + payload["room"]["room_id"], payload["invite_code"]
@@ -113,6 +129,8 @@ class CodexLobbyTests(TestCase):
         self.fail(f"The game did not reach its expected lifecycle: {game}")
 
     def test_only_paired_host_can_assign_and_an_occupied_human_is_preserved(self):
+        watcher = self.guest("Invited watcher", "3" * 32)
+        self.host["X-CSRF-Token"] = self.friend["X-CSRF-Token"] = watcher["X-CSRF-Token"]
         room, invite = self.room(4)
         route = room + "/codex-seats"
         joined = self.client.post("/api/v1/rooms/join", headers=self.friend, json={"invite_code": invite, "seat": "B"})
@@ -129,6 +147,9 @@ class CodexLobbyTests(TestCase):
         self.connect(room)
         rejected = self.client.put(route + "/B", headers=self.host, json=self.body)
         self.assertEqual(409, rejected.status_code)
+        self.assertEqual(409, self.client.put(
+            route + "/B", headers=self.host, json={**self.body, "replace_own_seat": True},
+        ).status_code)
         self.assertEqual(0, self.provider.catalog_calls)
 
         malformed = {**self.body, "reasoning_effort": "none"}
@@ -143,15 +164,153 @@ class CodexLobbyTests(TestCase):
         self.assertEqual(200, placed.status_code, placed.text)
         seat = placed.json()["room"]["seats"][2]
         self.assertEqual((True, True, None, False), (seat["codex"], seat["ready"], seat["guest_id"], seat["mine"]))
-        for headers in (self.host, self.friend):
-            visible = self.client.get(room, headers=headers)
-            self.assertNotIn(_PROFILE, visible.text)
+        submitted = self.client.put(room + "/deck", headers=self.host, json={
+            "name": "Host deck", "commander": "Yargle and Multani", "decklist": "99 Swamp",
+        })
+        self.assertEqual(200, submitted.status_code, submitted.text)
+        watched = self.client.post("/api/v1/rooms/watch", headers=watcher, json={"invite_code": invite})
+        self.assertEqual(403, watched.status_code, watched.text)
+        self.assertEqual(403, self.client.get(room, headers=watcher).status_code)
+        for viewer, headers in (("owner", self.host), ("peer", self.friend)):
+            with self.subTest(viewer=viewer):
+                visible = self.client.get(room, headers=headers)
+                self.assertEqual(200, visible.status_code, visible.text)
+                for private in (_PROFILE, _CODE, _DECK):
+                    self.assertNotIn(private, visible.text)
+                payload = visible.json()["room"]
+                self.assertEqual("invite", payload["visibility"])
+                human, bot = (payload["seats"][seat]["deck"] for seat in (0, 2))
+                self.assertEqual(("Host deck", "Imported from Archidekt"), (human["name"], bot["name"]))
+                if viewer == "owner":
+                    self.assertRegex(human["deck_list_fingerprint"], r"^[0-9a-f]{64}$")
+                    self.assertEqual(deck_list_fingerprint(deck), bot["deck_list_fingerprint"])
+                else:
+                    self.assertNotIn("deck_list_fingerprint", human)
+                    self.assertNotIn("deck_list_fingerprint", bot)
         self.assertEqual(403, self.client.delete(room + "/seats/C", headers=self.friend).status_code)
         removed = self.client.delete(room + "/seats/C", headers=self.host)
         self.assertEqual(200, removed.status_code, removed.text)
         self.assertNotIn("codex", removed.json()["room"]["seats"][2])
         with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual(0, db.execute("SELECT COUNT(*) FROM room_codex_seats").fetchone()[0])
+
+    def test_host_can_assign_only_an_owned_saved_deck_to_codex(self):
+        room, _ = self.room()
+        self.connect(room)
+        store = self.app.state.runtime.store
+
+        def save(headers, name):
+            owner = self.client.get("/api/v1/me", headers=headers).json()["guest"]["guest_id"]
+            deck = parse_deck_text(_DECK, name=name)
+            return store.save_library_deck(
+                owner, deck, fingerprint=deck_list_fingerprint(deck), previous_id=None,
+            )["id"]
+
+        owned = save(self.host, "Host library draft")
+        foreign = save(self.friend, "Other account library draft")
+        setup = {key: value for key, value in self.body.items() if key not in {"name", "decklist"}}
+        endpoint = room + "/codex-seats/B"
+        denied = self.client.put(endpoint, headers=self.host, json={**setup, "saved_deck_id": foreign})
+        self.assertEqual(404, denied.status_code, denied.text)
+        mixed = self.client.put(endpoint, headers=self.host, json={
+            **setup, "saved_deck_id": owned, "decklist": _DECK,
+        })
+        self.assertEqual(422, mixed.status_code, mixed.text)
+        self.assertIsNone(self.client.get(room, headers=self.host).json()["room"]["seats"][1]["guest_id"])
+
+        assigned = self.client.put(endpoint, headers=self.host, json={**setup, "saved_deck_id": owned})
+        self.assertEqual(200, assigned.status_code, assigned.text)
+        seat = assigned.json()["room"]["seats"][1]
+        self.assertTrue(seat["codex"])
+        self.assertTrue(seat["ready"])
+        self.assertEqual("Host library draft", seat["deck"]["name"])
+        self.assertNotEqual(owned, seat["deck"]["deck_id"])
+        self.assertEqual(200, self.client.get("/api/v1/me/decks/" + owned, headers=self.host).status_code)
+
+    def test_host_watches_and_controls_a_native_game_with_four_codex_seats(self):
+        room, invite = self.room(4, visibility="public")
+        room_id = room.rsplit("/", 1)[-1]
+        route = room + "/codex-seats"
+        self.connect(room)
+        self.assertEqual(409, self.client.put(route + "/A", headers=self.host, json=self.body).status_code)
+        self.assertEqual(409, self.client.put(route + "/B", headers=self.host,
+                                            json={**self.body, "replace_own_seat": True}).status_code)
+        switched = self.client.put(route + "/A", headers=self.host, json={**self.body, "replace_own_seat": True})
+        self.assertEqual(200, switched.status_code, switched.text)
+        payload = switched.json()["room"]
+        self.assertTrue(payload["spectator"])
+        self.assertTrue(payload["owner_guest_id"])
+        self.assertTrue(payload["seats"][0]["codex"])
+        self.assertFalse(any(seat["mine"] for seat in payload["seats"]))
+        self.assertEqual(200, self.client.get(route, headers=self.host).status_code)
+        for seat in "BCD":
+            response = self.client.put(route + "/" + seat, headers=self.host, json=self.body)
+            self.assertEqual(200, response.status_code, response.text)
+        response = self.client.patch(route + "/A/speed", headers=self.host, json={"ultrafast": False})
+        self.assertEqual(200, response.status_code, response.text)
+
+        watched = self.client.post("/api/v1/rooms/watch", headers=self.friend, json={"invite_code": invite})
+        self.assertEqual(200, watched.status_code, watched.text)
+        self.assertEqual("", watched.json()["room"]["owner_guest_id"])
+        soon = (datetime.now(timezone.utc) + timedelta(seconds=25)).isoformat()
+        with closing(sqlite3.connect(self.db)) as db, db:
+            db.execute("UPDATE room_lobby_leases SET expires_at = ? WHERE room_id = ?", (soon, room_id))
+        self.assertEqual(200, self.client.get(room, headers=self.friend).status_code)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(soon, db.execute(
+                "SELECT expires_at FROM room_lobby_leases WHERE room_id = ?", (room_id,)
+            ).fetchone()[0])
+        self.assertEqual(200, self.client.get(room, headers=self.host).status_code)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertGreater(db.execute(
+                "SELECT expires_at FROM room_lobby_leases WHERE room_id = ?", (room_id,)
+            ).fetchone()[0], soon)
+            self.assertEqual(list("ABCD"), [r[0] for r in db.execute(
+                "SELECT seat FROM room_codex_seats WHERE room_id = ? ORDER BY seat", (room_id,),
+            )])
+            self.assertEqual([], db.execute("PRAGMA foreign_key_check").fetchall())
+
+        used_seats = set()
+        entered = Event()
+        finish = Event()
+
+        def choose(**request):
+            prompt = json.loads(request["prompt"].splitlines()[-1])
+            seat = prompt["seat"]
+            if prompt["decision_kind"] == "mulligan.declare":
+                used_seats.add(seat)
+                keep = next(i for i, option in enumerate(prompt["offers"]) if option["action"] == "keep")
+                return {"action_index": keep, "choices_json": "{}"}, "fixture-thread-" + seat
+            entered.set()
+            if not finish.wait(12):
+                raise RuntimeError("Stopped while the owner checked the running game")
+            return {"action_index": 0, "choices_json": "{}"}, "fixture-thread-" + seat
+
+        with patch.object(self.provider, "choose", side_effect=choose):
+            started = self.client.post(room + "/start", headers=self.host, json={"first_player": "A", "starting_life": 35})
+            try:
+                self.assertEqual(200, started.status_code, started.text)
+                self.assertTrue(entered.wait(12))
+                self.assertEqual(set("ABCD"), used_seats)
+                game_url = "/api/v1/games/" + started.json()["game_id"]
+                snapshot = self.client.get(game_url + "/state?full=true", headers=self.host)
+                self.assertEqual(200, snapshot.status_code, snapshot.text)
+                data = snapshot.json()
+                self.assertTrue(data["game"]["owner"] and data["game"]["can_stop"])
+                self.assertTrue(data["game"]["spectator"])
+                self.assertIsNone(data["game"]["seat"])
+                self.assertEqual("spectator", data["packet"]["principal"])
+                self.assertIsNone(data["packet"]["decision"])
+                self.assertEqual(403, self.client.post(game_url + "/commands", headers=self.host, json={}).status_code)
+                self.assertEqual(403, self.client.post(game_url + "/stop", headers=self.friend, json={}).status_code)
+                paused = self.client.post(game_url + "/stop", headers=self.host, json={})
+                self.assertEqual(200, paused.status_code, paused.text)
+                self.assertTrue(paused.json()["game"]["can_resume"])
+                resumed = self.client.post(game_url + "/resume", headers=self.host, json={})
+                self.assertEqual(200, resumed.status_code, resumed.text)
+                self.assertEqual("active", resumed.json()["game"]["status"])
+            finally:
+                finish.set()
 
     def test_pasted_deck_plays_through_normal_game_actor_and_persists_usage(self):
         game_url = self.start_bot_game()
@@ -164,6 +323,27 @@ class CodexLobbyTests(TestCase):
         self.assertNotIn("capability", prompt)
         with closing(sqlite3.connect(self.db)) as db:
             self.assertEqual((1, self.provider.id), db.execute("SELECT calls_used, thread_id FROM room_codex_seats").fetchone())
+
+    def test_a_failed_resume_only_retires_its_own_current_thread_reservation(self):
+        from server.store import StoreConflict
+
+        game_url = self.start_bot_game()
+        game = self.wait_for_game(game_url, lambda game: game["commands"] == 1)
+        game_id = game["game_id"]
+        store = self.app.state.runtime.store
+        old_id = self.provider.id
+        new_id = "019b0000-0000-7000-8000-000000000007"
+        _, used, _, generation = store.reserve_codex_call(game_id, "B")
+        store.forget_codex_thread(game_id, "B", old_id, used - 1, generation)
+        store.forget_codex_thread(game_id, "B", new_id, used, generation)
+        self.assertEqual((old_id, used + 1, True, generation), store.reserve_codex_call(game_id, "B"))
+        store.forget_codex_thread(game_id, "B", old_id, used + 1, generation)
+        self.assertEqual((None, used + 2, True, generation + 1), store.reserve_codex_call(game_id, "B"))
+        with self.assertRaises(StoreConflict):
+            store.remember_codex_thread(game_id, "B", old_id, used + 2, generation)
+        store.remember_codex_thread(game_id, "B", new_id, used + 2, generation + 1)
+        store.forget_codex_thread(game_id, "B", old_id, used + 2, generation)
+        self.assertEqual((new_id, used + 3, True, generation + 1), store.reserve_codex_call(game_id, "B"))
 
     def test_host_can_change_speed_during_a_call_and_the_next_reservation_uses_it(self):
         starting = Event()
@@ -193,18 +373,223 @@ class CodexLobbyTests(TestCase):
         self.assertFalse(self.provider.calls[0][0]["ultrafast"])
         self.assertEqual([{"seat": "B", "ultrafast": True, "ultrafast_available": True}], game["codex_seats"])
         reserved = self.app.state.runtime.store.reserve_codex_call(game["game_id"], "B")
-        self.assertEqual((self.provider.id, 2, True), reserved)
+        self.assertEqual((self.provider.id, 2, True, 0), reserved)
 
-    def test_a_failed_paid_call_can_pause_but_its_exhausted_budget_cannot_be_resumed(self):
-        with patch.object(self.provider, "choose", side_effect=RuntimeError("private diagnostic")) as choose:
+    def test_malformed_response_retries_with_fresh_projection_past_the_old_limit(self):
+        first = True
+        configured_choice = self.provider.choose
+
+        def choose(**request):
+            nonlocal first
+            if first:
+                first = False
+                self.assertIsNone(request["thread_id"])
+                return {"action_index": -1, "choices_json": "{}"}, self.provider.id
+            self.assertEqual(self.provider.id, request["thread_id"])
+            return configured_choice(**request)
+
+        with patch.object(self.provider, "choose", side_effect=choose) as provider:
             game_url = self.start_bot_game()
+            result = self.wait_for_game(game_url, lambda game: game["commands"] == 1)
+        self.assertEqual("active", result["status"])
+        self.assertEqual(2, provider.call_count)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual((1, 2, self.provider.id, 0), db.execute(
+                "SELECT call_limit, calls_used, thread_id, thread_generation FROM room_codex_seats"
+            ).fetchone())
+
+    def test_seated_nonhost_rejoins_and_resumes_codex_in_a_new_thread(self):
+        from server.store import StoreConflict
+
+        from server.store import StoreConflict
+
+        watcher = self.guest("Public observer", "3" * 32)
+        self.host["X-CSRF-Token"] = self.friend["X-CSRF-Token"] = watcher["X-CSRF-Token"]
+        room, invite = self.room(4, visibility="public")
+        joined = self.client.post(
+            "/api/v1/rooms/join", headers=self.friend, json={"invite_code": invite, "seat": "B"},
+        )
+        self.assertEqual(200, joined.status_code, joined.text)
+        self.connect(room)
+        placed = self.client.put(room + "/codex-seats/C", headers=self.host, json=self.body)
+        self.assertEqual(200, placed.status_code, placed.text)
+        for headers in (self.host, self.friend):
+            submitted = self.client.put(room + "/deck", headers=headers, json={
+                "name": "Resume deck", "commander": "Yargle and Multani", "decklist": "99 Swamp",
+            })
+            self.assertEqual(200, submitted.status_code, submitted.text)
+
+        entered, finish = Event(), Event()
+        old_id, new_id = "old-seat-resume-fixture-chat", "fresh-seat-resume-fixture-chat"
+        calls = []
+        choose_keep = self.provider.choose
+
+        def choose(**request):
+            calls.append(request)
+            if len(calls) == 1:
+                entered.set()
+                if not finish.wait(12):
+                    raise RuntimeError("fixture waited for the player resume")
+                answer, _ = choose_keep(**request)
+                return answer, old_id
+            answer, _ = choose_keep(**request)
+            return answer, new_id
+
+        with patch.object(self.provider, "choose", side_effect=choose):
+            started = self.client.post(room + "/start", headers=self.host, json={"first_player": "C"})
+            try:
+                self.assertEqual(200, started.status_code, started.text)
+                game_id = started.json()["game_id"]
+                url = "/api/v1/games/" + game_id
+                self.assertTrue(entered.wait(8))
+                store = self.app.state.runtime.store
+                store.remember_codex_thread(game_id, "C", old_id, 1, 0)
+                stopped = self.client.post(url + "/stop", headers=self.host, json={"reason": "Fixture pause"})
+                self.assertEqual(200, stopped.status_code, stopped.text)
+                room_listing = "/api/v1/public/games/" + game_id
+                self.assertTrue(self.client.get(room_listing, headers=self.friend).json()["games"][0]["can_rejoin"])
+                self.assertFalse(self.client.get(room_listing, headers=watcher).json()["games"][0]["can_rejoin"])
+                friend = self.client.get(url, headers=self.friend).json()["game"]
+                self.assertEqual(("paused", "B", True, False), (
+                    friend["status"], friend["seat"], friend["can_resume"], friend["owner"],
+                ))
+                watched = self.client.post(room_listing + "/watch", headers=watcher, json={})
+                self.assertEqual(200, watched.status_code, watched.text)
+                spectator = self.client.get(url, headers=watcher).json()["game"]
+                self.assertTrue(spectator["spectator"])
+                self.assertFalse(spectator["can_resume"])
+                denied = self.client.post(url + "/resume", headers=watcher, json={})
+                self.assertEqual(403, denied.status_code, denied.text)
+                self.assertEqual(1, len(calls))
+
+                resumed = self.client.post(url + "/resume", headers=self.friend, json={})
+                self.assertEqual(200, resumed.status_code, resumed.text)
+                game = resumed.json()["game"]
+                self.assertEqual(("active", "B", False), (game["status"], game["seat"], game["can_stop"]))
+                denied_stop = self.client.post(url + "/stop", headers=self.friend, json={"reason": "Not the host"})
+                self.assertEqual(403, denied_stop.status_code, denied_stop.text)
+                repeated = self.client.post(url + "/resume", headers=self.host, json={})
+                self.assertEqual(200, repeated.status_code, repeated.text)
+                with self.assertRaises(StoreConflict):
+                    store.remember_codex_thread(game_id, "C", old_id, 1, 0)
+                with closing(sqlite3.connect(self.db)) as db:
+                    self.assertEqual((None, 1), db.execute(
+                        "SELECT thread_id, thread_generation FROM room_codex_seats WHERE seat='C'"
+                    ).fetchone())
+            finally:
+                finish.set()
+            self.wait_for_game(url, lambda game: game["commands"] == 1)
+
+        self.assertEqual(2, len(calls))
+        self.assertEqual([None, None], [call["thread_id"] for call in calls])
+        for call in calls:
+            prompt = json.loads(call["prompt"].splitlines()[-1])
+            self.assertEqual("C", prompt["seat"])
+            self.assertNotIn("capability", prompt)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual((new_id, 1), db.execute(
+                "SELECT thread_id, thread_generation FROM room_codex_seats WHERE seat='C'"
+            ).fetchone())
+
+    def test_unusable_choices_pause_and_resume_the_exact_record_with_a_new_chat(self):
+        calls = []
+        choose_keep = self.provider.choose
+        first_thread, retry_thread, resumed_thread = "first-pilot-chat", "retry-pilot-chat", "resumed-pilot-chat"
+
+        def choose(**request):
+            calls.append(request)
+            if len(calls) <= 3:
+                return {"action_index": -1, "choices_json": "{}"}, (first_thread if len(calls) < 3 else retry_thread)
+            answer, _ = choose_keep(**request)
+            return answer, resumed_thread
+
+        with patch.object(self.provider, "choose", side_effect=choose):
+            game_url = self.start_bot_game()
+            game_id = game_url.rsplit("/", 1)[-1]
             paused = self.wait_for_game(game_url, lambda game: game["status"] == "paused")
             self.assertTrue(paused["can_resume"])
-            self.assertNotIn("private diagnostic", paused["pause_reason"]["label"])
+            self.assertEqual(0, paused["commands"])
+            self.assertEqual({
+                "kind": "codex_pilot",
+                "label": "Codex seat B paused because Codex did not return a usable choice after 3 attempts.",
+            }, paused["pause_reason"])
+            with closing(sqlite3.connect(self.db)) as db:
+                record_path = Path(db.execute("SELECT record_path FROM games WHERE game_id=?", (game_id,)).fetchone()[0])
+                self.assertEqual((1, 3, retry_thread, 1), db.execute(
+                    "SELECT call_limit, calls_used, thread_id, thread_generation FROM room_codex_seats"
+                ).fetchone())
+            manifest = json.loads((record_path / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual({
+                "kind": "administrative_stop", "source": "codex_pilot", "label": paused["pause_reason"]["label"],
+            }, manifest["pause_reason"])
+            with CardDatabase(DB_PATH) as catalog:
+                replay = replay_record(record_path, catalog, verify=True)
+            self.assertTrue(replay["ok"], replay)
+            self.assertEqual(replay["expected_state_hash"], replay["final_state_hash"])
+
             resumed = self.client.post(game_url + "/resume", headers=self.host, json={})
             self.assertEqual(200, resumed.status_code, resumed.text)
-            exhausted = self.wait_for_game(game_url, lambda game: game["status"] == "paused")
-            self.assertEqual("codex_call_budget", exhausted["pause_reason"]["kind"])
-            self.assertFalse(exhausted["can_resume"])
-            self.assertEqual(409, self.client.post(game_url + "/resume", headers=self.host, json={}).status_code)
-        choose.assert_called_once()
+            self.wait_for_game(game_url, lambda game: game["commands"] == 1)
+
+        self.assertEqual([None, first_thread, None, None], [call["thread_id"] for call in calls])
+        self.assertNotIn("retry", json.loads(calls[-1]["prompt"].splitlines()[-1]))
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual((1, 4, resumed_thread, 2), db.execute(
+                "SELECT call_limit, calls_used, thread_id, thread_generation FROM room_codex_seats"
+            ).fetchone())
+
+    def test_owner_resumes_legacy_pause_with_new_thread_and_fences_the_old_reservation(self):
+        from server.store import StoreConflict
+
+        entered = Event()
+        finish = Event()
+        old_id, new_id = "old-fixture-chat", "new-fixture-chat"
+        requests = []
+        configured_choice = self.provider.choose
+
+        def choose(**request):
+            requests.append(request)
+            first = len(requests) == 1
+            if first:
+                entered.set()
+                if not finish.wait(10):
+                    raise RuntimeError("fixture waited for cutover")
+            answer, _thread = configured_choice(**request)
+            return answer, old_id if first else new_id
+
+        with patch.object(self.provider, "choose", side_effect=choose):
+            game_url = self.start_bot_game()
+            try:
+                self.assertTrue(entered.wait(8))
+                game_id = game_url.rsplit("/", 1)[-1]
+                runtime = self.app.state.runtime
+                runtime.store.remember_codex_thread(game_id, "B", old_id, 1, 0)
+                actor = self.client.portal.call(runtime.actor, game_id)
+                self.client.portal.call(partial(actor.pause, "Legacy Codex budget stop", kind="codex_call_budget"))
+                paused = self.wait_for_game(game_url, lambda game: game["status"] == "paused")
+                self.assertTrue(paused["can_resume"])
+                forbidden = self.client.post(game_url + "/resume", headers=self.friend, json={})
+                self.assertIn(forbidden.status_code, {403, 404})
+                resumed = self.client.post(game_url + "/resume", headers=self.host, json={})
+                self.assertEqual(200, resumed.status_code, resumed.text)
+                self.assertEqual("active", resumed.json()["game"]["status"])
+                with self.assertRaises(StoreConflict):
+                    runtime.store.remember_codex_thread(game_id, "B", old_id, 1, 0)
+                runtime.store.release_codex_call(game_id, "B", 1, 0)
+                with closing(sqlite3.connect(self.db)) as db:
+                    self.assertEqual((1, None, 1), db.execute(
+                        "SELECT calls_used, thread_id, thread_generation FROM room_codex_seats"
+                    ).fetchone())
+            finally:
+                finish.set()
+            self.wait_for_game(game_url, lambda game: game["commands"] == 1)
+        self.assertEqual(2, len(requests))
+        self.assertEqual([None, None], [request["thread_id"] for request in requests])
+        for request in requests:
+            prompt = json.loads(request["prompt"].splitlines()[-1])
+            self.assertEqual("B", prompt["seat"])
+            self.assertNotIn("capability", prompt)
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual((2, new_id, 1), db.execute(
+                "SELECT calls_used, thread_id, thread_generation FROM room_codex_seats"
+            ).fetchone())

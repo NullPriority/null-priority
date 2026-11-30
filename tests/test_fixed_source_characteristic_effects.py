@@ -2537,3 +2537,263 @@ class ControlledArtifactSetAnimationTests(InheritedNativeFixture, unittest.TestC
         ):
             result = compile_oracle_card(query_record(changed), capability_registry=self.registry)
             self.assertTrue(result.material_residuals, changed)
+
+
+class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from os import environ
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        fixtures = ROOT / "tests/fixtures"
+        chosen = Path(environ.get("QUORUNE_RESPLENDENT_ANGEL_FIXTURE", fixtures / "resplendent-angel-cards.json"))
+        path = Path(cls.temporary.name) / "printed-resplendent-angel.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json", chosen], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Resplendent Angel", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def world(self, seed, *, seat="A", zone="hand"):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Resplendent Angel", seat=seat, zone=zone)
+        private = self.add(game.engine, "Memnite", seat="D", zone="hand", ref="resplendent-private-d")
+        self.assertEqual("2ac93092-1a57-4cf7-8f03-1dca86d5c476", source.oracle_id)
+        self.assert_closed(game, source)
+        return game, source, private
+
+    def gains(self, game, seat):
+        return [event.amount for event in game.state.turn_history.events
+                if event.kind == "player_gained_life" and event.target == seat]
+
+    def cast_resolve(self, game, seat, spell, targets=()):
+        self.cast_for(game, seat, spell, targets)
+        self.resolve_top(game)
+
+    def current(self, game, card):
+        return game.state.cards[card.object_id]
+
+    def end_step(self, game, seat):
+        self.until(game, lambda s: s.state.active_player == seat and s.state.phase == "ending" and s.state.step == "end_step")
+
+    def token(self, game, owner="A", *, granted=()):
+        token, = [card for card in game.state.cards.values()
+                  if card.is_token and card.zone == "battlefield" and card.owner == owner
+                  and "angel" in game.engine._effective_type_parts(card)[1]]
+        data = game.engine._effective_card_data(token)
+        self.assertEqual("Angel Token", data["name"])
+        self.assertEqual((owner, owner, False), (token.owner, token.controller, token.tapped))
+        self.assertEqual(["W"], data["colors"])
+        self.assertEqual((4, 4), self.stats(game, token))
+        self.assertEqual({"flying", "vigilance", *granted}, set(game.engine._combat_keywords(token)))
+        self.assertIn("creature", game.engine._effective_type_parts(token)[0])
+        return token
+
+    def triggers(self, game, source):
+        return [item for item in game.state.stack if item.kind == "triggered_ability"
+                and item.source_object_id == source.object_id and item.context.get("event") == "step.begin"]
+
+    def private(self, game, private):
+        import json
+
+        for seat in "ABC":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.assertIn(private.ref, json.dumps(game.packet("pilot:D", full=True)))
+
+    def stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, field) for field in ("power", "toughness"))
+
+    def reject(self, game, seat, command):
+        from quorune.projection import StateProjector
+        from quorune.record import authoritative_state_hash
+
+        before = authoritative_state_hash(game.state)
+        old = {actor: StateProjector(self.db, game.state)._snapshot("pilot:" + actor) for actor in "ABCD"}
+        result = game.act("pilot:" + seat, command)
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        for actor, projected in old.items():
+            self.assertEqual(projected, StateProjector(self.db, game.state)._snapshot("pilot:" + actor))
+
+    def activate(self, game, source):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        option, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+        self.assertEqual({"GENERIC": 3, "W": 3}, option["cost_summary"]["m"])
+        command = {"action_id": option["id"], "pay": "auto"}
+        self.reject(game, "D", command)
+        self.reject(game, "A", {**command, "pay": "manual", "payment": {"C": 4, "W": 2}})
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(game.state.stack[-1].targets)
+
+    def test_actual_resplendent_activation_lifelink_damage_and_cleanup(self):
+        game, source, private = self.world(11909001)
+        self.add(game.engine, "Fervor")
+        self.prepare(game, mana={"C": 5, "W": 5})
+        self.checkpoint(game)
+        self.cast_resolve(game, "A", source)
+        self.assertEqual((3, 3), self.stats(game, source))
+        self.assertEqual({"flying"}, set(game.engine._combat_keywords(self.current(game, source))) - {"haste"})
+        self.activate(game, source)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual((5, 5), self.stats(game, source))
+        self.assertIn("lifelink", game.engine._combat_keywords(self.current(game, source)))
+        self.attack(game, [(source, "C")])
+        self.end_step(game, "A")
+        self.assertEqual([5], self.gains(game, "A"))
+        self.assertEqual((45, 35), (game.state.players["A"].life, game.state.players["C"].life))
+        self.assertEqual(1, len(self.triggers(game, source)))
+        self.assertIsNone(self.resolve(game))
+        self.token(game, granted=("haste",))
+        self.until(game, lambda s: s.state.active_player == "B")
+        self.assertEqual((3, 3), self.stats(game, source))
+        self.assertNotIn("lifelink", game.engine._combat_keywords(self.current(game, source)))
+        self.private(game, private)
+        self.replay(game, load=True)
+
+    def test_actual_resplendent_activation_loses_blinked_incarnation(self):
+        game, source, private = self.world(11909002)
+        blink = self.add(game.engine, "Cloudshift", zone="hand")
+        self.prepare(game, mana={"C": 5, "W": 6})
+        self.checkpoint(game)
+        self.cast_resolve(game, "A", source)
+        original = self.current(game, source).logical_object_id
+        self.activate(game, source)
+        self.cast_resolve(game, "A", blink, [source.ref])
+        self.assertNotEqual(original, self.current(game, source).logical_object_id)
+        self.resolve_top(game)
+        self.assertEqual((3, 3), self.stats(game, source))
+        self.assertNotIn("lifelink", game.engine._combat_keywords(self.current(game, source)))
+        self.private(game, private)
+        self.replay(game, load=True)
+
+    def test_actual_resplendent_counts_prior_gains_despite_net_loss_and_departure(self):
+        game, source, private = self.world(11909003)
+        gains = [self.add(game.engine, "Revitalize", zone="hand", ref=f"resplendent-prior-gain-{i}") for i in range(2)]
+        bolts = [self.add(game.engine, "Lightning Bolt", seat="B", zone="hand", ref=f"resplendent-loss-{i}") for i in range(3)]
+        for i in range(3):
+            self.add(game.engine, "Mountain", seat="B", ref=f"resplendent-red-{i}")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        self.prepare(game, mana={"C": 6, "W": 7})
+        self.checkpoint(game)
+        for spell in gains:
+            self.cast_resolve(game, "A", spell)
+        for spell in bolts:
+            self.cast_resolve(game, "B", spell, ["A"])
+        self.assertEqual([3, 3], self.gains(game, "A"))
+        self.assertEqual(37, game.state.players["A"].life)
+        self.cast_resolve(game, "A", source)
+        self.end_step(game, "A")
+        trigger, = self.triggers(game, source)
+        self.assertEqual(("A", []), (trigger.controller, trigger.targets))
+        game = self.replay(game, load=True)
+        self.cast_resolve(game, "B", bounce, [source.ref])
+        self.assertEqual("hand", self.current(game, source).zone)
+        self.assertIsNone(self.resolve(game))
+        self.token(game)
+        self.private(game, private)
+        self.replay(game, load=True)
+
+    def test_actual_resplendent_gains_are_individual_turn_scoped_and_scheduled_for_each_player(self):
+        game, source, private = self.world(11909004, zone="battlefield")
+        early = self.add(game.engine, "Revitalize", zone="hand", ref="resplendent-before-end")
+        late = self.add(game.engine, "Revitalize", zone="hand", ref="resplendent-after-end")
+        next_turn = [self.add(game.engine, "Revitalize", zone="hand", ref=f"resplendent-other-turn-{i}") for i in range(2)]
+        rival = [self.add(game.engine, "Revitalize", seat="B", zone="hand", ref=f"resplendent-foreign-gain-{i}") for i in range(2)]
+        for seat, count in (("A", 8), ("B", 4)):
+            for i in range(count):
+                self.add(game.engine, "Plains", seat=seat, ref=f"resplendent-{seat}-plains-{i}")
+        self.prepare(game, mana={"C": 1, "W": 1})
+        self.checkpoint(game)
+        self.cast_resolve(game, "A", early)
+        for spell in rival:
+            self.cast_resolve(game, "B", spell)
+        self.assertEqual(([3], [3, 3]), (self.gains(game, "A"), self.gains(game, "B")))
+        self.end_step(game, "A")
+        self.assertFalse(self.triggers(game, source))
+        self.cast_resolve(game, "A", late)
+        self.assertEqual([3, 3], self.gains(game, "A"))
+        self.assertFalse(self.triggers(game, source))
+        self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+        self.until(game, lambda s: s.state.active_player == "B" or
+                   (s.state.pending_decision is not None and s.state.pending_decision.kind == "cleanup.discard"))
+        if game.state.active_player == "A":
+            context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+            reserve = {card.ref for card in next_turn}
+            refs = [row["id"] for row in context["hand"] if row["id"] not in reserve][:context["count"]]
+            command = game.act("pilot:A", {"action_id": "discard", "cards": refs})
+            self.assertTrue(command.ok, command.summary)
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        self.assertEqual([], self.gains(game, "A"))
+        for spell in next_turn:
+            self.cast_resolve(game, "A", spell)
+        self.end_step(game, "B")
+        trigger, = self.triggers(game, source)
+        self.assertEqual(("A", "B"), (trigger.controller, trigger.context["player"]))
+        self.assertIsNone(self.resolve(game))
+        self.token(game)
+        self.private(game, private)
+        self.replay(game, load=True)
+
+    def test_actual_resplendent_excludes_prohibited_life_gain(self):
+        game, source, private = self.world(11909005, zone="battlefield")
+        opponent = self.add(game.engine, "Erebos, God of the Dead", seat="C")
+        self.assert_closed(game, opponent)
+        gains = [self.add(game.engine, "Revitalize", zone="hand", ref=f"resplendent-prevented-gain-{i}") for i in range(2)]
+        self.prepare(game, mana={"C": 2, "W": 2})
+        self.checkpoint(game)
+        for spell in gains:
+            self.cast_resolve(game, "A", spell)
+        self.assertEqual([], self.gains(game, "A"))
+        self.assertEqual(40, game.state.players["A"].life)
+        self.end_step(game, "A")
+        self.assertFalse(self.triggers(game, source))
+        self.assertFalse(any(card.is_token for card in game.state.cards.values()))
+        self.private(game, private)
+        self.replay(game, load=True)
+
+    def test_resplendent_duration_prefix_preserves_exact_source_and_closed_keywords(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+        from quorune.oracle_ir import compile_oracle_card
+
+        row = self.db.lookup("Resplendent Angel")
+        def compiled(record):
+            return compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        result = compiled(row)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        active, = [node for node in result.faces[0].nodes if node.event == "activate"]
+        effect, = active.effects
+        self.assertEqual(("$source.zone_object", 2, 2, ["Lifelink"]),
+                         (effect["card"], effect["power"], effect["toughness"], effect["keywords"]))
+        for phrase, altered in (("this creature gets", "target creature gets"),
+                                ("Until end of turn", "Until your next turn"),
+                                ("gains lifelink", "gains banding and lifelink"),
+                                ("gains lifelink.", "gains lifelink. Draw a card.")):
+            with self.subTest(altered=altered):
+                invalid = replace(row, oracle_text=row.oracle_text.replace(phrase, altered))
+                changed = compiled(invalid)
+                self.assertFalse(any(node.exact and node.effects == active.effects for node in changed.faces[0].nodes))
+        from quorune.compiler import fixed_target_effect_sequences as owner
+
+        original = owner.re.fullmatch
+        def without_prefix(pattern, string, *args, **kwargs):
+            if isinstance(pattern, str) and pattern.startswith("Until end of turn, (?P<result>"):
+                return None
+            return original(pattern, string, *args, **kwargs)
+
+        with patch.object(owner.re, "fullmatch", side_effect=without_prefix):
+            self.assertNotEqual("exact", compiled(row).status)

@@ -86,6 +86,35 @@ def _fixture(*, players: int, permanents_per_player: int, descriptors: int = 1):
 
 
 class ContinuousEffectPerformanceTests(unittest.TestCase):
+    def test_copy_layer_reuses_only_the_same_flat_payload_and_object(self):
+        from quorune.characteristic_evaluation import _cached_copy_effect, _copy_effect
+
+        state, _ = _fixture(players=1, permanents_per_player=2)
+        first, second = state.cards.values()
+        overrides = {"type_line": "Artifact Creature — Thopter", "keywords": ["Flying"], "power": 2}
+        _cached_copy_effect.cache_clear()
+        self.addCleanup(_cached_copy_effect.cache_clear)
+
+        before = _copy_effect(first, overrides)
+        self.assertIsNotNone(before)
+        self.assertIs(before, _copy_effect(first, deepcopy(overrides)))
+        self.assertEqual(second.object_id, _copy_effect(second, overrides).source_id)
+
+        overrides["keywords"].append("Haste")
+        after = _copy_effect(first, overrides)
+        self.assertEqual(("Flying",), before.operations[0].value["abilities"])
+        self.assertEqual(("Flying", "Haste"), after.operations[0].value["abilities"])
+        self.assertEqual(2, after.operations[0].value["power"])
+
+        overrides["power"] = 2.0
+        self.assertNotIn("power", _copy_effect(first, overrides).operations[0].value)
+        counts = _cached_copy_effect.cache_info()
+        nested = {**overrides, "unprojected_source_data": {"marker": "value"}}
+        self.assertEqual(_copy_effect(first, nested), _copy_effect(first, deepcopy(nested)))
+        tuple_values = {**overrides, "keywords": tuple(overrides["keywords"])}
+        self.assertEqual(_copy_effect(first, tuple_values).operations[0].value["abilities"], ("Flying", "Haste"))
+        self.assertEqual(counts, _cached_copy_effect.cache_info())
+
     def test_ability_layer_preview_runs_only_for_potential_quantity_fragments(self):
         from quorune.ability_fragments import ability_fragment_to_dict
         from quorune.characteristic_evaluation import evaluate_card_characteristics

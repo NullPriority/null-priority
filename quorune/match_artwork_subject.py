@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from .carddb import token_art_key
 from .characteristic_read_frames import characteristic_read_frame
 from .continuous_effect_model import Layer
 from .continuous_effect_state import active_resolution_effects
@@ -15,6 +16,41 @@ class MatchArtworkSubject:
     seat: str
     oracle: str
     face: int
+
+
+def public_token_art_keys(session: Any) -> dict[str, str]:
+    """Build stable art keys from native, face-up token creation traits."""
+    state = session.state
+    result = {}
+    for player in state.players.values():
+        for object_id in player.zones["battlefield"]:
+            card = state.cards[object_id]
+            if (not card.is_token or not card.oracle_id.startswith("custom-token:") or card.face_down
+                    or card.phased_out or card.annotations.get("hidden_after_owner_left")):
+                continue
+            traits = card.annotations.get("token_characteristics") or {}
+            type_line = traits.get("type_line", "")
+            power, toughness = traits.get("power"), traits.get("toughness")
+            if (not isinstance(type_line, str) or "Creature" not in type_line.split(" — ", 1)[0].split()
+                    or power is None or toughness is None):
+                continue
+            result[card.ref] = token_art_key(
+                type_line, power, toughness, traits.get("colors") or (), traits.get("keywords") or (),
+            )
+    return result
+
+
+def projected_token_art_keys(snapshot: dict[str, Any], candidates: dict[str, str]) -> dict[str, str]:
+    """Filter cached candidates through the recipient's authorized card rows."""
+    if not candidates:
+        return {}
+    return {
+        card["id"]: candidates[card["id"]]
+        for player in snapshot.get("players", {}).values()
+        for card in player.get("bf", ())
+        if card.get("tok") == 1 and card.get("cid") and card.get("n") != "?"
+        and not card.get("fd") and card.get("id") in candidates
+    }
 
 
 def visible_match_artwork_subject(session: Any, reference: str, face: int) -> MatchArtworkSubject | None:

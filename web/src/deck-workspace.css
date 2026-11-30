@@ -37,7 +37,8 @@
 }
 .deck-removal-dialog::backdrop { background: rgb(8 16 12 / 72%); }
 .deck-removal-dialog h3 { margin: 0; }
-.deck-removal-actions { justify-content: flex-end; margin-top: .8rem; }
+.deck-removal-actions { flex-direction: column; align-items: stretch; inline-size: max-content; margin-block-start: .8rem; margin-inline-start: auto; }
+.deck-removal-actions > button { min-inline-size: 6rem; }
 .workspace-actions { justify-content: flex-end; }
 .deck-workspace-error,
 .deck-workspace-status,

@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 
+from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import FrozenMap
 from ..turn_history import current_turn_history_events
@@ -13,6 +14,74 @@ EXPERIENCE_AMOUNT = "controller_experience_counter_count"
 EXPERIENCE_MECHANIC = "fixed-experience-discard-and-pump"
 EXPERIENCE_ATTACK_TEMPLATE = "source-attack-optional-discard-and-discarder-experience-v1"
 EXPERIENCE_PUMP_TEMPLATE = "source-controller-experience-power-toughness-menace-v1"
+EXPERIENCE_GRAVEYARD_CAPABILITY = "zone.return.own_graveyard_experience_threshold"
+EXPERIENCE_GRAVEYARD_FIELD = "own_graveyard_experience_threshold"
+EXPERIENCE_GRAVEYARD_TEMPLATE = "end-step-own-creature-graveyard-experience-destination-v1"
+
+
+def experience_graveyard_target_schema():
+    from .graveyard_card_targets import GraveyardCardTargetKind, OwnGraveyardCardTargetSpec
+
+    return OwnGraveyardCardTargetSpec(GraveyardCardTargetKind.CREATURE_CARD).to_target_schema()
+
+
+def _experience_graveyard_battlefield_effect():
+    return {"op": "reanimate", "card": "$target.0", "controller": "$controller", "tapped": False}
+
+
+def _experience_graveyard_hand_effect():
+    from .graveyard_card_targets import GRAVEYARD_RETURN_OPERATION
+
+    return {"op": GRAVEYARD_RETURN_OPERATION, "card": "$target.0"}
+
+
+def experience_graveyard_effect():
+    return {**_experience_graveyard_battlefield_effect(),
+            EXPERIENCE_GRAVEYARD_FIELD: experience_amount(EXPERIENCE_AMOUNT)}
+
+
+def uses_experience_graveyard_return(effect):
+    return isinstance(effect, Mapping) and EXPERIENCE_GRAVEYARD_FIELD in effect
+
+
+def experience_graveyard_node_capabilities(effects, target_schema):
+    from ..compiler.reanimation_templates import FIXED_TARGET_REANIMATION_MECHANIC
+    from .reanimation_capability_shapes import fixed_target_reanimation_node_capabilities
+    from .graveyard_card_targets import targeted_own_graveyard_return_node_capabilities
+
+    if (
+        len(effects) != 1 or FrozenMap(effects[0]) != FrozenMap(experience_graveyard_effect())
+        or effects[0]["tapped"] is not False or type(effects[0][EXPERIENCE_GRAVEYARD_FIELD]["schema_version"]) is not int
+        or not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+        or FrozenMap(target_schema) != FrozenMap(experience_graveyard_target_schema())
+    ):
+        return ()
+    battlefield = fixed_target_reanimation_node_capabilities(
+        effects=(_experience_graveyard_battlefield_effect(),), target_schema=target_schema,
+        mechanic_ids=(FIXED_TARGET_REANIMATION_MECHANIC, "cr-115-targets"),
+    )
+    hand = targeted_own_graveyard_return_node_capabilities(
+        effects=(_experience_graveyard_hand_effect(),), target_schema=target_schema,
+        mechanic_ids=("return-to-owner-hand", "cr-115-targets"),
+    )
+    return tuple(sorted({
+        EXPERIENCE_GRAVEYARD_CAPABILITY, "trigger.effect.fixed_event", "trigger.placement.apnap",
+        "zone.change.destination_replacement", *battlefield, *hand,
+    })) if battlefield and hand else ()
+
+
+def _experience_graveyard_program_dependencies(program):
+    from .additional_end_step import controller_end_step_condition
+
+    needed = experience_graveyard_node_capabilities(program.effects, program.target_schema)
+    if (
+        not needed or (program.event, program.active_zone) != ("step.begin", "battlefield")
+        or FrozenMap(program.event_condition or {}) != FrozenMap(controller_end_step_condition())
+        or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+        or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+    ):
+        raise ValueError("Experience return requires its complete own end-step trigger and graveyard target")
+    return needed
 
 
 def experience_amount(kind):
@@ -69,6 +138,12 @@ def _contains_experience_value(value):
 
 
 def experience_program_dependencies(program):
+    from .effect_shape_walkers import contains_nested_key
+
+    if EXPERIENCE_GRAVEYARD_CAPABILITY in program.capability_dependencies or contains_nested_key(
+        (program.effects, program.handlers, program.target_schema), EXPERIENCE_GRAVEYARD_FIELD,
+    ):
+        return _experience_graveyard_program_dependencies(program)
     if not _contains_experience_value(program.effects):
         return ()
     carrier = (program.event, program.active_zone)
@@ -108,3 +183,32 @@ def resolve_experience_amount(host, value, item):
         raise ValueError("Experience requires the original current-turn discard journal")
     events = current_turn_history_events(history, turn_sequence=turn, kind="card_discarded")
     return len({row.actor for row in events if row.actor in host.active_seats})
+
+
+
+def bind_experience_graveyard_return(host, item, effect):
+    if not uses_experience_graveyard_return(effect):
+        return effect
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (
+        program is None or program.trust_level != "trusted" or not is_closed_experience_program(program)
+        or FrozenMap(effect) != FrozenMap(experience_graveyard_effect())
+        or item.kind != "triggered_ability" or item.context.get("event") != "step.begin"
+        or item.context.get("step") != "end_step" or item.context.get("currently_resolving") is not True
+        or item.context.get("targets_revalidated") is not True
+        or len(item.targets) != 1 or type(item.targets[0]) is not str
+    ):
+        raise ValueError("Experience return requires its original resolving and revalidated end-step trigger")
+    target = host._target_snapshot(item.targets[0])
+    announced = item.context.get("target_snapshots", {}).get(item.targets[0], {})
+    if (target.get("zone") != "graveyard" or target.get("owner") != item.controller
+            or not target.get("object_id") or target["object_id"] != announced.get("object_id")
+            or target.get("zone_change_counter") != announced.get("zone_change_counter")):
+        raise ValueError("Experience return lost its original creature card in the controller's graveyard")
+    mana_value = target.get("mana_value")
+    if type(mana_value) not in {int, float} or mana_value < 0:
+        raise ValueError("Experience return requires the graveyard card's current mana value")
+    experience = resolve_experience_amount(host, effect[EXPERIENCE_GRAVEYARD_FIELD], item)
+    if mana_value <= experience:
+        return _experience_graveyard_battlefield_effect()
+    return _experience_graveyard_hand_effect()

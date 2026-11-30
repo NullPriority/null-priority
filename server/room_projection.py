@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+"""Viewer-scoped room and deck metadata from SQLite rows."""
+
+import json
+import sqlite3
+from typing import Any
+
+from .deck_readiness import compact_deck_preflight
+from .lobby_lifecycle import RoomRuleZero, removal_token
+
+
+def room_projection_row(connection: sqlite3.Connection, room_id: str) -> sqlite3.Row | None:
+    return connection.execute(
+        """
+        SELECT room.*, lease.expires_at AS lobby_expires, checklist.room_id AS rule_zero_room_id,
+               checklist.bracket, checklist.proxy_policy, checklist.house_rules, checklist.expected_minutes,
+               delay.delay_seconds AS spectator_delay_seconds
+        FROM rooms room LEFT JOIN room_lobby_leases lease ON lease.room_id = room.room_id
+        LEFT JOIN room_rule_zero checklist ON checklist.room_id = room.room_id
+        LEFT JOIN room_spectator_delay delay ON delay.room_id = room.room_id AND room.visibility = 'public'
+        WHERE room.room_id = ?
+        """,
+        (room_id,),
+    ).fetchone()
+
+
+def _rule_zero(row: sqlite3.Row) -> RoomRuleZero:
+    return {
+        "bracket": row["bracket"],
+        "proxy_policy": row["proxy_policy"],
+        "house_rules": row["house_rules"],
+        "expected_minutes": row["expected_minutes"],
+    }
+
+
+def room_seat_rows(connection: sqlite3.Connection, room_id: str) -> list[sqlite3.Row]:
+    return connection.execute(
+        """
+        SELECT s.seat, s.ready, s.guest_id, g.display_name,
+               d.deck_id, d.name AS deck_name,
+               d.deck_list_fingerprint, d.preflight_json, a.seat AS codex_seat,
+               a.ultrafast, a.ultrafast_available, m.joined_at, reentry.seat_token
+        FROM room_seats s
+        LEFT JOIN guest_sessions g ON g.guest_id = s.guest_id
+        LEFT JOIN decks d ON d.deck_id = s.deck_id
+        LEFT JOIN room_codex_seats a ON a.room_id = s.room_id AND a.seat = s.seat
+        LEFT JOIN room_members m ON m.room_id = s.room_id AND m.guest_id = s.guest_id
+        LEFT JOIN room_guest_admission reentry ON reentry.room_id = s.room_id AND reentry.guest_id = s.guest_id
+        WHERE s.room_id = ? ORDER BY s.seat
+        """,
+        (room_id,),
+    ).fetchall()
+
+
+def project_room(
+    room_id: str, room: sqlite3.Row, seats: list[sqlite3.Row], guest_id: str,
+    *, spectator: bool, is_owner: bool, expired: bool, requests: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
+    redact_spectator = spectator and not is_owner
+    seat_payloads: list[dict[str, Any]] = []
+    for row in seats:
+        mine = not spectator and row["guest_id"] == guest_id
+        deck_payload = None
+        if row["deck_id"] is not None and not redact_spectator:
+            try:
+                preflight = json.loads(str(row["preflight_json"] or "{}"))
+            except json.JSONDecodeError:
+                preflight = {}
+            format_legality = preflight.get("format_legality") or {}
+            legality_issues = format_legality.get("issues") or []
+            deck_payload = {
+                "deck_id": row["deck_id"],
+                "name": row["deck_name"],
+                "format_legality": {
+                    "status": str(format_legality.get("status") or "unknown"),
+                    "issue_count": len(legality_issues),
+                    # Card names in an unrevealed deck remain visible only
+                    # to its owner; other room members receive the public
+                    # override state and count.
+                    "issues": legality_issues if mine else [],
+                },
+            }
+            if mine or (row["codex_seat"] and room["owner_guest_id"] == guest_id):
+                deck_payload["deck_list_fingerprint"] = row["deck_list_fingerprint"]
+            if mine and "trusted_only_ready" in preflight:
+                deck_payload["preflight"] = compact_deck_preflight(preflight)
+            if mine and preflight.get("followed_deck") is True:
+                deck_payload["followed"] = True
+        seat_payloads.append(
+            {
+                "seat": str(row["seat"]),
+                "guest_id": None if redact_spectator or row["codex_seat"] else row["guest_id"],
+                "display_name": row["display_name"],
+                "ready": bool(row["ready"]),
+                "deck": deck_payload,
+                "mine": mine,
+                **({"removal_token": removal_token(room_id, row["guest_id"], row["joined_at"], row["seat_token"])}
+                   if requests is not None and row["guest_id"] is not None and not mine else {}),
+                **({"codex": True} if row["codex_seat"] else {}),
+                **({"codex_speed": {
+                    "ultrafast": bool(row["ultrafast"]),
+                    "ultrafast_available": bool(row["ultrafast_available"]),
+                }} if row["codex_seat"] and room["owner_guest_id"] == guest_id else {}),
+            }
+        )
+    show_rule_zero = bool(
+        room["rule_zero_room_id"] and room["status"] == "open" and room["game_id"] is None
+        and not expired and (is_owner or any(seat["mine"] for seat in seat_payloads))
+    )
+    return {
+        "room_id": room_id,
+        "owner_guest_id": "" if redact_spectator else str(room["owner_guest_id"]),
+        "visibility": str(room["visibility"]),
+        "status": "closed" if expired else str(room["status"]),
+        "format_profile": str(room["format_profile"]),
+        "seat_count": int(room["seat_count"]),
+        "game_id": room["game_id"],
+        "spectator": spectator,
+        "seats": seat_payloads,
+        **({"join_requests": requests} if requests is not None else {}),
+        **({"rule_zero": _rule_zero(room)} if show_rule_zero else {}),
+        **({"spectator_delay_seconds": room["spectator_delay_seconds"]} if room["spectator_delay_seconds"] else {}),
+    }

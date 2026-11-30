@@ -24,6 +24,37 @@ _ATTACKING_OPPONENT_GOLD = re.compile(
 )
 
 
+_OTHER_ATTACK_DRAW = re.compile(
+    r"Whenever another player attacks with two or more creatures, "
+    r"(?P<draw>they draw a card if none of those creatures attacked you\.)",
+    re.IGNORECASE,
+)
+
+
+def other_attack_draw_binding(text):
+    from ..rules.attack_batches import (
+        OTHER_ATTACK_DRAW_DEPENDENCIES, OTHER_ATTACK_DRAW_VARIANT, other_attack_draw_condition,
+    )
+    from .fixed_public_event_trigger_bindings import _spec
+
+    match = _OTHER_ATTACK_DRAW.fullmatch(text)
+    if match is None:
+        return None
+    return _spec(
+        "creature.attacks", OTHER_ATTACK_DRAW_VARIANT, match["draw"], "fixed-counter-public-attack-trigger-v1",
+        "trigger-event-normalized-public-action", condition=other_attack_draw_condition(),
+        capabilities=OTHER_ATTACK_DRAW_DEPENDENCIES,
+    )
+
+
+def other_attack_draw_result(binding):
+    from ..rules.attack_batches import OTHER_ATTACK_DRAW_VARIANT, other_attack_draw_effect
+
+    if binding.variant != OTHER_ATTACK_DRAW_VARIANT:
+        return None
+    return "other-declared-attack-draw-v1", (other_attack_draw_effect(),), None, ("cr-121-drawing-a-card",)
+
+
 def attached_player_attack_token_body_is_closed(body):
     return _ATTACKING_OPPONENT_GOLD.fullmatch(body) is not None
 
@@ -57,6 +88,10 @@ def qualified_attack_characteristic_result(binding,body,*,effect_template,card_n
         return None
     from .fixed_stat_multipliers import attack_occurrence_multiplier_template
     from ..rules.attack_event_results import attack_event_characteristic_capabilities
+    from ..rules.event_damage_sources import GOADED_ATTACK_VARIANT, goaded_attack_damage_effect
+
+    if binding.variant == GOADED_ATTACK_VARIANT and body.casefold() == "it deals 1 damage to its controller.":
+        return ("goaded-attacker-dealer-damage-v1", (goaded_attack_damage_effect(),), None, ("cr-120-damage",)), True
 
     if (
         binding.variant == "public_attack_a_creature_you_control"

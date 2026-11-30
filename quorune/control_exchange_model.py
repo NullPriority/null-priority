@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from enum import StrEnum
 
 from .entry_control_exchange_model import ENTRY_EXCHANGE_CAPABILITY
+from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 from .target_forms import (
     SHARED_PERMANENT_TYPE_PAIR_CAPABILITY, SHARED_PERMANENT_TYPE_PAIR_FIELD,
     SharedPermanentTypePair, SharedPermanentTypeScope,
@@ -26,6 +27,7 @@ class PermanentControlExchange(StrEnum):
     ENCHANTMENT = "enchantment"
     LAND = "land"
     CONTROLLER_AND_OPPONENT_LAND = "controller_and_opponent_land"
+    OWN_ARTIFACT_OR_CREATURE_FOR_SMALL_OPPONENT_CREATURE = "own_artifact_or_creature_for_small_opponent_creature"
     SOURCE_AND_NONLAND = "source_and_nonland"
     SHARED_PERMANENT_TYPE = "shared_permanent_type"
     SHARED_ARTIFACT_OR_CREATURE_TYPE = "shared_artifact_or_creature_type"
@@ -43,6 +45,8 @@ class PermanentControlExchange(StrEnum):
     def capability_dependencies(self):
         if self is self.ENTRY_SHARED_TYPE:
             return (*PERMANENT_CONTROL_EXCHANGE_DEPENDENCIES, ENTRY_EXCHANGE_CAPABILITY)
+        if self is self.OWN_ARTIFACT_OR_CREATURE_FOR_SMALL_OPPONENT_CREATURE:
+            return (*PERMANENT_CONTROL_EXCHANGE_DEPENDENCIES, "target.permanent.characteristic_predicate")
         if self.type_pair is not None:
             return (*PERMANENT_CONTROL_EXCHANGE_DEPENDENCIES, SHARED_PERMANENT_TYPE_PAIR_CAPABILITY)
         return PERMANENT_CONTROL_EXCHANGE_DEPENDENCIES
@@ -53,6 +57,15 @@ class PermanentControlExchange(StrEnum):
             return permanent
         if self is self.SOURCE_AND_NONLAND:
             return {**permanent, "types_none": ["land"]}
+        if self is self.OWN_ARTIFACT_OR_CREATURE_FOR_SMALL_OPPONENT_CREATURE:
+            return {"groups": [
+                {**permanent, "id": "own_permanent", "types_any": ["artifact", "creature"],
+                 "controller_relation": "you"},
+                {**permanent, "id": "opposing_creature", "types_any": ["creature"],
+                 "controller_relation": "opponent", "numeric_characteristic": TargetNumericCharacteristicSpec(
+                     TargetNumericCharacteristic.POWER, TargetNumericComparison.AT_MOST, 3,
+                 ).to_dict()},
+            ], "globally_distinct": True}
         if self is self.CONTROLLER_AND_OPPONENT_LAND:
             land = {**permanent, "types_any": ["land"]}
             return {

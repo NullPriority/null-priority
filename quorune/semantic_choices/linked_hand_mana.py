@@ -5,6 +5,10 @@ from ..rules.linked_hand_copy_cast import (
 )
 from ..rules.linked_hand_mana_model import CAPABILITY, CHOICE, PAIR, REQUIREMENTS, imprint_pair, imprintable_types
 from ..replacement.immutable import FrozenMap
+from ..rules.nonland_imprint_cost import (
+    CHOICE as NONLAND_CHOICE, PAIR as NONLAND_PAIR, REQUIREMENTS as NONLAND_REQUIREMENTS,
+    nonland_imprint_eligible, nonland_imprint_pair,
+)
 from .model import (AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
                     SemanticChoicePreparation, SemanticChoiceRequest)
 
@@ -113,3 +117,27 @@ class LinkedInstantImprintChoice(LinkedHandImprintChoice):
     @property
     def prompt(self):
         return "You may exile an instant card with mana value 2 or less from your hand."
+
+
+@dataclass(frozen=True, slots=True)
+class LinkedNonlandImprintChoice(LinkedHandImprintChoice):
+    operation: str = NONLAND_CHOICE
+    handler_id: str = "choice.hand.linked-nonland-imprint.v1"
+    capability_dependencies: tuple[str, ...] = NONLAND_REQUIREMENTS
+    continuation_fields: tuple[str, ...] = ("op", "schema_version", "player", NONLAND_PAIR, "_hand")
+    replay_fixture: str = "linked-nonland-imprint"
+    test_modules: tuple[str, ...] = ("tests.test_chrome_mox",)
+
+    @property
+    def pair_field(self):
+        return NONLAND_PAIR
+
+    def pair(self, effect, actor):
+        return nonland_imprint_pair(effect, actor=actor)
+
+    def eligible(self, row):
+        return nonland_imprint_eligible(row.types, physical=row.physical_card)
+
+    @property
+    def prompt(self):
+        return "You may exile a nonland card from your hand."

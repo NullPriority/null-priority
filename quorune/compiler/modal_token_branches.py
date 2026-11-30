@@ -8,6 +8,34 @@ from .modal_templates import _mode_body
 from .typed_token_ability_nodes import typed_token_ability_nodes
 
 
+def other_attacker_token_mode(header, body):
+    from ..rules.other_attacker_token_modes import CREATURE_COUNT, MAXIMUM_POWER, MECHANIC, other_attacker_token_result
+    from .token_templates import fixed_token_creation_effect_template
+
+    if header.casefold() != "whenever you attack, choose one —":
+        return None
+    normalized = " ".join(body.casefold().split())
+    if normalized == (
+        "create a tapped and attacking x/x green dinosaur creature token with trample, "
+        "where x is the greatest power among other attacking creatures."
+    ):
+        metric = MAXIMUM_POWER
+        printed = "Create a 1/1 green Dinosaur creature token with trample that's tapped and attacking."
+    elif normalized == (
+        "create x 1/1 white vampire creature tokens with lifelink, where x is the number of other attacking creatures."
+    ):
+        metric = CREATURE_COUNT
+        printed = "Create a 1/1 white Vampire creature token with lifelink."
+    else:
+        return None
+    token = fixed_token_creation_effect_template(printed)
+    if token is None or token.target_schema is not None:
+        return None
+    return f"other-attacker-{metric}-token-v1", (other_attacker_token_result(metric, token.effect),), None, (
+        MECHANIC, *token.mechanics,
+    )
+
+
 class ModalTokenBranchCompiler:
     def __init__(self, *, record, face_id, source_name, material_rows, effect_template,
                  printed_card_types, keywords, trusted_mechanics, capability_registry,

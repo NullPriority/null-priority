@@ -13,6 +13,7 @@ from .deck_artwork import ArtworkDeck
 from .deck_artwork_routes import _ID, _private, apply_artwork_presentation
 from .match_artwork import MatchArtworkStore
 from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
+from .spectator_delay import game_spectator_delay
 from .store import StoreConflict, StoreForbidden, StoreNotFound
 
 
@@ -50,7 +51,10 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
 
     @router.get("/status")
     def status(game_id: _ID, guest: dict = Depends(_guest), runtime: MatchArtworkRuntime = Depends(_runtime)):
-        member(runtime, game_id, guest["guest_id"])
+        membership = member(runtime, game_id, guest["guest_id"])
+        policy = game_spectator_delay(runtime.store, game_id) if membership["spectator"] else None
+        if policy is not None and policy.holds(guest["guest_id"], membership):
+            return _private({"active": False})
         return _private(store.status(game_id))
 
     @router.get("/mine")
@@ -92,6 +96,9 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
     ):
         owner = guest["guest_id"]
         membership = member(runtime, game_id, owner)
+        policy = game_spectator_delay(runtime.store, game_id) if membership["spectator"] else None
+        if policy is not None and policy.holds(owner, membership):
+            return _private({"png": None})
         if not store.status(game_id)["active"]:
             return _private({"png": None})
         try:
@@ -114,6 +121,11 @@ def register_match_artwork_routes(app: FastAPI, storage: Path) -> None:
             return _private({"png": None})
         if image.png is None:
             return _private({"asset": image.cache_key, "png": None})
-        return _private({"asset": image.cache_key, "png": base64.b64encode(image.png).decode("ascii"), "card": card})
+        result = {"asset": image.cache_key, "png": base64.b64encode(image.png).decode("ascii"), "card": card}
+        if image.frame is not None:
+            result["frame"] = image.frame.payload()
+        if image.crop is not None:
+            result["crop"] = image.crop.payload()
+        return _private(result)
 
     app.include_router(router)

@@ -14,7 +14,8 @@ from threading import BoundedSemaphore
 from time import monotonic
 
 from .codex_artwork_provider import (
-    _AppServer, _DISABLED_FEATURES, _OPENAI_URLS, _arguments, _child_environment, _events, _identifier, _object,
+    _AppServer, _DISABLED_FEATURES, _MissingCodexThread, _OPENAI_URLS,
+    _arguments, _child_environment, _events, _identifier, _object,
 )
 from .openai_artwork_provider import ArtworkGenerationError
 
@@ -40,6 +41,36 @@ _INSTRUCTIONS = "Choose one game action using only the provided seat view. Retur
 
 class CodexPilotProviderError(RuntimeError):
     """A bounded Codex pilot attempt could not produce an authorized result."""
+
+    def __init__(self, message: str, *, stage: str = "connect", kind: str = "protocol", renew_thread: bool = False):
+        super().__init__(message)
+        self.stage = stage
+        self.kind = kind
+        self.renew_thread = renew_thread
+
+
+@contextmanager
+def _at_stage(stage: str):
+    try:
+        yield
+    except CodexPilotProviderError as exc:
+        raise CodexPilotProviderError(
+            str(exc), stage=stage, kind=exc.kind, renew_thread=exc.renew_thread,
+        ) from None
+    except _MissingCodexThread:
+        raise CodexPilotProviderError(
+            "Codex could not find the saved pilot chat.",
+            stage=stage, kind="thread_local", renew_thread=True,
+        ) from None
+    except TimeoutError:
+        raise CodexPilotProviderError(
+            "The Codex pilot attempt timed out.", stage=stage, kind="timeout",
+        ) from None
+    except (ArtworkGenerationError, OSError, ValueError, TypeError, RecursionError):
+        raise CodexPilotProviderError(
+            "The Codex pilot transport could not complete the request.",
+            stage=stage, kind="transport",
+        ) from None
 
 
 def _text_arguments(binary: Path, home: Path) -> list[str]:
@@ -181,16 +212,16 @@ def _structured_response(text: str, fields: dict[str, type]) -> dict:
     return value
 
 
-def _open_thread(app: _AppServer, work: Path, model: str, effort: str, tier: str, thread_id: str | None) -> str:
+def _open_thread(app: _AppServer, project: Path, model: str, effort: str, tier: str, thread_id: str | None) -> str:
     params = {
-        "cwd": str(work), "approvalPolicy": "never", "sandbox": "read-only", "model": model,
+        "cwd": str(project), "approvalPolicy": "never", "sandbox": "read-only", "model": model,
         "modelProvider": "openai", "serviceTier": tier, "config": {"model_reasoning_effort": effort},
         "baseInstructions": _INSTRUCTIONS,
     }
     if thread_id is None:
         result = app.request("thread/start", {**params, "ephemeral": False})
     else:
-        result = app.request("thread/resume", {**params, "threadId": thread_id})
+        result = app.request("thread/resume", {**params, "threadId": thread_id, "excludeTurns": True})
     thread = _object(result.get("thread"))
     actual_id = _identifier(thread.get("id"))
     sandbox = _object(result.get("sandbox"))
@@ -198,7 +229,7 @@ def _open_thread(app: _AppServer, work: Path, model: str, effort: str, tier: str
             or result.get("modelProvider") != "openai" or result.get("model") != model
             or result.get("reasoningEffort") != effort or result.get("serviceTier") != tier
             or result.get("approvalPolicy") != "never" or sandbox.get("type") != "readOnly"
-            or sandbox.get("networkAccess", False) is not False or Path(result.get("cwd", "")) != work
+            or sandbox.get("networkAccess", False) is not False or Path(result.get("cwd", "")) != project
             or result.get("instructionSources", [])):
         raise CodexPilotProviderError("Codex did not confirm the requested pilot thread or settings.")
     return actual_id
@@ -221,7 +252,14 @@ def _completed_text(app: _AppServer, early: list[dict], thread_id: str, turn_id:
                     raise CodexPilotProviderError("Codex returned a different pilot turn.")
                 if method != "turn/completed":
                     continue
-                if turn.get("status") != "completed" or turn.get("error") is not None:
+                error = turn.get("error")
+                if (turn.get("status") == "failed" and isinstance(error, dict)
+                        and error.get("codexErrorInfo") == "contextWindowExceeded"):
+                    raise CodexPilotProviderError(
+                        "The pilot chat reached its context limit.",
+                        kind="thread_local", renew_thread=True,
+                    )
+                if turn.get("status") != "completed" or error is not None:
                     raise CodexPilotProviderError("The Codex pilot turn did not complete.")
                 if any(_object(item).get("type") not in _SAFE_ITEMS for item in turn.get("items", ())):
                     raise CodexPilotProviderError("Codex used a tool outside the pilot contract.")
@@ -251,10 +289,13 @@ def _completed_text(app: _AppServer, early: list[dict], thread_id: str, turn_id:
 
 
 class CodexPilotProvider:
-    def __init__(self, binary: Path):
+    def __init__(self, binary: Path, *, project_parent: Path | None = None):
         if not isinstance(binary, Path) or not binary.is_absolute() or binary.name.casefold() != "codex.exe":
             raise CodexPilotProviderError("Configure the absolute path to the Codex Desktop executable.")
+        if project_parent is not None and not project_parent.is_absolute():
+            raise CodexPilotProviderError("Configure an absolute parent for the Codex pilot project.")
         self.binary = binary
+        self.project_dir = (project_parent or Path.home()) / "Null Priority Pilots"
         self.slots = BoundedSemaphore(2)
 
     @contextmanager
@@ -264,11 +305,15 @@ class CodexPilotProvider:
         try:
             deadline = monotonic() + _DEADLINE_SECONDS
             home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve(strict=True)
+            self.project_dir.mkdir(parents=True, exist_ok=True)
+            if self.project_dir.is_symlink() or self.project_dir.is_junction():
+                raise CodexPilotProviderError("The managed Codex pilot project directory is redirected.")
+            project = self.project_dir.resolve(strict=True)
             with TemporaryDirectory(prefix="null-priority-pilot-") as directory:
-                work = Path(directory).resolve()
+                scratch = Path(directory).resolve()
                 process = subprocess.Popen(
                     _text_arguments(self.binary.resolve(strict=True), home),
-                    cwd=work, env=_child_environment(home), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                    cwd=scratch, env=_child_environment(home), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
                 app = _AppServer(process, deadline)
@@ -280,20 +325,22 @@ class CodexPilotProvider:
                     account = app.request("account/read", {"refreshToken": False}).get("account")
                     if not isinstance(account, dict) or account.get("type") != "chatgpt":
                         raise CodexPilotProviderError("A managed ChatGPT sign-in is required for Codex pilots.")
-                    config = app.request("config/read", {"cwd": str(work), "includeLayers": False})
+                    config = app.request("config/read", {"cwd": str(project), "includeLayers": False})
                     _check_settings(_object(config.get("config")))
-                    yield app, work
+                    yield app, project
                 finally:
                     app.close()
         except TimeoutError:
-            raise CodexPilotProviderError("The Codex pilot attempt timed out.") from None
+            raise CodexPilotProviderError("The Codex pilot attempt timed out.", kind="timeout") from None
         except (ArtworkGenerationError, OSError, ValueError, TypeError, RecursionError):
-            raise CodexPilotProviderError("The Codex pilot transport could not complete the request.") from None
+            raise CodexPilotProviderError(
+                "The Codex pilot transport could not complete the request.", kind="transport",
+            ) from None
         finally:
             self.slots.release()
 
     def catalog(self) -> list[dict]:
-        with self._session() as (app, _work):
+        with self._session() as (app, _project):
             return [model.public_row() for model in _models(app).values()]
 
     def choose(self, *, prompt: str, schema: dict, model: str, reasoning_effort: str, ultrafast: bool,
@@ -309,16 +356,23 @@ class CodexPilotProvider:
                 _identifier(thread_id)
             except (ArtworkGenerationError, ValueError):
                 raise CodexPilotProviderError("Invalid Codex pilot thread identifier.") from None
-        with self._session() as (app, work):
-            entry = _models(app).get(model)
-            if entry is None or reasoning_effort not in entry.efforts or ultrafast and entry.ultrafast_tier is None:
-                raise CodexPilotProviderError("Codex does not advertise the requested model, effort or Ultrafast tier.")
+        with self._session() as (app, project):
+            with _at_stage("model/list"):
+                entry = _models(app).get(model)
+                if entry is None or reasoning_effort not in entry.efforts or ultrafast and entry.ultrafast_tier is None:
+                    raise CodexPilotProviderError("Codex does not advertise the requested model, effort or Ultrafast tier.")
             tier = entry.ultrafast_tier if ultrafast else entry.normal_tier
-            identity = _open_thread(app, work, model, reasoning_effort, tier, thread_id)
+            resuming = thread_id is not None
+            with _at_stage("thread/resume" if resuming else "thread/start"):
+                identity = _open_thread(app, project, model, reasoning_effort, tier, thread_id)
             early = []
-            started = app.request("turn/start", {
-                "threadId": identity, "model": model, "effort": reasoning_effort, "serviceTier": tier,
-                "input": [{"type": "text", "text": prompt, "text_elements": []}], "outputSchema": schema,
-            }, events=early)
-            turn_id = _identifier(_object(started.get("turn")).get("id"))
-            return _structured_response(_completed_text(app, early, identity, turn_id), fields), identity
+            with _at_stage("turn/start"):
+                started = app.request("turn/start", {
+                    "threadId": identity, "model": model, "effort": reasoning_effort, "serviceTier": tier,
+                    "input": [{"type": "text", "text": prompt, "text_elements": []}], "outputSchema": schema,
+                }, events=early)
+                turn_id = _identifier(_object(started.get("turn")).get("id"))
+            with _at_stage("turn/completed"):
+                text = _completed_text(app, early, identity, turn_id)
+            with _at_stage("response"):
+                return _structured_response(text, fields), identity

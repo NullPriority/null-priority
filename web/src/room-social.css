@@ -4,6 +4,19 @@
 .social-inbox p { margin: .5rem 0 0; }
 .social-availability { display: flex; align-items: center; text-transform: none; }
 .social-availability input { width: auto; }
+.social-pod-form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .55rem 1rem;
+  margin: 0;
+  padding: .6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.social-pod-form legend { padding: 0 .3rem; }
+.social-pod-form input { width: 7rem; }
+.social-pod-form > p { margin: .25rem 0 0; }
 .social-list { list-style: none; margin: .8rem 0 0; padding: 0; }
 .social-list li { padding: .6rem 0; border-top: 1px solid var(--line); }
 .social-list small { display: block; margin-top: .2rem; color: var(--muted); }
@@ -12,8 +25,8 @@
   position: fixed;
   z-index: 40;
   top: 4.5rem;
-  right: 1.3rem;
-  width: min(26rem, calc(100vw - 2.6rem));
+  right: clamp(.7rem, 2vw, 1.3rem);
+  width: min(24rem, calc(100vw - 1.4rem));
   padding: .85rem 1rem;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
@@ -22,7 +35,8 @@
   overflow-wrap: anywhere;
 }
 .social-invite-toast p { margin: 0; }
-.social-invite-toast > .social-actions { margin-top: .55rem; }
+.social-invite-prompt { display: grid; gap: .45rem; }
+.social-invite-prompt + .social-toast-content { margin-top: .6rem; padding-top: .6rem; border-top: 1px solid var(--line); }
 .room-player-invites { margin: 0 0 1rem; padding: .65rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
 .room-player-invites > summary { cursor: pointer; font-weight: 650; }
 .room-player-invite-body { display: grid; justify-items: start; gap: .6rem; margin-top: .65rem; }
@@ -31,3 +45,8 @@
 .room-player-invite-form label { min-width: min(12rem, 100%); }
 .match-menu-actions .room-player-invites { margin: 0; }
 .match-menu-actions .room-player-invite-form { display: grid; justify-items: start; }
+
+.saved-playgroups .room-player-invite-form { max-width: 100%; }
+.saved-playgroups .room-player-invite-form label { max-width: 100%; }
+.saved-playgroups .room-player-invite-form select { max-width: min(34rem, 100%); }
+.saved-playgroups .saved-playgroup-list { width: 100%; overflow-wrap: anywhere; }

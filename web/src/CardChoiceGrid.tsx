@@ -44,6 +44,7 @@ export function CardChoiceGrid({
   labelFor,
   view,
   cards,
+  onInspect,
 }: {
   field: ChoiceField;
   value: JsonValue | undefined;
@@ -51,6 +52,7 @@ export function CardChoiceGrid({
   labelFor: (ref: string) => string;
   view: ProjectedView;
   cards: Map<string, JsonValue>;
+  onInspect?: (card: JsonValue) => void;
 }) {
   const options = list(field.options).map(record);
   const singleChoice = field.control === "ref" || field.control === "select";
@@ -63,6 +65,13 @@ export function CardChoiceGrid({
   const countLabel = min === max ? `${selected.length} / ${max} selected` : `${selected.length} selected · choose ${min}–${max}`;
   const search = field.name === "search_cards" || field.name === "search_card";
   const source = search ? "library" : field.name === "cards" ? "hand" : "battlefield";
+  const decision = view.decision;
+  const mayInspectSearch = search && (decision?.kind === "search.fetch" || decision?.kind === "semantic.search")
+    && Boolean(decision.actor) && view.principal === "pilot:" + decision.actor;
+  const inspect = (ref: string, card: JsonValue | undefined, available: boolean) => {
+    setPreviewed(ref);
+    if (mayInspectSearch && available && card !== undefined) onInspect?.(card);
+  };
   const counts = new Map<string, number>();
   const labels = options.map((option) => {
     const ref = String(option.value);
@@ -80,7 +89,7 @@ export function CardChoiceGrid({
   });
 
   return (
-    <fieldset className="choice-field card-choice">
+    <fieldset className={`choice-field card-choice${search ? " card-choice-search" : ""}`}>
       <legend>{search ? "Available cards" : String(field.label)}</legend>
       <p className="card-choice-count" aria-live="polite">{countLabel}</p>
       {search && options.length > 0 && <label className="choice-filter">
@@ -108,10 +117,10 @@ export function CardChoiceGrid({
                 aria-label={[name, copy, designation, printing].filter(Boolean).join(", ")}
                 aria-pressed={active}
                 disabled={!active && (option.available === false || max === 0 || (max !== 1 && selected.length >= max))}
-                onMouseEnter={() => setPreviewed(ref)}
-                onFocus={() => setPreviewed(ref)}
+                onMouseEnter={() => inspect(ref, card, option.available !== false)}
+                onFocus={() => inspect(ref, card, option.available !== false)}
                 onClick={() => {
-                  setPreviewed(ref);
+                  inspect(ref, card, option.available !== false);
                   if (singleChoice) onValue(active && min === 0 ? "" : ref);
                   else onValue(active ? selected.filter((entry) => entry !== ref) : max === 1 ? [ref] : [...selected, ref]);
                 }}>

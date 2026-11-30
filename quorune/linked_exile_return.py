@@ -21,7 +21,7 @@ from .linked_exile_return_model import (
     CONTROLLER_LIBRARY_TOP_HAND_BINDING, CONTROLLER_LIBRARY_TOP_HAND_VERSION,
     EXILED_TARGET_SEARCH_BINDING, ExiledObjectIdentity, LinkedExileReturnSpec, LINKED_ABILITY_TIMING, LINKED_RETURN_OPERATION,
     LINKED_TYPE_ENTRY_COUNTERS_VERSION, LINKED_TYPE_ENTRY_COUNTER_VERSIONS,
-    LINKED_RETURN_SUBTYPE_COUNTER_PHASE,
+    LINKED_RETURN_SUBTYPE_COUNTER_PHASE, OWNER_NEXT_END_STEP_TIMING, OWNER_NEXT_END_STEP_VERSION,
     LinkedPublicSetScope, SameNameConditionalExileScope, SelectedConditionalExileScope, validate_linked_instruction,
 )
 from .object_predicate import ObjectQuerySpec
@@ -60,6 +60,24 @@ def _source_item(host: LinkedExileReturnHost, effect: Mapping[str, Any]) -> Any:
     if item is None:
         raise GameRuleError("Linked exile/return source stack object is unavailable")
     return item
+
+
+def owner_linked_return_occurrence(trigger, item, event_context):
+    effects = item.context.get("dynamic_effects")
+    if not isinstance(effects, (list, tuple)) or len(effects) != 1 or not isinstance(effects[0], Mapping):
+        return {}
+    effect = effects[0]
+    spec = effect.get("spec")
+    if (effect.get("op") != LINKED_RETURN_OPERATION or not isinstance(spec, Mapping)
+            or spec.get("schema_version") != OWNER_NEXT_END_STEP_VERSION):
+        return {}
+    owner = effect.get("original_owner")
+    required = {"player": owner, "step": "end_step"}
+    if (type(owner) is not str or not owner or trigger.event_kind != "step.begin"
+            or dict(trigger.condition) != required or not isinstance(event_context, Mapping)
+            or any(event_context.get(field) != expected for field, expected in required.items())):
+        raise GameRuleError("Linked return lost the original owner's scheduled end-step occurrence")
+    return {"linked_owner_end_step_occurrence": required}
 
 
 def _eligible_exiled(host: LinkedExileReturnHost, objects: Any) -> tuple[Any, ...]:
@@ -139,7 +157,8 @@ def return_linked_exiled_objects(
     raw_spec = effect.get("spec")
     library_top = (isinstance(raw_spec, Mapping)
                    and raw_spec.get("schema_version") == CONTROLLER_LIBRARY_TOP_HAND_VERSION)
-    if library_top:
+    owner_next = isinstance(raw_spec, Mapping) and raw_spec.get("schema_version") == OWNER_NEXT_END_STEP_VERSION
+    if library_top or owner_next:
         required.add("original_owner")
     allowed = required | {"_runtime_source", "_replacement_selections", "_aura_target_refs"}
     if set(effect) - allowed or not required.issubset(effect):
@@ -148,7 +167,7 @@ def return_linked_exiled_objects(
     if spec.returns_with_subtype_counter:
         raise GameRuleError("A post-return counter requires its original linked spell")
     cards = _eligible_exiled(host, effect["objects"])
-    if library_top:
+    if library_top or owner_next:
         item = _source_item(host, effect)
         from .replacement.immutable import thaw_value
 
@@ -160,15 +179,18 @@ def return_linked_exiled_objects(
                 or "_aura_target_refs" in effect or item.context.get("event") != "step.begin"
                 or not item.context.get("delayed_trigger_ref")
                 or thaw_value(item.context.get("dynamic_effects")) != [sealed]):
-            raise GameRuleError("Private linked return requires its original controller and one exile incarnation")
-        if not cards:
-            return []
-        card, = cards
-        moved = ZoneTransitionOwner(host).move_card(
-            card.object_id, "hand", reason=reason, semantic_events=True,
-            replacement_selections=tuple(effect.get("_replacement_selections") or ()),
-        )
-        return [moved.ref] if moved.zone == "hand" else []
+            raise GameRuleError("A player-timed linked return requires its original owner and one exile incarnation")
+        if owner_next and item.context.get("linked_owner_end_step_occurrence") != {"player": owner, "step": "end_step"}:
+            raise GameRuleError("Linked return requires the original owner's next end step")
+        if library_top:
+            if not cards:
+                return []
+            card, = cards
+            moved = ZoneTransitionOwner(host).move_card(
+                card.object_id, "hand", reason=reason, semantic_events=True,
+                replacement_selections=tuple(effect.get("_replacement_selections") or ()),
+            )
+            return [moved.ref] if moved.zone == "hand" else []
     entry_faces = {}
     if spec.transformed:
         entry_faces = {card.object_id: face for card in cards
@@ -373,6 +395,21 @@ def _resolve_special_linked_exile(host, effect, *, actor, reason):
     return _UNRESOLVED_LINKED_EXILE_DISPATCH
 
 
+def _return_immediate_exiles(host, effect, objects, spec, *, actor, reason):
+    targets = effect.get("_aura_target_refs", {})
+    if (not isinstance(targets, Mapping)
+            or any(type(ref) is not str or not ref for ref in targets.values())
+            or (targets and not set(targets) <= {card.object_id for card in _eligible_exiled(host, objects)})):
+        raise GameRuleError("Immediate return Aura selections must belong to the captured exile slots")
+    return return_linked_exiled_objects(
+        host,
+        {"op": LINKED_RETURN_OPERATION, "objects": objects, "spec": spec.to_dict(),
+         "_runtime_source": effect["_runtime_source"],
+         "_replacement_selections": effect.get("_replacement_selections", ()), "_aura_target_refs": targets},
+        actor=actor, operation=LINKED_RETURN_OPERATION, reason=reason,
+    )
+
+
 def resolve_linked_exile_return(
     host: LinkedExileReturnHost,
     effect: Mapping[str, Any],
@@ -400,7 +437,7 @@ def resolve_linked_exile_return(
     if spec.front_face_up and binding_id != LINKED_FRONT_FACE_UP_RETURN_BINDING:
         raise GameRuleError("Front-face return requires its original linked pair")
     combined_entry = binding_id == EXILED_TARGET_SEARCH_BINDING
-    if combined_entry and phase == "return":
+    if phase == "return" and (combined_entry or spec.timing == "immediate"):
         permitted.add("_aura_target_refs")
     subtype_counter = spec.returns_with_subtype_counter
     phases = {"exile", "return", LINKED_RETURN_SUBTYPE_COUNTER_PHASE} if subtype_counter else {"exile", "return"}
@@ -485,19 +522,20 @@ def resolve_linked_exile_return(
 
         result = return_combined_entry(host, item, effect, _eligible_exiled(host, objects), reason=reason)
     elif spec.timing == "immediate":
-        result = return_linked_exiled_objects(
-            host,
-            {"op": LINKED_RETURN_OPERATION, "objects": objects,
-             "spec": (LinkedExileReturnSpec() if subtype_counter else spec).to_dict(),
-             "_runtime_source": effect["_runtime_source"],
-             "_replacement_selections": effect.get("_replacement_selections", ())},
-            actor=actor, operation=LINKED_RETURN_OPERATION, reason=reason,
-        )
+        return_spec = LinkedExileReturnSpec() if subtype_counter else spec
+        result = _return_immediate_exiles(host, effect, objects, return_spec, actor=actor, reason=reason)
     else:
         result = []
         if objects or spec.public_set_scope is not None or library_top:
             condition = {"phase": "combat", "step": "beginning_combat"} if spec.timing == "next_combat" else {"step": "end_step"}
-            if spec.timing == "controller_next_end_step":
+            original_owner = actor if library_top else None
+            if spec.timing == OWNER_NEXT_END_STEP_TIMING:
+                if len(objects) != 1:
+                    raise GameRuleError("The owner-timed return requires one committed exile incarnation")
+                card = host.state.cards[objects[0]["object_id"]]
+                original_owner = card.owner
+                condition["player"] = original_owner
+            elif spec.timing == "controller_next_end_step":
                 condition["player"] = actor
             source = effect["_runtime_source"]
             schedule_delayed_trigger(
@@ -505,7 +543,7 @@ def resolve_linked_exile_return(
                 event_kind="step.begin", condition=condition,
                 stack_template={"context": {"dynamic_effects": [
                     {"op": LINKED_RETURN_OPERATION, "objects": objects, "spec": spec.to_dict(),
-                     **({"original_owner": actor} if library_top else {})}
+                     **({"original_owner": original_owner} if original_owner is not None else {})}
                 ]}},
                 source_object_id=source.get("object_id"),
                 source_logical_object_id=item.context.get("source_logical_object_id") if library_top else None,

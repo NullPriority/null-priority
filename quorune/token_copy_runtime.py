@@ -62,7 +62,9 @@ def apply_copy_recipe(host: Any, effect: Mapping[str, Any], *, actor: str, reaso
 
     from .rules.trigger_limits import uses_enchantment_entry_copy_limit
 
-    reference = bound_reference
+    from .rules.graveyard_exile_tokens import graveyard_exile_token_copy_reference
+
+    reference = graveyard_exile_token_copy_reference(host, item, effect, actor=actor, bound_reference=bound_reference)
     if reference is None:
         program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
         phased_lki = occurrence_copy or (program is not None and uses_enchantment_entry_copy_limit(program))

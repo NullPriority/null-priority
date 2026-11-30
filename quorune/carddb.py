@@ -7,6 +7,7 @@ import json
 import sqlite3
 import threading
 from dataclasses import dataclass
+from itertools import product
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Sequence
 
@@ -14,6 +15,21 @@ from .characteristic_read_frames import characteristic_card_row_cache
 from .util import iter_jsonl, normalize_card_name, stable_json, truncate
 
 SCHEMA_VERSION = 2
+
+
+def _image_prefix_bounds(oracle_id_or_prefix: str) -> tuple[tuple[str, str], ...]:
+    prefix = oracle_id_or_prefix[:4]
+    if len(prefix) < 4 or any(char not in "0123456789abcdefABCDEF-" for char in prefix):
+        return ()
+    cases = [(char.lower(), char.upper()) if char.isalpha() else (char,) for char in prefix]
+    variants = ("".join(characters) for characters in product(*cases))
+    return tuple((variant, variant[:-1] + chr(ord(variant[-1]) + 1)) for variant in variants)
+
+
+def token_art_key(type_line: str, power: str | int, toughness: str | int,
+                  colors: Sequence[str], keywords: Sequence[str]) -> str:
+    shape = (type_line.removeprefix("Token "), str(power), str(toughness), sorted(colors), sorted(keywords))
+    return hashlib.sha256(stable_json(shape).encode()).hexdigest()[:24]
 
 
 def file_sha256(path: str | Path) -> str:
@@ -628,16 +644,32 @@ class CardDatabase:
         version 2 fail closed instead of selecting the wrong art.
         """
 
+        prefix_pattern = f"{oracle_id_or_prefix}%"
+        bounds = _image_prefix_bounds(oracle_id_or_prefix)
+        cte = ""
+        source = "card_images"
+        condition = "oracle_id LIKE ?"
+        parameters = (prefix_pattern,)
+        if bounds:
+            # SQLite's case-insensitive LIKE cannot seek the existing binary
+            # index. Seek the possible ASCII prefix ranges, then apply LIKE
+            # to retain the same matching and ambiguity behavior.
+            ranges = ", ".join("(?, ?)" for _ in bounds)
+            cte = f"WITH prefixes(first, past_last) AS (VALUES {ranges})"
+            source = "prefixes CROSS JOIN card_images"
+            condition = f"oracle_id >= first AND oracle_id < past_last AND {condition}"
+            parameters = (*(bound for pair in bounds for bound in pair), prefix_pattern)
         try:
             rows = self.connection.execute(
-                """
+                f"""
+                {cte}
                 SELECT oracle_id, face_index, small_uri, normal_uri, large_uri,
                        png_uri, art_crop_uri
-                FROM card_images
-                WHERE oracle_id LIKE ?
+                FROM {source}
+                WHERE {condition}
                 ORDER BY oracle_id, face_index
                 """,
-                (f"{oracle_id_or_prefix}%",),
+                parameters,
             ).fetchall()
         except sqlite3.OperationalError:
             return ()
@@ -657,8 +689,8 @@ class CardDatabase:
             for row in rows
         )
 
-    def default_token_image(self, name: str, size: str) -> dict[str, Any] | None:
-        """Find same-named token art from the pinned catalog without a provider lookup."""
+    def default_token_image(self, name: str, size: str, *, art_key: str | None = None) -> dict[str, Any] | None:
+        """Find same-named pinned token art, optionally matching a creation shape."""
         normalized = normalize_card_name(name)
         without_suffix = normalized.removesuffix(" token")
         if not normalized or size not in {"small", "normal", "large", "png", "art_crop"}:
@@ -666,7 +698,8 @@ class CardDatabase:
         try:
             rows = self.connection.execute(
                 """
-                SELECT c.layout, c.faces_json, a.normalized_alias, i.*
+                SELECT c.layout, c.faces_json, c.type_line, c.power, c.toughness,
+                       c.colors_json, c.keywords_json, a.normalized_alias, i.*
                 FROM aliases a
                 JOIN cards c ON c.oracle_id = a.oracle_id
                 JOIN card_images i ON i.oracle_id = c.oracle_id
@@ -680,6 +713,12 @@ class CardDatabase:
                 if not uri:
                     continue
                 face = row["face_index"]
+                if art_key is not None:
+                    if row["layout"] != "token" or row["power"] is None or row["toughness"] is None:
+                        continue
+                    if token_art_key(row["type_line"], row["power"], row["toughness"],
+                                     json.loads(row["colors_json"]), json.loads(row["keywords_json"])) != art_key:
+                        continue
                 if row["layout"] == "double_faced_token":
                     faces = json.loads(row["faces_json"])
                     if face >= len(faces) or normalize_card_name(faces[face].get("name") or "") != row["normalized_alias"]:

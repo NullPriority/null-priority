@@ -250,12 +250,11 @@ def capture_simultaneous_departure(
     from .conditional_exile_model import source_conditional_bindings
     from .death_history_names import capture_departure_rules_names
     from .creature_power_damage import with_occurrence_power_departure
-    from .rules.event_subscriptions import event_has_capability_subscriber
-    from .rules.linked_death_token_copy import CAPABILITY as LINKED_DEATH_TOKEN_COPY_CAPABILITY
+    from .rules.linked_death_token_copy import retains_death_copy_snapshot
     from .token_creation_identity import token_copy_snapshot
 
     retain_copiable = (card.zone == "battlefield" and not card.is_token
-                       and event_has_capability_subscriber(host, "creature.dies", LINKED_DEATH_TOKEN_COPY_CAPABILITY))
+                       and retains_death_copy_snapshot(host))
     return (
         card,
         ZoneDepartureSnapshot(

@@ -16,6 +16,10 @@ from .different_name_graveyard_return import (
     PERMANENT_QUERY, PERMANENT_TYPES, SELECTION_VERSION as DIFFERENT_NAME_SELECTION_VERSION,
 )
 from .graveyard_card_targets import GraveyardCardTargetKind
+from .committed_sacrifice_permanent_return import (
+    CHOICE_VERSION as GROUPED_RETURN_CHOICE_VERSION, CAPABILITY as GROUPED_SACRIFICE_RETURN_CAPABILITY,
+    RETURN_RECIPE as GROUPED_SACRIFICE_RETURN_RECIPE,
+)
 
 OPERATION = 'choose_own_graveyard_return'
 MECHANIC = 'own-graveyard-return-choice'
@@ -174,9 +178,10 @@ class GraveyardReturnSelection:
     mana_value_max: int | None = None
     committed_count: int | None = None
     total_mana_value_max: int | None = None
+    excluded_object_ids: tuple[str, ...] = ()
 
     def __post_init__(self):
-        supported_versions = {1, 2, 3, DEFENDING_NONLAND_RETURN_VERSION} | _DISJOINT_RETURN_VERSIONS
+        supported_versions = {1, 2, 3, DEFENDING_NONLAND_RETURN_VERSION, GROUPED_RETURN_CHOICE_VERSION} | _DISJOINT_RETURN_VERSIONS
         if type(self.schema_version) is not int or self.schema_version not in supported_versions:
             raise ValueError('Graveyard return requires a supported selection version')
         if type(self.types_any) is not tuple or any(type(value) is not str for value in self.types_any):
@@ -185,6 +190,15 @@ class GraveyardReturnSelection:
             raise ValueError('A committed graveyard return requires a positive sacrifice count')
         if self.total_mana_value_max is not None and not self.combined_mana_value_return:
             raise ValueError('Combined return requires an exact nonnegative total mana-value maximum')
+        if self.returns_after_group_sacrifice:
+            if (self.types_any != PERMANENT_TYPES or self.excluded_creature_subtype is not None
+                    or self.mana_value_max is not None or type(self.excluded_object_ids) is not tuple
+                    or any(type(value) is not str or not value for value in self.excluded_object_ids)
+                    or len(set(self.excluded_object_ids)) != len(self.excluded_object_ids)):
+                raise ValueError("The grouped sacrifice return keeps its exact permanent domain and physical exclusions")
+            return
+        if self.excluded_object_ids:
+            raise ValueError("Only the grouped sacrifice return can maintain paid physical exclusions")
         if self.defending_nonland:
             if self.excluded_creature_subtype is not None or self.mana_value_max is not None:
                 raise ValueError("Defending return requires its exact nonland card domain")
@@ -217,8 +231,12 @@ class GraveyardReturnSelection:
     def returns_to_battlefield(self) -> bool:
         return (
             self.bounded_battlefield_return or self.returns_tapped_land or self.different_name_permanents
-            or self.committed_creature_return or self.combined_mana_value_return
+            or self.committed_creature_return or self.combined_mana_value_return or self.returns_after_group_sacrifice
         )
+
+    @property
+    def returns_after_group_sacrifice(self) -> bool:
+        return self.schema_version == GROUPED_RETURN_CHOICE_VERSION
 
     @property
     def combined_mana_value_return(self) -> bool:
@@ -289,6 +307,8 @@ class GraveyardReturnSelection:
             value['committed_count'] = self.committed_count
         if self.combined_mana_value_return:
             value['total_mana_value_max'] = self.total_mana_value_max
+        if self.returns_after_group_sacrifice:
+            value["excluded_object_ids"] = list(self.excluded_object_ids)
         return value
 
     @classmethod
@@ -308,12 +328,17 @@ class GraveyardReturnSelection:
             fields.add('committed_count')
         if value.get('schema_version') == COMBINED_MANA_VALUE_RETURN_VERSION:
             fields.add('total_mana_value_max')
+        if value.get("schema_version") == GROUPED_RETURN_CHOICE_VERSION:
+            if not isinstance(value.get("excluded_object_ids"), (list, tuple)):
+                raise ValueError("The potential return keeps its paid physical identities")
+            fields.add("excluded_object_ids")
         if set(value) != fields or not isinstance(value['types_any'], (list, tuple)):
             raise ValueError('Graveyard return selection fields are closed')
         return cls(tuple(value['types_any']), schema_version=value['schema_version'],
                    excluded_creature_subtype=value.get('excluded_creature_subtype'),
                    mana_value_max=value.get('mana_value_max'), committed_count=value.get('committed_count'),
-                   total_mana_value_max=value.get('total_mana_value_max'))
+                   total_mana_value_max=value.get('total_mana_value_max'),
+                   excluded_object_ids=tuple(value.get("excluded_object_ids", ())))
 
     @property
     def query(self):
@@ -326,7 +351,8 @@ class GraveyardReturnSelection:
         return ObjectQuerySpec(zones=('graveyard',), types_any=self.types_any)
 
     def matches(self, row) -> bool:
-        return object_matches_query(row, self.query) and (
+        return (object_matches_query(row, self.query)
+                and (not self.excluded_object_ids or row.object_id not in self.excluded_object_ids)) and (
             self.excluded_creature_subtype is None
             or 'planeswalker' in row.types
             or self.excluded_creature_subtype not in row.subtypes
@@ -423,19 +449,22 @@ def validate_return_choice(effect, *, actor=None, continuation=False):
 
 def graveyard_return_candidates(host, actor, effect, *, stack_item=None):
     selection = validate_return_choice(effect, actor=actor, continuation='_choice_actor' in effect)
-    if selection.committed_creature_return:
+    if selection.committed_creature_return or selection.returns_after_group_sacrifice:
         program = host.semantics.get(stack_item.semantic_key) if stack_item is not None else None
+        capability = (GROUPED_SACRIFICE_RETURN_CAPABILITY if selection.returns_after_group_sacrifice
+                      else COMMITTED_GRAVEYARD_RETURN_CAPABILITY)
         if (
             stack_item is None or stack_item.kind not in {'spell', 'spell_copy'}
             or stack_item.controller != actor or stack_item.targets
             or stack_item.context.get('currently_resolving') is not True
-            or program is None or COMMITTED_GRAVEYARD_RETURN_CAPABILITY not in program.capability_dependencies
+            or program is None or capability not in program.capability_dependencies
+            or selection.returns_after_group_sacrifice and not selection.excluded_object_ids
             or not host.semantic_program_is_current_trusted(program)
         ):
             raise ValueError('Committed graveyard return requires its original resolving sacrifice spell')
 
     rows = None
-    if selection.excluded_creature_subtype is not None:
+    if selection.excluded_creature_subtype is not None or selection.returns_after_group_sacrifice:
         rows = tuple(row for row in host.public_zone_move_object_rows(actor) if selection.matches(row))
     snapshot = snapshot_public_zone_move_set(
         host, actor=effect["graveyard_owner"] if selection.defending_nonland else actor,
@@ -460,8 +489,8 @@ def graveyard_return_choice_node_capabilities(*, effects, target_schema, mechani
         selection = validate_return_choice(effects[0])
     except (TypeError, ValueError):
         return ()
-    if selection.committed_creature_return:
-        # A materialized count is resolution state, never a standalone Oracle instruction.
+    if selection.committed_creature_return or selection.returns_after_group_sacrifice:
+        # These return choices follow committed resolution, not a standalone printed instruction.
         return ()
     if selection.defending_nonland:
         return (CAPABILITY, DEFENDING_NONLAND_RETURN_CAPABILITY,
@@ -494,6 +523,10 @@ def each_graveyard_return_spell_runtime_dependencies(program):
 
 
 def graveyard_return_choice_runtime_dependencies(program):
+    from .opponent_graveyard_trigger_return import opponent_graveyard_return_program_dependencies
+
+    if required := opponent_graveyard_return_program_dependencies(program):
+        return required
     if required := each_graveyard_return_spell_runtime_dependencies(program):
         return required
 
@@ -513,13 +546,17 @@ def graveyard_return_choice_runtime_dependencies(program):
                     raise ValueError("Paired graveyard return requires its original controller end-step choice")
                 return set(required)
             if value.get('op') == OPERATION:
-                if FrozenMap(value) == COMMITTED_GRAVEYARD_RETURN_RECIPE:
+                committed_capability = {
+                    COMMITTED_GRAVEYARD_RETURN_RECIPE: COMMITTED_GRAVEYARD_RETURN_CAPABILITY,
+                    GROUPED_SACRIFICE_RETURN_RECIPE: GROUPED_SACRIFICE_RETURN_CAPABILITY,
+                }.get(FrozenMap(value))
+                if committed_capability is not None:
                     from .any_number_sacrifice import any_number_sacrifice_runtime_dependencies
 
                     required = any_number_sacrifice_runtime_dependencies(program)
-                    if COMMITTED_GRAVEYARD_RETURN_CAPABILITY not in required:
+                    if committed_capability not in required:
                         raise ValueError('Committed graveyard return lost its sacrifice authority')
-                    return {CAPABILITY, COMMITTED_GRAVEYARD_RETURN_CAPABILITY}
+                    return {CAPABILITY, committed_capability}
                 required = graveyard_return_choice_node_capabilities(
                     effects=(value,), target_schema=None, mechanic_ids=program.coverage)
                 if DEFENDING_NONLAND_RETURN_CAPABILITY in required and (

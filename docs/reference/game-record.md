@@ -609,6 +609,12 @@ remains on the source incarnation through the existing activation owner.
 Pending load preserves both facts. Earlier ability payloads retain their key
 sets and constructor order when the optional marker is absent.
 
+`CombatState.attack_requirements` optionally records the physical and logical
+identities of tokens required to attack in that combat. The combat state drops
+these requirements when the combat ends. Haste granted to those tokens has
+its own end-of-turn duration. Checkpoints omit the attack requirement field
+when it is empty and retain the existing format.
+
 `CombatState.blocking_requirements` is an optional version-one array of resolved
 block-specific-attacker requirements. Each entry retains a unique requirement
 identity and both physical/logical combatant incarnations. Pending load keeps
@@ -950,12 +956,26 @@ recorded pending state intact until the player submits it.
 ## Replay contract
 
 Current records pin resolving discard provenance with
-\`discard_effect_origin_version: 1\`. A resolving discard keeps the public
+`discard_effect_origin_version: 1`. A resolving discard keeps the public
 stack reference, effect kind and controller in its replacement continuation
 and committed discard event. The record format and initial checkpoint
 version must agree. Earlier checkpoints omit the version and retain the
 original discard event shape.
 
+New games also record `discard_event_journal_version: 1` in the initial
+checkpoint and manifest format. The zone-move owner journals each committed
+discard, including discards in otherwise unlogged simultaneous batches. It
+records the affected seat, the actual destination after replacements, and the
+resolving source when the public source is available. A concealed identity
+stays in the restricted event. An explicit reveal can name the card without
+exposing its subsequent hidden location. The same marker enables source
+snapshots for hand inspection events and preserves their existing visibility.
+
+Earlier v3 checkpoints omit this marker and retain their original event
+sequence and journal fields during replay. Existing logs display the card and
+source facts they recorded. A missing source stays unspecified. Unknown
+versions, null, booleans, and mismatches between the manifest and checkpoint
+reject the record.
 
 Current records pin Ward discard option ordering with
 `ward_discard_order_version: 1`. The private choice and its saved identities
@@ -1222,6 +1242,13 @@ uses only the matching prefix through that occurrence. Later casts therefore
 preserve the queued event's ordinal during replay and any intervening-if
 recheck. It adds no fields to historical cast events or checkpoints. Earlier
 unqualified spell-number conditions keep their serialized form.
+
+`turn_history.spell_cast_value_history_version` enables committed as-cast mana
+values when set to one. The version is included in format provenance. Each
+cast records its announced mana value in the existing amount field and keeps
+the casting seat and spell incarnation. A stack copy records no cast entry.
+Turn reset preserves the mode. Historical records without this version retain
+their original cast entries and cannot supply a mana-value sum.
 
 Fixed event-player damage reuses the existing damage instruction and sealed
 context player references. Its distinct capability identifies the closed
