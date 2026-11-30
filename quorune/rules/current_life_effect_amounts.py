@@ -76,6 +76,18 @@ def _fixed_life_results(effects):
 def _fixed_result_ownership(effects, target_schema):
     """Reconstruct reviewed leaf mechanics from data, then validate the leaf."""
     operations = tuple(effect.get('op') for effect in effects)
+    if operations == ("mill",):
+        from .mill_capability_shapes import _player_target_schema_is_closed, fixed_mill_node_capabilities
+
+        mechanics = {"mill", "cr-115-targets"}
+        if (effects[0] == {"op": "mill", "player": "$target.0", "count": 1}
+                and _player_target_schema_is_closed(target_schema)
+                and target_schema.get("player_relation", "any") == "any"):
+            required = fixed_mill_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+            )
+            if required:
+                return required, mechanics
     if operations == ('create_token',) and target_schema is None:
         from .token_creation_capability_shapes import _fixed_token_effect_closure
         closure = _fixed_token_effect_closure(effects[0])
@@ -109,7 +121,7 @@ def _fixed_result_ownership(effects, target_schema):
             )
             if required:
                 return required, set(fixed.mechanics)
-    raise ValueError("Current life requires an independently closed token, counter or source-growth result")
+    raise ValueError("Current life requires an independently closed token, counter, source-growth or targeted Mill result")
 
 
 def current_life_node_capabilities(*, effects, target_schema, mechanic_ids, cost_schema=None):
@@ -123,6 +135,8 @@ def current_life_node_capabilities(*, effects, target_schema, mechanic_ids, cost
         if power != toughness or power.coefficient != 1:
             raise ValueError("Current-life source growth requires one positive amount for both stats")
     projected = _fixed_life_results(effects)
+    if len(projected) == 1 and projected[0].get("op") == "mill" and cost_schema is not None:
+        raise ValueError("Current-life Mill requires an ordinary spell with no result-dependent price")
     from .capabilities import capability_dependencies_for_node
     leaf, mechanics = _fixed_result_ownership(projected, target_schema)
     base = capability_dependencies_for_node(effects=projected, target_schema=target_schema,
@@ -141,6 +155,9 @@ def current_life_program_dependencies(program):
         raise ValueError('Current life requires an ordinary spell or battlefield activation')
     if any(effect.get("op") == _SOURCE_GROWTH for effect in program.effects) and program.event != "activate":
         raise ValueError("Current-life source growth requires an ordinary battlefield activation")
+    if any(effect.get("op") == "mill" for effect in program.effects) and (
+            program.event != "resolve" or program.event_condition is not None or program.handlers):
+        raise ValueError("Current-life Mill requires an ordinary single-target spell")
     return current_life_node_capabilities(effects=program.effects, target_schema=program.target_schema,
         mechanic_ids=program.coverage, cost_schema=program.cost_schema)
 

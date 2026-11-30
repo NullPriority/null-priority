@@ -3,6 +3,7 @@
   "fixture_kind": "public_exact-list_card_data",
   "source": "Pinned Oracle and constructed witnesses for public conditions and printed order",
   "cards": [
+    {"oracle_id":"9b0af3ad-1b4d-4480-af91-fe9baee5d1c5","name":"Haliya, Guided by Light","mana_cost":"{2}{W}","type_line":"Legendary Creature — Human Soldier","oracle_text":"Whenever Haliya or another creature or artifact you control enters, you gain 1 life.\nAt the beginning of your end step, draw a card if you've gained 3 or more life this turn.\nWarp {W} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)","power":"3","toughness":"3","loyalty":null,"defense":null,"layout":"normal","released_at":"2025-08-01","cmc":3.0,"colors":["W"],"color_identity":["W"],"keywords":["Warp"],"produced_mana":[],"legalities":{"alchemy":"legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"legal","standardbrawl":"legal","timeless":"legal","tlr":"legal","vintage":"legal"},"faces":[]},
     {"oracle_id":"00000000-0000-4000-8100-000000000001","name":"Generic Condition Treasure Draw","mana_cost":"{G}","cmc":1,"type_line":"Instant","oracle_text":"Create a Treasure token. If you control an artifact, draw a card.","colors":["G"],"color_identity":["G"],"keywords":[],"layout":"normal","released_at":"2026-01-01","legalities":{"commander":"legal"}},
     {"oracle_id":"00000000-0000-4000-8100-000000000002","name":"Generic Condition Death Draw","mana_cost":"{B}","cmc":1,"type_line":"Instant","oracle_text":"Destroy target creature. If a creature died this turn, draw a card.","colors":["B"],"color_identity":["B"],"keywords":[],"layout":"normal","released_at":"2026-01-01","legalities":{"commander":"legal"}},
     {"oracle_id":"00000000-0000-4000-8100-000000000003","name":"Generic Condition Draw Scry","mana_cost":"{U}","cmc":1,"type_line":"Instant","oracle_text":"Draw a card. If you control an artifact, scry 2.","colors":["U"],"color_identity":["U"],"keywords":[],"layout":"normal","released_at":"2026-01-01","legalities":{"commander":"legal"}},
@@ -513,6 +514,7 @@
     }
   ],
   "rulings": [
+    {"oracle_id":"9b0af3ad-1b4d-4480-af91-fe9baee5d1c5","published_at":"2025-07-25","source":"wotc","comment":"Haliya, Guided by Light’s second ability checks how much life you’ve gained during the turn at the time it resolves, not what your life total is compared to what it was when the turn began. For example, if you start the turn at 10 life, gain 6 life during the turn, then lose 6 life later that turn, Haliya’s second ability will cause you to draw a card as it resolves."},
     {
       "oracle_id": "ed7300f4-831a-4ba4-b5e6-ceba8d079eaa",
       "published_at": "2021-02-05",

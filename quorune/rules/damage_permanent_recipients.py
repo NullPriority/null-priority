@@ -6,6 +6,22 @@ from ..creature_subtypes import canonical_creature_subtype
 from .tap_state_capability_shapes import event_next_untap_node_capabilities
 
 
+DAMAGED_CREATURE_EXILE_CAPABILITY = "trigger.effect.exile_damaged_creature"
+DAMAGED_CREATURE_EXILE_TEMPLATE = "exile-combat-damaged-creature-v1"
+
+
+def damaged_creature_exile_effect():
+    return {"op": "exile_permanent", "card": DAMAGE_PERMANENT_OBJECT}
+
+
+def damaged_creature_exile_node_capabilities(*, effects, target_schema, mechanic_ids):
+    if (target_schema is None and tuple(effects) == (damaged_creature_exile_effect(),)
+            and "exile" in mechanic_ids and "cr-115-targets" not in mechanic_ids):
+        return (DAMAGED_CREATURE_EXILE_CAPABILITY, DAMAGE_PERMANENT_CAPABILITY,
+                "trigger.event.normalized_damage", "permanent.exile.effect")
+    return ()
+
+
 def _guarantees(condition,expected):
     if not isinstance(condition,Mapping):return False
     if condition==expected:return True
@@ -16,11 +32,28 @@ def _guarantees(condition,expected):
     return False
 
 
+def _own_damage_source(condition):
+    return (
+        _guarantees(condition, {"field": "source", "op": "eq", "value": "$source.ref"})
+        and _guarantees(condition, {
+            "field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id",
+        })
+    )
+
+
+def is_source_combat_damage_to_creature(condition):
+    return (
+        _own_damage_source(condition)
+        and _guarantees(condition, {"field": "target_kind", "op": "eq", "value": "permanent"})
+        and _guarantees(condition, {"field": "target_types", "op": "contains_any", "value": ["creature"]})
+        and _guarantees(condition, {"field": "combat", "op": "truthy", "value": True})
+    )
+
+
 def damage_permanent_runtime_dependencies(program):
     if not uses_damaged_permanent(program.effects):return ()
     condition=program.event_condition
-    own_source=(_guarantees(condition,{'field':'source','op':'eq','value':'$source.ref'})
-        and _guarantees(condition,{'field':'source_logical_object_id','op':'eq','value':'$source.logical_object_id'}))
+    own_source = _own_damage_source(condition)
     controlled_source=_guarantees(condition,{'field':'source_controller','op':'eq','value':'$source.controller'})
     def has_subtype(value):
         if not isinstance(value,Mapping):return False
@@ -36,6 +69,14 @@ def damage_permanent_runtime_dependencies(program):
             or not _guarantees(condition,{'field':'target_kind','op':'eq','value':'permanent'})
             or not _guarantees(condition,{'field':'target_types','op':'contains_any','value':['creature']})):
         raise ValueError('Damaged-creature result requires its closed source and permanent-recipient event predicates')
+    exile = damaged_creature_exile_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if exile:
+        if (not is_source_combat_damage_to_creature(condition)
+                or program.cost_schema is not None or program.handlers):
+            raise ValueError("Exiling a damaged creature requires the source's own combat damage")
+        return exile
     required = event_next_untap_node_capabilities(effects=program.effects,target_schema=None,mechanic_ids=program.coverage)
     if not required:
         required=delayed_object_node_capabilities(effects=program.effects,target_schema=None,mechanic_ids=program.coverage)

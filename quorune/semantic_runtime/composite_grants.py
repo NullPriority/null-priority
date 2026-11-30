@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from ..ability_fragments import (
     ability_fragment_from_dict,GrantedActivatedAbilitySpec,GrantedTriggeredAbilitySpec,StaticComponentSpec,
 )
+from ..granted_activation_model import GRANTED_LOYALTY_VERSION, granted_loyalty_capability
+from ..replacement.immutable import FrozenMap
 from ..basic_land_types import LAND_SUBTYPES
 from ..object_predicate import ObjectQuerySpec
 from .attached_continuous import _attached_characteristics_node
@@ -19,6 +21,11 @@ COMPOSITE_GRANT_HANDLER = 'continuous.characteristics.composite-grant.v1'
 COMPOSITE_GRANT_CAPABILITY = 'continuous.ability.fixed_composite_grant'
 TYPE_REPLACEMENT_GRANT_HANDLER = 'continuous.characteristics.type-replacement-grant.v2'
 TYPE_REPLACEMENT_GRANT_CAPABILITY = 'continuous.characteristics.fixed_type_replacement'
+
+
+def controlled_planeswalker_grant_target():
+    return {"kind": "fixed_query", "controller": "source_controller", "exclude_source": False,
+            "predicate": ObjectQuerySpec(zones=("battlefield",), types_all=("planeswalker",)).to_dict()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +60,13 @@ class CompositeAbilityGrantHandler(FixedCharacteristicSettingsHandler):
             raise SemanticNodeError('Composite grants require independently closed quoted children')
         if len({fragment.semantic_key for fragment in fragments})!=len(fragments):
             raise SemanticNodeError('Each composite child has a distinct identity')
+        loyalty = tuple(fragment.loyalty_delta for fragment in fragments
+                        if isinstance(fragment, GrantedActivatedAbilitySpec)
+                        and fragment.schema_version == GRANTED_LOYALTY_VERSION)
+        if loyalty and (self.schema_version != 1 or len(fragments) != len(loyalty) or loyalty not in {(0, -12), (1,)}
+                        or FrozenMap(target) != FrozenMap(controlled_planeswalker_grant_target())
+                        or node.remove_all_abilities or node.type_operations):
+            raise SemanticNodeError("Loyalty grants require their exact abilities on controlled planeswalkers")
         if self.schema_version==2:
             from ..type_subtype_vocabulary import CARD_TYPE_SUBTYPES
             operations=node.type_operations
@@ -79,6 +93,13 @@ class CompositeAbilityGrantHandler(FixedCharacteristicSettingsHandler):
                     'predicate':predicate.to_dict(),'exclude_source':target['exclude_source']},
                 'modifier':{'add_ability_fragments':list(node.add_ability_fragments)}})
         return target,predicate,node
+
+    def required_capabilities(self, descriptor):
+        _, _, node = self.validate(descriptor)
+        loyalty = {granted_loyalty_capability(fragment["value"]["loyalty_delta"])
+                   for fragment in node.add_ability_fragments if fragment["kind"] == "granted_activated"
+                   and fragment["value"]["schema_version"] == GRANTED_LOYALTY_VERSION}
+        return (*self.capability_dependencies, *sorted(loyalty))
 
 
 @dataclass(frozen=True, slots=True)

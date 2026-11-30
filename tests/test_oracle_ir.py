@@ -1473,13 +1473,25 @@ class OracleIRTests(unittest.TestCase):
                     handler_id, programs[0].handlers[0]["handler_id"]
                 )
 
+        from quorune.rules.damage_capability_shapes import (
+            HALF_DAMAGE_PREVENTION_CAPABILITY, half_damage_prevention_descriptor,
+        )
+
+        gisela = self.db.lookup("Gisela, Blade of Goldnight")
+        exact = compile_oracle_card(gisela, capability_registry=capabilities, capability_profile="commander_review")
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        doubled, = (node for node in exact.faces[0].nodes if node.kind == "replacement_effect")
+        self.assertEqual({"multiplier": 2, "additional": 0}, doubled.handlers[0]["modification"])
+        prevention, = (node for node in exact.faces[0].nodes if node.kind == "prevention_effect")
+        self.assertEqual((HALF_DAMAGE_PREVENTION_CAPABILITY,), prevention.capability_dependencies)
+        self.assertEqual(half_damage_prevention_descriptor(), prevention.handlers[0])
         unsupported = compile_oracle_card(
-            self.db.lookup("Gisela, Blade of Goldnight"),
+            replace(gisela, oracle_text=gisela.oracle_text.replace("rounded up", "rounded down")),
             capability_registry=capabilities,
             capability_profile="commander_review",
         )
-        self.assertNotEqual("exact", unsupported.status)
-        self.assertTrue(unsupported.material_residuals)
+        residual, = unsupported.material_residuals
+        self.assertIn("rounded down", residual.text)
 
     def test_fixed_additive_damage_replacements_lower_with_typed_scope(self):
         records = (
@@ -2431,6 +2443,20 @@ class OracleIRTests(unittest.TestCase):
         )
         self.assertTrue(tuple(material_source_lines(transform)))
         self.assertTrue(tuple(material_source_lines(dryad)))
+
+    def test_passive_meld_partner_reminder_is_layout_bound_and_explains_no_action(self):
+        reminder = "(Melds with Urza, Lord Protector.)"
+        self.assertEqual((), tuple(material_source_lines(reminder, layout="meld")))
+        self.assertTrue(tuple(material_source_lines(reminder, layout="normal")))
+        for material in (
+            reminder + " Draw a card.",
+            "(Melds with Urza, Lord Protector. Draw a card.)",
+            "(Melds with Urza, Lord Protector and draw a card.)",
+            "(Melds with Urza, Lord Protector.) (Draw two cards.)",
+            "Exile them, then meld them into Urza, Planeswalker.",
+        ):
+            with self.subTest(material=material):
+                self.assertTrue(tuple(material_source_lines(material, layout="meld")))
 
     def test_standalone_reminder_classifier_mutation_is_killed(self):
         base = self.db.lookup("Flying Men")

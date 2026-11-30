@@ -11,6 +11,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
+from quorune.graveyard_recycling_model import NONLAND_GRAVEYARD_RECYCLING_LIFE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -27,7 +28,10 @@ class SourceAndControllerGraveyardRecyclingTests(InheritedNativeFixture, unittes
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "artifact-and-graveyard-recycling.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/source-and-controller-graveyard-recycling-cards.json"], path)
+        build_fixture_database([
+            ROOT / "tests/fixtures/source-and-controller-graveyard-recycling-cards.json",
+            ROOT / "tests/fixtures/elixir-nonland-recycling-cards.json",
+        ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition("Elixir recycling witness", [
@@ -179,3 +183,131 @@ class SourceAndControllerGraveyardRecyclingTests(InheritedNativeFixture, unittes
         with patch("quorune.rules.graveyard_recycling._present_recycling_source", return_value=None):
             with self.assertRaisesRegex(AssertionError, "The original donated artifact must go"):
                 self.test_actual_donated_elixir_recycles_its_own_card_and_the_resolving_players_graveyard()
+
+    def nonland_scene(self, seed, *, eligible=True, cast=False, life_replacements=False):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Elixir", zone="hand" if cast else "battlefield", ref="nonland-elixir")
+        land = self.add(game.engine, "Dryad Arbor", zone="graveyard", ref="left-land-creature")
+        foreign = self.add(game.engine, "Savannah Lions", seat="B", zone="graveyard", ref="foreign-graveyard-card")
+        card = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="recycled-nonland") if eligible else None
+        if life_replacements:
+            for name, player in (("Boon Reflection", "A"), ("Tainted Remedy", "B")):
+                self.assert_closed(game, self.add(game.engine, name, seat=player))
+        twiddle = self.add(game.engine, "Twiddle", zone="hand", ref="elixir-untap") if cast else None
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 12, "U": 1})
+        self.checkpoint(game)
+        if cast:
+            self.cast_for(game, "A", source, reserve={"C": 8, "U": 1})
+            self.resolve_top(game)
+            self.assertTrue(game.state.cards[source.object_id].tapped)
+            self.cast_for(game, "A", twiddle, [source.ref])
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            result = game.act("pilot:A", {"action_id": "choose", "choice": "untap"})
+            self.assertTrue(result.ok, result.summary)
+            self.assertFalse(game.state.cards[source.object_id].tapped)
+        return game, source, land, foreign, card
+
+    def activate_nonland(self, game, source):
+        self.priority(game, "A")
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = [row["id"] for row in rows if row["id"].startswith("activate:" + source.ref + ":")]
+        before = sum(game.state.players["A"].mana_pool.values())
+        result = game.act("pilot:A", {"action_id": action, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(before - 5, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+
+    def test_actual_elixir_pays_exile_and_counts_nonland_arrivals(self):
+        game, source, land, foreign, card = self.nonland_scene(149001, cast=True)
+        twiddle, = [entry for entry in game.state.cards.values() if entry.ref == "elixir-untap"]
+        self.assertEqual("graveyard", twiddle.zone)
+        life = game.state.players["A"].life
+        counts = self.shuffle_counts(game)
+        self.activate_nonland(game, source)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(life + 2, game.state.players["A"].life)
+        self.assertEqual("library", game.state.cards[card.object_id].zone)
+        self.assertEqual("library", game.state.cards[twiddle.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[foreign.object_id].zone)
+        self.assertEqual({**counts, "A": counts["A"] + 1}, self.shuffle_counts(game))
+        self.replay(game, load=True)
+
+    def test_actual_elixir_shuffles_when_only_land_remains(self):
+        game, source, land, _, _ = self.nonland_scene(149002, eligible=False)
+        life = game.state.players["A"].life
+        counts = self.shuffle_counts(game)
+        self.activate_nonland(game, source)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(life, game.state.players["A"].life)
+        self.assertEqual("graveyard", game.state.cards[land.object_id].zone)
+        self.assertEqual({**counts, "A": counts["A"] + 1}, self.shuffle_counts(game))
+        self.replay(game, load=True)
+
+    def test_actual_elixir_uses_committed_arrivals_after_commander_replacement(self):
+        game, source, _, _, card = self.nonland_scene(149003)
+        commander = game.state.players["A"].zones["command"][0]
+        game.engine.move_card(commander, "graveyard", reason="Fixture commander graveyard boundary")
+        game.engine.permissions.invalidate_current()
+        game.state.pending_decision = None
+        self.assertTrue(game.engine._stabilize())
+        remained = game.act("pilot:A", {"a": "choose", "choice": "remain"})
+        self.assertTrue(remained.ok, remained.summary)
+        self.prepare(game, mana={"C": 5})
+        self.checkpoint(game)
+        before = game.state.players["A"].life
+        counts = self.shuffle_counts(game)
+        self.activate_nonland(game, source)
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        self.assertEqual(counts, self.shuffle_counts(game))
+        self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        option = next(item for item in options if not item.get("decline"))
+        result = game.act("pilot:A", {"action_id": "choose", "replacement": option["id"]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("command", game.state.cards[commander].zone)
+        self.assertEqual("library", game.state.cards[card.object_id].zone)
+        self.assertEqual(before + 1, game.state.players["A"].life)
+        self.assertEqual({**counts, "A": counts["A"] + 1}, self.shuffle_counts(game))
+        self.replay(game, load=True)
+
+    def test_elixir_life_order_reruns_only_the_followup(self):
+        game, source, _, _, card = self.nonland_scene(149004, life_replacements=True)
+        life = game.state.players["A"].life
+        counts = self.shuffle_counts(game)
+        self.activate_nonland(game, source)
+        self.assertEqual("replacement.order", self.resolve(game).kind)
+        self.assertEqual("library", game.state.cards[card.object_id].zone)
+        self.assertEqual(life, game.state.players["A"].life)
+        self.assertEqual({**counts, "A": counts["A"] + 1}, self.shuffle_counts(game))
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+        result = game.act("pilot:A", {"action_id": "choose", "replacement": options[0]["id"]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertIn(game.state.players["A"].life, {life - 1, life - 2})
+        self.assertEqual({**counts, "A": counts["A"] + 1}, self.shuffle_counts(game))
+        self.replay(game, load=True)
+
+    def test_elixir_requires_its_exact_recycling_and_life_pair(self):
+        card = self.db.lookup("Elixir", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        exact = compile_oracle_card(card, **options)
+        self.assertEqual("exact", exact.status, exact.material_residuals)
+        activation = next(node for node in exact.faces[0].nodes if node.event == "activate")
+        self.assertIn(NONLAND_GRAVEYARD_RECYCLING_LIFE_CAPABILITY, activation.capability_dependencies)
+        changed = replace(card, oracle_text=card.oracle_text.replace("nonland cards", "creature cards"))
+        self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
+
+    def test_elixir_replay_witness_detects_omitted_committed_life(self):
+        from quorune.rules.committed_quantity_followups import CommittedQuantityFollowup
+
+        with patch("quorune.rules.committed_quantity_followups.quantity_followup_from_count",
+                   return_value=CommittedQuantityFollowup(())):
+            with self.assertRaisesRegex(AssertionError, "42 != 40"):
+                self.test_actual_elixir_pays_exile_and_counts_nonland_arrivals()

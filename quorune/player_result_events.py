@@ -1,16 +1,95 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Protocol, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 
+from .characteristic_read_frames import characteristic_read_frame
+from .errors import StateInvariantError
 from .life_change import (
     FIRST_LIFE_GAIN_EVENT, LIFE_LOSS_CAPABILITY, LIFE_LOSS_EVENT, LifeChangeRecord,
     first_life_gain_runtime_dependencies,
 )
-from .model import StackItem
+from .model import CardInstance, StackItem
 from .replacement.immutable import FrozenMap
+from .rules.event_subscriptions import DRAW_EXCEPT_FIRST_OWN_STEP_EVENT
+from .rules.first_own_turn_life_loss import EVENT as FIRST_OWN_TURN_LIFE_LOSS_EVENT, first_own_turn_life_loss_runtime_dependencies
 from .trigger_processing import enqueue_trigger_batch
 from .turn_history import record_first_life_gain
+from .turn_priority_model import ELIMINATION_EVENT_VERSION_FIELD
+
+if TYPE_CHECKING:
+    from .zone_transition_model import ZoneDepartureSnapshot
+
+
+PLAYER_LOST_GAME_EVENT = "player.lost_game"
+
+
+def prepare_player_elimination_departures(
+    host, seats: Sequence[str],
+) -> tuple[tuple[CardInstance, ZoneDepartureSnapshot], ...] | None:
+    """Read a single pre-removal view of the phased-in owned permanents."""
+    from .zone_transition_model import capture_simultaneous_departure
+    from .zone_trigger_processing import capture_departure_trigger_sources
+
+    if (getattr(host.state, ELIMINATION_EVENT_VERSION_FIELD, None) != 1
+            or len(host.active_seats) - len(seats) <= 1):
+        return None
+    departing = sorted(
+        (card for card in host.state.cards.values()
+         if card.owner in seats and card.zone == "battlefield" and not card.phased_out),
+        key=lambda card: (card.ref, card.object_id),
+    )
+    if not departing:
+        return ()
+    with characteristic_read_frame(host):
+        before = capture_departure_trigger_sources(host, semantic_events=True, origin="battlefield")
+        return tuple(capture_simultaneous_departure(host, card, source_snapshot=before) for card in departing)
+
+
+def settle_still_controlled_permanents(host, seat: str, *, publish_departures: bool) -> None:
+    """Exile the remaining controlled permanents after the control grants have ended."""
+    from .control_history import CONTROL_HISTORY_VERSION
+    from .zone_transitions import ZoneTransitionOwner
+
+    exile_departures = []
+    journaled_control = host.state.control_history_version == CONTROL_HISTORY_VERSION
+    for card in sorted(host.state.cards.values(), key=lambda card: (card.ref, card.object_id)):
+        if (card.zone != "battlefield" or card.controller != seat
+                or card.owner == seat or card.phasing_record is not None):
+            continue
+        if not journaled_control and host.state.players[card.owner].in_game:
+            host.change_control(card.object_id, card.owner, reason="controller left game")
+        elif publish_departures:
+            exile_departures.append((card.object_id, "exile"))
+        else:
+            host.move_card(card.object_id, "exile", reason="controller left game", log=False)
+    if exile_departures:
+        ZoneTransitionOwner(host).move_cards_simultaneously(exile_departures, reason="controller left game")
+
+
+def publish_player_elimination_events(
+    host, seats: Sequence[str], departures: tuple[tuple[CardInstance, ZoneDepartureSnapshot], ...] | None, *, reason: str,
+) -> None:
+    """Publish the committed departures and losses into ordinary trigger discovery."""
+    from .zone_transitions import ZoneTransitionOwner
+
+    if departures is None or len(host.active_seats) <= 1:
+        return
+    if any(host.state.players[seat].in_game for seat in seats):
+        raise StateInvariantError("Player loss publication requires the committed eliminated seats")
+    zones = ZoneTransitionOwner(host)
+    pending: list[StackItem] = []
+    for card, before in departures:
+        if card.zone != "outside":
+            raise StateInvariantError("An owned permanent failed to leave with its owner")
+        zones.dispatch_zone_change_events(
+            card, departure=before, destination="outside", reason="owner left game", trigger_batch=pending,
+        )
+    for seat in seats:
+        host._dispatch_semantic_event(
+            PLAYER_LOST_GAME_EVENT, FrozenMap({"player": seat, "reason": reason}), trigger_batch=pending,
+        )
+    enqueue_trigger_batch(host, pending)
 
 
 class PlayerResultEventError(ValueError):
@@ -146,6 +225,7 @@ class LifeLossEvent:
 
     player: str
     amount: int
+    first_own_turn_loss: bool = False
 
     def __post_init__(self) -> None:
         if type(self.player) is not str or not self.player or self.player != self.player.strip():
@@ -168,16 +248,21 @@ def dispatch_life_loss_events(
     if not events:
         return
     indexed_programs = getattr(getattr(host, "semantics", None), "programs_for_event", None)
-    if not callable(indexed_programs) or not any(
+    ordinary = callable(indexed_programs) and any(
         LIFE_LOSS_CAPABILITY in program.capability_dependencies
         for program in indexed_programs(LIFE_LOSS_EVENT)
-    ):
+    )
+    if not ordinary and not any(event.first_own_turn_loss for event in events):
         return
     owns_batch = trigger_batch is None
     pending = [] if owns_batch else trigger_batch
     for event in events:
-        host._dispatch_semantic_event(LIFE_LOSS_EVENT, event.semantic_context(),
-            sources=sources, source_zones=source_zones, trigger_batch=pending)
+        if ordinary:
+            host._dispatch_semantic_event(LIFE_LOSS_EVENT, event.semantic_context(),
+                sources=sources, source_zones=source_zones, trigger_batch=pending)
+        if event.first_own_turn_loss:
+            host._dispatch_semantic_event(FIRST_OWN_TURN_LIFE_LOSS_EVENT, event.semantic_context(),
+                sources=sources, source_zones=source_zones, trigger_batch=pending)
     if owns_batch:
         enqueue_trigger_batch(host, pending)
 
@@ -189,16 +274,31 @@ def dispatch_life_loss_records(
     trigger_batch: list[StackItem] | None = None,
     sources: Sequence[Any] | None = None,
     source_zones: Mapping[str, str] | None = None,
+    first_loss_player: str | None = None,
 ) -> None:
-    events = tuple(LifeLossEvent(record.player, record.amount) for record in records
-                   if record.direction == "loss" and record.amount > 0 and record.player is not None)
+    events = []
+    for record in records:
+        if record.direction != "loss" or record.amount <= 0 or record.player is None:
+            continue
+        first = record.player == first_loss_player or getattr(record, "first_own_turn_loss", False)
+        if record.player == first_loss_player:
+            first_loss_player = None
+        events.append(LifeLossEvent(record.player, record.amount, first_own_turn_loss=first))
     dispatch_life_loss_events(host, events, trigger_batch=trigger_batch,
         sources=sources, source_zones=source_zones)
 
 
 def player_result_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
     """Bind the committed draw and life results used by a typed program."""
-    required = first_life_gain_runtime_dependencies(program, subscriptions)
+    from .rules.opponent_off_turn_draw import opponent_off_turn_draw_dependencies
+
+    required = (
+        *first_life_gain_runtime_dependencies(program, subscriptions),
+        *first_own_turn_life_loss_runtime_dependencies(program, subscriptions),
+        *opponent_off_turn_draw_dependencies(program),
+    )
+    if subscriptions is not None and subscriptions.subscription_for(DRAW_EXCEPT_FIRST_OWN_STEP_EVENT) is not None:
+        return (*required, "trigger.event.normalized_card_draw")
     if program.event == "card.second_draw" and program.provenance.get("template_id") in {
         "fixed-counter-public-second-draw-trigger-v1",
         "fixed-typed-effect-public-second-draw-trigger-v1",
@@ -235,9 +335,9 @@ def dispatch_card_draw_event(
             trigger_batch=pending,
         )
     if not event.is_first_own_draw_step_draw:
-        dispatched.append("card.draw_except_first_draw_step")
+        dispatched.append(DRAW_EXCEPT_FIRST_OWN_STEP_EVENT)
         host._dispatch_semantic_event(
-            "card.draw_except_first_draw_step",
+            DRAW_EXCEPT_FIRST_OWN_STEP_EVENT,
             context,
             trigger_batch=pending,
         )

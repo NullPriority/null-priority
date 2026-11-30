@@ -8,8 +8,12 @@ from ..drawing.model import (
     RevealDrawnCard,
     drawn_card_action_from_dict,
 )
+from ..rules.faction_trigger_model import CountFactionDraw, FACTION_DRAW_OBSERVER_FIELD
+from ..rules.opponent_draw_result import ObserveOpponentDraw, OPPONENT_DRAW_OBSERVER_FIELD
+from ..rules.opponent_draw_followup import CountDistinctOpponentDraw, DISTINCT_DRAW_OBSERVER
 from ..fractional_quantity_model import HalfQuantitySpec
 from ..query_effect_amount_model import OPPONENT_HAND_MILL_KIND, OpponentHandMillCount
+from ..selected_graveyard_mill_count import SELECTED_GRAVEYARD_MILL_KIND, SelectedGraveyardMillCount
 from ..target_cardinality import ordered_selected_players
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .intents import (
@@ -61,6 +65,10 @@ class DrawHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
+        from ..rules.die_roll_draw import ROLL_FIELD
+
+        if ROLL_FIELD in effect:
+            raise SemanticNodeError("A single d20 draw must be bound by its resolving instruction")
         node = DrawNode(
             player=context.query.require_known_seat(
                 str(effect.get("player") or context.actor)
@@ -105,8 +113,15 @@ class MillHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
-        if set(effect) - {"op", "player", "players", "scope", "count", "reason"}:
+        from ..rules.source_counter_mill_choice import COMMIT_FIELD
+
+        if COMMIT_FIELD in effect:
+            return _source_counter_mill_plan(effect, context, handler_id=self.handler_id)
+        if set(effect) - {"op", "player", "players", "scope", "count", "reason", "_replacement_selections", "followup"}:
             raise SemanticNodeError("Mill effects have a closed schema")
+        selections = effect.get("_replacement_selections", ())
+        if not isinstance(selections, (list, tuple)):
+            raise SemanticNodeError("Mill replacement selections require a sequence")
         if "scope" in effect and (
             effect["scope"] not in {"all_active_players","controller_opponents"} or "player" in effect
         ):
@@ -118,10 +133,15 @@ class MillHandler:
                 raise SemanticNodeError("Mill has conflicting recipient scopes")
             recipients = _selected_players(effect, context)
         raw_count = effect.get("count", 1)
+        followup = _mill_followup(effect, raw_count, context)
         live_count = isinstance(raw_count, Mapping) and raw_count.get("kind") == OPPONENT_HAND_MILL_KIND
         try:
             if live_count:
                 count = OpponentHandMillCount.from_dict(raw_count, scope=effect.get("scope"))
+            elif isinstance(raw_count, Mapping) and raw_count.get("kind") == SELECTED_GRAVEYARD_MILL_KIND:
+                if "players" not in effect:
+                    raise ValueError("Graveyard-count Mill needs the original selected players")
+                count = SelectedGraveyardMillCount.from_dict(raw_count)
             elif isinstance(raw_count, Mapping):
                 count = HalfQuantitySpec.from_dict(raw_count)
             else:
@@ -143,9 +163,117 @@ class MillHandler:
                     count=count,
                     reason=_reason(effect, context),
                     batch_players=recipients if "scope" in effect or "players" in effect else (),
+                    replacement_selections=tuple(selections),
+                    followup=followup,
                 ),
             ),
         )
+
+
+def _source_counter_mill_plan(effect, context, *, handler_id):
+    from ..rules.source_counter_mill_choice import COMMIT_FIELD
+    from .domain_intent import DomainEffectIntent
+
+    marker = effect[COMMIT_FIELD]
+    if (context.source is None or not isinstance(marker, Mapping)
+            or marker.get("stack") != context.source.stack_ref or effect.get("player") != context.actor):
+        raise SemanticNodeError("The committed Mill instruction requires its resolving source")
+    return IntentPlan(operation="mill", handler_id=handler_id, intents=(DomainEffectIntent(
+        context.actor, "mill", effect, _reason(effect, context),
+    ),))
+
+
+def _mill_followup(effect, count, context):
+    from ..rules.milled_creature_land_to_hand import committed_mill_hand_followup, uses_milled_creature_land_to_hand
+
+    if "followup" not in effect:
+        return None
+    from ..rad_counter_model import RAD_EFFECT_FIELD
+    from ..rad_counters import RadMillFollowup
+    from ..rules.committed_mill_cards import (
+        MillAdventuresToHand,
+        uses_committed_mill_result,
+        MilledManaDamage,
+        MillOneCreatureToHand,
+        MillOneLandToHandWithTownLife,
+        uses_combat_creature_mill,
+        uses_milled_mana_damage,
+        uses_town_land_mill,
+    )
+    from ..rules.mill_paid_hand_return import MillPaidHandReturn, uses_mill_paid_hand_return
+    from ..rules.milled_creature_tokens import MilledCreatureTokens
+    from ..rules.milled_permanent_battlefield import MillOnePermanentToBattlefield, uses_milled_permanent_battlefield
+    from ..rules.milled_permanent_recovery import (
+        MilledPermanentRecovery, uses_milled_permanent_recovery, validate_recovery_mill,
+    )
+
+    try:
+        result = effect["followup"]
+        if uses_combat_creature_mill(effect):
+            if (set(effect) - {"_replacement_selections", "reason"} != {"op", "player", "count", "followup"}
+                    or effect["player"] != context.actor or type(count) is not int or count < 1
+                    or context.source is None or context.source.object_id is None):
+                raise ValueError("Combat Mill requires its controller and positive committed damage")
+            return MillOneCreatureToHand.from_dict(result)
+        from ..rules.mill_land_return_reflexive import (
+            MillLandReturnReflexive, uses_mill_land_reflexive, validate_mill_land_reflexive,
+        )
+        if uses_mill_land_reflexive(effect):
+            fields = {key: value for key, value in effect.items() if key not in {"_replacement_selections", "reason"}}
+            if effect.get("player") != context.actor or context.source is None or context.source.object_id is None:
+                raise ValueError("Reflexive land return requires its resolving controller and source")
+            selected_count = validate_mill_land_reflexive({**fields, "player": "$controller"})
+            return MillLandReturnReflexive(context.source.stack_ref, selected_count)
+        if uses_town_land_mill(effect):
+            committed = MillOneLandToHandWithTownLife.from_dict(result)
+            if (set(effect) - {"_replacement_selections", "reason"} != {"op", "player", "count", "followup"}
+                    or effect["player"] != context.actor or type(count) is not int or count != committed.effect()["count"]
+                    or context.source is None or context.source.object_id is None):
+                raise ValueError("Committed Town Mill requires its original controller Mill")
+            return committed
+        if uses_milled_permanent_recovery(effect):
+            validate_recovery_mill(effect, actor=context.actor)
+            if context.source is None:
+                raise ValueError("Permanent Mill recovery requires its resolving attack source")
+            return MilledPermanentRecovery(context.source.stack_ref)
+        if isinstance(result, Mapping) and RAD_EFFECT_FIELD in result:
+            if (set(effect) - {"_replacement_selections"} != {"op", "player", "count", "reason", "followup"}
+                    or effect["player"] != context.actor or context.source is None
+                    or context.source.object_id is not None or type(count) is not int or count <= 0):
+                raise ValueError("Radiation Mill requires its original sourceless controller")
+            return RadMillFollowup.from_dict(result)
+        if uses_milled_mana_damage(effect):
+            damage = MilledManaDamage.from_dict(result)
+            if (set(effect) - {"_replacement_selections", "reason"} != {"op", "player", "count", "followup"}
+                    or effect["player"] != context.actor or type(count) is not int or count <= 0
+                    or context.source is None or context.source.object_id is None or damage.opponent == context.actor
+                    or damage.opponent not in context.query.active_seats):
+                raise ValueError("Milled mana-value damage requires its fixed controller Mill and announced opponent")
+            return damage
+        permanent_choice = uses_milled_permanent_battlefield(effect)
+        paid_hand = uses_mill_paid_hand_return(effect)
+        if uses_committed_mill_result(effect) or permanent_choice or paid_hand:
+            result_type = MillOnePermanentToBattlefield if permanent_choice else (
+                MillPaidHandReturn if paid_hand else MillAdventuresToHand
+            )
+            committed = result_type.from_dict(result)
+            if (
+                set(effect) - {"_replacement_selections", "reason"} != {"op", "player", "count", "followup"}
+                or effect["player"] != context.actor or type(count) is not int or count != committed.effect()["count"]
+            ):
+                raise ValueError("The committed public result requires fixed controller Mill")
+            return committed
+        if uses_milled_creature_land_to_hand(effect):
+            committed = committed_mill_hand_followup(result)
+            if (set(effect) - {"_replacement_selections", "reason"} != {"op", "player", "count", "followup"}
+                    or effect["player"] != context.actor or type(count) is not int or count != committed.effect()["count"]):
+                raise ValueError("Committed Mill hand selection requires its original controller Mill")
+            return committed
+        if effect.get("scope") != "all_active_players" or type(count) is not int or "count" not in effect:
+            raise ValueError("The committed creature result requires all-player Mill and its resolved count")
+        return MilledCreatureTokens.from_dict(effect["followup"])
+    except (TypeError, ValueError) as exc:
+        raise SemanticNodeError(str(exc)) from exc
 
 
 def _selected_players(effect, context):
@@ -171,9 +299,37 @@ class DrawEachPlayerHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
+        observers = ()
+        observer_fields = {FACTION_DRAW_OBSERVER_FIELD, DISTINCT_DRAW_OBSERVER}.intersection(effect)
+        if observer_fields:
+            if len(observer_fields) != 1:
+                raise SemanticNodeError("A draw batch can carry only one result observer")
+            field, = observer_fields
+            observer_type = CountFactionDraw if field == FACTION_DRAW_OBSERVER_FIELD else CountDistinctOpponentDraw
+            try:
+                observer = observer_type.from_dict(effect[field])
+            except ValueError as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            if (observer.controller != context.actor or effect.get("scope") != "controller_opponents"
+                    or _count(effect) != 1 or effect.get("private") is not True):
+                raise SemanticNodeError("The observer requires its original private opponent draw")
+            observers = (observer,)
+        if OPPONENT_DRAW_OBSERVER_FIELD in effect:
+            try:
+                opponent_observer = ObserveOpponentDraw.from_dict(effect[OPPONENT_DRAW_OBSERVER_FIELD])
+            except ValueError as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            if (observers or opponent_observer.controller != context.actor
+                    or effect.get("scope") != "controller_opponents"
+                    or _count(effect) != 1 or effect.get("private") is not True):
+                raise SemanticNodeError("A distinct opponent receipt requires its original private opponent draw")
+            observers = (opponent_observer,)
         if "scope" in effect:
             shared = effect["scope"] == "controller_and_opponents"
             fields = {"op", "scope", "count", "private", "reason"}
+            fields.update(observer_fields)
+            if OPPONENT_DRAW_OBSERVER_FIELD in effect:
+                fields.add(OPPONENT_DRAW_OBSERVER_FIELD)
             if shared:
                 fields.add("controller_count")
             if ((not shared and effect["scope"] != "controller_opponents")
@@ -203,6 +359,7 @@ class DrawEachPlayerHandler:
                     count=effect.get("controller_count", node.count) if seat == context.actor else node.count,
                     reason=node.reason,
                     private=True,
+                    post_draw_actions=observers,
                 )
                 for seat in players
             ),
@@ -258,7 +415,13 @@ class DrawWithActionsHandler:
             )
         except ValueError as exc:
             raise SemanticNodeError(str(exc)) from exc
-        if actions != (
+        faction = (len(actions) == 1 and isinstance(actions[0], (CountFactionDraw, CountDistinctOpponentDraw))
+                   and actions[0].controller == context.actor and effect.get("private") is True)
+        opponent = (len(actions) == 1 and isinstance(actions[0], ObserveOpponentDraw)
+                    and actions[0].controller == context.actor and effect.get("private") is True
+                    and context.source is not None and actions[0].stack_ref == context.source.stack_ref
+                    and effect.get("player") != context.actor)
+        if not (faction or opponent) and actions != (
             RevealDrawnCard(),
             DiscardDrawnCardUnlessType(card_type="land"),
         ):

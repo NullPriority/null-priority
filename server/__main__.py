@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
+import logging
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 import threading
 import webbrowser
 
@@ -12,10 +16,38 @@ import uvicorn
 
 from quorune.python_runtime import require_supported_python
 
+from .discord_auth import CALLBACK_PATH
+
 
 ROOT = Path(__file__).resolve().parents[1]
+MAX_INBOUND_WEBSOCKET_MESSAGE_BYTES = 64 * 1024
+_SHARED_DECK_TOKEN_PATH = re.compile(r"/shared-deck/[A-Za-z0-9_-]{32}/?")
 
 require_supported_python()
+
+
+class _CredentialAccessFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if not isinstance(args, tuple) or len(args) != 5 or not isinstance(args[2], str):
+            return True
+        path = args[2].partition("?")[0]
+        if _SHARED_DECK_TOKEN_PATH.fullmatch(path):
+            path = "/shared-deck/[redacted]"
+        elif path.rstrip("/") != CALLBACK_PATH:
+            return True
+        record.args = (*args[:2], path, *args[3:])
+        return True
+
+
+def _access_log_config() -> dict:
+    config = deepcopy(uvicorn.config.LOGGING_CONFIG)
+    filter_name = "credential_request_target"
+    config.setdefault("filters", {})[filter_name] = {
+        "()": "server.__main__._CredentialAccessFilter",
+    }
+    config["handlers"]["access"].setdefault("filters", []).append(filter_name)
+    return config
 
 
 def _browser_needs_build(web_root: Path) -> bool:
@@ -45,14 +77,16 @@ def _prepare_browser(web_root: Path) -> None:
     if dependencies_stale:
         print("Installing browser dependencies…", flush=True)
         subprocess.run([npm, "ci"], cwd=web_root, check=True)
-    print("Building the Quorune browser…", flush=True)
+    print("Building the Null Priority browser…", flush=True)
     subprocess.run([npm, "run", "build"], cwd=web_root, check=True)
 
 
 def main() -> None:
+    invoked = Path(sys.argv[0]).stem.casefold()
+    program = "null-priority-server" if invoked == "null-priority-server" else "quorune-server"
     parser = argparse.ArgumentParser(
-        prog="quorune-server",
-        description="Start the local Quorune server and browser client.",
+        prog=program,
+        description="Start the local Null Priority server and browser client.",
     )
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", default=8000, type=int)
@@ -76,6 +110,16 @@ def main() -> None:
     )
     parser.set_defaults(open_browser=False)
     parser.add_argument(
+        "--auto-pass-empty-priority",
+        action="store_true",
+        help="Use engine-managed empty priority windows for new playtest games",
+    )
+    parser.add_argument(
+        "--full-priority-windows",
+        action="store_true",
+        help="Keep every empty priority window available in new games",
+    )
+    parser.add_argument(
         "--offline",
         action="store_true",
         help="Use the configured local card database without Scryfall update checks",
@@ -87,12 +131,16 @@ def main() -> None:
     os.environ.setdefault("MTG_WEB_DIST", str(web_root / "dist"))
     if args.offline:
         os.environ["MTG_AUTO_UPDATE_CARDS"] = "0"
+    if args.full_priority_windows:
+        os.environ["MTG_AUTO_PASS_EMPTY_PRIORITY"] = "0"
+    elif args.auto_pass_empty_priority:
+        os.environ["MTG_AUTO_PASS_EMPTY_PRIORITY"] = "1"
     url = f"http://{args.host}:{args.port}"
     if args.open_browser:
         opener = threading.Timer(1.2, lambda: webbrowser.open(url))
         opener.daemon = True
         opener.start()
-    print(f"Quorune: {url}", flush=True)
+    print(f"Starting Null Priority at {url}", flush=True)
     print("The server manages card-data updates and the local image cache.", flush=True)
     uvicorn.run(
         "server.app:create_app",
@@ -100,6 +148,8 @@ def main() -> None:
         host=args.host,
         port=args.port,
         reload=args.reload,
+        ws_max_size=MAX_INBOUND_WEBSOCKET_MESSAGE_BYTES,
+        log_config=_access_log_config(),
     )
 
 

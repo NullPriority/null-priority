@@ -8,13 +8,15 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.destruction_templates import (
     TargetedDestructionEffectTemplate,
     targeted_destruction_effect_template,
 )
 from quorune.compiler.direct_target import DirectPermanentTargetSpec
-from quorune.deck import DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
 from quorune.oracle_ir import (
     compile_oracle_card,
     register_generated_programs,
@@ -28,7 +30,11 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from quorune.regeneration import create_regeneration_shield
+from quorune.rules.destruction_regeneration_capability_shapes import OWNED_TARGET_DESTRUCTION_CAPABILITY
 from quorune.semantics import SemanticRegistry
+from quorune.targets import owned_permanent_target_schema
+from test_controller_creature_keyword_absence import register_card
 from scripts.build_test_database import build_fixture_database
 
 
@@ -554,6 +560,198 @@ class TargetedDestructionRuntimeTests(unittest.TestCase):
             [event.code for event in engine.state.events],
         )
         self.assert_replays(session, "typed-union-indestructible")
+
+
+STAFF = "Staff of Compleation"
+SCEPTER = "Despotic Scepter"
+
+
+class OwnedPermanentDestructionTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "owned-permanent-destruction.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "event-damage-source-cards.json",
+            fixtures / "owned-permanent-destruction-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Owned permanent destruction", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def owned_activation(self, game, source):
+        abilities = game.engine._activated_abilities(game.state.cards[source.object_id])
+        return next(ability for ability in abilities if ability.effect_text.startswith("Destroy "))
+
+    def activate(self, game, source, ability, **fields):
+        self.priority(game, "A")
+        result = game.act("pilot:A", {"action_id": f"activate:{source.ref}:{ability.ability_id}",
+                                      "pay": "auto", **fields})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_owned_destruction_requires_exact_scope_and_printed_regeneration_rider(self):
+        for name, clauses in ((STAFF, 5), (SCEPTER, 1)):
+            with self.subTest(name=name):
+                record = self.db.lookup(name)
+                ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                face, = ir.faces
+                self.assertEqual(clauses, len(face.nodes))
+                first = face.nodes[0]
+                self.assertEqual(owned_permanent_target_schema(), first.target_schema)
+                self.assertIn(OWNED_TARGET_DESTRUCTION_CAPABILITY, first.capability_dependencies)
+                binding, runtime_registry = register_card(self.db, self.registry, name)
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                program, = (item for item in runtime_registry.programs_for_oracle(record.oracle_id)
+                            if OWNED_TARGET_DESTRUCTION_CAPABILITY in item.capability_dependencies)
+                self.assertIs(program.effects[0].get("regeneration_prohibited", False), name == SCEPTER)
+                modes = [
+                    {"target_schema": {**program.target_schema, "owner_relation": "any"}},
+                    {"target_schema": {**program.target_schema, "controller_relation": "you"}},
+                    {"effects": ({"op": "destroy", "card": "$target.1"},)},
+                ]
+                if name == SCEPTER:
+                    modes.append({"effects": ({"op": "destroy", "card": "$target.0"},)})
+                for mutation in modes:
+                    result = bind_semantic_program_runtime(
+                        replace(program, **mutation), capability_registry=self.registry, profile="commander_review",
+                    )
+                    self.assertFalse(result["strict"], result)
+                deps = tuple(dependency for dependency in program.capability_dependencies
+                             if dependency != OWNED_TARGET_DESTRUCTION_CAPABILITY)
+                refused = bind_semantic_program_runtime(
+                    replace(program, capability_dependencies=deps,
+                            capability_closure=self.registry.closure(deps, profile="commander_review").to_dict()),
+                    capability_registry=self.registry, profile="commander_review",
+                )
+                self.assertIn("capability:undeclared_runtime_dependency:" + OWNED_TARGET_DESTRUCTION_CAPABILITY,
+                              refused["blockers"])
+                with patch("quorune.rules.destruction_regeneration_capability_shapes._is_owned_permanent_target",
+                           return_value=False):
+                    omitted = compile_oracle_card(record, capability_registry=self.registry,
+                                                  capability_profile="commander_review")
+                    self.assertTrue(omitted.material_residuals)
+
+    def test_staff_destroys_owned_foreign_controlled_permanent_and_keeps_all_paid_abilities(self):
+        game = self.session(110_119_061)
+        staff = self.add(game.engine, STAFF)
+        owned = self.add(game.engine, "Grizzly Bears", ref="staff-owned")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="staff-foreign")
+        private = self.add(game.engine, "Unsummon", zone="hand", seat="D", ref="staff-private-d")
+        staff.counters["charge"] = 1
+        game.engine.change_control(owned.object_id, "B")
+        game.engine.change_control(foreign.object_id, "A")
+        self.assert_closed(game, staff)
+        self.prepare(game, mana={"C": 15})
+        self.checkpoint(game)
+
+        abilities = sorted(game.engine._activated_abilities(staff), key=lambda ability: ability.line_index)
+        destroy, mana, proliferate, draw, untap = abilities
+        self.assertEqual([(True, 1), (True, 2), (True, 3), (True, 4), (False, 0)],
+                         [(item.tap_source, item.life_payment) for item in abilities])
+        self.assertEqual({"GENERIC": 5}, {symbol: count for symbol, count in untap.mana.items() if count})
+        self.assertTrue(mana.mana_ability)
+        action = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                      if row["id"] == f"activate:{staff.ref}:{destroy.ability_id}")
+        legal = action["target_schema"]["legal_refs"]
+        self.assertIn(owned.ref, legal)
+        self.assertIn(staff.ref, legal)
+        self.assertNotIn(foreign.ref, legal)
+        self.assertNotIn(private.ref, str(game.packet("pilot:A", full=True)))
+        before = authoritative_state_hash(game.state)
+        rejected = game.act("pilot:A", {"action_id": action["id"], "targets": [foreign.ref], "pay": "auto"})
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+        self.activate(game, staff, destroy, targets=[owned.ref])
+        self.assertEqual(39, game.state.players["A"].life)
+        self.assertTrue(game.state.cards[staff.object_id].tapped)
+        self.assertEqual("battlefield", game.state.cards[owned.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertIn(owned.object_id, game.state.players["A"].zones["graveyard"])
+        self.assertEqual("battlefield", game.state.cards[foreign.object_id].zone)
+
+        self.activate(game, staff, untap)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.cards[staff.object_id].tapped)
+        self.activate(game, staff, mana, mana_output={"G": 1})
+        self.assertEqual(1, game.state.players["A"].mana_pool["G"])
+        self.assertFalse(game.state.stack)
+        self.assertEqual(37, game.state.players["A"].life)
+        self.activate(game, staff, untap)
+        self.assertIsNone(self.resolve(game))
+
+        self.activate(game, staff, proliferate)
+        decision = self.resolve(game)
+        self.assertEqual(["A"], decision.actors)
+        result = game.act("pilot:A", {"action_id": "choose", "objects": [staff.ref], "plan": "PROLIFERATE"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[staff.object_id].counters["charge"])
+        self.assertEqual(34, game.state.players["A"].life)
+        self.activate(game, staff, untap)
+        self.assertIsNone(self.resolve(game))
+        hand_count = len(game.state.players["A"].zones["hand"])
+        self.activate(game, staff, draw)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand_count + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual(30, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_owned_target_that_leaves_and_returns_is_illegal_without_refund(self):
+        game = self.session(400_608_061)
+        staff = self.add(game.engine, STAFF)
+        owned = self.add(game.engine, "Grizzly Bears")
+        blink = self.add(game.engine, "Momentary Blink", seat="B", zone="hand")
+        game.engine.change_control(owned.object_id, "B")
+        self.add(game.engine, "Island", seat="B")
+        self.add(game.engine, "Generic Bound Plains", seat="B")
+        for card in (staff, blink):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.activate(game, staff, self.owned_activation(game, staff), targets=[owned.ref])
+        original = game.state.cards[owned.object_id].logical_object_id
+        self.cast(game, "B", blink, [owned.ref])
+        self.resolve_top(game)
+        after = game.state.cards[owned.object_id]
+        self.assertNotEqual(original, after.logical_object_id)
+        self.assertEqual(("A", "battlefield"), (after.owner, after.zone))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[owned.object_id].zone)
+        self.assertTrue(game.state.cards[staff.object_id].tapped)
+        self.assertEqual(39, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_scepter_ignores_regeneration_while_staff_consumes_it(self):
+        for index, name in enumerate((STAFF, SCEPTER)):
+            with self.subTest(name=name):
+                game = self.session(701_019_061 + index)
+                source = self.add(game.engine, name)
+                owned = self.add(game.engine, "Grizzly Bears")
+                game.engine.change_control(owned.object_id, "B")
+                create_regeneration_shield(game.engine, owned.ref, actor="B",
+                                           reason="prepared ordinary regeneration effect",
+                                           logical_object_id=owned.logical_object_id)
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.activate(game, source, self.owned_activation(game, source), targets=[owned.ref])
+                self.assertIsNone(self.resolve(game))
+                result = game.state.cards[owned.object_id]
+                if name == STAFF:
+                    self.assertEqual(("battlefield", True, 0), (result.zone, result.tapped, result.regeneration_shields))
+                    self.assertEqual(39, game.state.players["A"].life)
+                else:
+                    self.assertIn(owned.object_id, game.state.players["A"].zones["graveyard"])
+                    self.assertEqual(40, game.state.players["A"].life)
+                self.replay(game, load=True)
 
 
 if __name__ == "__main__":

@@ -107,10 +107,24 @@ def _exact_fields(
         raise CapabilityEvidenceError(f"{field} fields: {'; '.join(detail)}")
 
 
+def _checked_evidence_declarations(raw, registry):
+    """Check the evidence envelope and return its declarations for validation."""
+    _exact_fields(raw, _INDEX_FIELDS, field="capability evidence index")
+    if isinstance(raw.get("schema_version"), bool) or raw.get("schema_version") != CAPABILITY_EVIDENCE_SCHEMA_VERSION:
+        raise CapabilityEvidenceError("Unsupported capability evidence schema_version")
+    if raw.get("registry_fingerprint") != registry.fingerprint:
+        raise CapabilityEvidenceError("Capability evidence registry fingerprint is stale")
+    declarations = raw.get("declarations")
+    if not isinstance(declarations, list):
+        raise CapabilityEvidenceError("declarations must be a list")
+    return declarations
+
+
 def validate_capability_evidence_index(
     value: Mapping[str, Any],
     *,
     registry: Any,
+    _owns_document: bool = False,
 ) -> str:
     """Validate a generated index without importing or inspecting tests.
 
@@ -119,19 +133,10 @@ def validate_capability_evidence_index(
     proves that every trusted capability has its declared evidence classes.
     """
 
-    raw = json.loads(json.dumps(dict(value)))
-    _exact_fields(raw, _INDEX_FIELDS, field="capability evidence index")
-    if isinstance(raw.get("schema_version"), bool) or raw.get("schema_version") != CAPABILITY_EVIDENCE_SCHEMA_VERSION:
-        raise CapabilityEvidenceError(
-            "Unsupported capability evidence schema_version"
-        )
-    if raw.get("registry_fingerprint") != registry.fingerprint:
-        raise CapabilityEvidenceError(
-            "Capability evidence registry fingerprint is stale"
-        )
-    declarations = raw.get("declarations")
-    if not isinstance(declarations, list):
-        raise CapabilityEvidenceError("declarations must be a list")
+    # The file loader owns its freshly decoded JSON tree. Validation reads its
+    # children and only removes the fingerprint from the shallow root copy.
+    raw = dict(value) if _owns_document else json.loads(json.dumps(dict(value)))
+    declarations = _checked_evidence_declarations(raw, registry)
     known_profiles = set(registry.profiles)
     capabilities = {row["id"]: row for row in registry.capabilities()}
     evidence_by_capability: dict[str, set[str]] = {}
@@ -315,7 +320,7 @@ class _VerifiedEvidenceFingerprintCache:
         path = Path(path)
         text = path.read_text(encoding="utf-8")
         functions = (
-            validate_capability_evidence_index, _exact_fields, _strings, _hash,
+            validate_capability_evidence_index, _checked_evidence_declarations, _exact_fields, _strings, _hash,
             stable_json, evidence_storage.unpack_evidence_document,
             json.loads, json.dumps, hashlib.sha256, type(registry).capabilities,
             type(registry).profiles.fget, type(registry).fingerprint.fget,
@@ -336,7 +341,7 @@ class _VerifiedEvidenceFingerprintCache:
             # Validate the same captured bytes that established identity; a
             # second path read could certify different content under this key.
             value = evidence_storage.unpack_evidence_document(json.loads(text))
-            fingerprint = validate_capability_evidence_index(value, registry=registry)
+            fingerprint = validate_capability_evidence_index(value, registry=registry, _owns_document=True)
             self._entries[key] = fingerprint
             while len(self._entries) > self.capacity:
                 self._entries.popitem(last=False)

@@ -9,6 +9,7 @@ from unittest import mock
 from common import keep_all, load_assets, make_session
 import quorune.drawing.coordinator as coordinator
 from quorune.drawing import (
+    DrawCommitResult,
     DrawPermission,
     QueuedDraw,
     validate_prepared_draw,
@@ -42,6 +43,7 @@ class _IterationHost:
             game_id="draw-iteration",
             turn_sequence=1,
             event_sequence=0,
+            game_over=False,
             # This isolated trampoline host has synthetic library entries,
             # without card definitions or intrinsic reveal declarations.
             cards={},
@@ -67,18 +69,25 @@ class _IterationHost:
     def apnap_order(self) -> list[str]:
         return ["A"]
 
-    def commit(self, supplied_host, prepared):
+    def commit(self, supplied_host, prepared, *, mill_replacement_selections=()):
         if supplied_host is not self:
             raise AssertionError("draw commit changed coordinator host")
+        if mill_replacement_selections:
+            raise AssertionError("draw iteration supplied an unexpected mill replacement choice")
         validate_prepared_draw(prepared, apnap_order=self.apnap_order())
         resolution = prepared.resolution
         assert resolution is not None
         self.committed_kinds.append(resolution.kind)
         self.state.event_sequence += 1
         library = self.state.players[resolution.player].zones["library"]
-        if resolution.kind == "draw" and library:
-            library.pop()
-        return SimpleNamespace(result_draws=(), discard_followup=None)
+        drawn = str(library.pop()) if resolution.kind == "draw" and library else None
+        kind = "empty" if resolution.kind == "draw" and drawn is None else resolution.kind
+        return DrawCommitResult(
+            kind=kind,
+            player=resolution.player,
+            moved_object_ids=(drawn,) if drawn is not None else (),
+            drawn_object_id=drawn,
+        )
 
     def _complete_draw_step_entry(self, active: str) -> None:
         self.resumed.append(f"turn_draw:{active}")

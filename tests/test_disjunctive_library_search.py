@@ -1,5 +1,6 @@
 """Closed alternatives share one counted search and its private choice."""
 
+from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -197,3 +198,310 @@ class DisjunctiveLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unitt
             self.assertEqual("hand", session.state.cards[card.object_id].zone)
         self.assertEqual(count + 1, self.shuffles(session))
         self.replay(session, load=True)
+
+
+
+class SharedLandTypeSearchRuntimeTests(actions.InheritedNativeFixture, unittest.TestCase):
+    def prepare(self, game, **kwargs):
+        game.state.config.semantic_policy = "trusted_only"
+        super().prepare(game, **kwargs)
+
+    shuffles = DisjunctiveLibrarySearchRuntimeTests.shuffles
+    choose = DisjunctiveLibrarySearchRuntimeTests.choose
+    legal_search_refs = DisjunctiveLibrarySearchRuntimeTests.legal_search_refs
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "shared-basic-land-search.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/library-search-rules-cards.json",
+            ROOT / "tests/fixtures/library-search-dispatch-cards.json",
+            ROOT / "tests/fixtures/fixed-basic-type-setting-cards.json",
+            ROOT / "tests/fixtures/fixed-qualified-stack-copy-cards.json",
+            ROOT / "tests/fixtures/shared-land-type-search-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Shared basic lands", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def activate_search(self, game, source):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activation, = (action for action in actions if action["id"] == f"activate:{source.ref}:ab3")
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:C", {"action_id": activation["id"], "pay": "auto"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+
+    def selected_state(self, game, card):
+        current = game.state.cards[card.object_id]
+        return current.zone, current.tapped
+
+    def test_actual_landscape_places_same_subtype_basic_lands_tapped_from_a_private_choice(self):
+        game = self.session(70123021)
+        source = self.add(game.engine, "Myriad Landscape")
+        island = self.add(game.engine, "Island", zone="library", ref="shared-island")
+        snow = self.add(game.engine, "Snow-Covered Island", zone="library", ref="shared-snow-island")
+        mountain = self.add(game.engine, "Mountain", zone="library", ref="shared-mountain")
+        wastes = [self.add(game.engine, "Wastes", zone="library", ref=f"shared-wastes-{i}") for i in range(2)]
+        dual = self.add(game.engine, "Volcanic Island", zone="library", ref="shared-nonbasic")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 2})
+        baseline = self.shuffles(game)
+        self.checkpoint(game)
+        self.activate_search(game, source)
+        legal = self.legal_search_refs(game)
+        self.assertTrue({island.ref, snow.ref, mountain.ref, *(card.ref for card in wastes)} <= set(legal))
+        self.assertNotIn(dual.ref, legal)
+        decision = game.packet("pilot:A", full=True)["decision"]["legal_actions"][0]["choice_schema"]
+        members = decision["pair_constraint"]["land_types"]
+        self.assertEqual((0, 2), (decision["minimum"], decision["maximum"]))
+        self.assertEqual(["island"], members[island.ref])
+        self.assertEqual(["island"], members[snow.ref])
+        self.assertEqual([], members[wastes[0].ref])
+        for seat in "BCD":
+            packet = json.dumps(game.packet("pilot:" + seat, full=True))
+            self.assertNotIn(island.ref, packet)
+            self.assertNotIn(snow.ref, packet)
+        before = authoritative_state_hash(game.state)
+        for seat, refs in (
+            ("B", [island.ref, snow.ref]), ("A", [island.ref, mountain.ref]),
+            ("A", [card.ref for card in wastes]), ("A", [island.ref, dual.ref]),
+            ("A", [snow.ref, snow.ref]),
+        ):
+            result = game.act("pilot:" + seat, {"action_id": "choose", "search_cards": refs})
+            self.assertFalse(result.ok, result.summary)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        self.choose(game, search_cards=[snow.ref, island.ref])
+        self.settle(game)
+        for card in (island, snow):
+            self.assertEqual(("battlefield", True), self.selected_state(game, card))
+        for card in (mountain, *wastes, dual):
+            self.assertEqual("library", game.state.cards[card.object_id].zone)
+        self.assertEqual(baseline + 1, self.shuffles(game))
+        self.replay(game, load=True)
+
+    def test_actual_landscape_zero_or_one_and_prohibited_search_still_shuffle(self):
+        for mode in ("zero", "single", "prohibited"):
+            with self.subTest(mode=mode):
+                game = self.session(70123022 + ("zero", "single", "prohibited").index(mode))
+                source = self.add(game.engine, "Myriad Landscape")
+                wastes = self.add(game.engine, "Wastes", zone="library", ref="shared-one-wastes")
+                if mode == "prohibited":
+                    obstacle = self.add(game.engine, "Mindlock Orb", seat="B")
+                    self.assert_closed(game, obstacle)
+                self.prepare(game, mana={"C": 2})
+                baseline = self.shuffles(game)
+                self.checkpoint(game)
+                self.activate_search(game, source)
+                if mode != "prohibited":
+                    self.assertIn(wastes.ref, self.legal_search_refs(game))
+                    self.choose(game, search_cards=[wastes.ref] if mode == "single" else [])
+                else:
+                    self.assertIsNone(self.resolve(game))
+                self.settle(game)
+                self.assertEqual(baseline + 1, self.shuffles(game))
+                self.assertEqual(("battlefield", True) if mode == "single" else ("library", False),
+                                 self.selected_state(game, wastes))
+                self.replay(game, load=True)
+
+    def test_actual_landscape_keeps_tapped_entry_and_ordinary_colorless_mana(self):
+        game = self.session(70123025)
+        source = self.add(game.engine, "Myriad Landscape", zone="hand")
+        untap = self.add(game.engine, "Twiddle", seat="B", zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game)
+        game.state.players["B"].mana_pool["U"] = 1
+        self.checkpoint(game)
+        play = game.act("pilot:A", {"action_id": "play-land:" + source.ref})
+        self.assertTrue(play.ok, play.summary)
+        self.assertEqual(("battlefield", True), self.selected_state(game, source))
+        self.cast(game, "B", untap, [source.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        choice = game.act("pilot:B", {"action_id": "choose", "choice": "untap"})
+        self.assertTrue(choice.ok, choice.summary)
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertIn("activate:" + source.ref + ":ab2", [action["id"] for action in actions])
+        mana = game.act("pilot:A", {"action_id": "activate:" + source.ref + ":ab2"})
+        self.assertTrue(mana.ok, mana.summary)
+        self.assertEqual(1, game.state.players["A"].mana_pool["C"])
+        self.assertEqual(("battlefield", True), self.selected_state(game, source))
+        self.replay(game, load=True)
+
+    def test_shared_land_type_requires_its_exact_descriptor_and_independent_authority(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.library_search_model import SHARED_LAND_TYPE_SEARCH_CAPABILITY as CAP, SHARED_LAND_TYPE_SEARCH_FIELD
+
+        game = self.session(70123026)
+        card = self.add(game.engine, "Myriad Landscape")
+        self.assert_closed(game, card)
+        (program,) = [value for value in game.engine.semantics.programs_for_oracle(card.oracle_id, event="activate")
+                      if any(effect.get("op") == "search" for effect in value.effects)]
+        (effect,) = program.effects
+        self.assertTrue(effect[SHARED_LAND_TYPE_SEARCH_FIELD])
+        for changed in (
+            {**effect, SHARED_LAND_TYPE_SEARCH_FIELD: False},
+            {**effect, "enters_tapped_override": False},
+            {**effect, "selector": {"types": ["land"]}},
+            {**effect, "count": {"minimum": 0, "maximum": 3}},
+        ):
+            with self.assertRaises(ValueError):
+                counted_search_bound_dependencies(changed)
+        deps = tuple(value for value in program.capability_dependencies if value != CAP)
+        changed = replace(program, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        bound = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+        self.assertIn("capability:undeclared_runtime_dependency:" + CAP, bound["blockers"])
+
+class MagdaArtifactOrDragonSearchTests(actions.InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "magda-artifact-or-dragon.sqlite3"
+        fixture = ROOT / "tests/fixtures/artifact-or-dragon-library-search-cards.json"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Artifact or Dragon", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def position(self, seed):
+        from quorune.fixed_token_production import TREASURE_TOKEN_CHARACTERISTICS
+
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Magda, Brazen Outlaw")
+        source.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        finds = []
+        for index, name in enumerate(("Sol Ring", "Shivan Dragon", "Changeling Outcast", "Nameless Inversion")):
+            card = self.add(game.engine, name, zone="library", ref=f"magda-hidden-find-{index}")
+            card.known_to = []
+            card.revealed_to = []
+            finds.append(card)
+        wrong = self.add(game.engine, "Worn Powerstone", ref="magda-nontreasure-artifact")
+        foreign = self.add(game.engine, "Sol Ring", seat="B", zone="library", ref="magda-foreign-library")
+        for _ in range(5):
+            game.engine.create_token("A", name="Treasure Token", characteristics=TREASURE_TOKEN_CHARACTERISTICS)
+        treasures = sorted(
+            (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"),
+            key=lambda card: card.ref,
+        )
+        self.prepare(game)
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activation, = (row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
+        cost, = activation["cost_summary"]["choose_cost"]
+        self.assertEqual(5, cost["n"])
+        self.assertEqual({card.ref for card in treasures}, set(cost["legal_refs"]))
+        response = {"action_id": activation["id"], "cost_cards": [card.ref for card in treasures]}
+        for invalid in ([*treasures[:4], wrong], [treasures[0]] * 5, treasures[:4]):
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:A", {**response, "cost_cards": [card.ref for card in invalid]}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        accepted = game.act("pilot:A", response)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertFalse(set(card.object_id for card in treasures) & set(game.state.players["A"].zones["battlefield"]))
+        self.assertEqual("semantic.search", self.resolve(game).kind)
+        decision = game.packet("pilot:A", full=True)["decision"]
+        action, = decision["legal_actions"]
+        self.assertEqual({card.ref for card in finds}, set(action["choice_schema"]["legal_refs"]))
+        self.assertNotIn(foreign.ref, json.dumps(decision))
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        for seat in "BCD":
+            visible = json.dumps(game.packet("pilot:" + seat, full=True))
+            self.assertTrue(all(card.ref not in visible for card in finds))
+        return game, source, finds
+
+    def choose(self, game, card=None):
+        shuffled = game.state.players["A"].stats.get("shuffle_count", 0)
+        result = game.act("pilot:A", {"action_id": "choose", "search_cards": [] if card is None else [card.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(shuffled + 1, game.state.players["A"].stats["shuffle_count"])
+        public, = (event for event in game.state.events if event.code == "library.search")
+        return public.details
+
+    def test_magda_finds_artifacts_true_dragons_and_changelings_and_retains_its_tap_trigger(self):
+        game, source, (artifact, dragon, changeling, instant) = self.position(104007301)
+        second = self.replay(game, load=True)
+        for session, found in ((game, artifact), (second, changeling)):
+            details = self.choose(session, found)
+            self.assertEqual(([found.ref], 1), (details["objects"], details["count"]))
+            self.assertEqual("battlefield", session.state.cards[found.object_id].zone)
+            self.assertEqual("A", session.state.cards[found.object_id].controller)
+            self.assertEqual("library", session.state.cards[dragon.object_id].zone)
+            self.assertNotIn(instant.ref, json.dumps(session.packet("pilot:B", full=True)))
+        live = second.state.cards[changeling.object_id]
+        data = second.engine._effective_card_data(live)
+        self.assertIn("dwarf", second.engine._type_parts(data["type_line"])[1])
+        self.assertEqual(2, second.engine._numeric_stat(live.object_id, "power"))
+        self.attack(second, [(source, "B")])
+        self.assertEqual(1, self.trigger_count(second, source))
+        self.assertIsNone(self.resolve(second))
+        treasure, = (card for card in second.state.cards.values() if card.is_token and card.zone == "battlefield")
+        self.assertIn("treasure", second.engine._type_parts(second.engine._effective_card_data(treasure)["type_line"])[1])
+        self.replay(game, load=True)
+        self.replay(second, load=True)
+
+    def test_magda_keeps_a_selected_kindred_instant_private_and_allows_failing_to_find(self):
+        game, _, finds = self.position(104007302)
+        instant = finds[-1]
+        original = instant.logical_object_id
+        empty = self.replay(game, load=True)
+        for session, selection in ((game, instant), (empty, None)):
+            details = self.choose(session, selection)
+            self.assertEqual(([], 0), (details["objects"], details["count"]))
+            card = session.state.cards[instant.object_id]
+            self.assertEqual(("library", original), (card.zone, card.logical_object_id))
+            for seat in "BCD":
+                view = json.dumps(session.packet("pilot:" + seat, full=True))
+                self.assertNotIn(instant.ref, view)
+                self.assertNotIn(instant.printed_name, view)
+            self.replay(session, load=True)
+
+    def test_magda_a_true_dragon_enters_publicly_without_a_separate_reveal(self):
+        game, _, finds = self.position(104007303)
+        dragon = finds[1]
+        original = dragon.logical_object_id
+        game = self.replay(game, load=True)
+        details = self.choose(game, dragon)
+        self.assertEqual(([dragon.ref], 1, False), (details["objects"], details["count"], details["revealed"]))
+        live = game.state.cards[dragon.object_id]
+        self.assertEqual(("battlefield", "A"), (live.zone, live.controller))
+        self.assertNotEqual(original, live.logical_object_id)
+        self.replay(game, load=True)
+
+    def test_magda_requires_the_exact_untapped_nonrevealing_disjunction_and_capability(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.library_search_model import ARTIFACT_OR_DRAGON_SEARCH_CAPABILITY
+        from quorune.oracle_ir import compile_oracle_card
+
+        game = self.session(104007304)
+        source = self.add(game.engine, "Magda, Brazen Outlaw")
+        self.assert_closed(game, source)
+        program, = (row for row in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if ARTIFACT_OR_DRAGON_SEARCH_CAPABILITY in row.capability_dependencies)
+        effect, = program.effects
+        deps = [cap for cap in program.capability_dependencies if cap != ARTIFACT_OR_DRAGON_SEARCH_CAPABILITY]
+        for change in (
+            replace(program, capability_dependencies=deps,
+                    capability_closure=self.registry.closure(deps, profile="commander_review").to_dict()),
+            replace(program, effects=[{**effect, "reveal": True}]),
+            replace(program, effects=[{**effect, "enters_tapped_override": True}]),
+        ):
+            self.assertFalse(bind_semantic_program_runtime(change, capability_registry=self.registry,
+                                                         profile="commander_review")["strict"])
+        card = self.db.lookup(source.printed_name)
+        mutation = replace(card, oracle_text=card.oracle_text.replace("artifact or Dragon card", "artifact and Dragon card"))
+        self.assertTrue(compile_oracle_card(mutation, capability_registry=self.registry).material_residuals)

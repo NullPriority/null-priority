@@ -2,7 +2,7 @@
 title: "Reusable rules piece matrix"
 status: "generated"
 authoritative_source: "coverage/reusable-piece-matrix.json.gz"
-verified: "b2eec0310659167143ba8ab1670143710078f72355a033e5beb30b0b30c80667"
+verified: "6f413d0d7895fcf9298d62fca868abce50b9417ef73df17020f525334df908a2"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -17,86 +17,86 @@ Counts official ruling presence by Oracle ID. Ruling prose is not yet behavioral
 
 - Profile: `commander_review`
 - Ontology: `reusable-pieces-v1`
-- Pieces: 5,607
+- Pieces: 7,597
 - Cards indexed: 31,623
-- Material abilities classified: 59,745
+- Material abilities classified: 59,528
 - Unclassified material spans: 0
-- Mapped pinned rules: 1,859 / 3,309
-- Applicable piece pairs: 214,091
-- Covered piece pairs: 1,952
+- Mapped pinned rules: 2,066 / 3,309
+- Applicable piece pairs: 252,050
+- Covered piece pairs: 1,956
 
 ## Ontology classes
 
 | Class | Pieces |
 |---|---:|
-| `actions_permissions` — Actions, permissions, and prohibitions | 548 |
-| `card_forms` — Card types and specialized forms | 15 |
-| `choices_continuations` — Modes, targets, choices, and continuations | 32 |
-| `combat` — Combat | 55 |
-| `compiler_cardprogram` — Compiler and CardProgram pieces | 3,021 |
-| `continuous_effects` — Static abilities and continuous effects | 222 |
-| `costs_mana` — Costs and mana | 25 |
-| `events_mutations` — Typed events and mutations | 239 |
-| `keyword_mechanics` — Keyword actions and keyword abilities | 874 |
+| `actions_permissions` — Actions, permissions, and prohibitions | 1,020 |
+| `card_forms` — Card types and specialized forms | 19 |
+| `choices_continuations` — Modes, targets, choices, and continuations | 45 |
+| `combat` — Combat | 69 |
+| `compiler_cardprogram` — Compiler and CardProgram pieces | 3,782 |
+| `continuous_effects` — Static abilities and continuous effects | 303 |
+| `costs_mana` — Costs and mana | 65 |
+| `events_mutations` — Typed events and mutations | 382 |
+| `keyword_mechanics` — Keyword actions and keyword abilities | 1,092 |
 | `multiplayer_commander` — Multiplayer, Commander, and profile pieces | 8 |
-| `object_identity` — Object identity and lifetime | 134 |
-| `one_shot_effects` — One-shot semantic effects | 302 |
-| `players_format` — Players, relationships, and format state | 6 |
-| `proposals` — Casting and activation proposals | 74 |
+| `object_identity` — Object identity and lifetime | 266 |
+| `one_shot_effects` — One-shot semantic effects | 354 |
+| `players_format` — Players, relationships, and format state | 7 |
+| `proposals` — Casting and activation proposals | 123 |
 | `quantities` — Quantity and value expressions | 2 |
 | `references` — References | 1 |
-| `replacement_prevention` — Replacement and prevention | 46 |
+| `replacement_prevention` — Replacement and prevention | 56 |
 | `triggers` — Triggers | 3 |
 
 ## Universal systems
 
 | System | Status | Pieces | Blocking pieces |
 |---|---|---:|---:|
-| `action_legality_casting_activation_costs_mana` | `inventoried` | 647 | 7 |
-| `combat` | `compositional` | 55 | 0 |
-| `derived_characteristics_static_layers` | `inventoried` | 222 | 7 |
+| `action_legality_casting_activation_costs_mana` | `inventoried` | 1,208 | 9 |
+| `combat` | `compositional` | 69 | 0 |
+| `derived_characteristics_static_layers` | `inventoried` | 303 | 7 |
 | `generic_triggers_stack_placement` | `inventoried` | 3 | 3 |
-| `multiplayer_player_leaving_commander` | `compositional` | 14 | 0 |
-| `objects_identity_zones_faces_copies` | `inventoried` | 149 | 3 |
-| `replacement_prevention` | `inventoried` | 46 | 4 |
+| `multiplayer_player_leaving_commander` | `compositional` | 15 | 0 |
+| `objects_identity_zones_faces_copies` | `inventoried` | 285 | 3 |
+| `replacement_prevention` | `inventoried` | 56 | 4 |
 | `state_turn_loops_stabilization` | `inventoried` | 0 | 0 |
-| `targets_modes_searches_references_choices` | `inventoried` | 35 | 11 |
-| `typed_transactions_events_mutations` | `inventoried` | 541 | 91 |
+| `targets_modes_searches_references_choices` | `inventoried` | 48 | 11 |
+| `typed_transactions_events_mutations` | `inventoried` | 736 | 94 |
 
 ## Highest current blocker leverage
 
 | Piece | Class | Residuals | Sole blockers | Expected cards | Runtime | Assurance |
 |---|---|---:|---:|---:|---|---|
-| `residual.continuous_layer.continuous-effect-layers-and-dependencies` | `continuous_effects` | 1,934 | 784 | 784 | `absent` | `untested` |
-| `residual.effect_clause.unparsed-clause-grammar` | `one_shot_effects` | 2,028 | 81 | 81 | `absent` | `untested` |
-| `residual.activated_effect.unparsed-clause-grammar` | `one_shot_effects` | 761 | 61 | 61 | `absent` | `untested` |
-| `residual.effect_clause.create-token` | `one_shot_effects` | 662 | 17 | 17 | `absent` | `untested` |
-| `residual.effect_clause.return` | `one_shot_effects` | 713 | 11 | 11 | `absent` | `untested` |
-| `residual.effect_clause.exile` | `one_shot_effects` | 881 | 10 | 10 | `absent` | `untested` |
-| `residual.effect_clause.put-onto-battlefield` | `one_shot_effects` | 366 | 9 | 9 | `absent` | `untested` |
-| `residual.effect_clause.deal-damage` | `one_shot_effects` | 691 | 7 | 7 | `absent` | `untested` |
-| `residual.replacement.damage-prevention` | `replacement_prevention` | 99 | 6 | 6 | `absent` | `untested` |
-| `residual.effect_clause.put-counter` | `one_shot_effects` | 605 | 5 | 5 | `absent` | `untested` |
-| `residual.effect_clause.life-change` | `one_shot_effects` | 513 | 4 | 4 | `absent` | `untested` |
-| `residual.activated_effect.exile` | `one_shot_effects` | 211 | 4 | 4 | `absent` | `untested` |
-| `residual.effect_clause.typed-spell-additional-cost-clause` | `one_shot_effects` | 61 | 4 | 4 | `absent` | `untested` |
-| `residual.effect_clause.look-reveal` | `one_shot_effects` | 472 | 3 | 3 | `absent` | `untested` |
-| `residual.activated_effect.deal-damage` | `one_shot_effects` | 175 | 3 | 3 | `absent` | `untested` |
-| `residual.activated_effect.return` | `one_shot_effects` | 163 | 3 | 3 | `absent` | `untested` |
-| `residual.activated_effect.create-token` | `one_shot_effects` | 152 | 3 | 3 | `absent` | `untested` |
-| `residual.activated_effect.draw` | `one_shot_effects` | 140 | 3 | 3 | `absent` | `untested` |
-| `residual.effect_clause.copy` | `one_shot_effects` | 68 | 3 | 3 | `absent` | `untested` |
-| `residual.activated_effect.copy` | `one_shot_effects` | 42 | 3 | 3 | `absent` | `untested` |
+| `residual.continuous_layer.continuous-effect-layers-and-dependencies` | `continuous_effects` | 1,658 | 694 | 694 | `absent` | `untested` |
+| `residual.effect_clause.unparsed-clause-grammar` | `one_shot_effects` | 1,788 | 72 | 72 | `absent` | `untested` |
+| `residual.activated_effect.unparsed-clause-grammar` | `one_shot_effects` | 671 | 54 | 54 | `absent` | `untested` |
+| `residual.effect_clause.create-token` | `one_shot_effects` | 572 | 17 | 17 | `absent` | `untested` |
+| `residual.effect_clause.return` | `one_shot_effects` | 620 | 11 | 11 | `absent` | `untested` |
+| `residual.effect_clause.exile` | `one_shot_effects` | 797 | 9 | 9 | `absent` | `untested` |
+| `residual.effect_clause.put-onto-battlefield` | `one_shot_effects` | 316 | 9 | 9 | `absent` | `untested` |
+| `residual.keyword_dependency.harmonize` | `keyword_mechanics` | 9 | 7 | 7 | `absent` | `untested` |
+| `residual.replacement.damage-prevention` | `replacement_prevention` | 93 | 6 | 6 | `absent` | `untested` |
+| `residual.effect_clause.deal-damage` | `one_shot_effects` | 635 | 5 | 5 | `absent` | `untested` |
+| `residual.effect_clause.put-counter` | `one_shot_effects` | 549 | 3 | 3 | `absent` | `untested` |
+| `residual.effect_clause.life-change` | `one_shot_effects` | 426 | 3 | 3 | `absent` | `untested` |
+| `residual.activated_effect.exile` | `one_shot_effects` | 176 | 3 | 3 | `absent` | `untested` |
+| `residual.activated_effect.create-token` | `one_shot_effects` | 141 | 3 | 3 | `absent` | `untested` |
+| `residual.activated_effect.return` | `one_shot_effects` | 134 | 3 | 3 | `absent` | `untested` |
+| `residual.effect_clause.copy` | `one_shot_effects` | 62 | 3 | 3 | `absent` | `untested` |
+| `residual.effect_clause.typed-spell-additional-cost-clause` | `one_shot_effects` | 55 | 3 | 3 | `absent` | `untested` |
 | `residual.activated_effect.gain-control` | `one_shot_effects` | 23 | 3 | 3 | `absent` | `untested` |
 | `residual.effect_clause.variable-nonmana-repeated-granted-instances-and-permanent-spells` | `one_shot_effects` | 5 | 3 | 3 | `absent` | `untested` |
-| `residual.effect_clause.sacrifice` | `one_shot_effects` | 323 | 2 | 2 | `absent` | `untested` |
-| `residual.activated_effect.put-counter` | `one_shot_effects` | 190 | 2 | 2 | `absent` | `untested` |
-| `residual.activated_effect.put-onto-battlefield` | `one_shot_effects` | 128 | 2 | 2 | `absent` | `untested` |
-| `residual.effect_clause.destroy` | `one_shot_effects` | 105 | 2 | 2 | `absent` | `untested` |
-| `residual.activated_effect.tap-state` | `one_shot_effects` | 90 | 2 | 2 | `absent` | `untested` |
-| `residual.effect_clause.remove-counter` | `one_shot_effects` | 75 | 2 | 2 | `absent` | `untested` |
+| `residual.effect_clause.look-reveal` | `one_shot_effects` | 414 | 2 | 2 | `absent` | `untested` |
+| `residual.effect_clause.sacrifice` | `one_shot_effects` | 291 | 2 | 2 | `absent` | `untested` |
+| `residual.activated_effect.put-counter` | `one_shot_effects` | 176 | 2 | 2 | `absent` | `untested` |
+| `residual.activated_effect.deal-damage` | `one_shot_effects` | 165 | 2 | 2 | `absent` | `untested` |
+| `residual.activated_effect.draw` | `one_shot_effects` | 118 | 2 | 2 | `absent` | `untested` |
+| `residual.activated_effect.put-onto-battlefield` | `one_shot_effects` | 99 | 2 | 2 | `absent` | `untested` |
+| `residual.effect_clause.destroy` | `one_shot_effects` | 97 | 2 | 2 | `absent` | `untested` |
+| `residual.effect_clause.remove-counter` | `one_shot_effects` | 74 | 2 | 2 | `absent` | `untested` |
+| `residual.effect_clause.add-mana` | `one_shot_effects` | 54 | 2 | 2 | `absent` | `untested` |
+| `residual.activated_effect.copy` | `one_shot_effects` | 34 | 2 | 2 | `absent` | `untested` |
 | `residual.keyword_dependency.epic` | `keyword_mechanics` | 5 | 2 | 2 | `absent` | `untested` |
-| `residual.keyword_dependency.time-travel` | `keyword_mechanics` | 4 | 2 | 2 | `absent` | `untested` |
 
 ## Boundary
 

@@ -13,6 +13,7 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.emblem_cast_target_control import CAPABILITY as CAST_CONTROL_CAPABILITY, ORIGINAL_TARGETS
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
@@ -38,6 +39,7 @@ class FixedEmblemEventModelTests(unittest.TestCase):
         choice = fixed_affected_player_sacrifice_effect_template('You sacrifice a creature.')
         effect = {**choice.effects[0], 'players': ['$context.player']}
         fields = dict(effects=(effect,), target_schema=None, event='step.begin', active_zone='command', coverage=(),
+            handlers=(), cost_schema=None, capability_dependencies=(), trigger_limit=None,
             event_condition={'all': [{'field':'step','op':'eq','value':'upkeep'}, {'field':'player','op':'ne','value':'$source.controller'}]})
         required = scheduled_player_departure_runtime_dependencies(SimpleNamespace(**fields))
         self.assertIn('trigger.event.scheduled_player_result', required); self.assertIn('choice.affected_player.fixed_sacrifice', required)
@@ -142,7 +144,8 @@ class FixedEmblemEventNativeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(); path = Path(cls.temporary.name)/'emblem-native.sqlite3'
-        build_fixture_database([FIXTURE], path); cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
+        build_fixture_database([FIXTURE, ROOT / "tests/fixtures/dack-emblem-cast-target-control-cards.json"], path)
+        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Command emblem events', [DeckEntry('Sliver Hivelord', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)], ['Sliver Hivelord'])
 
     def emblem(self, s, source, ability='ab3'):
@@ -154,6 +157,115 @@ class FixedEmblemEventNativeTests(InheritedNativeFixture, unittest.TestCase):
         emblems = [c for c in s.state.cards.values() if c.object_kind=='emblem' and c.zone=='command']
         self.assertEqual(1, len(emblems)); self.assertEqual(('A','A'), (emblems[0].owner, emblems[0].controller))
         return emblems[0]
+
+    def dack_walker(self, game):
+        walker = self.add(game.engine, "Dack Fayden")
+        walker.counters["loyalty"] = 6
+        self.assert_closed(game, walker)
+        return walker
+
+    def cast_parent(self, game, card):
+        item, = [item for item in game.state.stack if item.card_object_id == card.object_id]
+        return item
+
+    def emblem_item(self, game, emblem):
+        item, = [item for item in game.state.stack if item.source_object_id == emblem.object_id]
+        return item
+
+    def test_dack_emblem_has_a_closed_untargeted_spell_cast_child(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from test_controller_creature_keyword_absence import register_card
+
+        record = self.db.lookup("Dack Fayden", fuzzy=False)
+        compiled = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        binding, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(binding["strict_capability_ready"], binding)
+        child, = [row for row in semantics.programs_for_oracle(record.oracle_id) if row.active_zone == "command"]
+        self.assertEqual("spell.cast", child.event)
+        self.assertIsNone(child.target_schema)
+        self.assertIn(CAST_CONTROL_CAPABILITY, child.capability_dependencies)
+        changed = replace(child, event_condition=None)
+        self.assertFalse(bind_semantic_program_runtime(
+            changed, capability_registry=self.registry, profile="commander_review",
+        )["strict"])
+
+    def test_dack_emblem_requires_the_exact_cast_control_decoder(self):
+        record = self.db.lookup("Dack Fayden", fuzzy=False)
+        with patch("quorune.compiler.emblem_nodes._cast_target_control_emblem_child", return_value=None):
+            result = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertNotEqual("exact", result.status)
+
+    def test_dack_emblem_gains_the_original_permanent_after_the_spell_is_retargeted(self):
+        game = self.session(177010)
+        walker = self.dack_walker(game)
+        player_only = self.add(game.engine, "Shock", zone="hand", ref="emblem-player-shock")
+        spell = self.add(game.engine, "Shock", zone="hand", ref="emblem-permanent-shock")
+        redirect = self.add(game.engine, "Redirect", seat="B", zone="hand")
+        original = self.add(game.engine, "Grizzly Bears", seat="B", ref="emblem-original-target")
+        replacement = self.add(game.engine, "Grizzly Bears", seat="D", ref="emblem-new-target")
+        secret = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="emblem-hidden-spell")
+        self.assert_closed(game, redirect)
+        self.prepare(game, mana={"R": 2})
+        game.state.players["B"].mana_pool["U"] = 2
+        self.checkpoint(game)
+        emblem = self.emblem(game, walker)
+        self.assertEqual("graveyard", game.state.cards[walker.object_id].zone)
+        self.cast_for(game, "A", player_only, ["C"])
+        self.assertFalse([item for item in game.state.stack if item.source_object_id == emblem.object_id])
+        self.resolve_top(game)
+        self.cast_for(game, "A", spell, [original.ref])
+        trigger = self.emblem_item(game, emblem)
+        self.assertEqual([], trigger.targets)
+        self.assertEqual([original.ref], [row["ref"] for row in trigger.context[ORIGINAL_TARGETS]])
+        self.cast_for(game, "B", redirect, [self.cast_parent(game, spell).ref])
+        choice = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["B"]), (choice.kind, choice.actors))
+        response = {"action_id": "choose", "targets": [{"ref": replacement.ref}]}
+        self.reject(game, "A", response)
+        result = game.act("pilot:B", response)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual([replacement.ref], self.cast_parent(game, spell).targets)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual("A", game.state.cards[original.object_id].controller)
+        self.assertEqual("D", game.state.cards[replacement.object_id].controller)
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[replacement.object_id].zone)
+        self.finish(game, secret)
+
+    def test_dack_emblem_gains_surviving_originals_after_the_parent_is_countered(self):
+        game = self.session(177020)
+        walker = self.dack_walker(game)
+        spell = self.add(game.engine, "Decimate", zone="hand")
+        counter = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+        flicker = self.add(game.engine, "Flicker of Fate", seat="B", zone="hand")
+        artifact = self.add(game.engine, "Sol Ring", seat="B")
+        creature = self.add(game.engine, "Grizzly Bears", seat="C")
+        enchantment = self.add(game.engine, "Fervor", seat="D")
+        land = self.add(game.engine, "Forest", seat="B")
+        secret = self.add(game.engine, "Counterspell", seat="C", zone="hand", ref="emblem-second-secret")
+        for card in (spell, flicker, counter):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 2, "R": 1, "G": 1})
+        game.state.players["B"].mana_pool.update({"C": 1, "W": 1, "U": 2})
+        self.checkpoint(game)
+        emblem = self.emblem(game, walker)
+        targets = [artifact, creature, enchantment, land]
+        self.cast_for(game, "A", spell, [card.ref for card in targets])
+        trigger = self.emblem_item(game, emblem)
+        self.assertEqual({card.ref for card in targets}, {row["ref"] for row in trigger.context[ORIGINAL_TARGETS]})
+        first_identity = creature.logical_object_id
+        self.cast_for(game, "B", flicker, [creature.ref], reserve={"U": 2})
+        self.resolve_top(game)
+        self.assertNotEqual(first_identity, game.state.cards[creature.object_id].logical_object_id)
+        self.cast_for(game, "B", counter, [self.cast_parent(game, spell).ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(["A", "C", "A", "A"], [game.state.cards[card.object_id].controller for card in targets])
+        self.finish(game, secret)
 
     def test_actual_sorin_emblem_survives_parent_and_affected_opponent_chooses_creature(self):
         s=self.session(1141001); walker=self.add(s.engine,'Sorin, Solemn Visitor'); walker.counters['loyalty']=6

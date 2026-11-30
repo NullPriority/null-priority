@@ -40,7 +40,8 @@ class AttachedReturnCompilerTests(unittest.TestCase):
         self.assertEqual("+1/+1", effect["entry_counter"])
         self.assertIsNone(node.target_schema)
         program = dict(effects=node.effects, active_zone=node.active_zone, event=node.event,
-                       event_condition=node.event_condition, target_schema=node.target_schema)
+                       event_condition=node.event_condition, target_schema=node.target_schema,
+                       capability_dependencies=())
         expected = {"zone.return.fixed_event_battlefield", "attachment.reference.current_or_lki",
                     "counter.producer.effect_entry", "zone.change.destination_replacement"}
         self.assertTrue(expected <= set(node.capability_dependencies))

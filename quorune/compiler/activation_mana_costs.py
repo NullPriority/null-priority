@@ -40,15 +40,15 @@ def fixed_alternative_activation_mana_cost(ability: ActivatedAbility) -> Activat
 
 
 _PHYREXIAN_SELECTED_PRICE = re.compile(
-    r"(?:\{[0-9]+\})?\{(?P<color>[WUBRG])/P\}\{(?P=color)/P\}, "
-    r"(?:Sacrifice two other creatures|Discard two cards|"
-    r"Exile three creature cards from your graveyard)",
+    r"(?:\{[0-9]+\})?(?:\{(?P<color>[WUBRG])/P\}\{(?P=color)/P\}, "
+    r"(?:Sacrifice two other creatures|Sacrifice two other artifacts and/or creatures|Discard two cards|"
+    r"Exile three creature cards from your graveyard)|\{[WUBRG]/P\}, \{T\}, Sacrifice a creature)",
     re.IGNORECASE,
 )
 
 
 def _phyrexian_selected_zone_change_price(ability: ActivatedAbility) -> ActivatedAbility | None:
-    """Compose a known object selection with two fixed Phyrexian symbols."""
+    """Compose a known object selection with a closed fixed Phyrexian price."""
     if (
         ability.mana_ability
         or ability.zones != ("battlefield",)
@@ -74,7 +74,9 @@ def fixed_complex_activation_mana_cost(
     if not ability.complex_symbols or ability.generic_reduction_per_legendary_creature:
         return ability
     if ability.uncompiled_costs or ability.choices:
-        composed = _phyrexian_selected_zone_change_price(ability)
+        from .activated_counter_costs import fixed_hybrid_selected_counter_activation
+
+        composed = fixed_hybrid_selected_counter_activation(ability) or _phyrexian_selected_zone_change_price(ability)
         if composed is None:
             return ability
         ability = composed

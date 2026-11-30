@@ -4,12 +4,14 @@ from dataclasses import replace
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from common import keep_all, load_assets, make_session
 from declaration_support import compiled_declaration_fragments
 from quorune.abilities import parse_activated_abilities
 from quorune.ability_fragments import ability_fragment_to_dict
 from quorune.aura import SimpleEnchantSpec
+from quorune.combat_constraints import DeclarationProblem
 from quorune.fixed_mana_abilities import fixed_mana_modes_from_effect
 from quorune.model import CombatState
 from quorune.oracle_ir import compile_oracle_card
@@ -227,6 +229,37 @@ class CombatDeclarationCostTests(unittest.TestCase):
             self.assertTrue(replay["ok"], replay)
             self.assertEqual(1, replay["commands"])
 
+    def test_optional_attack_projects_empty_without_changing_pending_checkpoint(self):
+        session = self.make_combat_session(508010821)
+        engine = session.engine
+        attacker = self.creature(engine, "A", "Optional Attacker", keywords=("Haste",))
+        engine._issue_attackers()
+
+        session.initial_checkpoint = checkpoint_envelope(session.state)
+        before = authoritative_state_hash(session.state)
+        with patch.object(DeclarationProblem, "maximum_satisfied_requirements", side_effect=AssertionError(
+            "projection must reuse the issued maximum",
+        )):
+            context = session.packet("pilot:A", full=True)["decision"]["ctx"]
+            self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
+            self.assertIsNone(session.packet("spectator", full=True)["decision"])
+        self.assertIn(attacker.ref, [candidate["id"] for candidate in context["candidates"]])
+        self.assertIs(context["allows_empty_attack"], True)
+        self.assertNotIn("allows_empty_attack", session.state.pending_decision.payload_by_actor["A"])
+        self.assertEqual(before, authoritative_state_hash(session.state))
+
+        result = session.act("pilot:A", {"a": "attack", "atk": {}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(engine.state.combat.attackers)
+        self.assertFalse(attacker.tapped)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            record_dir = Path(temporary) / "empty-attack-replay"
+            session.save(record_dir)
+            replay = replay_record(record_dir, self.db, verify=True)
+            self.assertTrue(replay["ok"], replay)
+            self.assertEqual(1, replay["commands"])
+
     def test_goad_does_not_force_payment_in_duel(self):
         session = self.make_combat_session(508010802, players=2)
         engine = session.engine
@@ -243,6 +276,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
             "declaration_constraints"
         ]
         self.assertEqual(0, constraints["maximum_requirements"])
+        self.assertIs(session.packet("pilot:A", full=True)["decision"]["ctx"]["allows_empty_attack"], True)
         before = authoritative_state_hash(session.state)
         rejected = session.act(
             "pilot:A",
@@ -264,6 +298,27 @@ class CombatDeclarationCostTests(unittest.TestCase):
         )
         self.assertFalse(restored.tapped)
 
+    def test_goad_does_not_force_an_affordable_attack_tax(self):
+        for attack in (False, True):
+            with self.subTest(attack=attack):
+                session = self.make_combat_session(508010822, players=2)
+                engine = session.engine
+                attacker = self.creature(engine, "A", "Goaded Taxpayer", keywords=("Haste",))
+                self.prison(engine, "B", "Duel Prison", cost="{1}")
+                land = self.colorless_land(engine, "A", "Tax Payment")
+                engine.apply_effect({"op": "goad", "card": attacker.ref}, actor="B")
+                engine._issue_attackers()
+
+                context = session.packet("pilot:A", full=True)["decision"]["ctx"]
+                self.assertIs(context["allows_empty_attack"], True)
+                self.assertEqual({"GENERIC": 1}, context["declaration_costs"][0]["mana"])
+                result = session.act("pilot:A", {
+                    "a": "attack", "atk": {attacker.ref: "B"} if attack else {}, "pay": "auto",
+                })
+                self.assertTrue(result.ok, result.summary)
+                self.assertIs(land.tapped, attack)
+                self.assertIs(attacker.tapped, attack)
+
     def test_goad_still_requires_a_free_other_player(self):
         session = self.make_combat_session(508010803)
         engine = session.engine
@@ -280,10 +335,13 @@ class CombatDeclarationCostTests(unittest.TestCase):
             "declaration_constraints"
         ]
         self.assertEqual(2, constraints["maximum_requirements"])
+        self.assertIs(session.packet("pilot:A", full=True)["decision"]["ctx"]["allows_empty_attack"], False)
+        before = authoritative_state_hash(session.state)
         empty = session.act(
             "pilot:A", {"a": "attack", "atk": {}}
         )
         self.assertFalse(empty.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
         wrong_defender = session.act(
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},

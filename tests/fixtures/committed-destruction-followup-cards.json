@@ -1,6 +1,31 @@
 {
   "cards": [
     {
+      "oracle_id": "a77b5be2-f361-4135-ba25-670a74d268ac",
+      "name": "Noxious Gearhulk",
+      "mana_cost": "{4}{B}{B}",
+      "type_line": "Artifact Creature — Construct",
+      "oracle_text": "Menace\nWhen this creature enters, you may destroy another target creature. If a creature is destroyed this way, you gain life equal to its toughness.",
+      "colors": [
+        "B"
+      ],
+      "color_identity": [
+        "B"
+      ],
+      "produced_mana": [],
+      "keywords": [
+        "Menace"
+      ],
+      "layout": "normal",
+      "released_at": "2025-04-11",
+      "power": "5",
+      "toughness": "4",
+      "cmc": 6.0,
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
       "cmc": 6.0,
       "color_identity": [
         "G"
@@ -243,6 +268,18 @@
     }
   ],
   "rulings": [
+    {
+      "oracle_id": "a77b5be2-f361-4135-ba25-670a74d268ac",
+      "published_at": "2016-09-20",
+      "source": "wotc",
+      "comment": "If the target creature has indestructible, it isn't destroyed this way and you won't gain life. If it is destroyed but put into a zone other than a graveyard, you'll gain life."
+    },
+    {
+      "oracle_id": "a77b5be2-f361-4135-ba25-670a74d268ac",
+      "published_at": "2016-09-20",
+      "source": "wotc",
+      "comment": "Use the toughness of the creature as it last existed on the battlefield to determine how much life to gain."
+    },
     {
       "comment": "Bane of Progress's ability destroys all artifacts and enchantments, including those you control.",
       "oracle_id": "51f9a6cc-8eb2-44ed-a2d9-913ac514ad67",

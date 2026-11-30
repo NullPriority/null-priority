@@ -52,7 +52,8 @@ class TargetShuffleModelTests(unittest.TestCase):
   context=ReadOnlyHandlerContext.from_sequences(actor='A',default_reason='Target shuffle',seats=('A','B','C'),active_seats=('A','B'),apnap_order=('A','B'))
   handler=FixedLibraryShuffleHandler();plan=handler.lower(self.effect('B'),context)
   self.assertEqual((ShuffleLibraryIntent(actor='A',player='B',reason='Target shuffle'),),plan.intents)
-  for effect in (fixed_shuffle_effect('B'),self.effect('C'),self.effect('foreign'),self.effect('$target.0')):
+  self.assertEqual((), handler.lower(self.effect('C'), context).intents)
+  for effect in (fixed_shuffle_effect('B'),self.effect('foreign'),self.effect('$target.0')):
    with self.assertRaises(ValueError):handler.lower(effect,context)
   old.FixedTopOrderModelTests('test_shuffle_lowering_has_one_owner_and_rejects_other_seat').test_shuffle_lowering_has_one_owner_and_rejects_other_seat()
 

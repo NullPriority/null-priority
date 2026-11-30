@@ -1665,6 +1665,55 @@
       "released_at": "2026-04-24",
       "toughness": null,
       "type_line": "Instant"
+    },
+    {
+      "oracle_id": "20053847-6623-493c-8cdb-a69cda3b1577",
+      "name": "Skrelv, Defector Mite",
+      "mana_cost": "{W}",
+      "type_line": "Legendary Artifact Creature — Phyrexian Mite",
+      "oracle_text": "Toxic 1 (Players dealt combat damage by this creature also get a poison counter.)\nSkrelv can't block.\n{W/P}, {T}: Choose a color. Another target creature you control gains toxic 1 and hexproof from that color until end of turn. It can't be blocked by creatures of that color this turn. ({W/P} can be paid with either {W} or 2 life.)",
+      "power": "1",
+      "toughness": "1",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [
+        "Toxic"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2023-02-10",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "cmc": 1.0
     }
   ],
   "rulings": [
@@ -1901,6 +1950,48 @@
       "published_at": "2019-06-14",
       "source": "wotc",
       "comment": "If a spell with rebound that you cast from your hand is countered or doesn't resolve (most likely because its targets have become illegal), none of its effects will happen, including rebound. The spell will be put into its owner's graveyard and you won't get to cast it again on your next turn."
+    },
+    {
+      "oracle_id": "20053847-6623-493c-8cdb-a69cda3b1577",
+      "published_at": "2023-02-04",
+      "source": "wotc",
+      "comment": "A player with ten or more poison counters loses the game. This is a state-based action and doesn't use the stack. In other words, it happens immediately and players can't respond to it, just like a player losing the game due to having 0 or less life."
+    },
+    {
+      "oracle_id": "20053847-6623-493c-8cdb-a69cda3b1577",
+      "published_at": "2023-02-04",
+      "source": "wotc",
+      "comment": "Conversely, replacement effects that apply to the number of counters put on a player can modify the counters placed this way. For example, Vorinclex, Monstrous Raider's last two abilities can apply to counters placed this way."
+    },
+    {
+      "oracle_id": "20053847-6623-493c-8cdb-a69cda3b1577",
+      "published_at": "2023-02-04",
+      "source": "wotc",
+      "comment": "Damage dealt by a creature with toxic grants the same number of counters regardless of how much damage is dealt. Notably, if a replacement effect modifies the damage in some way (such as that of Gratuitous Violence), the number of counters given remains unchanged."
+    },
+    {
+      "oracle_id": "20053847-6623-493c-8cdb-a69cda3b1577",
+      "published_at": "2023-02-04",
+      "source": "wotc",
+      "comment": "If a creature with toxic deals combat damage to a creature or planeswalker, or if it deals noncombat damage, toxic has no effect and no player gets poison counters."
+    },
+    {
+      "oracle_id": "20053847-6623-493c-8cdb-a69cda3b1577",
+      "published_at": "2023-02-04",
+      "source": "wotc",
+      "comment": "Toxic doesn't change the amount of combat damage a creature deals. For example, if a 2/2 creature with toxic 1 deals combat damage to a player, that creature will deal 2 damage. The results of that damage are the player loses 2 life and gets a poison counter."
+    },
+    {
+      "oracle_id": "20053847-6623-493c-8cdb-a69cda3b1577",
+      "published_at": "2023-02-04",
+      "source": "wotc",
+      "comment": "Multiple instances of toxic are cumulative. For example, if a creature has toxic 2 and gains toxic 1 due to another effect, combat damage that creature deals to a player will cause that player to get 3 poison counters."
+    },
+    {
+      "oracle_id": "20053847-6623-493c-8cdb-a69cda3b1577",
+      "published_at": "2023-02-04",
+      "source": "wotc",
+      "comment": "Any other effects of that damage, such as life gain from lifelink, still apply."
     }
   ]
 }

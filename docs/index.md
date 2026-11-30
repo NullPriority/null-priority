@@ -25,7 +25,7 @@ belongs in the changelog or `docs/history/`.
 - [Code of Conduct](../CODE_OF_CONDUCT.md)
 - [Agent instructions](../AGENTS.md)
 - [Rebrand and compatibility status](REBRAND_STATUS.md)
-- [Migrating existing checkouts to Quorune](MIGRATING_TO_QUORUNE.md)
+- [Migrating to Null Priority](MIGRATING_TO_QUORUNE.md)
 
 ## Product, operations, and protocol
 
@@ -76,7 +76,7 @@ belongs in the changelog or `docs/history/`.
 ## Optional clients
 
 - [Provider adapters](optional-clients/providers.md)
-- [Quorune Pilot Harness adapter](optional-clients/codex-arena.md)
+- [Null Priority Pilot Harness adapter](optional-clients/codex-arena.md)
 - [Pilot Harness operational skill](../.agents/skills/quorune-pilot-harness/SKILL.md)
 
 Optional clients consume the ordinary seat-projected protocol. They do not

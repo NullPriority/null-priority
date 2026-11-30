@@ -110,8 +110,9 @@ class TypedSemanticHandlerTests(unittest.TestCase):
             if str(row["family"]).startswith("effect.")
         }
         self.assertTrue(effect_operations)
-        self.assertTrue(all(_is_supported_effect_operation(operation) for operation in effect_operations))
-        self.assertFalse(_is_supported_effect_operation('unregistered_operation_fixture'))
+        program = SemanticProgram(key="fixture:effect-inventory", label="Effect inventory")
+        self.assertTrue(all(_is_supported_effect_operation(operation, program=program) for operation in effect_operations))
+        self.assertFalse(_is_supported_effect_operation("unregistered_operation_fixture", program=program))
         self.assertIn("place_counter_batch", effect_operations)
         with self.assertRaisesRegex(
             SemanticHandlerRegistryError, "Duplicate semantic operation"

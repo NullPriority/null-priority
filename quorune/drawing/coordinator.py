@@ -5,6 +5,9 @@ from typing import Any, Mapping, Protocol
 
 from ..model import GameState
 from ..replacement import FrozenMap
+from ..rules.faction_trigger_model import CountFactionDraw
+from ..rules.opponent_draw_result import ObserveOpponentDraw
+from ..rules.opponent_draw_followup import CountDistinctOpponentDraw
 from ..replacement.immutable import thaw_value
 from ..semantic_runtime.context import SemanticNodeError
 from ..semantic_runtime.draw_reveals import (
@@ -330,6 +333,15 @@ def _prepare_runtime_draw_event(
         selections.append(options[0])
 
 
+def _retain_committed_draw_observers(draw, original):
+    observers = tuple(
+        action for action in original.post_draw_actions
+        if isinstance(action, (CountFactionDraw, ObserveOpponentDraw, CountDistinctOpponentDraw))
+        and action not in draw.post_draw_actions
+    )
+    return replace(draw, post_draw_actions=(*draw.post_draw_actions, *observers)) if observers else draw
+
+
 def _arrange_draw_result(
     host: DrawCoordinatorHost,
     result: DrawCommitResult,
@@ -337,18 +349,31 @@ def _arrange_draw_result(
     resume: DrawResume,
 ) -> tuple[int, DrawResume] | None:
     """Place replacement actions ahead of the rest of the current draw."""
-    if result.discard_followup is not None:
-        from .discard_coordination import begin_discard_replacement
-
+    if result.discard_followup is not None or result.scheduled_result is not None or result.library_choice is not None:
         after = (
             DrawResume(kind="draw_remainder", draws=(unconsumed,), after=resume)
             if unconsumed.count else resume
         )
-        if begin_discard_replacement(host, result.discard_followup, after):
+        if result.library_choice is not None:
+            from .library_choice_coordination import begin_library_choice_draw
+
+            begin_library_choice_draw(host, result.library_choice, after)
             return None
+        if result.discard_followup is not None:
+            from .discard_coordination import begin_discard_replacement
+
+            followup = _retain_committed_draw_observers(result.discard_followup, unconsumed)
+            if begin_discard_replacement(host, followup, after):
+                return None
+        else:
+            from .scheduled_draw_coordination import begin_scheduled_draw_result
+
+            if begin_scheduled_draw_result(host, result.scheduled_result, after):
+                return None
     if result.result_draws:
         tail = _draw_batch_resume((unconsumed,) if unconsumed.count else (), after=resume)
-        return 0, _draw_batch_resume(result.result_draws, after=tail)
+        observed = tuple(_retain_committed_draw_observers(draw, unconsumed) for draw in result.result_draws)
+        return 0, _draw_batch_resume(observed, after=tail)
     return unconsumed.count, resume
 
 
@@ -424,8 +449,10 @@ def _continue_draw_sequence(
             if prepared is None:
                 return
             result = commit_prepared_draw_result(host, prepared)
+            if host.state.game_over:
+                return
             remaining -= 1
-            if result.discard_followup is not None or result.result_draws:
+            if result.has_followup:
                 arranged = _arrange_draw_result(
                     host, result,
                     QueuedDraw(seat, remaining, reason, private, excluded_effect_ids, post_draw_actions),
@@ -601,10 +628,49 @@ def complete_draw_replacement(
     )
     if prepared is None:
         return
-    result = commit_prepared_draw_result(host, prepared)
+    _commit_selected_draw(host, replace(continuation, selections=tuple(selections)), prepared)
+
+
+def _issue_dredge_mill_choice(host, continuation, prepared, selections, required):
+    from .discard_coordination import validate_draw_mill_batch
+    from ..replacement.ordering import replacement_choice_payload
+
+    resolution = prepared.resolution
+    if resolution is None or resolution.kind != "dredge":
+        raise required
+    validate_draw_mill_batch(required.batch, actor=resolution.player, count=resolution.dredge_mill_count)
+    chooser = required.pending.choice.chooser
+    host.permissions.issue(
+        kind="replacement.order", role="pilot", actors=[chooser], allowed_actions=["choose"],
+        payload_by_actor={chooser: replacement_choice_payload(required.pending, required.effects)},
+        continuation={
+            "replacement_resume_kind": "draw_dredge_mill",
+            "dredge_draw": continuation.to_dict(),
+            "replacement_selections": list(selections),
+            "replacement_batch": required.batch.to_dict(),
+            "replacement_effects": [effect.to_dict() for effect in required.effects],
+        },
+    )
+
+
+def _commit_selected_draw(host, continuation, prepared, *, selections=()):
+    from ..replacement.ordering import ReplacementChoiceRequired
+
+    seat = continuation.seat
+    try:
+        result = commit_prepared_draw_result(host, prepared, mill_replacement_selections=selections)
+    except ReplacementChoiceRequired as required:
+        from ..semantic_runtime.mill_replacements import collect_mill_amount_replacements
+
+        if selections or collect_mill_amount_replacements(host, (seat,)):
+            _issue_dredge_mill_choice(host, continuation, prepared, selections, required)
+            return
+        raise
+    if host.state.game_over:
+        return
     remaining = continuation.remaining_draws - 1
     resume = continuation.after
-    if result.discard_followup is not None or result.result_draws:
+    if result.has_followup:
         arranged = _arrange_draw_result(
             host, result,
             QueuedDraw(
@@ -628,6 +694,58 @@ def complete_draw_replacement(
     )
 
 
+def _prepared_dredge_draw(continuation, apnap_order):
+    prepared = prepare_draw_event(
+        continuation.request, apnap_order=apnap_order, effects=continuation.effects,
+        selections=continuation.selections, require_all_selections=False,
+    )
+    if prepared.pending is not None or prepared.resolution is None or prepared.resolution.kind != "dredge":
+        raise DrawError("Dredge Mill continuation requires the committed draw replacement")
+    return prepared
+
+
+def decode_dredge_mill_replacement(continuation_type, value, batch, effects):
+    from ..replacement.immutable import FrozenMap
+    from ..replacement.model import ReplacementEffectError
+    from ..replacement.replay import _decode_combat_selections
+    from .discard_coordination import validate_draw_mill_batch
+
+    try:
+        continuation = DrawDecisionContinuation.from_dict(value["dredge_draw"])
+        prepared = _prepared_dredge_draw(continuation, batch.apnap_order)
+        validate_draw_mill_batch(batch, actor=continuation.seat, count=prepared.resolution.dredge_mill_count)
+    except (ValueError, TypeError, KeyError) as exc:
+        raise ReplacementEffectError(str(exc)) from exc
+    return continuation_type(
+        batch=batch, effects=effects, resume_kind="draw_dredge_mill",
+        effect=FrozenMap(continuation.to_dict()), replacement_selections=_decode_combat_selections(value),
+    )
+
+
+def resume_dredge_mill_replacement(host, restored, selection, *, error_type):
+    from ..replacement.immutable import thaw_value
+    from ..replacement.ordering import ReplacementChoiceRequired
+    from .discard_coordination import same_draw_mill_choice
+
+    try:
+        continuation = DrawDecisionContinuation.from_dict(restored.thaw_effect())
+        if _replacement_effects(host, continuation.seat, continuation.excluded_effect_ids) != continuation.effects:
+            raise DrawError("Draw replacement sources changed before Dredge completes")
+        prepared = _prepared_dredge_draw(continuation, host.apnap_order())
+        selections = tuple(thaw_value(item) for item in restored.replacement_selections)
+        with host.transaction():
+            try:
+                commit_prepared_draw_result(host, prepared, mill_replacement_selections=selections)
+            except ReplacementChoiceRequired as required:
+                if not same_draw_mill_choice(required, restored):
+                    raise DrawError("The Dredge Mill replacement inputs changed") from required
+            else:
+                raise DrawError("The Dredge Mill no longer needs a replacement choice")
+        _commit_selected_draw(host, continuation, prepared, selections=(*selections, selection))
+    except (ValueError, TypeError, KeyError) as exc:
+        raise error_type(str(exc)) from exc
+
+
 def complete_draw_decision(
     host: DrawCoordinatorHost,
     decision: Any,
@@ -648,6 +766,11 @@ def complete_draw_decision(
     if decision.kind == "draw.miracle_reveal":
         from .miracle_coordination import complete_miracle_reveal
         complete_miracle_reveal(host, decision)
+        return
+    if decision.kind in {"draw.library_kind", "draw.library_bottom"}:
+        from .library_choice_coordination import complete_library_choice_draw
+
+        complete_library_choice_draw(host, decision)
         return
     raise DrawError(f"Unsupported draw decision {decision.kind!r}")
 
@@ -781,6 +904,11 @@ def resume_after_draw(
         return
     if resume.kind == "turn_draw":
         host._complete_draw_step_entry(resume.seat)
+        return
+    if resume.kind == "combat_damage":
+        from ..rules.combat_prevention_draw import complete_combat_damage_draws
+
+        complete_combat_damage_draws(host)
         return
     if resume.kind == "semantic_resolution":
         host._continue_resolution(

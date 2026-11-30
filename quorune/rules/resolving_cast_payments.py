@@ -34,14 +34,31 @@ def commit_resolving_exile_cast(host, *, actor, response, payment_id, replacemen
 
 
 def commit_resolving_cast(host, *, actor, response, payment_id, origin, replacement_selections=(),
-                         force_without_mana_cost=True):
-    if origin not in ("exile", "graveyard", "hand", "library") or origin != "exile" and not force_without_mana_cost:
+                         force_without_mana_cost=True, authorized_hand_incarnation=None,
+                         assist_frame=None, assist_preview=False, assist_caster_payment=None):
+    ordinary_origins = {"exile", "graveyard", "outside"}
+    free_origins = {"exile", "graveyard", "hand", "library"}
+    if origin not in (free_origins if force_without_mana_cost else ordinary_origins):
         raise GameRuleError("Resolving cast origin and price are unsupported")
     if type(payment_id) is not str or not payment_id:
         raise GameRuleError('A resolving cast payment requires its server identity')
     if any(type(key) is not str or key.startswith('_') for key in response):
         raise GameRuleError('Internal casting-payment fields cannot be submitted')
     payload={**response,'_mana_payment_id':payment_id}
+    if assist_frame is not None:
+        from .casting.assist_frame import (
+            ASSIST_CASTER_PAYMENT_FIELD, ASSIST_FRAME_FIELD, ASSIST_PREVIEW_FIELD, AssistCastFrame,
+        )
+
+        if (not isinstance(assist_frame, AssistCastFrame) or assist_frame.resolving_choice is None
+                or assist_frame.caster != actor or assist_frame.source_ref != response.get("card")
+                or assist_frame.payment_id != payment_id):
+            raise GameRuleError("The resolving Assist payment changed its original cast")
+        payload[ASSIST_FRAME_FIELD] = assist_frame.to_dict()
+        if assist_preview:
+            payload[ASSIST_PREVIEW_FIELD] = True
+        else:
+            payload[ASSIST_CASTER_PAYMENT_FIELD] = thaw_value(assist_caster_payment)
     payload=freeze_random_spell_cost_response(host,actor,payload)
     selections=tuple(replacement_selections);journal={}
     for index in range(len(selections)+1):
@@ -49,7 +66,9 @@ def commit_resolving_cast(host, *, actor, response, payment_id, origin, replacem
             with host.transaction():
                 host._cast(actor,{**payload,'_mana_replacement_selections':journal},
                     authorized_from_zone=origin,force_without_mana_cost=force_without_mana_cost,
-                    ignore_priority=True,ignore_timing=True,during_resolution=True)
+                    ignore_priority=True,ignore_timing=True,during_resolution=True,
+                    **({"authorized_hand_incarnation": authorized_hand_incarnation}
+                       if authorized_hand_incarnation is not None else {}))
                 if index!=len(selections):
                     raise GameRuleError('The resolving cast contains unused cost replacement choices')
             return

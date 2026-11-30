@@ -4,17 +4,39 @@ from __future__ import annotations
 
 from ...activation_usage import ActivationUsageError, activation_usage_verdict, commit_activation_usage
 from ...errors import GameRuleError
+from ...paid_activation_card_types import has_bounded_sacrifice
 
 
 def commit_activation_payments(host, proposal, source, ability, response, mana_option):
     from .commit import _commit_symbol_costs, _pay_object_and_mana_costs, _commit_activation_resource_costs
 
+    from ..boast_allowance import maximum_boast_activations
+    from ..whole_hand_mana import is_whole_hand_mana_ability
+
+    maximum = maximum_boast_activations(host, proposal.seat, ability, source)
     _commit_symbol_costs(host, proposal, source, ability)
-    paid_objects, activations, spent, special_cost_context = (
-        _pay_object_and_mana_costs(
-            host, proposal, source, ability, response
-        )
-    )
+    if is_whole_hand_mana_ability(ability):
+        from .whole_hand_mana_costs import commit_whole_hand_mana_cost
+
+        commit_whole_hand_mana_cost(host, proposal.seat, source, ability, response)
+        return [], [], {}, None
+    if ability.mill_library_cost:
+        from .mill_library_cost import pay_mill_library_activation_cost
+
+        pay_mill_library_activation_cost(host, proposal.seat, ability, response)
+    from ...mana_source_discovery import capture_hand_mana_window
+
+    reserved = source if ability.discard_source or ability.exile_source or ability.source_library_bottom else None
+    with capture_hand_mana_window(host, proposal.seat, reserved_source=reserved):
+        if has_bounded_sacrifice(ability):
+            from .bounded_type_sacrifice import pay_bounded_type_sacrifice
+            paid_objects, activations, spent, special_cost_context = pay_bounded_type_sacrifice(
+                host, proposal, source, ability, response,
+            )
+        else:
+            paid_objects, activations, spent, special_cost_context = _pay_object_and_mana_costs(
+                host, proposal, source, ability, response,
+            )
     _commit_activation_resource_costs(
         host,
         proposal,
@@ -23,6 +45,16 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
         response,
         mana_option,
     )
+    if ability.exile_library_top:
+        from ..controller_top_exile_activation import pay_library_top_exile_activation_cost
+
+        if special_cost_context is not None:
+            raise GameRuleError("Library-top exile requires the sole captured activation payment")
+        special_cost_context = pay_library_top_exile_activation_cost(host, proposal.seat, response)
+    if ability.source_counter_placement_cost is not None:
+        from .counter_costs import pay_source_counter_placement
+
+        pay_source_counter_placement(host, proposal, source, response)
     if ability.granting_attachment_payment is not None:
         from .granting_attachment import pay_granting_attachment
         equipment_id = pay_granting_attachment(host, actor=proposal.seat, source=source,
@@ -34,8 +66,9 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
             ability_id=ability.ability_id,
             limit=ability.activation_limit,
             turn_sequence=host.state.turn_sequence,
+            maximum=maximum,
         )
-        if ability.activation_limit is not None and activation_usage_verdict(
+        if maximum == 1 and ability.activation_limit is not None and activation_usage_verdict(
             source,
             ability_id=ability.ability_id,
             limit=ability.activation_limit,
@@ -46,6 +79,9 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
             )
     except ActivationUsageError as exc:
         raise GameRuleError(str(exc)) from exc
+    from ..noted_mana import capture_noted_mana_payment
+
+    special_cost_context = capture_noted_mana_payment(host.semantics.get(proposal.semantic_key), spent, special_cost_context)
     return paid_objects, activations, spent, special_cost_context
 
 

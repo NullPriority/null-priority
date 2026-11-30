@@ -183,13 +183,13 @@ class CastTriggerSacrificeCounterTests(InheritedNativeFixture, unittest.TestCase
 
         prepare = engine.prepare_stack_resolution_effect
 
-        def require_living_original(host, item, effect):
+        def require_living_original(host, item, effect, **preparation):
             if effect.get("op") == "counter_stack_target" and effect.get("stack") == "$context.stack":
                 card = host.state.cards.get(item.source_object_id)
                 if (card is None or card.zone != "battlefield"
                         or card.logical_object_id != item.context.get("source_logical_object_id")):
                     return None
-            return prepare(host, item, effect)
+            return prepare(host, item, effect, **preparation)
 
         with patch.object(engine, "prepare_stack_resolution_effect", side_effect=require_living_original):
             with self.assertRaisesRegex(AssertionError, "40 != 37"):

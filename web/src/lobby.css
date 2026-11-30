@@ -1,0 +1,257 @@
+.page-shell.lobby-shell {
+  --lobby-gap: clamp(.85rem, 2vw, 1.4rem);
+  display: grid;
+  gap: var(--lobby-gap);
+  padding-top: clamp(1.25rem, 4vw, 3rem);
+}
+
+.lobby-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: .75rem 1.5rem;
+}
+
+.lobby-brand {
+  color: var(--accent);
+  font-size: .82rem;
+  font-weight: 750;
+  text-decoration: none;
+}
+
+.lobby-header h1 {
+  margin: .55rem 0 0;
+  font-size: clamp(2rem, 5vw, 3.5rem);
+  line-height: 1.02;
+}
+
+.lobby-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .45rem .75rem;
+  min-width: 0;
+  padding: .65rem .9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.lobby-account-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem .55rem;
+}
+
+.lobby-account-status {
+  color: var(--muted);
+  font-size: .75rem;
+}
+
+.discord-entry {
+  display: grid;
+  justify-items: start;
+  gap: .55rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+.entry-form .discord-entry h2 { margin: 0; font-size: 1.3rem; }
+.entry-form .discord-entry p { margin: 0; }
+
+.lobby-identity strong {
+  font-size: .88rem;
+}
+
+.lobby-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  padding: .35rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.lobby-tabs a {
+  padding: .6rem .85rem;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: .84rem;
+  font-weight: 680;
+  text-decoration: none;
+}
+
+.lobby-tabs a:hover,
+.lobby-tabs a[aria-current="page"] {
+  color: var(--ink);
+  background: var(--surface-soft);
+}
+
+.lobby-tabs a[aria-current="page"] {
+  box-shadow: inset 0 -2px var(--accent);
+}
+
+.lobby-entry {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--lobby-gap);
+}
+
+.lobby-entry-invited {
+  grid-template-columns: minmax(0, 36rem);
+}
+
+.panel.lobby-entry-panel,
+.panel.community-tables {
+  padding: clamp(1.1rem, 3vw, 1.8rem);
+}
+
+.lobby-entry-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.lobby-entry-panel h2,
+.community-tables h2 {
+  margin-bottom: .35rem;
+}
+
+.lobby-entry-panel p,
+.community-tables p {
+  margin-bottom: .8rem;
+  font-size: .92rem;
+}
+
+.lobby-entry-panel .stack-form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: .8rem;
+}
+
+.lobby-entry-panel .lobby-field-help,
+.lobby-entry-panel .error-banner {
+  margin: -.3rem 0 0;
+  font-size: .82rem;
+}
+
+.lobby-entry-panel .error-banner {
+  color: #ffc7bf;
+}
+
+.lobby-entry-actions,
+.community-table-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem;
+}
+
+.lobby-entry-actions button {
+  flex: 1 0 auto;
+}
+
+.lobby-entry-actions {
+  margin-top: auto;
+}
+
+.lobby-build {
+  color: var(--muted);
+  font-size: .82rem;
+}
+
+.community-table-list {
+  display: grid;
+  gap: .4rem;
+  margin: .75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.community-table-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem 1rem;
+  padding: .75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.community-table-list strong,
+.community-table-list small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.community-table-list small {
+  margin-top: .25rem;
+  color: var(--muted);
+}
+
+.community-tables a {
+  color: var(--accent);
+  font-size: .84rem;
+  text-underline-offset: .18em;
+}
+
+.room-visibility {
+  margin: -.35rem 0 0;
+  color: var(--muted);
+  font-size: .84rem;
+}
+
+@media (max-width: 670px) {
+  .welcome-shell.routed-welcome {
+    align-items: start;
+    padding-top: 1rem;
+  }
+
+  .routed-welcome .hero-copy {
+    padding: 1.2rem 1.3rem .85rem;
+  }
+
+  .routed-welcome .hero-copy .brand-mark {
+    width: 36px;
+    height: 36px;
+    margin-bottom: .2rem;
+  }
+
+  .routed-welcome .hero-copy h1 {
+    margin-top: .75rem;
+    font-size: clamp(2.2rem, 10vw, 3.1rem);
+  }
+
+  .lobby-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .lobby-tabs a {
+    flex: 1 0 auto;
+    padding-inline: .5rem;
+    text-align: center;
+  }
+
+  .lobby-entry {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .community-table-list li {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .room-header .invite-chip {
+    display: grid;
+    gap: .65rem;
+  }
+
+  .room-header .invite-actions {
+    display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+}

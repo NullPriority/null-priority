@@ -39,6 +39,15 @@ def _strings(value: Any, *, label: str) -> tuple[str, ...]:
     return result
 
 
+def other_controlled_creature_prevention_scope(source_ref: str = "$source") -> DamagePreventionScope:
+    return DamagePreventionScope(
+        target_controller_relation="source_controller",
+        target_kinds=("permanent",),
+        target_characteristics_all=("creature",),
+        excluded_target_ref=source_ref,
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class DamagePreventionScope:
     """Public applicability shared by static and durable prevention."""

@@ -9,6 +9,7 @@ import unittest
 from unittest import mock
 
 from common import keep_all, load_assets, make_session, pass_current
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import (
     StaticComponentSpec,
     ability_fragment_to_dict,
@@ -51,7 +52,7 @@ from quorune.continuous_effects import (
     CharacteristicState,
     evaluate_continuous_effects,
 )
-from quorune.deck import DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, CombatState, StackItem
 from quorune.oracle_ir import (
@@ -59,7 +60,7 @@ from quorune.oracle_ir import (
     generated_programs,
     register_generated_programs,
 )
-from quorune.record import checkpoint_envelope, replay_record
+from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
@@ -69,6 +70,7 @@ from quorune.semantic_runtime import (
     SemanticNodeError,
 )
 from quorune.semantics import SemanticProgram
+from quorune.trigger_participation import WardSpec
 from scripts.build_test_database import build_fixture_database
 
 
@@ -2143,29 +2145,18 @@ class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):
             defender="B",
         )
         decision = engine.state.pending_decision
-        self.assertEqual("trigger.order", decision.kind)
-        self.assertEqual(["A"], decision.actors)
+        self.assertEqual(("priority", ["A"]), (decision.kind, decision.actors))
         self.assertEqual(
-            "trigger.order",
+            "priority",
             session.packet("pilot:A", full=True)["decision"]["kind"],
         )
         self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
-        pending = [
-            item
-            for batch in engine.state.pending_trigger_batches
-            for item in batch.items
-        ]
-        ordered = session.act(
-            "pilot:A",
-            {
-                "action_id": "order",
-                "triggers": [item.ref for item in pending],
-            },
-        )
-        self.assertTrue(ordered.ok, ordered.summary)
-        self.assertTrue(engine.state.stack)
-        self.assertTrue(
-            all(item.controller == "A" for item in engine.state.stack)
+        self.assertFalse(engine.state.pending_trigger_batches)
+        self.assertEqual(2, len(engine.state.stack))
+        self.assertEqual(2, len({item.ref for item in engine.state.stack}))
+        self.assertEqual(
+            {("A", recipient.object_id)},
+            {(item.controller, item.source_object_id) for item in engine.state.stack},
         )
         for _ in range(16):
             if not engine.state.stack:
@@ -2478,31 +2469,17 @@ class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):
             {"a": "attack", "atk": {recipient.ref: "B"}},
         )
         self.assertTrue(declared.ok, declared.summary)
-        self.assertEqual("trigger.order", engine.state.pending_decision.kind)
-        pending = [
-            item
-            for batch in engine.state.pending_trigger_batches
-            for item in batch.items
-            if item.source_ability_id == program.key
-        ]
-        self.assertEqual(2, len(pending))
-        self.assertTrue(
-            all(item.source_object_id == recipient.object_id for item in pending)
-        )
-        ordered = session.act(
-            "pilot:A",
-            {
-                "action_id": "order",
-                "triggers": [item.ref for item in pending],
-            },
-        )
-        self.assertTrue(ordered.ok, ordered.summary)
+        self.assertEqual("priority", engine.state.pending_decision.kind)
+        self.assertFalse(engine.state.pending_trigger_batches)
         triggered = [
-            item
-            for item in engine.state.stack
-            if item.semantic_key == program.key
+            item for item in engine.state.stack if item.semantic_key == program.key
         ]
         self.assertEqual(2, len(triggered))
+        self.assertEqual(2, len({item.ref for item in triggered}))
+        self.assertEqual(
+            {("A", recipient.object_id)},
+            {(item.controller, item.source_object_id) for item in triggered},
+        )
         for _ in range(16):
             if not engine.state.stack:
                 break
@@ -2685,6 +2662,403 @@ class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):
         )
         self.resolve_top(engine)
         self.assertEqual(life_before - 1, engine.state.players["B"].life)
+
+
+
+class BrotherhoodRegaliaTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests" / "fixtures"
+        support = json.loads((fixtures / "source-attack-alone-cards.json").read_bytes())
+        names = {"Disenchant", "Grizzly Bears", "Isamaru, Hound of Konda", "Plains", "Unsummon"}
+        support["cards"] = [row for row in support["cards"] if row["name"] in names]
+        assert {row["name"] for row in support["cards"]} == names
+        ids = {row["oracle_id"] for row in support["cards"]}
+        support["rulings"] = [row for row in support["rulings"] if row["oracle_id"] in ids]
+        subset = folder / "support.json"
+        subset.write_text(json.dumps(support), encoding="utf-8")
+        path = folder / "regalia.sqlite3"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "brotherhood-regalia-cards.json",
+            subset,
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Brotherhood Regalia", [
+            DeckEntry(commander, 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+
+    def test_regalia_static_series_keeps_only_the_closed_owners(self):
+        from quorune.compiler.declaration_nodes import fixed_static_declaration_grant_handler
+
+        record = self.db.lookup("Brotherhood Regalia", fuzzy=False)
+        result = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", result.status, result.material_residuals)
+        static, *_ = result.faces[0].nodes
+        self.assertEqual("static-attached-characteristics-bound-rules-v1", static.template_id)
+        characteristic, declaration = static.handlers
+        modifier = characteristic["modifier"]
+        self.assertEqual([{"op": "add_types", "field": "subtypes", "values": ["Assassin"]}],
+                         modifier["type_operations"])
+        self.assertEqual([ability_fragment_to_dict(WardSpec(generic_cost=2))], modifier["add_ability_fragments"])
+        self.assertEqual("attached_option", declaration["fragment"]["value"]["scope"])
+        line = record.oracle_text.splitlines()[0]
+        for unrepresented in (
+            line.replace("ward {2}", "ward {X}"),
+            line.replace("an Assassin", "an Unrepresentedkind"),
+            line.replace("can't be blocked", "can't be blocked by chosen objects"),
+            line + " It also has shroud.",
+        ):
+            with self.subTest(unrepresented=unrepresented):
+                self.assertIsNone(fixed_static_declaration_grant_handler(unrepresented))
+
+    def reject(self, game, seat, command):
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:" + seat, command)
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def equip_offers(self, game, equipment):
+        self.priority(game, "A")
+        legal_actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        current = game.state.cards[equipment.object_id]
+        prefix = f"activate:{current.ref}:"
+        for ability in game.engine._activated_abilities(current):
+            action_id = prefix + ability.ability_id
+            for offer in legal_actions:
+                if offer["id"] == action_id:
+                    yield ability.cost_text, offer
+
+    def equip(self, game, offer, card, price):
+        result = game.act("pilot:A", {
+            "action_id": offer["id"], "targets": [card.ref], "pay": "manual", "payment": {"C": price},
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+
+    def subtypes(self, game, card):
+        _, subtypes, _ = game.engine._effective_type_parts(game.state.cards[card.object_id])
+        return subtypes
+
+    def scene(self, seed):
+        game = self.session(seed)
+        equipment = self.add(game.engine, "Brotherhood Regalia", zone="hand")
+        legendary = self.add(game.engine, "Isamaru, Hound of Konda", ref="REGALIA-LEGENDARY")
+        regular = self.add(game.engine, "Grizzly Bears", ref="REGALIA-REGULAR")
+        blocker = self.add(game.engine, "Grizzly Bears", seat="B", ref="REGALIA-BLOCKER")
+        foreign = self.add(game.engine, "Isamaru, Hound of Konda", seat="B", ref="REGALIA-FOREIGN")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        destroy = self.add(game.engine, "Disenchant", seat="B", zone="hand")
+        self.add(game.engine, "Plains", seat="B", ref="REGALIA-PLAINS-1")
+        self.add(game.engine, "Plains", seat="B", ref="REGALIA-PLAINS-2")
+        for card in (legendary, regular):
+            card.acquired_control_turn_count = -1
+        self.assert_closed(game, equipment)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 6})
+        game.state.players["B"].mana_pool.update({"C": 2, "U": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", equipment)
+        self.assertIsNone(self.resolve(game))
+        return game, equipment, legendary, regular, blocker, foreign, bounce, destroy
+
+    def ward_choice(self, game, creature, targeting_spell):
+        self.cast(game, "B", targeting_spell, [creature.ref])
+        spell, trigger = game.state.stack
+        self.assertEqual("builtin:ward", trigger.semantic_key)
+        self.assertEqual(creature.object_id, trigger.source_object_id)
+        self.assertEqual(spell.ref, trigger.context["target_stack"])
+        self.assertEqual(WardSpec(generic_cost=2), WardSpec.from_dict(trigger.context["ward_spec"]))
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["B"]), (pending.kind, list(pending.actors)))
+        self.assertEqual({"GENERIC": 2}, pending.payload_by_actor["B"]["cost"])
+        self.reject(game, "C", {"action_id": "choose", "pay": True, "plan": "auto"})
+        return self.replay(game, load=True)
+
+    def test_actual_regalia_equip_modes_ward_and_blocker_domain_follow_reattachment(self):
+        game, equipment, legendary, regular, blocker, foreign, bounce, _ = self.scene(301_502_108)
+        offers = dict(self.equip_offers(game, equipment))
+        self.assertEqual({"{1}", "{3}"}, set(offers))
+        self.assertEqual({legendary.ref}, set(offers["{1}"]["target_schema"]["legal_refs"]))
+        self.assertEqual({legendary.ref, regular.ref}, set(offers["{3}"]["target_schema"]["legal_refs"]))
+        for target in (regular, foreign):
+            self.reject(game, "A", {"action_id": offers["{1}"]["id"], "targets": [target.ref], "pay": "auto"})
+        self.reject(game, "A", {"action_id": offers["{3}"]["id"], "targets": [regular.ref],
+                                 "pay": "manual", "payment": {"C": 1}})
+
+        self.equip(game, offers["{1}"], legendary, 1)
+        self.assertEqual(legendary.object_id, game.state.cards[equipment.object_id].attached_to)
+        self.assertEqual({"dog", "assassin"}, self.subtypes(game, legendary))
+        self.assertEqual({"bear"}, self.subtypes(game, regular))
+        offers = dict(self.equip_offers(game, equipment))
+        self.equip(game, offers["{3}"], regular, 3)
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        self.assertEqual(regular.object_id, game.state.cards[equipment.object_id].attached_to)
+        self.assertEqual({"dog"}, self.subtypes(game, legendary))
+        self.assertEqual({"bear", "assassin"}, self.subtypes(game, regular))
+        game = self.ward_choice(game, regular, bounce)
+        response = game.act("pilot:B", {"action_id": "choose", "pay": False, "plan": "DECLINE_WARD"})
+        self.assertTrue(response.ok, response.summary)
+        self.assertEqual("graveyard", game.state.cards[bounce.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[regular.object_id].zone)
+
+        self.attack(game, [(legendary, "B"), (regular, "B")])
+        self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "combat.blockers")
+        domains = game.state.pending_decision.payload_by_actor["B"]["declaration_constraints"]["domains"]
+        self.assertEqual([legendary.ref], domains[blocker.ref])
+        self.reject(game, "B", {"action_id": "block", "blocks": {blocker.ref: regular.ref}})
+        accepted = game.act("pilot:B", {"action_id": "block", "blocks": {blocker.ref: legendary.ref}})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.replay(game, load=True)
+
+    def test_actual_regalia_ward_payment_and_equipment_removal_replay(self):
+        game, equipment, legendary, regular, blocker, _, bounce, destroy = self.scene(301_502_109)
+        offers = dict(self.equip_offers(game, equipment))
+        self.equip(game, offers["{1}"], legendary, 1)
+        game = self.ward_choice(game, legendary, bounce)
+        response = game.act("pilot:B", {"action_id": "choose", "pay": True, "plan": "auto"})
+        self.assertTrue(response.ok, response.summary)
+        self.assertEqual(0, game.state.players["B"].mana_pool["C"])
+        self.assertEqual("stack", game.state.cards[bounce.object_id].zone)
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[legendary.object_id].zone)
+        self.assertIsNone(game.state.cards[equipment.object_id].attached_to)
+
+        offers = dict(self.equip_offers(game, equipment))
+        self.equip(game, offers["{3}"], regular, 3)
+        self.assertEqual({"bear", "assassin"}, self.subtypes(game, regular))
+        self.attack(game, [(regular, "B")])
+        # The original Equipment leaves before blockers, so the live restriction is gone.
+        self.cast(game, "B", destroy, [equipment.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[equipment.object_id].zone)
+        self.assertEqual({"bear"}, self.subtypes(game, regular))
+        self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "combat.blockers")
+        accepted = game.act("pilot:B", {"action_id": "block", "blocks": {blocker.ref: regular.ref}})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.replay(game, load=True)
+
+
+class EquippedControllerLifeBaseTests(InheritedNativeFixture, unittest.TestCase):
+    equipment_name = "Aettir and Priwen"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        local = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        base = json.loads((fixtures / "bound-effect-program-cards.json").read_bytes())
+        base["cards"] = [row for row in base["cards"] if row["name"] in {"Generic Bound Commander", "Generic Bound Plains"}]
+        base["rulings"] = []
+        basics = local / "basics.json"
+        basics.write_text(json.dumps(base), encoding="utf-8")
+        database = local / "attached-controller-life.sqlite3"
+        build_fixture_database([basics, fixtures / "attached-controller-life-base-cards.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Equipped live controller life", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    @staticmethod
+    def current(game, card):
+        return game.state.cards[card.object_id]
+
+    def stats(self, game, card):
+        return tuple(game.engine._numeric_stat(card.object_id, stat) for stat in ("power", "toughness"))
+
+    def equip(self, game, actor, equipment, recipient):
+        self.priority(game, actor)
+        source = self.current(game, equipment)
+        equip, = [ability for ability in game.engine._activated_abilities(source) if ability.cost_text == "{5}"]
+        action_id = f"activate:{source.ref}:{equip.ability_id}"
+        actions = game.packet("pilot:" + actor, full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = [row for row in actions if row["id"] == action_id]
+        before = game.state.players[actor].mana_pool["C"]
+        response = {"action_id": offer["id"], "targets": [recipient.ref],
+                    "pay": "manual", "payment": {"C": 5}}
+        result = game.act("pilot:" + actor, response)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(before - 5, game.state.players[actor].mana_pool["C"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(recipient.object_id, self.current(game, equipment).attached_to)
+
+    def test_compiler_and_runtime_close_only_signed_equipped_base_setting(self):
+        text = "Equipped creature has base power and toughness X/X, where X is your life total."
+        compiled = attached_fixed_characteristics_handler(text)
+        self.assertIsNotNone(compiled)
+        _, payload, _ = compiled
+        handler = AttachedFixedCharacteristicsHandler()
+        node = handler.validate(payload)
+        self.assertTrue(node.base_stats_from_quantity)
+        self.assertEqual("defining_life_total", node.quantity.scope.value)
+        self.assertIsNone(node.base_power)
+        self.assertEqual((0, 0), (node.quantity_power, node.quantity_toughness))
+        identity = ContinuousObjectIdentity("target", "target@1")
+        (effect,) = handler.lower(payload, ContinuousEffectSourceContext(
+            source_object_id="source", source_ref="EQUIPMENT", source_controller="B",
+            source_timestamp=4, component_id="life-setting", attached_object=identity,
+            source_logical_object_id="source@1", resolved_base_stat_quantity=-2,
+        ))
+        self.assertEqual((Layer.POWER_TOUGHNESS, "7b", identity), (effect.layer, effect.sublayer, effect.related_object))
+        self.assertEqual(("set_power_toughness", (-2, -2)),
+                         (effect.operations[0].op, tuple(effect.operations[0].value)))
+        for invalid in ({"base_stats_from_quantity": 1}, {"quantity_power": 1}, {"power": 1}):
+            with self.subTest(invalid=invalid), self.assertRaises(SemanticNodeError):
+                handler.validate({**payload, "modifier": {**payload["modifier"], **invalid}})
+        for unrepresented in (
+            text.replace("your life total", "its controller's life total"),
+            text.replace("your life total", "twice your life total"),
+            text.replace("X/X", "X/4"),
+        ):
+            self.assertIsNone(attached_fixed_characteristics_handler(unrepresented))
+
+    def test_actual_printed_cost_equip_and_life_drop_make_marked_damage_lethal(self):
+        game = self.session(613041480)
+        equipment = self.add(game.engine, self.equipment_name, zone="hand")
+        bear = self.add(game.engine, "Grizzly Bears")
+        first = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand", ref="aettir-mark-damage")
+        second = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand", ref="aettir-lower-life")
+        for card in (equipment, first):
+            self.assert_closed(game, card)
+        game.state.players["A"].life = 4
+        self.prepare(game, mana={"C": 11})
+        game.state.players["B"].mana_pool["R"] = 2
+        self.checkpoint(game)
+        normal, = [row for row in self.action(game, "A", equipment)["cost_options"] if row["id"] == "normal"]
+        self.assertEqual({"GENERIC": 6}, {key: value for key, value in normal["requirements"].items() if value})
+        self.cast_for(game, "A", equipment)
+        self.assertIsNone(self.resolve(game))
+        self.equip(game, "A", equipment, bear)
+        self.assertEqual((4, 4), self.stats(game, bear))
+        self.cast_for(game, "B", first, [bear.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("battlefield", 3), (self.current(game, bear).zone, self.current(game, bear).marked_damage))
+        game = self.replay(game, load=True)
+        self.cast_for(game, "B", second, ["A"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.players["A"].life)
+        self.assertEqual("graveyard", self.current(game, bear).zone)
+        self.assertIsNone(self.current(game, equipment).attached_to)
+        self.replay(game, load=True)
+
+    def test_actual_borrowed_equipment_reads_its_controller_not_its_bearer(self):
+        game = self.session(613041481)
+        equipment = self.add(game.engine, self.equipment_name)
+        bearer = self.add(game.engine, "Grizzly Bears")
+        other = self.add(game.engine, "Grizzly Bears", seat="B", ref="aettir-borrower-bear")
+        theft = self.add(game.engine, "Steal Artifact", seat="B", zone="hand")
+        gain = self.add(game.engine, "Revitalize", seat="B", zone="hand")
+        anthem = self.add(game.engine, "Glorious Anthem")
+        bearer.counters["+1/+1"] = 1
+        attach_objects(game.state.cards, equipment, bearer, source_timestamp=equipment.zone_timestamp, players=game.state.players)
+        for card in (equipment, theft, gain, anthem):
+            self.assert_closed(game, card)
+        game.state.players["A"].life = 10
+        game.state.players["B"].life = 17
+        self.prepare(game, actor="B", active="B", mana={"C": 8, "U": 2, "W": 1})
+        self.checkpoint(game)
+        self.assertEqual((12, 12), self.stats(game, bearer))
+        self.cast_for(game, "B", theft, [equipment.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("B", "A", bearer.object_id),
+                         (self.current(game, equipment).controller, self.current(game, bearer).controller,
+                          self.current(game, equipment).attached_to))
+        self.assertEqual((19, 19), self.stats(game, bearer))
+        self.cast_for(game, "B", gain)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(20, game.state.players["B"].life)
+        self.assertEqual((22, 22), self.stats(game, bearer))
+        game = self.replay(game, load=True)
+        self.equip(game, "B", equipment, other)
+        self.assertEqual((4, 4), self.stats(game, bearer))
+        self.assertEqual((20, 20), self.stats(game, other))
+        self.replay(game, load=True)
+
+    def test_actual_reattachment_timestamp_and_new_bearer_incarnation(self):
+        game = self.session(613041482)
+        equipment = self.add(game.engine, self.equipment_name)
+        first = self.add(game.engine, "Grizzly Bears", ref="aettir-first-bearer")
+        second = self.add(game.engine, "Grizzly Bears", ref="aettir-second-bearer")
+        frog = self.add(game.engine, "Turn to Frog", seat="B", zone="hand")
+        blink = self.add(game.engine, "Flicker of Fate", seat="B", zone="hand")
+        anthem = self.add(game.engine, "Glorious Anthem")
+        first.counters["+1/+1"] = 1
+        for card in (equipment, frog, blink, anthem):
+            self.assert_closed(game, card)
+        game.state.players["A"].life = 10
+        self.prepare(game, mana={"C": 15})
+        game.state.players["B"].mana_pool.update({"C": 2, "U": 1, "W": 1})
+        self.checkpoint(game)
+        self.equip(game, "A", equipment, first)
+        timestamp = self.current(game, equipment).zone_timestamp
+        self.assertEqual((12, 12), self.stats(game, first))
+        self.cast_for(game, "B", frog, [first.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual((3, 3), self.stats(game, first))
+        self.equip(game, "A", equipment, second)
+        self.assertEqual((11, 11), self.stats(game, second))
+        self.equip(game, "A", equipment, first)
+        self.assertGreater(self.current(game, equipment).zone_timestamp, timestamp)
+        self.assertEqual((12, 12), self.stats(game, first))
+        identity = self.current(game, first).logical_object_id
+        game = self.replay(game, load=True)
+        self.cast_for(game, "B", blink, [first.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertNotEqual(identity, self.current(game, first).logical_object_id)
+        self.assertEqual((3, 3), self.stats(game, first))
+        self.assertIsNone(self.current(game, equipment).attached_to)
+        self.replay(game, load=True)
+
+    def test_actual_copied_equipment_uses_its_own_controller_and_attachment(self):
+        game = self.session(613041483)
+        equipment = self.add(game.engine, self.equipment_name)
+        a = self.add(game.engine, "Grizzly Bears", ref="aettir-original-subject")
+        b = self.add(game.engine, "Grizzly Bears", seat="B", ref="aettir-copy-subject")
+        copy_spell = self.add(game.engine, "Sculpting Steel", seat="B", zone="hand")
+        attach_objects(game.state.cards, equipment, a, source_timestamp=equipment.zone_timestamp, players=game.state.players)
+        for card in (equipment, copy_spell):
+            self.assert_closed(game, card)
+        game.state.players["A"].life = 8
+        game.state.players["B"].life = 13
+        self.prepare(game, actor="B", active="B", mana={"C": 8})
+        self.checkpoint(game)
+        self.cast_for(game, "B", copy_spell)
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["B"]), (pending.kind, pending.actors))
+        for seat in "ACD":
+            self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+        options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+        copied, = [item["id"] for item in options if equipment.ref in item["id"] and not item["id"].startswith("decline:")]
+        game = self.replay(game, load=True)
+        result = game.act("pilot:B", {"action_id": "choose", "replacement": copied})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.equip(game, "B", copy_spell, b)
+        self.assertEqual((8, 8), self.stats(game, a))
+        self.assertEqual((13, 13), self.stats(game, b))
+        self.replay(game, load=True)
+
+    def test_actual_negative_life_sets_negative_base_before_other_modifiers(self):
+        game = self.session(107011484)
+        equipment = self.add(game.engine, self.equipment_name)
+        bear = self.add(game.engine, "Grizzly Bears")
+        angel = self.add(game.engine, "Platinum Angel")
+        for card in (equipment, angel):
+            self.assert_closed(game, card)
+        game.state.players["A"].life = -2
+        bear.counters["+1/+1"] = 3
+        self.prepare(game, mana={"C": 5})
+        self.checkpoint(game)
+        self.equip(game, "A", equipment, bear)
+        self.assertEqual((1, 1), self.stats(game, bear))
+        self.assertTrue(game.state.players["A"].in_game)
+        self.replay(game, load=True)
 
 
 if __name__ == "__main__":

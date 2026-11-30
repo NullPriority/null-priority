@@ -6,6 +6,10 @@ from . import regex_working_set as re
 from typing import Any, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype
+from ..card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
+from ..cast_cost_modifiers import (
+    SPELL_MANA_FLOOR_CAPABILITY, SPELL_MANA_FLOOR_HANDLER_ID, SPELL_MANA_FLOOR_TEMPLATE, FixedSpellManaFloorSpec,
+)
 from ..basic_land_types import LAND_SUBTYPES
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
 from ..object_predicate import PermanentStatePredicateSpec
@@ -634,6 +638,13 @@ def _aggregate_reduction_metric(value: str, *, distinct_only: bool = False) -> C
 
 
 def _variable_reduction_metric(value: str) -> CastReductionMetric | None:
+    if value.casefold() == "the greatest number of artifacts an opponent controls":
+        from ..self_cast_reductions import OPPONENT_ARTIFACT_COUNT_QUERY
+
+        return CastReductionMetric(
+            kind=CastReductionMetricKind.OPPONENT_MAXIMUM_ARTIFACT_COUNT,
+            queries=(OPPONENT_ARTIFACT_COUNT_QUERY,), schema_version=6,
+        )
     aggregate = _aggregate_reduction_metric(value)
     if aggregate is not None:
         return aggregate
@@ -646,8 +657,13 @@ def _variable_reduction_metric(value: str) -> CastReductionMetric | None:
     total = re.fullmatch(r'the total mana value of (?P<quality>.+?) you control', value, re.I)
     if total is None:
         return None
-    query = _relative_query(CastReductionQueryScope.CONTROLLER_ZONE,
-                            _quality_query(total['quality'], zone='battlefield'))
+    if " ".join(total["quality"].casefold().split()) == "historic permanents":
+        from ..object_query_union import historic_permanent_receiver_query
+
+        predicate = historic_permanent_receiver_query()
+    else:
+        predicate = _quality_query(total["quality"], zone="battlefield")
+    query = _relative_query(CastReductionQueryScope.CONTROLLER_ZONE, predicate)
     if query is None:
         return None
     return CastReductionMetric(kind=CastReductionMetricKind.TOTAL_MANA_VALUE, queries=(query,))
@@ -759,6 +775,10 @@ def self_spell_cost_reduction_handler(
                             *self_cost_numeric_count_dependencies(specification.to_dict()))
     from ..rules.casting.public_conditions import self_public_condition_dependencies
     counted_dependencies=(*counted_dependencies,*self_public_condition_dependencies(specification.to_dict()))
+    if any(query.query.any_of for term in specification.terms for query in term.metric.queries):
+        from ..object_query_union import RECEIVER_UNION_CAPABILITY
+
+        counted_dependencies = (*counted_dependencies, RECEIVER_UNION_CAPABILITY)
     return (
         "self-spell-cost-public-reduction-v1",
         {
@@ -882,8 +902,19 @@ def static_fixed_spell_cost_reduction_handler(
     text: str,
     *, source_name: str = 'source',
 ) -> CastCostModifierTemplate | None:
-    """Lower one public fixed-generic modifier through the shared schema."""
+    """Lower one printed static modifier through the shared cost owner."""
 
+    if " ".join(text.casefold().split()) == (
+        "as long as this artifact is untapped, each spell that would cost less than "
+        "three mana to cast costs three mana to cast."
+    ):
+        return (
+            SPELL_MANA_FLOOR_TEMPLATE,
+            {"handler_id": SPELL_MANA_FLOOR_HANDLER_ID, "schema_version": 1,
+             "event": FIXED_SPELL_COST_REDUCTION_EVENT, "floor": FixedSpellManaFloorSpec().to_dict(),
+             REQUIRES_COMPLETE_CARD_PROGRAM_FIELD: True},
+            SPELL_MANA_FLOOR_CAPABILITY,
+        )
     from .optional_life_costs import optional_life_color_reduction_template
     unconditional = optional_life_color_reduction_template(text) or _unconditional_spell_cost_reduction_handler(text, source_name=source_name)
     if unconditional is not None:

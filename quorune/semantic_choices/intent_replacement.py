@@ -1,5 +1,9 @@
 from __future__ import annotations
+
+from ..announced_counter_allocation import BOUND_COUNTER_SHARES, validate_bound_counter_shares
+from ..rules.opponent_blight import OPPONENT_BLIGHT_BATCH_KIND, OpponentBlightBatchIntent
 from ..bounded_hand_cast_model import ResolveBoundedHandCastIntent, validate_bounded_hand_cast_identity
+from ..resolving_cast_budget_model import ResolveBudgetedCastIntent, validate_intent_identity as validate_budgeted_cast_identity
 from ..rules.ripple_resolution_model import (ResolveRippleCastIntent,RippleBottomIntent,
     validate_ripple_cast_identity,validate_ripple_bottom_identity)
 from ..semantic_runtime.life_batch_intent import LifeLossBatchIntent
@@ -10,16 +14,27 @@ from ..fixed_top_exile import ResolvingExileLandPlayIntent, validate_resolving_l
 from ..rules.shared_type_library_play_model import (
     ResolvingSharedTypeLibraryPlayIntent, validate_shared_type_play_identity,
 )
+from ..rules.qualified_library_cast import ResolveQualifiedLibraryCastIntent, validate_qualified_library_cast_identity
+from ..rules.named_card_copy import SettleNamedCardCopyIntent, validate_settlement_identity
 from ..drawing.captured_hand import ResolveCapturedDrawCastIntent, validate_captured_draw_cast_identity
 from ..targeted_graveyard_cast_model import GraveyardCastIntent, decode_graveyard_cast_identity
+from ..rules.discarded_card_cast import DiscardedCardCastIntent, validate_discarded_card_cast_intent_identity
 from ..rules.graveyard_copy_cast_model import ExileGraveyardCopiesIntent, decode_exile_graveyard_copies_identity
 from ..cipher_model import EncodeCipherIntent, cipher_intent_identity, validate_cipher_intent_identity
 from ..discard_result_model import DiscardWholeHandsResultIntent, decode_discard_result_identity
 from ..hand_library_redraw_model import HandLibraryRedrawIntent
-from ..semantic_runtime.counter_movement_intent import MoveCountersIntent, decode_counter_movement_identity
+from ..semantic_runtime.counter_movement_intent import (
+    COUNTER_MOVEMENT_INTENT_TYPES, CounterMovementIntent, DistributeSourceCountersIntent,
+    decode_counter_distribution_identity, decode_counter_movement_identity,
+)
 from ..semantic_runtime.exploit_intent import ExploitSacrificeIntent,validate_exploit_identity
 from ..semantic_runtime.graveyard_exile_result_intent import (
     GraveyardExileLifeResultIntent, validate_graveyard_exile_life_result_identity,
+)
+from ..semantic_runtime.counted_sacrifice_token_intent import (
+    COUNTED_SACRIFICE_TOKEN_INTENT_KIND, COUNTED_SACRIFICE_QUANTITY_INTENT_KIND,
+    CountedSacrificeTokenIntent, CountedSacrificeQuantityIntent,
+    validate_counted_sacrifice_token_identity, validate_counted_sacrifice_quantity_identity,
 )
 from ..semantic_runtime.targeted_power_sacrifice_life_intent import (
     TargetedPowerSacrificeLifeIntent, validate_targeted_power_sacrifice_life_identity,
@@ -56,10 +71,8 @@ from ..semantic_runtime import (
     SurveilLibraryIntent,
     ZoneMoveIntent,
 )
-from ..rules.library_surveillance import (
-    SurveilArrangement,
-    SurveilError,
-    SurveilObjectIdentity,
+from .surveil_intent_identity import (
+    surveil_intent_identity as _surveil_intent_identity, validate_surveil_intent_identity,
 )
 from ..rules.library_selection import (
     LibrarySelectionArrangement,
@@ -186,18 +199,6 @@ _LIFE_CHANGE_FIELDS = {
     _REASON_FIELD,
     "source_ref",
 }
-_SURVEIL_FIELDS = {
-    "actor",
-    "player",
-    "arrangement",
-    "requested_count",
-    _REASON_FIELD,
-}
-_SURVEIL_ARRANGEMENT_FIELDS = {
-    "looked",
-    "top_top_first",
-    "graveyard_refs",
-}
 _LIBRARY_SELECTION_FIELDS = {
     "actor",
     "player",
@@ -283,28 +284,6 @@ def validate_counter_intent_identity(value: Mapping[str, Any]) -> dict[str, Any]
     }
 
 
-def _surveil_intent_identity(
-    intent: SurveilLibraryIntent,
-) -> tuple[str, dict[str, Any]]:
-    return (
-        "surveil_library",
-        {
-            "actor": intent.actor,
-            "player": intent.player,
-            "arrangement": {
-                "looked": [
-                    identity.to_dict()
-                    for identity in intent.arrangement.looked
-                ],
-                "top_top_first": list(intent.arrangement.top_top_first),
-                "graveyard_refs": list(intent.arrangement.graveyard_refs),
-            },
-            "requested_count": intent.requested_count,
-            _REASON_FIELD: intent.reason,
-        },
-    )
-
-
 def _library_selection_intent_identity(
     intent: LibrarySelectionIntent,
 ) -> tuple[str, dict[str, Any]]:
@@ -327,11 +306,16 @@ def _library_selection_intent_identity(
                 **({'selected_destination':intent.arrangement.selected_destination} if intent.arrangement.selected_destination!='hand' else {}),
                 **({'entry_tapped':intent.arrangement.entry_tapped} if intent.arrangement.selected_destination=='battlefield' else {}),
                 **({"entry_followup": intent.arrangement.entry_followup.to_dict()} if intent.arrangement.entry_followup is not None else {}),
+                **({"silver_exile": True} if intent.arrangement.silver_exile else {}),
+                **({"searched_pair": True} if intent.arrangement.searched_pair else {}),
             },
             _REASON_FIELD: intent.reason,
             "source_stack_ref": intent.source_stack_ref,
             "looked_are_public": intent.looked_are_public,
             "selected_are_public": intent.selected_are_public,
+            **({"require_graveyard_order": True} if intent.require_graveyard_order else {}),
+            **({"graveyard_orders": intent.graveyard_orders.to_dict()} if intent.graveyard_orders is not None else {}),
+            **({"committed_graveyard_treasure": True} if intent.committed_graveyard_treasure else {}),
         },
     )
 
@@ -341,6 +325,10 @@ def _simultaneous_move_intent_identity(
 ) -> tuple[str, dict[str, Any]]:
     from ..semantic_runtime.graveyard_library_cost_intent import GraveyardLibraryCostBatchIntent
     if isinstance(intent, GraveyardLibraryCostBatchIntent):return 'graveyard_library_cost_batch', intent.identity()
+    from ..semantic_runtime.zone_move_intent import (
+        GroupedLibraryLandReturnIntent, MultiownerFrontFaceGraveyardReturnIntent,
+    )
+
     identity = {
         "actor": intent.actor,
         "object_refs": list(intent.object_refs),
@@ -356,6 +344,18 @@ def _simultaneous_move_intent_identity(
         identity["library_order"] = intent.library_order.to_dict()
     if intent.discard_effect_origin is not None:
         identity["discard_effect_origin"] = intent.discard_effect_origin.to_dict()
+    if intent.entry_life_payment_refs:
+        identity["entry_life_payment_refs"] = list(intent.entry_life_payment_refs)
+    if isinstance(intent, MultiownerFrontFaceGraveyardReturnIntent):
+        identity["multiowner_graveyard_creature_return"] = 1
+    if isinstance(intent, GroupedLibraryLandReturnIntent):
+        identity["grouped_library_land_return"] = {"schema_version": 1, "graveyard_owner": intent.graveyard_owner}
+    from ..semantic_runtime.linked_landfall_settlement_intent import LinkedLandfallSettlementIntent
+    if isinstance(intent,LinkedLandfallSettlementIntent):
+        identity["linked_landfall_settlement"]={
+            **({"damage_source":thaw_value(intent.damage_source)} if intent.spawn_receipt is None
+               else {"spawn_receipt":thaw_value(intent.spawn_receipt)}),
+            "orders":intent.orders.to_dict() if intent.orders is not None else None}
     return "move_objects_simultaneously", identity
 
 
@@ -393,12 +393,19 @@ def _resolving_cast_intent_identity(intent: Any) -> tuple[str, dict[str, Any]] |
     if isinstance(intent,ResolveRippleCastIntent):return 'ripple_cast',intent.identity()
     if isinstance(intent,RippleBottomIntent):return 'ripple_bottom',intent.identity()
     if isinstance(intent, ResolveBoundedHandCastIntent):return "resolving_bounded_hand_cast", intent.identity()
+    if isinstance(intent, ResolveBudgetedCastIntent):return "resolving_budgeted_cast", intent.identity()
     if isinstance(intent,DiscoverCastIntent):return 'discover_cast',intent.identity()
     if isinstance(intent, ResolvingExileLandPlayIntent):return 'resolving_exile_land_play', intent.identity()
     if isinstance(intent, ResolvingSharedTypeLibraryPlayIntent):
         return 'resolving_shared_type_library_play', intent.identity()
+    if isinstance(intent, SettleNamedCardCopyIntent):
+        return "settle_distinct_named_copy", intent.identity()
+    if isinstance(intent, ResolveQualifiedLibraryCastIntent):
+        return 'resolving_qualified_library_cast', intent.identity()
     if isinstance(intent, ResolveCapturedDrawCastIntent):return 'resolving_captured_draw_cast', intent.identity()
     if isinstance(intent,GraveyardCastIntent):return 'targeted_graveyard_cast',intent.identity()
+    if isinstance(intent, DiscardedCardCastIntent):
+        return "discarded_card_cast", intent.identity()
     return None
 
 
@@ -420,6 +427,25 @@ def _life_intent_identity(intent: Any) -> tuple[str, dict[str, Any]] | None:
     return None
 
 
+def _counter_batch_intent_identity(intent: PlaceCounterBatchIntent) -> dict[str, Any]:
+    value = {
+        "actor": intent.actor,
+        "object_ref": intent.object_ref,
+        "placements": [
+            {"counter": row.counter_name, "amount": row.amount} for row in intent.placements
+        ],
+        _REASON_FIELD: intent.reason,
+        "source_ref": intent.source_ref,
+    }
+    if intent.paired_source_ref is not None:
+        value["paired_source"] = {"schema_version": 1, "ref": intent.paired_source_ref}
+    if intent.recipient_identity is not None:
+        value["recipient_identity"] = intent.recipient_identity
+        if intent.source_departure:
+            value["source_departure"] = True
+    return value
+
+
 def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
     """Return the closed identity of a replacement-capable typed intent."""
     if life_identity := _life_intent_identity(intent):
@@ -435,6 +461,10 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
     if isinstance(intent, HandLibraryRedrawIntent):return 'hand_library_redraw', intent.identity()
     if isinstance(intent,ExploitSacrificeIntent):return 'exploit_sacrifice',intent.identity()
     if isinstance(intent,GraveyardExileLifeResultIntent):return 'graveyard_exile_life_result',intent.identity()
+    if isinstance(intent, CountedSacrificeTokenIntent):
+        return COUNTED_SACRIFICE_TOKEN_INTENT_KIND, intent.identity()
+    if isinstance(intent, CountedSacrificeQuantityIntent):
+        return COUNTED_SACRIFICE_QUANTITY_INTENT_KIND, intent.identity()
     if isinstance(intent, TargetedPowerSacrificeLifeIntent):
         return "targeted_power_sacrifice_life", intent.identity()
     if isinstance(intent, CHAMPION_INTENT_TYPES):return champion_intent_identity(intent)
@@ -443,25 +473,14 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
 
     if isinstance(intent, PlaceCountersIntent):
         return "place_counters", counter_intent_identity(intent)
-    if isinstance(intent, MoveCountersIntent):
+    if isinstance(intent, DistributeSourceCountersIntent):
+        return "distribute_source_counters", intent.identity()
+    if isinstance(intent, COUNTER_MOVEMENT_INTENT_TYPES):
         return "move_counters", intent.identity()
+    if isinstance(intent, OpponentBlightBatchIntent):
+        return OPPONENT_BLIGHT_BATCH_KIND, intent.identity()
     if isinstance(intent, PlaceCounterBatchIntent):
-        return (
-            "place_counter_batch",
-            {
-                "actor": intent.actor,
-                "object_ref": intent.object_ref,
-                "placements": [
-                    {
-                        "counter": placement.counter_name,
-                        "amount": placement.amount,
-                    }
-                    for placement in intent.placements
-                ],
-                _REASON_FIELD: intent.reason,
-                "source_ref": intent.source_ref,
-            },
-        )
+        return "place_counter_batch", _counter_batch_intent_identity(intent)
     if isinstance(intent, PlaceCountersOnSetIntent):
         return (
             "place_counters_on_set",
@@ -485,6 +504,7 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
                 "amount": intent.amount,
                 _REASON_FIELD: intent.reason,
                 "source_ref": intent.source_ref,
+                **({BOUND_COUNTER_SHARES: dict(intent.target_shares)} if intent.target_shares is not None else {}),
             },
         )
     if isinstance(intent, PlacePlayerCountersIntent):
@@ -516,6 +536,7 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
                 ],
                 _REASON_FIELD: intent.reason,
                 "source_ref": intent.source_ref,
+                **({"choose_phase_out": True} if intent.choose_phase_out else {}),
             },
         )
     if isinstance(intent, CreateTokenIntent):
@@ -550,12 +571,15 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
                     ],
                 }
             )
-        if intent.manifest_entry:
-            identity['manifest_entry'] = True
-        return (
-            "zone_move",
-            identity,
-        )
+        if intent.library_face_down_entry:
+            identity['cloak_entry' if intent.cloak_entry else 'manifest_entry'] = True
+        from ..semantic_runtime.entry_enchantment_return_intent import EntryEnchantmentReturnIntent
+
+        if isinstance(intent, EntryEnchantmentReturnIntent):
+            return "enchantment_entry_return", {**identity, "entry_source_ref": intent.entry_source_ref}
+        if intent.transformed_entry:
+            identity["transformed_entry"] = True
+        return "zone_move", identity
     if isinstance(intent, MoveObjectsSimultaneouslyIntent):
         return _simultaneous_move_intent_identity(intent)
     if isinstance(intent, SurveilLibraryIntent):
@@ -580,6 +604,8 @@ def _string_sequence(value: Any, *, field_name: str) -> list[str]:
 def _validate_player_counter_intent_identity(
     value: Mapping[str, Any],
 ) -> dict[str, Any]:
+    from ..counter_names import ALL_COUNTER_AMOUNTS
+
     if not isinstance(value, Mapping):
         raise SemanticChoiceError(
             "Player counter intent identity must be an object"
@@ -608,10 +634,6 @@ def _validate_player_counter_intent_identity(
         or not players
         or any(type(player) is not str or not player for player in players)
         or len(players) != len(set(players))
-        or type(counter_name) is not str
-        or not counter_name
-        or type(amount) is not int
-        or amount <= 0
         or type(reason) is not str
         or not reason
         or (source is not None and (type(source) is not str or not source))
@@ -619,7 +641,12 @@ def _validate_player_counter_intent_identity(
         raise SemanticChoiceError(
             "Player counter intent identity is malformed"
         )
-    identity = {
+    if amount == ALL_COUNTER_AMOUNTS:
+        if counter_name is not None or tuple(players) != (actor,):
+            raise SemanticChoiceError("All-kind doubling requires the original controller alone")
+    elif type(counter_name) is not str or not counter_name or type(amount) is not int or amount <= 0:
+        raise SemanticChoiceError("Player counter intent identity is malformed")
+    return {
         "actor": actor,
         "player_ids": list(players),
         "counter_name": counter_name,
@@ -688,7 +715,7 @@ def _validate_counter_target_set_intent_identity(
         raise SemanticChoiceError(
             "Counter-target intent identity must be an object"
         )
-    actual = set(value)
+    actual = set(value) - {BOUND_COUNTER_SHARES}
     if actual != _COUNTER_TARGET_SET_INTENT_FIELDS:
         missing = sorted(_COUNTER_TARGET_SET_INTENT_FIELDS - actual)
         unknown = sorted(actual - _COUNTER_TARGET_SET_INTENT_FIELDS)
@@ -725,7 +752,18 @@ def _validate_counter_target_set_intent_identity(
         raise SemanticChoiceError(
             "Counter-target intent identity is malformed"
         )
+    result = {}
+    if BOUND_COUNTER_SHARES in value:
+        try:
+            shares = validate_bound_counter_shares(
+                value[BOUND_COUNTER_SHARES], refs=refs, counter_name=counter_name,
+                amount=amount, maximum_targets=maximum,
+            )
+        except (TypeError, ValueError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        result[BOUND_COUNTER_SHARES] = dict(shares)
     return {
+        **result,
         "actor": actor,
         "object_refs": list(refs),
         "maximum_targets": maximum,
@@ -736,50 +774,26 @@ def _validate_counter_target_set_intent_identity(
     }
 
 
-def _validate_surveil_intent_identity(
-    value: Mapping[str, Any],
-) -> dict[str, Any]:
-    if not isinstance(value, Mapping) or set(value) != _SURVEIL_FIELDS:
-        raise SemanticChoiceError(
-            "Surveil intent identity fields are malformed"
-        )
-    raw_arrangement = value["arrangement"]
-    if (
-        not isinstance(raw_arrangement, Mapping)
-        or set(raw_arrangement) != _SURVEIL_ARRANGEMENT_FIELDS
-        or not isinstance(raw_arrangement["looked"], (list, tuple))
-    ):
-        raise SemanticChoiceError(
-            "Surveil intent arrangement is malformed"
-        )
-    try:
-        arrangement = SurveilArrangement(
-            looked=tuple(
-                SurveilObjectIdentity.from_dict(identity)
-                for identity in raw_arrangement["looked"]
-            ),
-            top_top_first=tuple(raw_arrangement["top_top_first"]),
-            graveyard_refs=tuple(raw_arrangement["graveyard_refs"]),
-        )
-        intent = SurveilLibraryIntent(
-            actor=value["actor"],
-            player=value["player"],
-            arrangement=arrangement,
-            requested_count=value["requested_count"],
-            reason=value[_REASON_FIELD],
-        )
-    except (SurveilError, TypeError, ValueError) as exc:
-        raise SemanticChoiceError(
-            "Surveil intent identity is malformed"
-        ) from exc
-    return semantic_intent_identity(intent)[1]
+def _validate_surveil_intent_identity(value: Mapping[str, Any]) -> dict[str, Any]:
+    return validate_surveil_intent_identity(value, semantic_intent_identity)
 
 
 def _validate_library_selection_intent_identity(
     value: Mapping[str, Any],
 ) -> dict[str, Any]:
-    if not isinstance(value, Mapping) or set(value) != (
-        _LIBRARY_SELECTION_FIELDS
+    from ..graveyard_arrival_order_model import GraveyardArrivalOrders
+    from ..hideaway_model import HIDEAWAY_DESTINATION
+    from ..linked_library_imprint_model import LIBRARY_IMPRINT_DESTINATION
+    from ..private_opponent_library_cast_model import PRIVATE_OPPONENT_LIBRARY_CAST_DESTINATION
+    from ..rules.library_selection import PRIVATE_PARTITION_ROLE_DESTINATIONS
+
+    if (
+        not isinstance(value, Mapping)
+        or not _LIBRARY_SELECTION_FIELDS <= set(value) <= (
+            _LIBRARY_SELECTION_FIELDS | {"require_graveyard_order", "graveyard_orders", "committed_graveyard_treasure"}
+        )
+        or "require_graveyard_order" in value and value["require_graveyard_order"] is not True
+        or "committed_graveyard_treasure" in value and value["committed_graveyard_treasure"] is not True
     ):
         raise SemanticChoiceError(
             "Library selection intent identity fields are malformed"
@@ -791,10 +805,18 @@ def _validate_library_selection_intent_identity(
         _LIBRARY_SELECTION_ARRANGEMENT_FIELDS)
     if new_entry and raw.get("remainder_destination") == LIBRARY_SHUFFLE_REMAINDER:
         expected_fields = expected_fields | {"entry_followup"}
+    if isinstance(raw, Mapping) and raw.get("silver_exile") is True:
+        expected_fields = expected_fields | {"silver_exile"}
+    if raw.get("searched_pair") is True:
+        expected_fields = expected_fields | {"searched_pair"}
     if (
         not isinstance(raw, Mapping)
         or set(raw) != expected_fields
-        or 'selected_destination' in raw and raw['selected_destination'] not in {'library_top','battlefield'}
+        or 'selected_destination' in raw and raw['selected_destination'] not in {
+            'library_top', 'battlefield', LIBRARY_IMPRINT_DESTINATION,
+            HIDEAWAY_DESTINATION, PRIVATE_OPPONENT_LIBRARY_CAST_DESTINATION,
+            *PRIVATE_PARTITION_ROLE_DESTINATIONS,
+        }
         or not isinstance(raw["looked"], (list, tuple))
     ):
         raise SemanticChoiceError(
@@ -813,6 +835,8 @@ def _validate_library_selection_intent_identity(
             selected_destination=raw.get('selected_destination','hand'),
             entry_tapped=raw.get('entry_tapped',False),
             entry_followup=RevealedCreatureEntryFollowup.from_dict(raw["entry_followup"]) if "entry_followup" in raw else None,
+            silver_exile=raw.get("silver_exile", False),
+            searched_pair=raw.get("searched_pair", False),
         )
         intent = LibrarySelectionIntent(
             actor=value["actor"],
@@ -822,6 +846,10 @@ def _validate_library_selection_intent_identity(
             source_stack_ref=value["source_stack_ref"],
             looked_are_public=value["looked_are_public"],
             selected_are_public=value["selected_are_public"],
+            require_graveyard_order=value.get("require_graveyard_order", False),
+            committed_graveyard_treasure=value.get("committed_graveyard_treasure", False),
+            graveyard_orders=GraveyardArrivalOrders.from_dict(value["graveyard_orders"])
+            if "graveyard_orders" in value else None,
         )
     except (LibrarySelectionError, TypeError, ValueError) as exc:
         raise SemanticChoiceError(
@@ -834,6 +862,18 @@ def validate_semantic_intent_identity(
     kind: str,
     value: Mapping[str, Any],
 ) -> dict[str, Any]:
+    if kind in (COUNTED_SACRIFICE_TOKEN_INTENT_KIND, COUNTED_SACRIFICE_QUANTITY_INTENT_KIND):
+        decoder = (validate_counted_sacrifice_token_identity if kind == COUNTED_SACRIFICE_TOKEN_INTENT_KIND
+                   else validate_counted_sacrifice_quantity_identity)
+        try:
+            return decoder(value)
+        except (TypeError, ValueError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+    if kind == OPPONENT_BLIGHT_BATCH_KIND:
+        try:
+            return OpponentBlightBatchIntent.from_identity(value).identity()
+        except (TypeError, ValueError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
     if kind == "targeted_power_sacrifice_life":
         try:
             return validate_targeted_power_sacrifice_life_identity(value)
@@ -842,12 +882,27 @@ def validate_semantic_intent_identity(
     if kind == 'graveyard_exile_life_result':
         try:return validate_graveyard_exile_life_result_identity(value)
         except (TypeError, ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
+    if kind == "discarded_card_cast":
+        try:
+            return validate_discarded_card_cast_intent_identity(value)
+        except (TypeError, ValueError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
     if kind == 'targeted_graveyard_cast':
         try:return decode_graveyard_cast_identity(value)
         except (TypeError,ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
     if kind == 'exile_graveyard_copies':
         try:return decode_exile_graveyard_copies_identity(value)
         except (TypeError,ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
+    if kind == "settle_distinct_named_copy":
+        try:
+            return validate_settlement_identity(value)
+        except (TypeError, ValueError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+    if kind == 'resolving_qualified_library_cast':
+        try:
+            return validate_qualified_library_cast_identity(value)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
     if kind == 'resolving_shared_type_library_play':
         try: return validate_shared_type_play_identity(value)
         except (TypeError, ValueError) as exc: raise SemanticChoiceError(str(exc)) from exc
@@ -860,6 +915,9 @@ def validate_semantic_intent_identity(
     if kind=='ripple_bottom':
         try:return validate_ripple_bottom_identity(value)
         except (TypeError,ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
+    if kind == 'resolving_budgeted_cast':
+        try:return validate_budgeted_cast_identity(value)
+        except (TypeError, ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
     if kind == 'resolving_bounded_hand_cast':
         try:return validate_bounded_hand_cast_identity(value)
         except (TypeError, ValueError) as exc:raise SemanticChoiceError(str(exc)) from exc
@@ -908,9 +966,10 @@ def validate_semantic_intent_identity(
         return _validate_life_change_intent_identity(value)
     if kind == "place_counters":
         return validate_counter_intent_identity(value)
-    if kind == "move_counters":
+    if kind in {"move_counters", "distribute_source_counters"}:
         try:
-            return decode_counter_movement_identity(value)
+            decoder = decode_counter_movement_identity if kind == "move_counters" else decode_counter_distribution_identity
+            return decoder(value)
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
     if kind == "place_counter_batch":
@@ -931,18 +990,41 @@ def validate_semantic_intent_identity(
         return _validate_library_selection_intent_identity(value)
     if kind in {"move_objects_simultaneously", "graveyard_library_cost_batch"}:
         return _validate_simultaneous_move_intent_identity(value, kind=kind)
+    if kind == "enchantment_entry_return":
+        return _validate_enchantment_entry_identity(value)
     if kind != "zone_move":
         raise SemanticChoiceError("Unknown semantic intent continuation kind")
     return _validate_zone_move_intent_identity(value)
+
+
+def _validate_enchantment_entry_identity(value):
+    if not isinstance(value, Mapping):
+        raise SemanticChoiceError("Enchantment return identity must be an object")
+    source = value.get("entry_source_ref")
+    fields = {key: child for key, child in value.items() if key != "entry_source_ref"}
+    if "transformed_entry" in fields:
+        raise SemanticChoiceError("Transformed entry cannot carry an enchantment-setting intent")
+    result = _validate_zone_move_intent_identity(fields)
+    if (type(source) is not str or not source or source.startswith("$")
+            or result["expected_zones"] != ["graveyard"] or result["destination"] != "battlefield"
+            or type(result.get("expected_zone_change_counter")) is not int or not result["optional_if_missing"]
+            or result["new_controller"] is None or result.get("effect_entry_counters") != []):
+        raise SemanticChoiceError("Enchantment return lost its original source or graveyard incarnation")
+    return {**result, "entry_source_ref": source}
 
 
 def _validate_zone_move_intent_identity(value):
     if not isinstance(value, Mapping):
         raise SemanticChoiceError("Zone-move intent identity must be an object")
     manifest_entry = value.get('manifest_entry', False)
-    if type(manifest_entry) is not bool:
-        raise SemanticChoiceError('Manifest intent entry flag must be boolean')
-    actual = set(value) - {'manifest_entry'}
+    cloak_entry = value.get('cloak_entry', False)
+    if (type(manifest_entry) is not bool or type(cloak_entry) is not bool
+            or manifest_entry and cloak_entry or 'cloak_entry' in value and not cloak_entry):
+        raise SemanticChoiceError('A face-down zone intent requires one valid entry method')
+    transformed_entry = value.get("transformed_entry", False)
+    if "transformed_entry" in value and transformed_entry is not True:
+        raise SemanticChoiceError("Transformed entry must use its canonical intent marker")
+    actual = set(value) - {'manifest_entry', 'cloak_entry', 'transformed_entry'}
     if (
         actual != _ZONE_MOVE_FIELDS
         and actual != _ZONE_MOVE_EFFECT_ENTRY_FIELDS
@@ -1008,11 +1090,18 @@ def _validate_zone_move_intent_identity(value):
         "semantic_events": value["semantic_events"],
         "optional_if_missing": value["optional_if_missing"],
     }
-    if manifest_entry:
+    if manifest_entry or cloak_entry:
         if (value['expected_zones'] != ['library'] or destination != 'battlefield' or new_controller != actor
                 or type(value.get('expected_zone_change_counter')) is not int):
-            raise SemanticChoiceError('Manifest intent library/controller binding is malformed')
-        result['manifest_entry'] = True
+            raise SemanticChoiceError('Face-down intent library/controller binding is malformed')
+        result['cloak_entry' if cloak_entry else 'manifest_entry'] = True
+    if transformed_entry:
+        if (manifest_entry or cloak_entry or value["expected_zones"] != ["graveyard"] or destination != "battlefield"
+                or new_controller is None or tapped_policy != "tapped"
+                or type(value.get("expected_zone_change_counter")) is not int or value["expected_zone_change_counter"] < 1
+                or value.get("effect_entry_counters")):
+            raise SemanticChoiceError("Transformed return has an invalid original graveyard identity")
+        result["transformed_entry"] = True
     if actual == _ZONE_MOVE_EFFECT_ENTRY_FIELDS:
         incarnation = value["expected_zone_change_counter"]
         if incarnation is not None and (
@@ -1064,7 +1153,15 @@ def _validate_simultaneous_move_intent_identity(
         except (TypeError, ValueError, KeyError) as exc:raise SemanticChoiceError(str(exc)) from exc
     from ..discard_effect_origin import DiscardEffectOrigin
 
-    if not isinstance(value, Mapping) or set(value) - {"library_order", "discard_effect_origin"} not in {
+    from ..public_zone_moves import PublicBattlefieldController
+
+    from ..semantic_runtime.zone_move_intent import (
+        GroupedLibraryLandReturnIntent, MultiownerFrontFaceGraveyardReturnIntent,
+    )
+
+    optional = {"library_order", "discard_effect_origin", "entry_life_payment_refs", "multiowner_graveyard_creature_return",
+                "linked_landfall_settlement", "grouped_library_land_return"}
+    if not isinstance(value, Mapping) or set(value) - optional not in {
         frozenset(_SIMULTANEOUS_MOVE_FIELDS),
         frozenset(_SIMULTANEOUS_MOVE_TRANSITION_FIELDS),
     }:
@@ -1072,7 +1169,25 @@ def _validate_simultaneous_move_intent_identity(
             "Simultaneous-move intent identity fields are malformed"
         )
     try:
-        intent = MoveObjectsSimultaneouslyIntent(
+        multiowner = "multiowner_graveyard_creature_return" in value
+        if multiowner and (type(value["multiowner_graveyard_creature_return"]) is not int or value["multiowner_graveyard_creature_return"] != 1):
+            raise ValueError("Malformed multiowner creature return")
+        grouped_return = "grouped_library_land_return" in value
+        group = value.get("grouped_library_land_return")
+        if grouped_return and (not isinstance(group, Mapping) or set(group) != {"schema_version", "graveyard_owner"}
+                or type(group["schema_version"]) is not int or group["schema_version"] != 1):
+            raise ValueError("Malformed grouped library land return")
+        if sum((multiowner, grouped_return, "linked_landfall_settlement" in value)) > 1:
+            raise ValueError("A move cannot carry multiple specialized movement authorities")
+        from ..semantic_runtime.linked_landfall_settlement_intent import linked_landfall_intent_fields
+        if grouped_return:
+            owner, extra = GroupedLibraryLandReturnIntent, {"graveyard_owner": group["graveyard_owner"]}
+        elif multiowner:
+            owner, extra = MultiownerFrontFaceGraveyardReturnIntent, {}
+        else:
+            owner, extra = linked_landfall_intent_fields(value)
+        intent = owner(
+            **extra,
             actor=value["actor"],
             object_refs=tuple(value["object_refs"]),
             expected_zones=tuple(value["expected_zones"]),
@@ -1085,12 +1200,19 @@ def _validate_simultaneous_move_intent_identity(
             ),
             library_order=LibraryArrivalOrder.from_dict(value["library_order"]) if "library_order" in value else None,
             discard_effect_origin=DiscardEffectOrigin.from_dict(value["discard_effect_origin"]) if "discard_effect_origin" in value else None,
+            battlefield_controller=(PublicBattlefieldController.OWNER if multiowner
+                else PublicBattlefieldController.ACTOR if grouped_return or "entry_life_payment_refs" in value else None),
+            battlefield_tapped=grouped_return,
+            entry_life_payment_refs=tuple(value.get("entry_life_payment_refs", ())),
         )
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(
             "Simultaneous-move intent identity is malformed"
         ) from exc
-    return semantic_intent_identity(intent)[1]
+    canonical = semantic_intent_identity(intent)[1]
+    if "entry_life_payment_refs" in value and canonical.get("entry_life_payment_refs") != value["entry_life_payment_refs"]:
+        raise SemanticChoiceError("Simultaneous-move entry-payment identity is not canonical")
+    return canonical
 
 
 def _validate_life_change_intent_identity(
@@ -1126,10 +1248,22 @@ def _validate_life_change_intent_identity(
 def _validate_counter_batch_intent_identity(
     value: Mapping[str, Any],
 ) -> dict[str, Any]:
-    if not isinstance(value, Mapping) or set(value) != _COUNTER_BATCH_INTENT_FIELDS:
+    if not isinstance(value, Mapping) or set(value) - {"paired_source", "recipient_identity", "source_departure"} != _COUNTER_BATCH_INTENT_FIELDS:
+        raise SemanticChoiceError("Counter batch intent identity fields are malformed")
+    if "source_departure" in value and (value["source_departure"] is not True or "recipient_identity" not in value):
         raise SemanticChoiceError(
             "Counter batch intent identity fields are malformed"
         )
+    paired_source = None
+    if "paired_source" in value:
+        binding = value["paired_source"]
+        if (not isinstance(binding, Mapping) or set(binding) != {"schema_version", "ref"}
+                or type(binding["schema_version"]) is not int or binding["schema_version"] != 1
+                or type(binding["ref"]) is not str or not binding["ref"]):
+            raise SemanticChoiceError("Paired counter batch source identity is malformed")
+        paired_source = binding["ref"]
+    if "recipient_identity" in value and (type(value["recipient_identity"]) is not str or not value["recipient_identity"]):
+        raise SemanticChoiceError("Counter batch recipient identity must be nonempty")
     raw_placements = value["placements"]
     if not isinstance(raw_placements, (list, tuple)):
         raise SemanticChoiceError(
@@ -1153,21 +1287,15 @@ def _validate_counter_batch_intent_identity(
             placements=placements,
             reason=value[_REASON_FIELD],
             source_ref=value["source_ref"],
+            paired_source_ref=paired_source,
+            recipient_identity=value.get("recipient_identity"),
+            source_departure=value.get("source_departure", False),
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise SemanticChoiceError(
             "Counter batch intent identity is malformed"
         ) from exc
-    return {
-        "actor": intent.actor,
-        "object_ref": intent.object_ref,
-        "placements": [
-            {"counter": row.counter_name, "amount": row.amount}
-            for row in intent.placements
-        ],
-        _REASON_FIELD: intent.reason,
-        "source_ref": intent.source_ref,
-    }
+    return _counter_batch_intent_identity(intent)
 
 
 def _validate_proliferate_intent_identity(
@@ -1178,9 +1306,10 @@ def _validate_proliferate_intent_identity(
             "Proliferate intent identity must be an object"
         )
     actual = set(value)
-    if actual != _PROLIFERATE_FIELDS:
-        missing = sorted(_PROLIFERATE_FIELDS - actual)
-        unknown = sorted(actual - _PROLIFERATE_FIELDS)
+    expected = _PROLIFERATE_FIELDS | ({"choose_phase_out"} if "choose_phase_out" in value else set())
+    if actual != expected:
+        missing = sorted(expected - actual)
+        unknown = sorted(actual - expected)
         details = [
             *(f"missing {name}" for name in missing),
             *(f"unknown {name}" for name in unknown),
@@ -1188,6 +1317,8 @@ def _validate_proliferate_intent_identity(
         raise SemanticChoiceError(
             "Proliferate intent identity fields: " + "; ".join(details)
         )
+    if "choose_phase_out" in value and value["choose_phase_out"] is not True:
+        raise SemanticChoiceError("An absent Proliferate phase-out choice must be omitted")
     actor = value["actor"]
     reason = value[_REASON_FIELD]
     source = value["source_ref"]
@@ -1245,23 +1376,21 @@ def _validate_proliferate_intent_identity(
         "subjects": subjects,
         _REASON_FIELD: reason,
         "source_ref": source,
+        **({"choose_phase_out": True} if "choose_phase_out" in value else {}),
     }
 
 
 def _validate_create_token_intent_identity(
     value: Mapping[str, Any],
 ) -> dict[str, Any]:
+    plan = None
     if isinstance(value, Mapping) and 'token_cleanup' in value:
         from ..created_token_cleanup import CreatedTokenCleanupPlan
         try:
             plan = CreatedTokenCleanupPlan.from_dict(value['token_cleanup'])
-            base = _validate_create_token_intent_identity({key: child for key, child in value.items() if key != 'token_cleanup'})
-            if (base['copy_of'] is not None or base.get('copy_snapshot') is not None
-                    or any(base.get(key, False) for key in ('sacrifice_at_end_step', 'sacrifice_on_controller_end_step', 'exile_at_end_of_combat'))):
-                raise ValueError('Typed cleanup conflicts with a legacy token lifecycle')
-            return {**base, 'token_cleanup': plan.to_dict()}
         except (TypeError, ValueError, KeyError) as exc:
             raise SemanticChoiceError('Token cleanup intent identity is malformed') from exc
+        value = {key: child for key, child in value.items() if key != 'token_cleanup'}
     if not isinstance(value, Mapping) or set(value) not in {
         frozenset(_CREATE_TOKEN_FIELDS_V1),
         frozenset(_CREATE_TOKEN_FIELDS),
@@ -1311,6 +1440,7 @@ def _validate_create_token_intent_identity(
             exile_at_end_of_combat=value.get(
                 "exile_at_end_of_combat", False
             ),
+            token_cleanup=plan,
         )
     except (TypeError, ValueError) as exc:
         raise SemanticChoiceError(
@@ -1338,6 +1468,8 @@ def _validate_create_token_intent_identity(
         identity["copy_snapshot"] = thaw_value(intent.copy_snapshot)
     if intent.attacking_groups:
         identity["attacking_groups"] = list(intent.attacking_groups)
+    if intent.token_cleanup is not None:
+        identity['token_cleanup'] = intent.token_cleanup.to_dict()
     return identity
 
 
@@ -1348,16 +1480,21 @@ def with_replacement_selections(
     DiscoverCastIntent
     | ResolvingExileLandPlayIntent
     | ResolvingSharedTypeLibraryPlayIntent
+    | ResolveQualifiedLibraryCastIntent
+    | SettleNamedCardCopyIntent
     | ResolveCapturedDrawCastIntent
     | ResolveBoundedHandCastIntent
+    | ResolveBudgetedCastIntent
     | ResolveRippleCastIntent
     | GraveyardCastIntent
+    | DiscardedCardCastIntent
     | ExileGraveyardCopiesIntent
     | DiscoverCleanupIntent
     | IncubateIntent
     | PlaceCountersIntent
-    | MoveCountersIntent
+    | CounterMovementIntent
     | LifeChangeIntent
+    | OpponentBlightBatchIntent
     | PlaceCounterBatchIntent
     | PlaceCountersOnSetIntent
     | PlaceCountersOnTargetsIntent
@@ -1379,10 +1516,14 @@ def with_replacement_selections(
             DiscoverCastIntent,
             ResolvingExileLandPlayIntent,
             ResolvingSharedTypeLibraryPlayIntent,
+            ResolveQualifiedLibraryCastIntent,
+            SettleNamedCardCopyIntent,
             ResolveCapturedDrawCastIntent,
             ResolveBoundedHandCastIntent,
+            ResolveBudgetedCastIntent,
             ResolveRippleCastIntent,
             GraveyardCastIntent,
+            DiscardedCardCastIntent,
             ExileGraveyardCopiesIntent,
             DiscoverCleanupIntent,
             IncubateIntent,
@@ -1393,7 +1534,8 @@ def with_replacement_selections(
             LifeChangeIntent,
             LifeLossBatchIntent,
             LifeGainCostBatchIntent,
-            MoveCountersIntent,
+            *COUNTER_MOVEMENT_INTENT_TYPES,
+            OpponentBlightBatchIntent,
             PlaceCounterBatchIntent,
             PlaceCountersOnSetIntent,
             PlaceCountersOnTargetsIntent,

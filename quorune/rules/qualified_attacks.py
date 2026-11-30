@@ -15,6 +15,73 @@ from ..qualified_attack_model import (
 from ..replacement.immutable import FrozenMap, thaw_value
 
 
+FIRST_SOURCE_ATTACK_FIELD = "first_source_declared_attack_this_turn"
+FIRST_SOURCE_ATTACK_VARIANT = "first_source_attack_extra_combat"
+FIRST_SOURCE_ATTACK_BINDING_TEMPLATE = "fixed-counter-first-source-attack-extra-combat-v1"
+FIRST_SOURCE_ATTACK_PROGRAM_TEMPLATE = FIRST_SOURCE_ATTACK_BINDING_TEMPLATE.replace(
+    "fixed-counter-", "fixed-typed-effect-", 1,
+)
+FIRST_SOURCE_ATTACK_HISTORY_CAPABILITY = "condition.history.fixed_public_query"
+
+
+def _first_source_attack_leaf():
+    return {"field": FIRST_SOURCE_ATTACK_FIELD, "op": "eq", "value": True}
+
+
+def first_source_attack_condition():
+    return {"all": [{"field": "card", "op": "eq", "value": "$source.ref"}, _first_source_attack_leaf()]}
+
+
+def first_source_declared_attack_holds(host, condition, context, source):
+    from ..attack_transition_model import AttackTransitionEvent
+    from ..turn_history import current_turn_history_events
+
+    if thaw_value(condition) != _first_source_attack_leaf() or condition["value"] is not True:
+        raise ValueError("A first source attack needs its exact declaration condition")
+    if context.get("card") != source.ref or "attack_transition" not in context:
+        return False
+    transition = AttackTransitionEvent.from_dict(context.get("attack_transition"))
+    if (transition.turn_sequence != host.state.turn_sequence or transition.transition_id != context.get("event_id")
+            or not any(assignment.attacker_object_id == source.object_id for assignment in transition.assignments)
+            or not any(participant.object_id == source.object_id and participant.logical_object_id == source.logical_object_id
+                       and participant.reference == source.ref for participant in transition.participants)):
+        return False
+    events = current_turn_history_events(host.state.turn_history, turn_sequence=transition.turn_sequence, kind="creature_attacked")
+    return sum(event.object_incarnation == source.logical_object_id for event in events) == 1
+
+
+def _mentions_first_source_attack(condition):
+    if isinstance(condition, Mapping):
+        return condition.get("field") == FIRST_SOURCE_ATTACK_FIELD or any(
+            _mentions_first_source_attack(child) for child in condition.values()
+        )
+    return isinstance(condition, (tuple, list)) and any(_mentions_first_source_attack(child) for child in condition)
+
+
+def _first_source_attack_dependencies(program):
+    from ..extra_combat_model import (
+        MOST_LIFE_ATTACK_COMBAT_CAPABILITY, ExtraCombatUntap, extra_combat_effect, extra_combat_effect_capabilities,
+    )
+    from .attacked_player_life import MOST_LIFE_ATTACK_COVERAGE, first_most_life_attack_condition
+
+    condition = thaw_value(program.event_condition)
+    coverage = set(program.coverage)
+    most_life = (MOST_LIFE_ATTACK_COVERAGE in coverage
+                 or MOST_LIFE_ATTACK_COMBAT_CAPABILITY in getattr(program, "capability_dependencies", ()))
+    expected = first_most_life_attack_condition() if most_life else first_source_attack_condition()
+    mode = ExtraCombatUntap.MOST_LIFE_ATTACKING_CREATURES if most_life else ExtraCombatUntap.CONTROLLED_CREATURES
+    effect = extra_combat_effect(mode)
+    if (program.event != "creature.attacks" or getattr(program, "active_zone", None) != "battlefield"
+            or condition != expected or condition["all"][1]["value"] is not True
+            or most_life and (condition["all"][2]["value"] is not True or MOST_LIFE_ATTACK_COVERAGE not in coverage)
+            or thaw_value(getattr(program, "effects", ())) != [effect]
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or ("intervening_condition" in coverage) != most_life):
+        raise ValueError("First source attack extra combat requires its complete declaration and typed untap result")
+    return (FIRST_SOURCE_ATTACK_HISTORY_CAPABILITY, "trigger.event.normalized_public_action",
+            "trigger.placement.apnap", *extra_combat_effect_capabilities(effect))
+
+
 def attack_characteristic_context(host, card):
     """Read after declaration; callers seal all occurrences before discovery."""
     version = qualified_attack_facts_version(getattr(host.state, 'qualified_attack_facts_version', None))
@@ -72,6 +139,15 @@ def _opposing_player_attack_is_closed(condition) -> bool:
 def qualified_attack_runtime_dependencies(program):
     from .event_subscriptions import FixedEventSubscriptionSet
 
+    from .attacked_player_life import MOST_LIFE_ATTACK_COVERAGE, MOST_LIFE_ATTACK_BINDING_TEMPLATE
+
+    template = getattr(program, "provenance", {}).get("template_id")
+    if (_mentions_first_source_attack(program.event_condition)
+            or MOST_LIFE_ATTACK_COVERAGE in getattr(program, "coverage", ()) or template in {
+                FIRST_SOURCE_ATTACK_PROGRAM_TEMPLATE,
+                MOST_LIFE_ATTACK_BINDING_TEMPLATE.replace("fixed-counter-", "fixed-typed-effect-", 1),
+            }):
+        return _first_source_attack_dependencies(program)
     opposing = _opposing_player_attack_is_closed(program.event_condition)
     opposing_template = (getattr(program, "provenance", {}).get("template_id")
                          == OPPOSING_PLAYER_ATTACK_PROGRAM_TEMPLATE)

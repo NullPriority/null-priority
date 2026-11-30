@@ -6,8 +6,10 @@ from typing import Any, Mapping, Protocol
 
 from .damage_transaction import damage_proposal_continuation_fields
 from .errors import GameRuleError
+from .rules.mana_life_result import mana_life_replacement_event
 from .mana_undo import clear_mana_undo_stack
 from .additional_cost_vocabulary import BLIGHT_CAST_PAYMENT_FIELD
+from .rules.controller_top_exile_activation import PAID_TOP_EXILE_COST_REF
 from .rules.activation_zone_change_costs import (
     activation_zone_change_cost_reference,
 )
@@ -73,6 +75,19 @@ def issue_mana_payment_replacement_choice(
     if action=='activate':
         from .rules.activation.random_discard_costs import freeze_random_discard_cost_response
         response=freeze_random_discard_cost_response(host,seat,response)
+        if isinstance(required, WholeZoneCostChoiceRequired):
+            from .rules.activation.whole_hand_mana_costs import validate_activation_frame
+
+            validate_activation_frame(required.frame, response)
+            response = {**response, WHOLE_ZONE_COST_FRAME_FIELD: required.frame.to_dict()}
+        from .rules.activation.mill_library_cost import freeze_mill_library_cost_response
+        from .rules.activation.counter_costs import freeze_source_counter_placement_response
+
+        from .rules.controller_top_exile_activation import freeze_library_top_exile_cost
+
+        response = freeze_mill_library_cost_response(host, seat, response, required)
+        response = freeze_library_top_exile_cost(host, seat, response, required)
+        response = freeze_source_counter_placement_response(host, seat, response)
     if action=='cast':
         from .rules.random_discard_additional_cost import freeze_random_spell_cost_response
         from .rules.casting.blight_costs import BlightCastPaymentChoiceRequired
@@ -84,8 +99,11 @@ def issue_mana_payment_replacement_choice(
             response = {**response, ORDERED_ZONE_COST_FRAME_FIELD: required.frame.to_dict()}
         if isinstance(required, WholeZoneCostChoiceRequired):
             response = {**response, WHOLE_ZONE_COST_FRAME_FIELD: required.frame.to_dict()}
+    from .semantic_runtime.zone_life_followup import zone_life_is_pending
+
     pending = required.pending
-    if pending.choice.chooser != seat:
+    zone_life = zone_life_is_pending(required.batch)
+    if pending.choice.chooser != seat and not zone_life:
         raise ReplacementEffectError(
             "Priority-action cost replacement must be chosen by the affected player"
         )
@@ -98,6 +116,16 @@ def issue_mana_payment_replacement_choice(
         event_kinds and all(kind == "damage" for kind in event_kinds)
     ):
         resume_kind = "mana_payment"
+    elif zone_life and action in {"cast", "activate"}:
+        resume_kind = "priority_action_cost"
+    elif mana_life_replacement_event(required.batch, response, seat) is not None:
+        resume_kind = "priority_action_cost"
+    elif action == "activate" and event_kinds == ("mill.amount",):
+        from .rules.activation.mill_library_cost import mill_cost_amount_event_matches
+
+        if not mill_cost_amount_event_matches(required.batch.events[0], response, seat):
+            raise ReplacementEffectError("Mill cost amount replacement lost its printed cost")
+        resume_kind = "priority_action_cost"
     elif event_kinds == ("counter.place",) and action in {
         "cast",
         "activate",
@@ -113,7 +141,7 @@ def issue_mana_payment_replacement_choice(
         "stage_cast_lifecycle",
     }:
         resume_kind = "priority_action_cost"
-    elif action == "cast" and isinstance(required, WholeZoneCostChoiceRequired) and event_kinds and all(
+    elif action in {"cast", "activate"} and isinstance(required, WholeZoneCostChoiceRequired) and event_kinds and all(
         kind == "zone.change" for kind in event_kinds
     ):
         resume_kind = "priority_action_cost"
@@ -138,9 +166,9 @@ def issue_mana_payment_replacement_choice(
     host.permissions.issue(
         kind="replacement.order",
         role=_PILOT_ROLE,
-        actors=[seat],
+        actors=[pending.choice.chooser],
         allowed_actions=["choose"],
-        payload_by_actor={seat: context},
+        payload_by_actor={pending.choice.chooser: context},
         continuation={
             "replacement_resume_kind": resume_kind,
             **damage_proposal_continuation_fields(required),
@@ -191,6 +219,8 @@ def execute_mana_choice_capable_priority_action(
         ORDERED_ZONE_COST_FRAME_FIELD,
         WHOLE_ZONE_COST_FRAME_FIELD,
         "_random_discard_cost_refs",
+        "_mill_library_cost_refs",
+        PAID_TOP_EXILE_COST_REF,
         "_waterbend_payment",
         BLIGHT_CAST_PAYMENT_FIELD,
         SPLICE_SELECTION,

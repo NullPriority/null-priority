@@ -15,7 +15,7 @@ snapshot to reusable implemented behavior and executable evidence. It controls
 claims; it is not a checklist whose completion can be inferred from a parser
 match, witness card, test name, or generated row.
 
-Quorune's current rules support is a partial, snapshot-scoped implementation. Current states,
+Null Priority's current rules support is a partial, snapshot-scoped implementation. Current states,
 counts, fingerprints, and blockers are generated in
 [rules status](../RULES_COMPLETENESS_STATUS.md),
 [compiler status](../COMPILER_COVERAGE_STATUS.md),
@@ -29,7 +29,7 @@ Use this order when evidence disagrees:
 
 1. pinned Comprehensive Rules, Oracle text, and relevant ruling authority for
    the expected semantic result;
-2. implemented executable behavior for what Quorune currently does;
+2. implemented executable behavior for what Null Priority currently does;
 3. versioned schemas, machine-readable policy, and source manifests;
 4. independently established behavioral tests and mutation results tied to
    exact components;

@@ -15,7 +15,7 @@ SPEC.loader.exec_module(MODULE)
 
 
 class DocumentationPolicyTests(unittest.TestCase):
-    def test_current_public_identity_is_quorune(self) -> None:
+    def test_current_public_identity_is_null_priority(self) -> None:
         surfaces = (
             ROOT / "README.md",
             ROOT / "CONTRIBUTING.md",
@@ -25,7 +25,8 @@ class DocumentationPolicyTests(unittest.TestCase):
             ROOT / "web" / "src" / "App.tsx",
         )
         combined = "\n".join(path.read_text(encoding="utf-8") for path in surfaces)
-        self.assertIn("Quorune", combined)
+        for surface in surfaces:
+            self.assertIn("Null Priority", surface.read_text(encoding="utf-8"), surface)
         self.assertNotIn("MTG Commander Sim", combined)
         self.assertNotIn("Commander Arena", combined)
 

@@ -25,6 +25,8 @@ def _leaf(text: str, *, creatures: bool = False) -> ObjectQuerySpec | None:
     options = {'zones': ('battlefield',), 'exclude_ref': '$source' if other else None}
     if word in {'land', 'lands'} and not creatures:
         return ObjectQuerySpec(**options, types_all=('land',))
+    if word == ('artifact' if creatures else 'artifact creatures'):
+        return ObjectQuerySpec(**options, types_all=('artifact', 'creature'))
     if word in _COLORS and creatures:
         return ObjectQuerySpec(**options, types_all=('creature',), colors_all=(_COLORS[word],))
     if word == 'snow' and creatures:

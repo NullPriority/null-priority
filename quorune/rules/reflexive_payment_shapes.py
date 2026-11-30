@@ -7,8 +7,73 @@ from ..reflexive_trigger_model import (
     SELECTED_SACRIFICE_REFLEXIVE_PROGRAM_VERSION, ReflexiveTriggerProgram,
 )
 from ..fixed_effect_payment import FIXED_EFFECT_PAYMENT_MECHANIC, RETURN_PAYMENT_KIND, FixedEffectPaymentSpec
-from ..replacement.immutable import thaw_value
+from ..granted_activation_model import (
+    GRANTING_ATTACHMENT_REFLEXIVE_CAPABILITY, GRANTING_ATTACHMENT_SACRIFICE_REF,
+)
+from ..replacement.immutable import FrozenMap, thaw_value
+from ..object_predicate import ObjectQuerySpec
 from .hybrid_resolution_payment import HYBRID_RESOLUTION_PAYMENT_KIND
+
+
+BOUND_DISCARD_ATTACK_CAPABILITY = 'trigger.reflexive.discard_attacking_creature_result'
+_BOUND_DISCARD_ATTACK_TARGET = FrozenMap({'zones': ['battlefield'], 'categories': ['permanent'], 'count': 1,
+    'types_any': ['creature'], 'combat_state': 'attacking'})
+_BOUND_DISCARD_ATTACK_CHILD = (
+    FrozenMap({'op': 'place_counters', 'card': '$target.0', 'counter': '+1/+1', 'amount': 1, 'source': '$source'}),
+    FrozenMap({'op': 'grant_keyword_until_end_of_turn', 'card': '$target.0', 'keyword': 'Trample'}),
+)
+_BOUND_DISCARD_ATTACK_DEPS = (
+    'combat.damage.assignment.trample', 'continuous.resolution.fixed_characteristics_until_end_of_turn',
+    'counter.producer.fixed_effect', 'state_query.permanent.public_state_predicate', 'target.revalidate_resolution',
+)
+
+
+BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY = "trigger.reflexive.energy_attacking_angel_result"
+BOUND_ENERGY_ATTACK_ANGEL_TEMPLATE = "fixed-attack-energy-angel-reflexive-v1"
+BOUND_ENERGY_ATTACK_ANGEL_MECHANICS = ("cr-122-counters", "cr-115-targets", "flying", "cr-611-continuous-effects")
+
+
+def bound_energy_attack_angel_child():
+    from ..zone_object_subtype_grants import targeted_creature_subtype_effect
+
+    return (
+        {"op": "place_counter_batch", "card": "$target.0", "source": "$source", "placements": [
+            {"counter": "+1/+1", "amount": 2}, {"counter": "flying", "amount": 1},
+        ]},
+        targeted_creature_subtype_effect("angel"),
+    ), thaw_value(_BOUND_DISCARD_ATTACK_TARGET)
+
+
+def _bound_energy_attack_angel_capabilities(program):
+    from .node_capability_shapes import fixed_counter_placement_batch_node_capabilities
+    from ..zone_object_subtype_grants import LOCKED_CREATURE_SUBTYPE_CAPABILITY, targeted_creature_subtype_from_effect
+
+    effects, schema = bound_energy_attack_angel_child()
+    if (program.schema_version != BOUND_REFLEXIVE_PROGRAM_VERSION
+            or program.target_schema != FrozenMap(schema) or type(program.target_schema["count"]) is not int
+            or program.effects != tuple(FrozenMap(effect) for effect in effects)
+            or set(program.mechanic_ids) != set(BOUND_ENERGY_ATTACK_ANGEL_MECHANICS)):
+        return ()
+    batch, subtype = program.effects
+    targeted_creature_subtype_from_effect(subtype)
+    ordinary = fixed_counter_placement_batch_node_capabilities(
+        effects=(batch,), target_schema=schema, mechanic_ids=program.mechanic_ids,
+    )
+    return (*ordinary, LOCKED_CREATURE_SUBTYPE_CAPABILITY, BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY) if ordinary else ()
+
+
+def _bound_discard_attack_child(program):
+    return (program.schema_version == BOUND_REFLEXIVE_PROGRAM_VERSION
+            and program.target_schema == _BOUND_DISCARD_ATTACK_TARGET
+            and type(program.target_schema['count']) is int
+            and program.effects == _BOUND_DISCARD_ATTACK_CHILD and type(program.effects[0]['amount']) is int)
+
+
+def _validate_bound_discard_attack(player, payment, program):
+    if (payment.kind != 'discard' or payment.amount != 1
+            or payment.predicate != ObjectQuerySpec(zones=('hand',), owner=player, known_to_actor=True)
+            or not _bound_discard_attack_child(program)):
+        raise ValueError('A bound attack discard requires one owned hand card and its closed attacking target')
 
 
 def reflexive_payment_parts(effect):
@@ -26,13 +91,36 @@ def reflexive_payment_parts(effect):
             or payment.kind == 'mana' and dict(effect['cost']) != dict(payment.requirements)):
         raise ValueError('Reflexive payment mana identity changed')
     program = ReflexiveTriggerProgram.from_dict(effect['reflexive_program'])
-    if program.schema_version == BOUND_REFLEXIVE_PROGRAM_VERSION and payment.kind not in {'mana', 'energy', 'source_sacrifice'}:
-        raise ValueError('Bound reflexive triggers require a fixed resource payment or original source sacrifice')
+    if program.schema_version == BOUND_REFLEXIVE_PROGRAM_VERSION:
+        if _bound_energy_attack_angel_capabilities(program) and (payment.kind != "energy" or payment.amount != 3):
+            raise ValueError("The attacking Angel result requires its exact three-energy payment")
+        if payment.kind == 'discard' or _bound_discard_attack_child(program):
+            _validate_bound_discard_attack(effect['player'], payment, program)
+        elif payment.kind not in {'mana', 'energy', 'source_sacrifice'}:
+            raise ValueError('Bound reflexive triggers require a fixed resource payment or original source sacrifice')
     if payment.kind == 'source_sacrifice' and program.schema_version != BOUND_REFLEXIVE_PROGRAM_VERSION:
         raise ValueError('Reflexive source sacrifice requires its bound parent')
+    if payment.source_ref == GRANTING_ATTACHMENT_SACRIFICE_REF and (
+        payment.kind != 'source_sacrifice' or not _granting_attachment_damage(program)
+    ):
+        raise ValueError('A granting Equipment sacrifice requires fixed damage from the attacking creature')
     if program.schema_version == SELECTED_SACRIFICE_REFLEXIVE_PROGRAM_VERSION:
         _validate_selected_sacrifice(effect['player'], payment, program)
     return payment, program
+
+
+def _granting_attachment_damage(program):
+    effects = program.effects
+    if len(effects) != 1:
+        return False
+    effect = effects[0]
+    return (set(effect) == {'op', 'amount', 'source', 'target'} and effect['op'] == 'damage'
+            and type(effect['amount']) is int and effect['amount'] > 0
+            and effect['source'] == '$source' and effect['target'] == '$target.0'
+            and thaw_value(program.target_schema) == {
+                'categories': ['player', 'permanent'], 'count': 1, 'predicate': 'damageable',
+                'zones': ['player', 'battlefield'],
+            })
 
 
 def _validate_selected_sacrifice(player, payment, program):
@@ -52,6 +140,10 @@ def reflexive_program_capabilities(program):
     schema = thaw_value(program.target_schema)
     if program.uses_paid_creature:
         return _paid_power_result_capabilities(effects, schema, program.mechanic_ids)
+    if _bound_discard_attack_child(program):
+        return _BOUND_DISCARD_ATTACK_DEPS
+    if angel := _bound_energy_attack_angel_capabilities(program):
+        return angel
     owned = fixed_payment_result_capabilities(effects=effects, target_schema=schema, mechanic_ids=program.mechanic_ids)
     if owned or program.schema_version not in BOUND_REFLEXIVE_PROGRAM_VERSIONS:
         return owned
@@ -144,7 +236,10 @@ def reflexive_payment_node_capabilities(*, effects, target_schema, mechanic_ids)
         if (effect['player'] != '$controller'
                 or payment.kind in {'discard','exile','mana_discard'} and payment.predicate.owner != '$controller'
                 or payment.kind in {'sacrifice','tap','blight'} and payment.predicate.controller != '$controller'
-                or payment.kind in {'remove_source_counter', 'source_sacrifice'} and payment.source_ref!='$source.zone_object'):
+                or payment.kind == 'remove_source_counter' and payment.source_ref != '$source.zone_object'
+                or payment.kind == 'source_sacrifice' and payment.source_ref not in {
+                    '$source.zone_object', GRANTING_ATTACHMENT_SACRIFICE_REF,
+                }):
             return ()
         if payment.kind=='sacrifice' and payment.schema_version==6 and payment.predicate.exclude_ref!='$source.zone_object':
             return ()
@@ -153,8 +248,11 @@ def reflexive_payment_node_capabilities(*, effects, target_schema, mechanic_ids)
             return ()
         selected_sacrifice = ((SELECTED_REFLEXIVE_SACRIFICE_CAPABILITY,)
                               if program.schema_version == SELECTED_SACRIFICE_REFLEXIVE_PROGRAM_VERSION else ())
+        granting_sacrifice = ((GRANTING_ATTACHMENT_REFLEXIVE_CAPABILITY,)
+                             if payment.source_ref == GRANTING_ATTACHMENT_SACRIFICE_REF else ())
+        discard = (BOUND_DISCARD_ATTACK_CAPABILITY,) if _bound_discard_attack_child(program) else ()
         return tuple(sorted({REFLEXIVE_PAYMENT_CAPABILITY, 'trigger.placement.apnap',
-            *selected_sacrifice, *payment.capabilities, *child_capabilities}))
+            *selected_sacrifice, *granting_sacrifice, *discard, *payment.capabilities, *child_capabilities}))
     except (KeyError, TypeError, ValueError):
         return ()
 
@@ -192,4 +290,22 @@ def reflexive_payment_runtime_dependencies(program):
         raise ValueError('Bound reflexive payments require an admitted creating trigger')
     if payment.kind == 'source_sacrifice' and program.active_zone != 'battlefield':
         raise ValueError('Reflexive source sacrifice requires its original battlefield program')
+    if BOUND_DISCARD_ATTACK_CAPABILITY in owned and (program.event != 'creature.attacks'
+            or program.active_zone != 'battlefield' or program.handlers or program.cost_schema is not None
+            or program.event_condition != {'field': 'controller', 'op': 'eq', 'value': '$source.controller'}):
+        raise ValueError('A bound attack discard requires its original controller attack declaration')
+    if BOUND_ENERGY_ATTACK_ANGEL_CAPABILITY in owned:
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+        if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
+                or thaw_value(program.event_condition) != {"field": "controller", "op": "eq", "value": "$source.controller"}
+                or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+                or not {"one_or_more_event_batch", CURRENT_ABILITY_FRAGMENT_COVERAGE} <= set(program.coverage)):
+            raise ValueError("The attacking Angel result requires the original controller attack declaration")
+    if payment.source_ref == GRANTING_ATTACHMENT_SACRIFICE_REF and (
+        program.provenance.get('granted_only') is not True or program.event != 'creature.attacks'
+        or program.event_condition != {'field': 'card', 'op': 'eq', 'value': '$source.ref'}
+        or program.cost_schema is not None or program.handlers
+    ):
+        raise ValueError('A granting Equipment sacrifice requires its admitted granted attack trigger')
     return owned

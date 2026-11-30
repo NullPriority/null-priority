@@ -12,7 +12,8 @@ from ..creature_power_damage_model import (
     CREATURE_POWER_DAMAGE_LKI_CONTEXT,
     CREATURE_POWER_DAMAGE_MECHANIC,
     CREATURE_POWER_DAMAGE_OPERATION,
-    creature_self_damage_set_effect,
+    creature_controller_damage_set_effect, creature_self_damage_set_effect,
+    target_power_damage_cohort_effect, target_power_damage_cohort_schema,
 )
 from ..rules.source_references import SourceReferenceSpec
 
@@ -96,6 +97,37 @@ class FixedCreaturePowerDamageTemplate:
 
     def compiled(self):
         return self.template_id, self.effects, self.target_schema, self.mechanics
+
+
+def source_tap_optional_power_damage_template(binding, body):
+    from ..rules.untap_tap_damage_grant import CHILD_CONDITION, CHILD_TARGET, CHILD_TEMPLATE, source_tap_power_damage_effect
+
+    if ((binding.event.value, binding.active_zone, binding.variant) !=
+            ("permanent.tap", "battlefield", "source_public_tap_state_transition")
+            or binding.event_condition != CHILD_CONDITION or body != binding.body
+            or not re.fullmatch(r"It deals damage equal to its power to up to one target creature[.]", body, re.I)):
+        return None
+    return FixedCreaturePowerDamageTemplate(
+        CHILD_TEMPLATE, (source_tap_power_damage_effect(),), CHILD_TARGET,
+        (CREATURE_POWER_DAMAGE_MECHANIC, "cr-115-targets", "cr-120-damage"),
+    ).compiled()
+
+
+def is_optional_opposing_source_fight(text: str) -> bool:
+    normalized = " ".join(text.casefold().replace("’", "'").split()).removesuffix(".")
+    return normalized == "it fights up to one target creature you don't control"
+
+
+def source_damage_optional_opposing_fight_result(binding, body: str, *, card_name: str):
+    """Lower the optional opposing fight from the original source damage event."""
+    if binding.variant != "source_dealt_damage" or not is_optional_opposing_source_fight(body):
+        return None
+    fight = fixed_creature_power_damage_effect_template(
+        body.replace("’", "'"), card_name=card_name, allow_source_pronoun=True,
+    )
+    if fight is None:
+        return None
+    return fight.compiled(), True
 
 
 def _quality_fields(text: str) -> dict[str, Any] | None:
@@ -613,6 +645,11 @@ def fixed_creature_power_damage_effect_template(
 ) -> FixedCreaturePowerDamageTemplate | None:
     """Lower one closed Fight or creature-power damage instruction."""
 
+    if " ".join(text.casefold().split()) == "each creature deals 1 damage to its controller.":
+        return FixedCreaturePowerDamageTemplate(
+            "simultaneous-creature-controller-damage-v1", (creature_controller_damage_set_effect(),), None,
+            (CREATURE_POWER_DAMAGE_MECHANIC, "cr-120-damage"),
+        )
     if self_damage := _creature_self_damage_set_template(text):
         return self_damage
     from .reciprocal_power_damage import reciprocal_power_damage_template
@@ -620,6 +657,17 @@ def fixed_creature_power_damage_effect_template(
     if reciprocal is not None:
         return reciprocal
     normalized = " ".join(_REMINDER.sub("", text).split())
+    if normalized.casefold().replace("’", "'") == (
+        "target creature you control deals damage equal to its power to target creature you don't control. "
+        "if the creature you control has trample, excess damage is dealt to that creature's controller instead."
+    ):
+        from ..creature_power_damage_model import trample_bite_effect
+        from ..rules.creature_power_damage_capability_shapes import trample_bite_target_schema
+
+        return FixedCreaturePowerDamageTemplate(
+            "target-creature-trample-excess-damage-v1", (trample_bite_effect(),), trample_bite_target_schema(),
+            (CREATURE_POWER_DAMAGE_MECHANIC, "cr-115-targets", "cr-120-damage"),
+        )
     stat_prep = _STAT_PREP_FIGHT.fullmatch(normalized)
     if stat_prep is not None:
         return _stat_prepared_fight(stat_prep)
@@ -649,6 +697,14 @@ def fixed_creature_power_damage_effect_template(
             card_name=card_name,
             allow_source_pronoun=allow_source_pronoun,
             source_attachment_relation=source_attachment_relation,
+        )
+    if normalized.casefold() == (
+        "target creature you control deals damage equal to its power to each other creature and each opponent."
+    ):
+        return FixedCreaturePowerDamageTemplate(
+            "target-power-creatures-and-opponents-v1", (target_power_damage_cohort_effect(),),
+            target_power_damage_cohort_schema(),
+            (CREATURE_POWER_DAMAGE_MECHANIC, "cr-115-targets", "cr-120-damage"),
         )
     if _TARGETED_SELF_BITE.fullmatch(normalized):
         return _targeted_self_bite()

@@ -10,7 +10,7 @@ concern: "contributor-contract"
 
 # Contributing
 
-Thank you for helping improve Quorune. This document is the human
+Thank you for helping improve Null Priority. This document is the human
 contributor contract: it explains which work the project supports, how to keep
 changes reviewable, and what evidence maintainers need before merging them.
 

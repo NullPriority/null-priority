@@ -11,6 +11,21 @@ from ..util import stable_json
 
 SPELL_CAST_KEYWORD_CAPABILITY = "trigger.event.spell_cast_keyword"
 CAST_SPELL_KEYWORDS = frozenset({"flying"})
+SOURCE_POWER_CAST_FIELD = "opposing_noncreature_cast_below_source_power"
+SOURCE_POWER_CAST_CAPABILITY = "trigger.condition.cast_mana_value_below_source_power"
+SOURCE_POWER_CAST_CAPABILITIES = (
+    "trigger.event.normalized_spell_cast",
+    SOURCE_POWER_CAST_CAPABILITY,
+)
+CREATURE_GROWTH_CAST_FIELD = "controller_cast_creature_with_power_five"
+CREATURE_GROWTH_CAST_CAPABILITY = "trigger.event.controller_creature_spell_growth"
+CREATURE_GROWTH_CAST_CAPABILITIES = (
+    "trigger.event.normalized_spell_cast",
+    "trigger.placement.apnap",
+    "counter.producer.fixed_effect",
+    "permanent.untap.effect",
+    CREATURE_GROWTH_CAST_CAPABILITY,
+)
 
 
 class SpellCastEventError(ValueError):
@@ -584,7 +599,95 @@ def _validate_spell_cast_mana_value_limit(condition):
     ManaValueLimitSpec(condition["value"])
 
 
+def source_power_cast_condition() -> dict[str, Any]:
+    return {"field": SOURCE_POWER_CAST_FIELD, "op": "truthy", "value": True}
+
+
+def _is_source_power_cast_condition(value) -> bool:
+    return value == source_power_cast_condition() and value["value"] is True
+
+
+def _uses_cast_condition_field(value, field) -> bool:
+    if isinstance(value, Mapping):
+        return value.get("field") == field or any(
+            _uses_cast_condition_field(child, field) for child in value.values()
+        )
+    if isinstance(value, (tuple, list)):
+        return any(_uses_cast_condition_field(child, field) for child in value)
+    return False
+
+
+def opposing_noncreature_cast_below_source_power(host, condition, context, source) -> bool:
+    """Read effective source power when the ordinary cast occurrence is discovered."""
+    from ..object_query import exact_numeric_characteristic
+
+    if not _is_source_power_cast_condition(condition):
+        raise SpellCastEventError("Source-power cast conditions have a closed shape")
+    cast = SpellCastEvent.from_context(context)
+    if cast.mana_value is None:
+        raise SpellCastEventError("Source-power comparison requires a represented stack mana value")
+    if cast.controller == source.controller or "creature" in cast.types:
+        return False
+    if source.zone != "battlefield" or source.phased_out:
+        return False
+    power = exact_numeric_characteristic(source, host._effective_card_data(source), "power")
+    return power is not None and cast.mana_value < power
+
+
+def creature_growth_cast_condition():
+    return {"field": CREATURE_GROWTH_CAST_FIELD, "op": "truthy", "value": True}
+
+
+def creature_growth_cast_effects():
+    return (
+        {"op": "place_counters", "card": "$source.zone_object", "counter": "+1/+1",
+         "amount": 1, "source": "$source"},
+        {"op": "untap", "card": "$source.zone_object"},
+    )
+
+
+def controlled_creature_spell_power_five(host, condition, context, source):
+    """Read the original spell's effective power while its cast is being dispatched."""
+    from ..object_query import exact_numeric_characteristic
+
+    if condition != creature_growth_cast_condition() or condition["value"] is not True:
+        raise SpellCastEventError("Creature spell power requires its closed cast condition")
+    cast = SpellCastEvent.from_context(context)
+    if (source.zone != "battlefield" or source.phased_out
+            or cast.controller != source.controller or "creature" not in cast.types):
+        return False
+    card = host.state.cards.get(cast.object_id)
+    item = next((entry for entry in host.state.stack if entry.ref == cast.stack_ref), None)
+    if (card is None or card.zone != "stack" or card.ref != cast.card_ref
+            or card.logical_object_id != cast.logical_object_id
+            or item is None or item.kind != "spell" or item.card_object_id != card.object_id
+            or item.controller != cast.controller):
+        raise SpellCastEventError("Creature spell power requires the original stack incarnation")
+    power = exact_numeric_characteristic(card, host._effective_card_data(card), "power")
+    return power is not None and power >= 5
+
+
 def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
+    condition = program.event_condition
+    if (CREATURE_GROWTH_CAST_CAPABILITY in program.capability_dependencies
+            or _uses_cast_condition_field(condition, CREATURE_GROWTH_CAST_FIELD)):
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from ..replacement.immutable import immutable_fingerprint
+
+        if (subscriptions is not None or (program.event, program.active_zone) != ("spell.cast", "battlefield")
+                or immutable_fingerprint(condition) != immutable_fingerprint(creature_growth_cast_condition())
+                or program.target_schema is not None or program.cost_schema is not None
+                or program.handlers or program.trigger_limit is not None
+                or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
+                or "intervening_condition" in program.coverage
+                or immutable_fingerprint(program.effects) != immutable_fingerprint(creature_growth_cast_effects())):
+            raise SpellCastEventError("Creature spell growth requires its original cast and ordered source effects")
+        return CREATURE_GROWTH_CAST_CAPABILITIES
+    if _uses_cast_condition_field(condition, SOURCE_POWER_CAST_FIELD):
+        if (subscriptions is not None or program.event != "spell.cast"
+                or program.active_zone != "battlefield" or not _is_source_power_cast_condition(condition)):
+            raise SpellCastEventError("Source-power comparison requires its exact battlefield cast subscription")
+        return SOURCE_POWER_CAST_CAPABILITIES
     if subscriptions is None:
         if program.event != "spell.cast":
             return ()

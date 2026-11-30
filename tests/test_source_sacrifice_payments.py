@@ -39,7 +39,8 @@ class SourceSacrificePaymentOwnerTests(unittest.TestCase):
         self.assertEqual('exact',ir.status,ir.material_residuals)
         node=ir.faces[0].nodes[0]
         program=SimpleNamespace(event=node.event,event_condition=node.event_condition,active_zone=node.active_zone,
-            effects=node.effects,target_schema=node.target_schema,coverage=(*node.mechanics,*node.runtime_coverage))
+            effects=node.effects,target_schema=node.target_schema,coverage=(*node.mechanics,*node.runtime_coverage),
+            handlers=node.handlers, capability_dependencies=node.capability_dependencies)
         self.assertIn('trigger.result.fixed_context_player_discard',fixed_payment_event_player_runtime_dependencies(program))
         for change in ({'event':'spell.cast'},{'event_condition':None},{'coverage':()}):
             with self.subTest(change=change),self.assertRaises(ValueError):

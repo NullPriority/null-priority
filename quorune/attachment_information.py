@@ -8,8 +8,14 @@ from .attachment_references import (
 )
 
 
-def _departure_context(cards, context, departing):
+def _departure_context(host, context, departing, *, phase_out):
+    from .rules.granted_attack_attachment_counters import ATTACK_ATTACHMENT_CONTEXT, attachment_count_departure_context
     from .rules.attachment_controller_information import CONTROLLER_VERSION,attachment_controller_departure_context
+    if ATTACK_ATTACHMENT_CONTEXT in context:
+        return attachment_count_departure_context(host, context, departing)
+    if phase_out:
+        return None
+    cards = host.state.cards
     if CONTROLLER_VERSION in context:
         return attachment_controller_departure_context(cards,context,departing)
     version=context.get(ATTACHMENT_INFORMATION_VERSION)
@@ -26,12 +32,12 @@ def _departure_context(cards, context, departing):
     return {**context,'source_attachment_snapshot':current.to_dict()}
 
 
-def pin_attachment_information_departures(host, cards, *, error_type=ValueError):
+def pin_attachment_information_departures(host, cards, *, error_type=ValueError, phase_out=False):
     """Prepare every update before committing through canonical zone ownership."""
     try:
         departing={c.object_id:c for c in cards};updates=[];pending=[]
         for item in host.state.stack:
-            context=_departure_context(host.state.cards,item.context,departing)
+            context=_departure_context(host,item.context,departing,phase_out=phase_out)
             if context is not None:updates.append((item,context))
         from .trigger_batches import PendingTriggerBatch
         from .trigger_processing import replace_pending_trigger_batch
@@ -39,7 +45,7 @@ def pin_attachment_information_departures(host, cards, *, error_type=ValueError)
             data=batch.to_dict();changed=False
             for group in data['groups']:
                 for frame in group['items']:
-                    context=_departure_context(host.state.cards,frame['context'],departing)
+                    context=_departure_context(host,frame['context'],departing,phase_out=phase_out)
                     if context is not None:frame['context']=context;changed=True
             if changed:pending.append((index,PendingTriggerBatch.from_dict(data)))
         for item,context in updates:item.context=context

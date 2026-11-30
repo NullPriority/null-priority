@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -376,3 +377,206 @@ class ConditionalFlashRuntimeTests(unittest.TestCase):
 
 if __name__=='__main__':
     unittest.main()
+
+
+
+class OwnedOffBattlefieldFlashTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Teferi, Mage of Zhalfir"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "owned-off-battlefield-flash.sqlite3"
+        fixture = ROOT / "tests/fixtures/owned-off-battlefield-flash-cards.json"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Actual owner-relative Flash", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def scene(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, self.source_name)
+        self.assert_closed(game, source)
+        return game, source
+
+    def offer_for(self, game, player, card, kind="cast"):
+        self.priority(game, player)
+        actions = game.packet("pilot:" + player, full=True)["decision"]["ctx"]["legal"]["actions"]
+        prefix = kind + ":" + game.state.cards[card.object_id].ref
+        return next((r for r in actions if r["id"] == prefix or r["id"].startswith(prefix + ":")), None)
+
+    def keyword(self, game, card):
+        return "flash" in {str(key).casefold() for key in game.engine._effective_card_data(
+            game.state.cards[card.object_id], maximum_layer=Layer.ABILITY,
+        )["keywords"]}
+
+    def library_flash(self, game, player):
+        from quorune.rules.current_face_keywords import library_card_keyword_abilities
+        from quorune.rules.library_search_rules import library_search_object_ids
+
+        return {game.state.cards[oid].ref for oid in library_search_object_ids(game.engine, player, "library")
+                if "flash" in library_card_keyword_abilities(game.engine, game.state.cards[oid])}
+
+    def test_exact_flash_owner_preserves_all_three_lines_and_fails_without_its_handler(self):
+        from quorune.semantic_runtime.conditional_flash import (
+            OWNED_OFF_BATTLEFIELD_FLASH, OwnedOffBattlefieldFlashHandler, owned_flash_descriptor,
+        )
+        source = self.db.lookup(self.source_name)
+        options = {"capability_registry":self.registry, "capability_profile":"commander_review"}
+        ir = compile_oracle_card(source, **options)
+        self.assertEqual("exact", ir.status)
+        node, = (n for n in ir.faces[0].nodes if OWNED_OFF_BATTLEFIELD_FLASH in n.capability_dependencies)
+        self.assertEqual((2, (owned_flash_descriptor(),)), (node.span.line, node.handlers))
+        self.assertEqual({1, 2, 3}, {n.span.line for n in ir.faces[0].nodes})
+        handler = OwnedOffBattlefieldFlashHandler()
+        with self.assertRaises(SemanticNodeError):
+            handler.validate({**owned_flash_descriptor(), "schema_version": True})
+        with patch("quorune.compiler.runtime_templates._keyword_grant_runtime_template", return_value=None):
+            omitted = compile_oracle_card(source, **options)
+        self.assertEqual(1, len(omitted.material_residuals))
+        game, source = self.scene(109506130)
+        self.assertTrue(compiled_cast_timing_permissions(game.engine, source, actor="A"))
+
+    def test_control_transfer_departure_and_private_library_keyword_scope_replay(self):
+        game, source = self.scene(109506131)
+        own_library = self.add(game.engine, "Grizzly Bears", zone="library", ref="owned-library-flash")
+        intrinsic = self.add(game.engine, "Ambush Viper", zone="library", ref="owned-library-printed-flash")
+        b_library = self.add(game.engine, "Grizzly Bears", seat="B", zone="library", ref="future-owner-library")
+        c_library = self.add(game.engine, "Grizzly Bears", seat="C", zone="library", ref="foreign-library-orrery")
+        for card in (own_library, intrinsic, b_library, c_library):
+            card.known_to.clear()
+            card.revealed_to.clear()
+        body = self.add(game.engine, "Grizzly Bears", ref="noneligible-battlefield", zone="battlefield")
+        body.acquired_control_turn_count = -1
+        transfer = self.add(game.engine, "Donate", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        b_first = self.add(game.engine, "Grizzly Bears", seat="B", zone="hand", ref="b-received-flash")
+        b_next = self.add(game.engine, "Grizzly Bears", seat="B", zone="hand", ref="b-after-grant")
+        a_instant = self.add(game.engine, "Ambush Viper", zone="hand", ref="a-intrinsic-but-restricted")
+        c_spell = self.add(game.engine, "Grizzly Bears", seat="C", zone="hand", ref="c-permission-but-restricted")
+        self.add(game.engine, "Vedalken Orrery", seat="C")
+        for seat in "ABC":
+            for land in ("Forest", "Island", "Wastes"):
+                self.add(game.engine, land, seat=seat, ref=f"owned-flash-{seat}-{land}")
+        self.add(game.engine, "Island", seat="B", ref="b-reserve-blue")
+        self.add(game.engine, "Forest", seat="A", ref="a-reserve-green")
+        self.add(game.engine, "Wastes", seat="A", ref="a-reserve-generic")
+        self.assertFalse(self.keyword(game, body))
+        self.assertEqual({own_library.ref, intrinsic.ref}, self.library_flash(game, "A"))
+        self.assertEqual(set(), self.library_flash(game, "B"))
+        self.assertEqual(set(), self.library_flash(game, "C"))
+        self.prepare(game, mana={"C":2,"U":1})
+        self.checkpoint(game)
+        from quorune.rules.casting.proposal import build_cast_offer
+
+        self.assertIsNone(build_cast_offer(game.engine, "C", c_spell).offer)
+        self.cast_for(game,"A",transfer,["B",source.ref])
+        self.resolve_top(game)
+        self.assertEqual("B",game.state.cards[source.object_id].controller)
+        self.assertEqual({intrinsic.ref}, self.library_flash(game, "A"))
+        self.assertEqual({b_library.ref}, self.library_flash(game, "B"))
+        self.attack(game, [(body,"D")])
+        self.assertIsNone(self.offer_for(game,"A",a_instant))
+        self.assertIsNotNone(self.offer_for(game,"B",b_first))
+        self.cast_for(game,"B",b_first,[])
+        self.assertTrue(self.keyword(game,b_first))
+        self.resolve_top(game)
+        self.assertFalse(self.keyword(game,b_first))
+        game = self.replay(game,load=True)
+        self.cast_for(game,"B",bounce,[source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand",game.state.cards[source.object_id].zone)
+        self.assertEqual(set(),self.library_flash(game,"B"))
+        self.assertIsNone(self.offer_for(game,"B",b_next))
+        self.assertIsNotNone(self.offer_for(game,"A",a_instant))
+        for player, forbidden in (("A",b_library),("B",own_library),("C",own_library),("D",c_library)):
+            self.assertNotIn(forbidden.ref,json.dumps(game.packet("pilot:"+player,full=True)))
+        self.replay(game,load=True)
+
+    def test_combat_cast_from_actual_exile_permission_and_no_new_graveyard_permission(self):
+        game, _ = self.scene(109506132)
+        impulse = self.add(game.engine, "Reckless Impulse", zone="hand")
+        body = self.add(game.engine, "Grizzly Bears", ref="owned-flash-attack")
+        body.acquired_control_turn_count=-1
+        exile = self.add(game.engine, "Grizzly Bears", zone="library", ref="authorized-exile-bear")
+        self.add(game.engine, "Plains", zone="library", ref="owned-flash-next-card")
+        unauthorized = self.add(game.engine, "Grizzly Bears", zone="graveyard", ref="unauthorized-grave-bear")
+        self.add(game.engine,"Forest")
+        self.add(game.engine,"Wastes")
+        self.add(game.engine,"Wastes",ref="reserve-combat-mana")
+        self.prepare(game,mana={"C":1,"R":1})
+        self.checkpoint(game)
+        self.cast_for(game,"A",impulse,[])
+        self.resolve_top(game)
+        self.assertEqual("exile",game.state.cards[exile.object_id].zone)
+        self.attack(game,[(body,"B")])
+        self.assertTrue(self.keyword(game,unauthorized))
+        self.assertIsNone(self.offer_for(game,"A",unauthorized))
+        self.assertIsNotNone(self.offer_for(game,"A",exile))
+        self.cast_for(game,"A",exile,[])
+        self.assertTrue(self.keyword(game,exile))
+        self.assertEqual("exile",game.state.stack[-1].context["cast_origin"])
+        self.resolve_top(game)
+        self.assertFalse(self.keyword(game,exile))
+        self.replay(game,load=True)
+
+    def test_owned_suspend_timing_and_actual_split_second_dominates(self):
+        game,_ = self.scene(109506133)
+        baloth = self.add(game.engine,"Durkwood Baloth",zone="hand")
+        grip = self.add(game.engine,"Krosan Grip",seat="B",zone="hand")
+        relic = self.add(game.engine,"Sol Ring")
+        self.add(game.engine,"Forest")
+        self.prepare(game,active="B",actor="B",mana={"C":2,"G":1})
+        self.checkpoint(game)
+        self.cast_for(game,"B",grip,[relic.ref])
+        self.assertIsNone(self.offer_for(game,"A",baloth,"suspend"))
+        self.resolve_top(game)
+        action = self.offer_for(game,"A",baloth,"suspend")
+        self.assertIsNotNone(action)
+        result=game.act("pilot:A",{"action_id":action["id"],"pay":"auto"})
+        self.assertTrue(result.ok,result.summary)
+        suspended=game.state.cards[baloth.object_id]
+        self.assertEqual(("exile",5),(suspended.zone,suspended.counters["time"]))
+        self.assertTrue(self.keyword(game,baloth))
+        self.replay(game,load=True)
+
+    def test_proposed_face_down_creature_gains_flash_and_other_faces_do_not(self):
+        from quorune.compiled_cast_timing import has_owned_off_battlefield_flash
+        from quorune.rules.casting.face_queries import prospective_cast_card
+        from quorune.rules.casting.proposal import build_cast_offer
+
+        for grant in (False, True):
+            with self.subTest(grant=grant):
+                game = self.scene(109506135)[0] if grant else self.session(109506134)
+                cavern = self.add(game.engine, "Zoetic Cavern", zone="hand")
+                adventure = self.add(game.engine, "Beanstalk Giant // Fertile Footsteps", zone="hand")
+                modal = self.add(game.engine, "Tangled Florahedron // Tangled Vale", zone="hand")
+                self.prepare(game, active="B", actor="A", mana={"C":9,"G":1})
+                self.checkpoint(game)
+                self.assertFalse(self.keyword(game, cavern))
+                creature = prospective_cast_card(game.engine, adventure, "Beanstalk Giant")
+                sorcery = prospective_cast_card(game.engine, adventure, "Fertile Footsteps")
+                other = prospective_cast_card(game.engine, modal, "Tangled Vale")
+                self.assertEqual(grant, has_owned_off_battlefield_flash(game.engine, creature))
+                self.assertFalse(has_owned_off_battlefield_flash(game.engine, sorcery))
+                self.assertFalse(has_owned_off_battlefield_flash(game.engine, other))
+                self.assertIsNone(build_cast_offer(game.engine,"A",adventure,face_name="Fertile Footsteps").offer)
+                self.assertIsNone(build_cast_offer(game.engine,"A",modal,face_name="Tangled Vale").offer)
+                actions = game.packet("pilot:A",full=True)["decision"]["ctx"]["legal"]["actions"]
+                action = f"cast-morph:{cavern.ref}"
+                self.assertEqual(grant, any(option["id"] == action for option in actions))
+                before = authoritative_state_hash(game.state)
+                result = game.act("pilot:A",{"action_id":action,"pay":"auto"})
+                self.assertEqual(grant,result.ok,result.summary)
+                if grant:
+                    cast = game.state.cards[cavern.object_id]
+                    self.assertTrue(cast.face_down)
+                    self.assertTrue(self.keyword(game,cavern))
+                    self.resolve_top(game)
+                    self.assertFalse(self.keyword(game,cavern))
+                else:
+                    self.assertEqual(before,authoritative_state_hash(game.state))
+                self.replay(game,load=True)

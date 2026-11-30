@@ -33,6 +33,7 @@ class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestC
         build_fixture_database([
             fixtures / "bound-effect-program-cards.json",
             fixtures / "fixed-damage-remainder-prevention-cards.json",
+            fixtures / "half-damage-prevention-cards.json",
         ], database)
         cls.db = CardDatabase(database)
         cls.registry = load_default_capability_registry()
@@ -201,6 +202,151 @@ class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestC
         self.replay(game, load=True)
         self.replay(returned_source, load=True)
 
+    def test_gisela_rounds_each_current_event_and_preserves_outgoing_and_unpreventable_damage(self):
+        game = self.session(615_812_01)
+        source = self.add(game.engine, "Gisela, Blade of Goldnight")
+        quake = self.add(game.engine, "Earthquake", zone="hand")
+        pinger = self.add(game.engine, "Prodigal Sorcerer", seat="B")
+        pinger.acquired_control_turn_count = -1
+        even = self.add(game.engine, "Shock", seat="B", zone="hand")
+        odd = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand", ref="half-odd")
+        opposing = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand", ref="half-opponent-source")
+        pain = self.add(game.engine, "Flaring Pain", seat="B", zone="hand")
+        unavoidable = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand", ref="half-unpreventable")
+        game.state.players["A"].mana_pool["R"] = 1
+        self._ready(game, source, quake, pinger, even, odd, pain)
+        self.assertTrue({"flying", "first strike"}.issubset(game.engine._combat_keywords(source)))
+        action = self.action(game, "A", quake)
+        cast = game.act("pilot:A", {"action_id": action["id"], "x": 0, "targets": [], "pay": "auto"})
+        self.assertTrue(cast.ok, cast.summary)
+        self.assertEqual(0, game.state.stack[-1].x_value)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40] * 4, [game.state.players[seat].life for seat in "ABCD"])
+        self.assertFalse(game.engine._current_turn_history("damage"))
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activate, = (row["id"] for row in actions if row["id"].startswith(f"activate:{pinger.ref}:"))
+        result = game.act("pilot:B", {"action_id": activate, "targets": ["A"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(40, game.state.players["A"].life)
+        self.assertFalse(game.engine._current_turn_history("damage"))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self._bolt(game, even, "A"))
+        self.assertEqual(39, game.state.players["A"].life)
+        self.assertIsNone(self._bolt(game, odd, "A"))
+        self.assertEqual(38, game.state.players["A"].life)
+        self.assertIsNone(self._bolt(game, opposing, "B"))
+        self.assertEqual(34, game.state.players["B"].life)
+        self.cast(game, "B", pain)
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNone(self._bolt(game, unavoidable, "A"))
+        self.assertEqual(35, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_gisela_uses_the_recipients_current_controller_when_damage_occurs(self):
+        game = self.session(615_812_02)
+        source = self.add(game.engine, "Gisela, Blade of Goldnight")
+        recipient = self.add(game.engine, "Colossal Dreadmaw", seat="B")
+        bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
+        steal = self.add(game.engine, "Act of Treason", zone="hand")
+        flash = self.add(game.engine, "Vedalken Orrery")
+        game.state.players["A"].mana_pool["R"] = 1
+        self._ready(game, source, bolt, steal, flash)
+        self.cast_for(game, "B", bolt, [recipient.ref])
+        self.assertEqual("B", game.state.cards[recipient.object_id].controller)
+        self.cast_for(game, "A", steal, [recipient.ref])
+        self.resolve_top(game)
+        self.assertEqual("A", game.state.cards[recipient.object_id].controller)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[recipient.object_id]
+        self.assertEqual(("battlefield", "A", 1), (current.zone, current.controller, current.marked_damage))
+        self.replay(game, load=True)
+
+    def test_gisela_affected_permanent_controller_orders_half_and_doubling(self):
+        game = self.session(615_812_03)
+        source = self.add(game.engine, "Gisela, Blade of Goldnight")
+        recipient = self.add(game.engine, "Colossal Dreadmaw")
+        furnace = self.add(game.engine, "Furnace of Rath", seat="C")
+        bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
+        game.state.config.semantic_policy = "trusted_only"
+        for card in (source, furnace, bolt):
+            self.assert_closed(game, card)
+        self.prepare(game, actor="B", active="B", mana={"R": 1})
+        self.checkpoint(game)
+        decision = self._bolt(game, bolt, recipient.ref)
+        self.assertEqual(("replacement.order", ["A"]), (decision.kind, decision.actors))
+        self.assertEqual(0, game.state.cards[recipient.object_id].marked_damage)
+        reverse = self.replay(game, load=True)
+        self._choose_replacement(game, "half_rounded_up", reject_foreign=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[recipient.object_id].marked_damage)
+        self._choose_replacement(reverse, "replacement.damage.quantity")
+        self.assertIsNone(self.resolve(reverse))
+        self.assertEqual(3, reverse.state.cards[recipient.object_id].marked_damage)
+        self.replay(game, load=True)
+        self.replay(reverse, load=True)
+
+    def test_gisela_affected_player_orders_half_and_a_finite_shield(self):
+        game = self.session(615_812_04)
+        source = self.add(game.engine, "Gisela, Blade of Goldnight")
+        healer = self.add(game.engine, "Samite Healer")
+        healer.acquired_control_turn_count = -1
+        bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
+        self._ready(game, source, healer, bolt)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activate, = (row["id"] for row in actions if row["id"].startswith(f"activate:{healer.ref}:"))
+        result = game.act("pilot:A", {"action_id": activate, "targets": ["A"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.resolve_top(game)
+        shield, = game.state.damage_prevention_shields
+        decision = self._bolt(game, bolt, "A")
+        self.assertEqual(("replacement.order", ["A"]), (decision.kind, decision.actors))
+        reverse = self.replay(game, load=True)
+        self._choose_replacement(game, "half_rounded_up", reject_foreign=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(40, game.state.players["A"].life)
+        self._choose_replacement(reverse, shield.effect_id)
+        self.assertIsNone(self.resolve(reverse))
+        self.assertEqual(39, reverse.state.players["A"].life)
+        self.assertFalse(game.state.damage_prevention_shields)
+        self.assertFalse(reverse.state.damage_prevention_shields)
+        self.replay(game, load=True)
+        self.replay(reverse, load=True)
+
+    def test_half_prevention_requires_the_closed_wire_operation_and_live_component(self):
+        from quorune.replacement.operations import HALF_ROUNDED_UP_PREVENTION_VERSION, operation_from_dict
+        from quorune.rules.damage_capability_shapes import HALF_DAMAGE_PREVENTION_CAPABILITY
+        from quorune.semantic_runtime.damage_replacements import HalfDamagePreventionHandler
+
+        payload = {"op": "prevent", "schema_version": HALF_ROUNDED_UP_PREVENTION_VERSION}
+        operation = operation_from_dict(payload)
+        self.assertEqual(payload, operation.to_dict())
+        self.assertEqual([0, 1, 1, 2, 2], [operation.requested_prevention(n) for n in range(5)])
+        for invalid in ({**payload, "amount": 1}, {**payload, "schema_version": 6.0}):
+            with self.assertRaises(ValueError):
+                operation_from_dict(invalid)
+        game = self.session(615_812_05)
+        source = self.add(game.engine, "Gisela, Blade of Goldnight")
+        program, = (program for program in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if HALF_DAMAGE_PREVENTION_CAPABILITY in program.capability_dependencies)
+        descriptor, = program.handlers
+        changed = {**descriptor, "modification": {"amount": "half", "rounding": "down"}}
+        with self.assertRaises(ValueError):
+            HalfDamagePreventionHandler().validate(changed)
+        with self.assertRaises(ValueError):
+            replace(program, handlers=(changed,))
+        deps = tuple(cap for cap in program.capability_dependencies if cap != HALF_DAMAGE_PREVENTION_CAPABILITY)
+        closure = self.registry.closure(deps, profile="commander_review").to_dict() if deps else None
+        for altered in (
+            replace(program, capability_dependencies=deps, capability_closure=closure),
+            replace(program, active_zone="graveyard"),
+        ):
+            self.assertFalse(bind_semantic_program_runtime(
+                altered, capability_registry=self.registry, profile="commander_review",
+            )["strict"])
+
     def test_remainder_and_paired_counter_shapes_fail_closed_on_widening(self):
         for name in ("Temple Altisaur", "Hyperion, Supreme Hero", "Ajani Steadfast"):
             card = self.db.lookup(name, fuzzy=False)
@@ -246,3 +392,178 @@ class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestC
         self.assertNotEqual("exact", compile_oracle_card(
             self.db.lookup("Temple Altisaur"), capability_registry=CapabilityRegistry(data),
         ).status)
+
+class OtherCreaturePreventionCountersTests(InheritedNativeFixture, unittest.TestCase):
+    _choose_replacement = FixedDamageRemainderPreventionTests._choose_replacement
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        database = Path(cls.temporary.name) / "recipient-prevention-counters.sqlite3"
+        fixture = ROOT / "tests/fixtures/other-creature-prevention-counters-cards.json"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Prevention counters", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def position(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Vigor")
+        self.assert_closed(game, source)
+        self.assertIn("trample", game.engine._combat_keywords(source))
+        return game, source
+
+    def aftermath(self, game, source):
+        return {
+            event.details["subject"]: (event.details["prevented_amount"], event.details["applied_amount"])
+            for event in game.state.events
+            if event.code == "damage.prevention.aftermath" and event.details["source"] == source.ref
+            and event.details["kind"] == "place_counters"
+        }
+
+    def test_vigor_different_creatures_each_get_only_their_protected_damage_then_counter_replacement(self):
+        game, source = self.position(94805801)
+        first = self.add(game.engine, "Grizzly Bears")
+        second = self.add(game.engine, "Wall of Omens", ref="vigor-second-protected-creature")
+        foreign = self.add(game.engine, "Wall of Omens", seat="C", ref="vigor-foreign-creature")
+        hidden = self.add(game.engine, "Wall of Omens", seat="D", zone="hand", ref="vigor-private-creature")
+        scales = self.add(game.engine, "Hardened Scales")
+        spell = self.add(game.engine, "Pyroclasm", seat="B", zone="hand")
+        for card in (scales, spell):
+            self.assert_closed(game, card)
+        self.prepare(game, actor="B", active="B", mana={"C": 1, "R": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "B", spell)
+        self.assertIsNone(self.resolve(game))
+        for card in (first, second):
+            live = game.state.cards[card.object_id]
+            self.assertEqual(0, live.marked_damage)
+            self.assertEqual({"+1/+1": 3}, live.counters)
+        for card in (source, foreign):
+            live = game.state.cards[card.object_id]
+            self.assertEqual(2, live.marked_damage)
+            self.assertEqual({}, live.counters)
+        self.assertEqual({first.ref: (2, 3), second.ref: (2, 3)}, self.aftermath(game, source))
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self.replay(game, load=True)
+
+    def test_vigor_uses_current_controller_across_a_real_control_change_in_response(self):
+        game, source = self.position(94805802)
+        previous = self.add(game.engine, "Grizzly Bears")
+        next_subject = self.add(game.engine, "Wall of Omens", seat="B")
+        spell = self.add(game.engine, "Pyroclasm", seat="C", zone="hand")
+        theft = self.add(game.engine, "Word of Seizing", seat="B", zone="hand")
+        self.assert_closed(game, spell)
+        self.assert_closed(game, theft)
+        game.state.players["B"].mana_pool.update({"C": 3, "R": 2})
+        self.prepare(game, actor="C", active="C", mana={"C": 1, "R": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "C", spell)
+        self.cast_for(game, "B", theft, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("B", game.state.cards[source.object_id].controller)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[previous.object_id].zone)
+        self.assertEqual(2, game.state.cards[source.object_id].marked_damage)
+        self.assertEqual({"+1/+1": 2}, game.state.cards[next_subject.object_id].counters)
+        self.assertEqual({next_subject.ref: (2, 2)}, self.aftermath(game, source))
+        self.replay(game, load=True)
+
+    def test_vigor_affected_player_order_can_double_prevented_damage_or_leave_no_prevention(self):
+        for index, preferred in enumerate(("replacement.damage.quantity", "MENDING-CHOICE")):
+            with self.subTest(preferred=preferred):
+                game, source = self.position(94805810 + index)
+                creature = self.add(game.engine, "Wall of Omens")
+                bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
+                if index == 0:
+                    furnace = self.add(game.engine, "Furnace of Rath", seat="C")
+                    self.assert_closed(game, furnace)
+                else:
+                    salve = self.add(game.engine, "Mending Hands", zone="hand", ref=preferred)
+                    self.assert_closed(game, salve)
+                    game.state.players["A"].mana_pool["W"] = 1
+                self.assert_closed(game, bolt)
+                self.prepare(game, actor="B", active="B", mana={"R": 1})
+                self.checkpoint(game)
+                self.cast_for(game, "B", bolt, [creature.ref])
+                if index == 1:
+                    self.cast_for(game, "A", salve, [creature.ref])
+                    self.resolve_top(game)
+                    shield, = game.state.damage_prevention_shields
+                    preferred = shield.effect_id
+                decision = self.resolve(game)
+                self.assertEqual(("replacement.order", ["A"]), (decision.kind, decision.actors))
+                game = self.replay(game, load=True)
+                self._choose_replacement(game, preferred, reject_foreign=True)
+                self.assertIsNone(self.resolve(game))
+                live = game.state.cards[creature.object_id]
+                self.assertEqual(0, live.marked_damage)
+                self.assertEqual({"+1/+1": 6} if index == 0 else {}, live.counters)
+                expected = {creature.ref: (6, 6)} if index == 0 else {}
+                self.assertEqual(expected, self.aftermath(game, source))
+                self.replay(game, load=True)
+
+    def test_vigor_unpreventable_damage_yields_no_counters_and_preserves_native_graveyard_shuffle(self):
+        game, source = self.position(94805820)
+        creature = self.add(game.engine, "Wall of Omens")
+        pain = self.add(game.engine, "Flaring Pain", seat="B", zone="hand")
+        bolt = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
+        removal = self.add(game.engine, "Murder", seat="B", zone="hand")
+        for card in (pain, bolt, removal):
+            self.assert_closed(game, card)
+        self.prepare(game, actor="B", active="B", mana={"C": 2, "R": 2, "B": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "B", pain)
+        self.resolve_top(game)
+        self.cast_for(game, "B", bolt, [creature.ref])
+        self.assertIsNone(self.resolve(game))
+        live = game.state.cards[creature.object_id]
+        self.assertEqual((3, {}), (live.marked_damage, live.counters))
+        self.assertEqual({}, self.aftermath(game, source))
+        self.cast_for(game, "B", removal, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(1, self.trigger_count(game, source))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("library", game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_vigor_rejects_changed_compiler_scope_and_versioned_operation_payloads(self):
+        from quorune.replacement import ReplacementEffect, ReplacementEffectError
+        from quorune.replacement.operations import ReplacementOperationError, operation_from_dict
+        from quorune.rules.prevention_component_shapes import (
+            OTHER_CREATURE_COUNTER_PREVENTION_CAPABILITY, other_creature_counter_prevention_descriptor,
+        )
+        from quorune.semantic_runtime.damage_replacements import (
+            DamageReplacementSourceContext, OtherCreatureCounterPreventionHandler,
+        )
+
+        game, source = self.position(94805830)
+        program, = (row for row in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if OTHER_CREATURE_COUNTER_PREVENTION_CAPABILITY in row.capability_dependencies)
+        deps = [cap for cap in program.capability_dependencies if cap != OTHER_CREATURE_COUNTER_PREVENTION_CAPABILITY]
+        mutation = replace(program, capability_dependencies=deps,
+                           capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(
+            mutation, capability_registry=self.registry, profile="commander_review",
+        )["strict"])
+        card = self.db.lookup("Vigor")
+        changed = replace(card, oracle_text=card.oracle_text.replace("another creature", "a creature"))
+        self.assertTrue(compile_oracle_card(changed, capability_registry=self.registry).material_residuals)
+        effect, = OtherCreatureCounterPreventionHandler().lower(
+            other_creature_counter_prevention_descriptor(), DamageReplacementSourceContext(source.ref, "A"),
+        )
+        self.assertEqual(effect.to_dict(), ReplacementEffect.from_dict(effect.to_dict()).to_dict())
+        operation, = effect.to_dict()["operations"]
+        with self.assertRaises(ReplacementOperationError):
+            operation_from_dict({**operation, "amount": 3})
+        with self.assertRaises(ReplacementOperationError):
+            operation_from_dict({**operation, "schema_version": 6})
+        with self.assertRaises(ReplacementEffectError):
+            replace(effect, conditions={**effect.to_dict()["conditions"], "target_controller": {"eq": "B"}})

@@ -214,8 +214,10 @@ class OrderedAmountClauseTests(unittest.TestCase):
     def test_fresh_native_results_kill_atomic_fallback_early_quantity_and_group_commit_omissions(self):
         from quorune.scalar_effect_amounts import resolve_scalar_effect_amount
         def missing_atomic_fallback(body,*,compile_fixed,compile_atomic):return compile_fixed(body)
-        def early(host,value,item):
-            return 3*value['coefficient'] if value.get('history_fact')=='life_gained' else resolve_scalar_effect_amount(host,value,item)
+        def early(host, value, item, *, use_phased_source_lki=False):
+            if value.get('history_fact') == 'life_gained':
+                return 3 * value['coefficient']
+            return resolve_scalar_effect_amount(host, value, item, use_phased_source_lki=use_phased_source_lki)
         # Force the actual fixed callback's closed public-set branch to stay absent.
         cases=(('quorune.compiler.query_counter_sequences._fixed_quantity_component',missing_atomic_fallback,
                 'test_actual_bogbeast_attack_gains_before_reading_own_gained_life_not_net_or_opponent_gain'),

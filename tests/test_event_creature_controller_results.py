@@ -95,10 +95,12 @@ class DeadCreatureControllerIntegrationTests(unittest.TestCase):
         from quorune.compiler.event_optional_draw_results import fixed_event_optional_draw_result
         from quorune.rules.event_optional_draw_shapes import event_optional_draw_runtime_dependencies, is_closed_event_optional_draw_program
         scope = binding(); self.assertEqual(compiled(), fixed_event_optional_draw_result(scope, scope.body, effect_template=None, card_name='Public Death Observer'))
-        values = frame(); required = event_optional_draw_runtime_dependencies(Row(**values))
+        values = frame()
+        required = event_optional_draw_runtime_dependencies(Row(**values, capability_dependencies=()))
         self.assertTrue(is_closed_event_optional_draw_program(Row(**values, capability_dependencies=required)))
         bad = values | {'event': 'creature.attacks', 'event_condition': {'field': 'card', 'op': 'eq', 'value': '$source.ref'}}
-        with self.assertRaises(ValueError):event_optional_draw_runtime_dependencies(Row(**bad))
+        with self.assertRaises(ValueError):
+            event_optional_draw_runtime_dependencies(Row(**bad, capability_dependencies=()))
         self.assertFalse(is_closed_event_optional_draw_program(Row(**bad, capability_dependencies=required)))
 
     def test_registered_handler_keeps_creature_controller_as_actor_and_preserves_new_continuation_version(self):

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Closed battlefield entry riders and the resulting delayed departure."""
+"""Special reanimation entry riders and their linked battlefield departures."""
 
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
@@ -13,13 +13,22 @@ from ..replacement_effects import ReplacementClass, ReplacementEffect, SetField
 
 
 REANIMATION_FOLLOWUP_CAPABILITY = "zone.reanimate.fixed_haste_and_departure"
+RETURNED_CREATURE_COUNTER_CAPABILITY = "zone.reanimate.returned_creature_counters"
+RETURNED_CREATURE_COUNTER_MECHANIC = "returned-creature-counters"
+RETURNED_CREATURE_COUNTER_VERSION = 3
+RETURNED_CREATURE_COUNTER_SUBJECTS = "returned_creature_counter_subjects"
 REANIMATION_FOLLOWUP_MECHANIC = "fixed-target-reanimation-haste-and-departure"
 REANIMATION_FOLLOWUP_VERSION = 4
 REANIMATION_EXILE_REPLACEMENT_VERSION = 5
-REANIMATION_FOLLOWUP_VERSIONS = (REANIMATION_FOLLOWUP_VERSION, REANIMATION_EXILE_REPLACEMENT_VERSION)
+REANIMATION_SACRIFICE_ONLY_VERSION = 8
+REANIMATION_FINALITY_HASTE_VERSION = 66
+REANIMATION_FOLLOWUP_VERSIONS = (
+    REANIMATION_FOLLOWUP_VERSION, REANIMATION_EXILE_REPLACEMENT_VERSION, REANIMATION_SACRIFICE_ONLY_VERSION,
+    REANIMATION_FINALITY_HASTE_VERSION,
+)
 LINKED_DEPARTURE_VERSION = 3
 
-DEPARTURE_DESTINATIONS = {"exile": "exile", "sacrifice": "graveyard", "bounce": "hand"}
+DEPARTURE_DESTINATIONS = {"exile": "exile", "sacrifice": "graveyard", "bounce": "hand", "command": "command"}
 _REANIMATION_FIELDS = {"op", "schema_version", "card", "controller", "tapped", "followup"}
 _RUNTIME_FIELDS = {"_runtime_source", "_replacement_selections", "_aura_target_ref", "reason"}
 
@@ -49,6 +58,8 @@ class BattlefieldEntryFollowup:
             self.haste_duration, self.departure, self.end_step, self.power_boost,
         ) != ("zone_object", "exile", "next", 0):
             raise ValueError("A leave replacement requires the complete next-end-step exile instruction")
+        if self.departure == "command" and (self.haste_duration, self.end_step, self.power_boost) != ("zone_object", "next", 0):
+            raise ValueError("A linked command-zone return requires zone-object haste and the next end step")
 
     def to_dict(self):
         result = asdict(self)
@@ -69,6 +80,65 @@ class BattlefieldEntryFollowup:
         return cls(**value)
 
 
+class DelayedReanimationSacrifice:
+    """The exact delayed sacrifice with no battlefield-entry modifier."""
+
+    __slots__ = ()
+    departure = "sacrifice"
+    end_step = "next"
+
+    def to_dict(self):
+        return {"departure": self.departure, "end_step": self.end_step}
+
+    @classmethod
+    def from_dict(cls, value):
+        spec = cls()
+        if not isinstance(value, Mapping) or dict(value) != spec.to_dict():
+            raise ValueError("Delayed reanimation sacrifice requires its exact next-end-step result")
+        return spec
+
+    @staticmethod
+    def target_schema():
+        return {
+            "zones": ["graveyard"], "categories": ["card"], "owner_relation": "you",
+            "types_any": ["creature"], "count": 1,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ReanimationFinalityHaste:
+    """A finality counter on the new object and haste through cleanup."""
+
+    haste_duration = "until_end_of_turn"
+    power_boost = 0
+    exile_on_leave = False
+
+    @staticmethod
+    def to_dict():
+        return {"entry_counter": {"counter_name": "finality", "amount": 1}, "haste_duration": "until_end_of_turn"}
+
+    @classmethod
+    def from_dict(cls, value):
+        from ..replacement.immutable import FrozenMap
+
+        if (not isinstance(value, Mapping) or FrozenMap(value) != FrozenMap(cls.to_dict())
+                or type(value["entry_counter"]["amount"]) is not int):
+            raise ValueError("Finality and haste need their exact entry counter and lifetime")
+        return cls()
+
+    @staticmethod
+    def entry_counters(controller, stack_ref):
+        from ..entry_counter_model import EffectEntryCounter
+        return (EffectEntryCounter("finality", 1, controller, stack_ref, "122.6a"),)
+
+
+def saga_reanimation_target_schema(mana_value):
+    return {
+        "zones": ["graveyard"], "categories": ["card"], "owner_relation": "you", "count": 1,
+        "types_any": ["enchantment"], "subtypes_any": ["saga"], "mana_value": mana_value,
+    }
+
+
 def validate_reanimation_followup(effect, *, materialized=False):
     fields = _REANIMATION_FIELDS | ({"target_snapshot"} if materialized else set())
     allowed = fields | (_RUNTIME_FIELDS if materialized else set())
@@ -83,8 +153,19 @@ def validate_reanimation_followup(effect, *, materialized=False):
             raise ValueError("Linked reanimation requires a bound target and controller")
     elif effect["card"] != "$target.0" or effect["controller"] not in ("$controller", "$target.owner.0"):
         raise ValueError("Linked reanimation requires its declared target and controller")
-    return BattlefieldEntryFollowup.from_dict(effect["followup"],
+    if effect["schema_version"] == REANIMATION_FINALITY_HASTE_VERSION:
+        if effect["tapped"] or not materialized and effect["controller"] != "$controller":
+            raise ValueError("Finality and haste require the original untapped return under the controller")
+        return ReanimationFinalityHaste.from_dict(effect["followup"])
+    if effect["schema_version"] == REANIMATION_SACRIFICE_ONLY_VERSION:
+        if effect["tapped"] or not materialized and effect["controller"] != "$controller":
+            raise ValueError("Delayed sacrifice requires the exact untapped return under the spell controller")
+        return DelayedReanimationSacrifice.from_dict(effect["followup"])
+    followup = BattlefieldEntryFollowup.from_dict(effect["followup"],
         exile_on_leave=effect["schema_version"] == REANIMATION_EXILE_REPLACEMENT_VERSION)
+    if followup.departure == "command":
+        raise ValueError("A command-zone return requires its dedicated commander entry")
+    return followup
 
 
 def _validate_subject(value):
@@ -131,12 +212,18 @@ def linked_departure_intent(effect, *, actor, reason):
 
 
 def battlefield_entry_followup_capabilities(followup):
+    if isinstance(followup, ReanimationFinalityHaste):
+        return ("counter.producer.effect_entry", "counter.rule.finality", "zone.reanimate.entry_counters",
+                "combat.attack.haste", "activation.tap_untap_cost.haste",
+                "continuous.resolution.fixed_characteristics_until_end_of_turn")
+    common = ("trigger.delayed.fixed_object_action", "trigger.placement.apnap", "zone.change.destination_replacement")
+    if isinstance(followup, DelayedReanimationSacrifice):
+        return (*common, "choice.affected_player.fixed_sacrifice")
     duration = ("continuous.resolution.fixed_keyword_zone_object" if followup.haste_duration == "zone_object"
         else "continuous.resolution.fixed_characteristics_until_end_of_turn")
     departure = {"exile": "permanent.exile.effect", "sacrifice": "choice.affected_player.fixed_sacrifice",
-        "bounce": "permanent.return.owner_hand"}[followup.departure]
-    return ("trigger.delayed.fixed_object_action", "trigger.placement.apnap", "zone.change.destination_replacement",
-        "combat.attack.haste", "activation.tap_untap_cost.haste", duration, departure)
+        "bounce": "permanent.return.owner_hand", "command": "zone.move.owned_commander_entry_and_return"}[followup.departure]
+    return (*common, "combat.attack.haste", "activation.tap_untap_cost.haste", duration, departure)
 
 
 def linked_departure_exile_replacements(state):
@@ -154,14 +241,125 @@ def linked_departure_exile_replacements(state):
             operations=(SetField("destination", "exile"),), label="Exile the returned permanent instead")
 
 
-def commit_battlefield_entry_followup(host, card, *, previous_zone_counter, actor, source, followup):
-    if (card.zone != "battlefield" or card.phased_out or card.zone_change_counter != previous_zone_counter + 1):
-        return
+def uses_returned_creature_counters(effect):
+    return (isinstance(effect, Mapping) and effect.get("op") == "reanimate_targets"
+            and effect.get("schema_version") == RETURNED_CREATURE_COUNTER_VERSION)
+
+
+def returned_creature_counter_followup(host, moved, origins, *, source_ref):
+    """Bind the next instruction to the committed battlefield incarnations."""
+    from ..characteristic_evaluation import type_parts
+    from ..replacement.immutable import FrozenMap
+    from .committed_quantity_followups import CommittedQuantityFollowup
+
+    targets = tuple(
+        ContinuousObjectIdentity(card.object_id, card.logical_object_id).to_dict()
+        for card in moved if card.zone == "battlefield" and card.object_id in origins
+        and card.logical_object_id != origins[card.object_id]
+        and "creature" in type_parts(str(host._effective_card_data(card).get("type_line") or ""))[0]
+    )
+    if not targets:
+        return CommittedQuantityFollowup(())
+    return CommittedQuantityFollowup((FrozenMap({
+        "op": "place_counters_on_targets", "cards": (), "maximum_targets": 2,
+        "counter": "+1/+1", "amount": 1, "source": source_ref, RETURNED_CREATURE_COUNTER_SUBJECTS: targets,
+    }),))
+
+
+def bind_returned_creature_counter_subjects(host, effect):
+    if RETURNED_CREATURE_COUNTER_SUBJECTS not in effect:
+        return effect
+    from ..characteristic_evaluation import type_parts
+    from ..replacement.immutable import FrozenMap
+
+    expected = {
+        "op": "place_counters_on_targets", "cards": [], "maximum_targets": 2,
+        "counter": "+1/+1", "amount": 1, "source": effect.get("source"),
+    }
+    leaf = {key: value for key, value in effect.items() if key != RETURNED_CREATURE_COUNTER_SUBJECTS}
+    raw = effect[RETURNED_CREATURE_COUNTER_SUBJECTS]
+    if (FrozenMap(leaf) != FrozenMap(expected)
+            or type(leaf["maximum_targets"]) is not int or type(leaf["amount"]) is not int
+            or type(leaf["source"]) is not str or not leaf["source"]
+            or not isinstance(raw, (tuple, list)) or not 1 <= len(raw) <= 2):
+        raise ValueError("Returned creature counters require their exact committed instruction")
+    subjects = tuple(ContinuousObjectIdentity.from_dict(value) for value in raw)
+    if len({value.object_id for value in subjects}) != len(subjects):
+        raise ValueError("Returned creature counters require distinct incarnations")
+    refs = []
+    for subject in subjects:
+        card = host.state.cards.get(subject.object_id)
+        if (card is not None and card.zone == "battlefield" and not card.phased_out
+                and card.logical_object_id == subject.logical_object_id
+                and "creature" in type_parts(str(host._effective_card_data(card).get("type_line") or ""))[0]):
+            refs.append(card.ref)
+    return {**leaf, "cards": refs} if refs else None
+
+
+def reanimation_entry_handler(effect):
+    """Select an entry variant with its own subject-binding authority."""
+    from .opposing_death_delayed_return import reanimation_death_occurrence_owner
+    from .ordered_graveyard_reanimation import apply_ordered_graveyard_reanimation, is_ordered_graveyard_reanimation
+    from .enchanted_departure_return import apply_enchanted_departure_return, is_enchanted_departure_return
+    from .granted_death_role_return import (
+        apply_granted_death_role_return, is_granted_death_role_return,
+        apply_granted_self_death_return, is_granted_self_death_return,
+    )
+
+    from .reanimation_entry_subtype import apply_entry_subtype_reanimation, uses_entry_subtype_reanimation
+
+    if uses_entry_subtype_reanimation(effect):
+        return apply_entry_subtype_reanimation
+    from .revival_return import apply_revival_return, is_revival_return
+
+    if is_granted_self_death_return(effect):
+        return apply_granted_self_death_return
+    if is_revival_return(effect):
+        return apply_revival_return
+    if is_granted_death_role_return(effect):
+        return apply_granted_death_role_return
+    if is_ordered_graveyard_reanimation(effect):
+        return apply_ordered_graveyard_reanimation
+    if is_enchanted_departure_return(effect):
+        return apply_enchanted_departure_return
+    from .sacrifice_battlefield_return import apply_sacrifice_return, uses_sacrifice_return
+
+    if uses_sacrifice_return(effect):
+        return apply_sacrifice_return
+    return reanimation_death_occurrence_owner(effect)
+
+
+def apply_saga_finality_haste(host, effect, *, actor, source, followup, reason):
+    from ..errors import GameRuleError
+    from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
+
+    subject = effect["target_snapshot"]
+    if effect["controller"] != actor:
+        raise GameRuleError("Saga finality entry requires its resolving controller")
+    card = current_linked_subject(host, subject, zone="graveyard")
+    if card is None:
+        return None
+    result = host.move_object_intent(ZoneMoveIntent(
+        actor=actor, object_ref=card.ref, expected_zones=("graveyard",), destination="battlefield",
+        reason=reason, required_types=("enchantment",), owned_only=True, new_controller=actor,
+        tapped_policy="untapped", optional_if_missing=True,
+        expected_zone_change_counter=subject["zone_change_counter"],
+        effect_entry_counters=followup.entry_counters(actor, source.stack_ref),
+        replacement_selections=tuple(effect.get("_replacement_selections", ())),
+    ))
+    if not result:
+        return None
+    entered = host.state.cards.get(subject["object_id"])
+    commit_battlefield_entry_followup(host, entered, previous_zone_counter=subject["zone_change_counter"],
+                                    actor=actor, source=source, followup=followup)
+    return entered
+
+
+def _commit_reanimation_entry_modifiers(host, card, source, followup):
     from ..continuous_effect_state import (
         ContinuousEffectDuration, ContinuousOperation, Layer, ResolutionContinuousComponent,
         commit_continuous_effect, create_resolution_continuous_effect_components,
     )
-    from ..trigger_processing import schedule_delayed_trigger
 
     components = [ResolutionContinuousComponent(Layer.ABILITY, "6", (ContinuousOperation("add_ability", "Haste"),))]
     if followup.power_boost:
@@ -174,12 +372,54 @@ def commit_battlefield_entry_followup(host, card, *, previous_zone_counter, acto
             effect_id=host._next_ref("RX"), source_id=source.card_ref or source.stack_ref,
             subject=ContinuousObjectIdentity(card.object_id, card.logical_object_id),
         ))
+
+def commit_battlefield_entry_followup(
+    host, card, *, previous_zone_counter, actor, source, followup, schedule_without_arrival=False,
+):
+    entered = (card is not None and card.zone == "battlefield"
+               and not card.phased_out and card.zone_change_counter == previous_zone_counter + 1)
+    if isinstance(followup, ReanimationFinalityHaste):
+        if entered:
+            _commit_reanimation_entry_modifiers(host, card, source, followup)
+        return
+    if not entered and not schedule_without_arrival:
+        return
+    from ..trigger_processing import schedule_delayed_trigger
+
+    if entered and isinstance(followup, BattlefieldEntryFollowup):
+        _commit_reanimation_entry_modifiers(host, card, source, followup)
     condition = {"phase": "ending", "step": "end_step"}
     if followup.end_step == "controllers_next":
         condition["player"] = "controller"
-    label = {"exile": "Delayed exile", "sacrifice": "Delayed sacrifice", "bounce": "Delayed return to hand"}[followup.departure]
-    effect = {"op": RESOLVE_OBJECT_ACTION, "schema_version": LINKED_DEPARTURE_VERSION, "action": followup.departure,
-        "object": {"ref": card.ref, "object_id": card.object_id, "zone_change_counter": card.zone_change_counter}}
+    label = {"exile": "Delayed exile", "sacrifice": "Delayed sacrifice", "bounce": "Delayed return to hand",
+             "command": "Delayed return to the command zone"}[followup.departure]
+    effects = []
+    if entered:
+        subject = {"ref": card.ref, "object_id": card.object_id, "zone_change_counter": card.zone_change_counter}
+        effects.append({"op": RESOLVE_OBJECT_ACTION, "schema_version": LINKED_DEPARTURE_VERSION,
+                        "action": followup.departure, "object": subject})
     schedule_delayed_trigger(host, controller=actor, label=label, event_kind="step.begin", condition=condition,
-        stack_template={"label": label, "context": {"dynamic_effects": [effect]}},
+        stack_template={"label": label, "context": {"dynamic_effects": effects}},
         source_object_id=source.object_id, source_logical_object_id=source.logical_object_id, once=True)
+
+
+
+def wrap_gift_reanimation(reanimate):
+    """Capture a committed return for the independent Gift copy instruction."""
+    from ..errors import GameRuleError
+    from . import gift_graveyard_spells as gift
+
+    def apply(host, effect, *, actor, operation, reason):
+        if gift.RETURN_RECEIPT_FIELD not in effect:
+            return reanimate(host, effect, actor=actor, operation=operation, reason=reason)
+        try:
+            card = host._resolve_object(actor, effect["card"], zones={"graveyard"})
+            binding = gift.prepare_gift_return_capture(host, effect, actor, card)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        plain = {key: value for key, value in effect.items() if key != gift.RETURN_RECEIPT_FIELD}
+        entered = reanimate(host, plain, actor=actor, operation=operation, reason=reason)
+        gift.commit_gift_return_capture(binding, entered)
+        return entered
+
+    return apply

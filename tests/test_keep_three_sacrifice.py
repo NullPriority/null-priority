@@ -39,6 +39,7 @@ class KeepThreeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "bound-effect-program-cards.json",
             fixtures / "event-player-discard-result-cards.json",
             fixtures / "keep-three-sacrifice-cards.json",
+            fixtures / "opponent-end-step-retention-cards.json",
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -165,6 +166,118 @@ class KeepThreeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNone(self.resolve(game))
         self.places(game, a + b + c + d + [source], "battlefield")
         self.assertEqual([], game.state.stack)
+        self.replay(game, load=True)
+
+    def test_archfiend_end_step_scope_and_variable_retention_are_closed(self):
+        from quorune.rules.keep_three_sacrifice import (
+            KEEP_UP_TO_TWO_CAPABILITY, KEEP_UP_TO_TWO_SACRIFICE_FIELD,
+        )
+
+        record = self.db.lookup("Archfiend of Depravity", fuzzy=False)
+        args = {"capability_registry": self.registry, "capability_profile": self.profile}
+        ir = compile_oracle_card(record, **args)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        self.assertEqual([1, 2], [node.span.line for node in ir.faces[0].nodes])
+        with patch("quorune.compiler.scheduled_player_triggers._END_STEP_KEEP_UP_TO_TWO") as template:
+            template.fullmatch.return_value = None
+            self.assertTrue(compile_oracle_card(record, **args).material_residuals)
+        report, semantics = register_card(self.db, self.registry, record.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        trigger, = (p for p in semantics.programs_for_oracle(record.oracle_id) if p.event == "step.begin")
+        self.assertIsNone(trigger.target_schema)
+        self.assertIn(KEEP_UP_TO_TWO_CAPABILITY, trigger.capability_dependencies)
+        effect, = thaw_value(trigger.effects)
+        self.assertEqual((["$context.player"], 2), (effect["players"], effect["count"]))
+        for change in (
+            {"players": "opponents"},
+            {"players": ["$controller"]},
+            {"count": 3},
+            {KEEP_UP_TO_TWO_SACRIFICE_FIELD: True},
+        ):
+            changed = replace(trigger, effects=({**effect, **change},))
+            self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                         profile=self.profile)["strict"])
+        wrong_step = replace(trigger, event_condition={"field": "step", "op": "eq", "value": "upkeep"})
+        self.assertFalse(bind_semantic_program_runtime(wrong_step, capability_registry=self.registry,
+                                                     profile=self.profile)["strict"])
+        deps = tuple(cap for cap in trigger.capability_dependencies if cap != KEEP_UP_TO_TWO_CAPABILITY)
+        omitted = replace(trigger, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile=self.profile).to_dict())
+        outcome = bind_semantic_program_runtime(omitted, capability_registry=self.registry, profile=self.profile)
+        self.assertIn("capability:undeclared_runtime_dependency:" + KEEP_UP_TO_TWO_CAPABILITY, outcome["blockers"])
+
+    def test_actual_archfiend_preserves_zero_one_and_two_and_commits_one_sacrifice(self):
+        from test_opposing_end_step_advantage import OpposingEndStepAdvantageTests
+
+        for number in range(3):
+            with self.subTest(number=number):
+                game = self.session(701214094 + number)
+                source = self.add(game.engine, "Archfiend of Depravity")
+                creatures = [self.add(game.engine, "Grizzly Bears", seat="B", ref=f"archfiend-b-{i}")
+                             for i in range(1 if number == 0 else 4)]
+                foreign = self.add(game.engine, "Grizzly Bears", seat="C", ref="archfiend-c-creature")
+                land = self.add(game.engine, "Island", seat="B", ref="archfiend-b-land")
+                hidden = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand", ref="archfiend-hidden")
+                if number == 1:
+                    self.add(game.engine, "Island", seat="B", ref="archfiend-second-response-land")
+                    replies = [self.add(game.engine, "Unsummon", seat="B", zone="hand", ref=f"archfiend-reply-{i}")
+                               for i in range(2)]
+                self.assert_closed(game, source)
+                self.assertIn("flying", game.engine._combat_keywords(game.state.cards[source.object_id]))
+                OpposingEndStepAdvantageTests.end_step_setup(self, game, active="B")
+                OpposingEndStepAdvantageTests.reach_end_step(self, game)
+                trigger, = game.state.stack
+                self.assertEqual(("A", "B", [], source.object_id),
+                                 (trigger.controller, trigger.context["player"], trigger.targets, trigger.source_object_id))
+
+                if number == 1:
+                    removed = creatures.pop()
+                    self.cast_for(game, "B", replies[0], [source.ref])
+                    self.resolve_top(game)
+                    self.cast_for(game, "B", replies[1], [removed.ref])
+                    self.resolve_top(game)
+                    self.places(game, [source, removed], "hand")
+                game = self.replay(game, load=True)
+                pending = self.resolve(game)
+                self.assertEqual(("choice.apnap", ["B"]), (pending.kind, pending.actors))
+                ctx = game.packet("pilot:B", full=True)["decision"]["ctx"]
+                self.assertEqual((0, min(2, len(creatures))), (ctx["minimum"], ctx["count"]))
+                self.assertEqual({card.ref for card in creatures}, set(ctx["options"]))
+                self.assertNotIn(hidden.ref, json.dumps(ctx))
+                for seat in "ACD":
+                    self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+                before = authoritative_state_hash(game.state)
+                for seat, refs in (("A", []), ("B", [land]), ("B", [foreign]), ("B", [creatures[0], creatures[0]])):
+                    self.assertFalse(self.choose(game, seat, refs).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                if len(creatures) > 2:
+                    self.assertFalse(self.choose(game, "B", creatures[:3]).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                self.places(game, creatures, "battlefield")
+                game = self.replay(game, load=True)
+                move = game.engine.move_objects_simultaneously_intent
+                with patch.object(game.engine, "move_objects_simultaneously_intent", wraps=move) as movement:
+                    result = self.choose(game, "B", creatures[:number])
+                    self.assertTrue(result.ok, result.summary)
+                batch, = [call.args[0] for call in movement.call_args_list
+                          if call.args[0].transition_kind is ZoneTransitionKind.SACRIFICE]
+                self.assertEqual(tuple(sorted(card.ref for card in creatures[number:])), batch.object_refs)
+                self.places(game, creatures[number:], "graveyard")
+                self.places(game, creatures[:number] + [land, foreign], "battlefield")
+                self.assertFalse(game.state.stack)
+                self.replay(game, load=True)
+
+    def test_actual_archfiend_skips_its_own_end_step(self):
+        from test_opposing_end_step_advantage import OpposingEndStepAdvantageTests
+
+        game = self.session(701214097)
+        source = self.add(game.engine, "Archfiend of Depravity")
+        contestants = [self.add(game.engine, "Grizzly Bears", seat="A", ref=f"archfiend-own-{i}") for i in range(3)]
+        self.assert_closed(game, source)
+        OpposingEndStepAdvantageTests.end_step_setup(self, game, active="A")
+        OpposingEndStepAdvantageTests.reach_end_step(self, game)
+        self.assertFalse(game.state.stack)
+        self.places(game, contestants + [source], "battlefield")
         self.replay(game, load=True)
 
     def test_both_original_programs_reject_scope_changes_and_missing_authority(self):

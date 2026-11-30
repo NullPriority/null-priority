@@ -662,7 +662,7 @@ class TypedManaSpendRuleTests(unittest.TestCase):
             if any(desc["handler_id"] == FIXED_MANA_SPEND_RULE_HANDLER_ID for desc in program.handlers))
         descriptor = next(desc for desc in program.handlers if desc["handler_id"] == FIXED_MANA_SPEND_RULE_HANDLER_ID)
         legacy = {**descriptor, "handler_id": FIXED_MANA_HANDLER_ID, "schema_version": 1}
-        with self.assertRaisesRegex(SemanticNodeError, "schema version four"):
+        with self.assertRaisesRegex(SemanticNodeError, "Typed spending rules require their registered version"):
             default_fixed_mana_ability_registry().validate(legacy)
         with self.assertRaisesRegex(ValueError, "production-bound"):
             ManaProvenanceLot.create({"R": 1}, restriction=descriptor["ability"]["spend_restriction"])
@@ -785,6 +785,15 @@ class PaidManaHasteAndLimitedChoiceTests(unittest.TestCase):
         for viewer in "ABC":
             self.assertNotIn(hidden.ref, json.dumps(session.packet("pilot:" + viewer, full=True)))
         self.replay(session, load=True)
+
+    def test_partial_spending_wording_preserves_the_exact_creature_haste_grant(self):
+        from quorune.fixed_mana_spend_templates import fixed_mana_spend_rule_template
+
+        original = "Add {C}{C}. If that mana is spent on a creature spell, it gains haste until end of turn."
+        current = original.replace("If that mana", "If any of that mana")
+        permission = fixed_mana_spend_rule_template(original)
+        self.assertIsNotNone(permission)
+        self.assertEqual(permission, fixed_mana_spend_rule_template(current))
 
     def test_generator_servant_spends_both_units_and_haste_expires(self):
         from quorune.haste import has_effective_haste

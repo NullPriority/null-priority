@@ -553,19 +553,12 @@ class ProwessRuntimeTests(unittest.TestCase):
 
         assert_typed_dispatch(70210803)
 
-        class LegacySpellCastEvent:
-            def __init__(self, **values):
-                self.values = values
-
+        class LegacySpellCastEvent(SpellCastEvent):
             def to_context(self):
+                context = super().to_context()
                 return {
-                    "card": self.values["card_ref"],
-                    "controller": self.values["controller"],
-                    "player": self.values["controller"],
-                    "from": self.values["origin"],
-                    "to": "stack",
-                    "types": sorted(self.values["types"]),
-                    "stack": self.values["stack_ref"],
+                    key: context[key]
+                    for key in ("card", "controller", "player", "from", "to", "types", "stack")
                 }
 
         with patch(

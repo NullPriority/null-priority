@@ -25,6 +25,7 @@ from ..model import CardInstance, StackItem
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.casting.model import CastProposalError
 from ..rules.casting.proposal import _aura_spell_target_schema
+from ..rules.linked_exile_copy_cast import LINKED_EXILE_CAST_PRODUCER, require_linked_copy_cast
 from ..semantic_runtime.intents import MadnessChoiceIntent
 from ..stack_resolution import complete_stack_resolution
 from ..suspend import (
@@ -52,6 +53,7 @@ _ONE_SHOT_EXILE_CAST_PRODUCERS = frozenset(
         SUSPEND_EXILE_CAST_PRODUCER,
         CIPHER_CAST_PRODUCER,
         PARADIGM_CAST_PRODUCER,
+        LINKED_EXILE_CAST_PRODUCER,
     }
 )
 _MANA_SYMBOL_RE = re.compile(r"\{([^{}]+)\}")
@@ -75,6 +77,7 @@ def _one_shot_log_code(producer: str) -> str:
         SUSPEND_EXILE_CAST_PRODUCER: "suspend.cast.resolve",
         CIPHER_CAST_PRODUCER: "cipher.cast.resolve",
         PARADIGM_CAST_PRODUCER: "paradigm.cast.resolve",
+        LINKED_EXILE_CAST_PRODUCER: "linked.exile.copy.cast.resolve",
     }.get(producer, "")
 
 
@@ -366,6 +369,7 @@ class OneShotExileCastChoiceOwnerMixin:
         card: CardInstance,
         maximum_mana_value: float | None,
         required_face: str | None = None,
+        instant_or_sorcery_only: bool = False,
     ) -> tuple[dict[str, Any], ...]:
         record = self.card_record(card)
         if record is None or card.zone != "exile":
@@ -398,6 +402,8 @@ class OneShotExileCastChoiceOwnerMixin:
                 type_line_has_card_type(type_line, card_type)
                 for card_type in ("instant", "sorcery")
             )
+            if instant_or_sorcery_only and not is_instant_or_sorcery:
+                continue
             if program is not None and not self.semantic_program_is_current_trusted(
                 program
             ):
@@ -508,12 +514,16 @@ class OneShotExileCastChoiceOwnerMixin:
         if _options_fingerprint(options) != intent.options_fingerprint:
             raise GameRuleError("Madness cast options changed")
         if intent.choice == "decline":
+            from ..rules.discarded_card_exile import pin_discarded_madness_arrival
+
+            exile_counter = card.zone_change_counter
             self.move_card(
                 card.object_id,
                 "graveyard",
                 reason="Madness cast declined",
                 semantic_events=True,
             )
+            pin_discarded_madness_arrival(self, card, exile_counter)
             return
         if not options:
             raise GameRuleError("The Madness cast is not currently payable")
@@ -570,10 +580,16 @@ class OneShotExileCastChoiceOwnerMixin:
     ) -> None:
         if producer not in _ONE_SHOT_EXILE_CAST_PRODUCERS:
             raise StateInvariantError("Unsupported one-shot exile-cast producer")
+        linked_copy = producer == LINKED_EXILE_CAST_PRODUCER
+        if linked_copy:
+            require_linked_copy_cast(self, item, card, actor=item.controller)
+            if cleanup_cards or maximum_mana_value is not None:
+                raise GameRuleError("A linked copy has no search or exile cleanup")
         options = self._one_shot_exile_cast_options(
             actor=item.controller,
             card=card,
             maximum_mana_value=maximum_mana_value,
+            **({"instant_or_sorcery_only": True} if linked_copy else {}),
         )
         if not options:
             raise StateInvariantError(
@@ -746,6 +762,7 @@ class OneShotExileCastChoiceOwnerMixin:
         selection, payload = self._decode_one_shot_exile_cast_choice(decision)
         actor = decision.actors[0]
         producer = str(payload["producer"])
+        linked_copy = producer == LINKED_EXILE_CAST_PRODUCER
         expected_semantic_key = _one_shot_semantic_key(producer)
         item = next(
             (
@@ -753,7 +770,7 @@ class OneShotExileCastChoiceOwnerMixin:
                 for candidate in self.state.stack
                 if candidate.ref == selection.stack_ref
                 and candidate.stack_id == payload["resolution_stack_id"]
-                and (candidate.semantic_key == expected_semantic_key or producer == CIPHER_CAST_PRODUCER
+                and (linked_copy or candidate.semantic_key == expected_semantic_key or producer == CIPHER_CAST_PRODUCER
                      and str(candidate.semantic_key or '').startswith(CIPHER_TRIGGER_KEY + ':'))
                 and candidate.controller == actor
             ),
@@ -762,10 +779,12 @@ class OneShotExileCastChoiceOwnerMixin:
         if item is None:
             raise GameRuleError("The exile-cast trigger is no longer on the stack")
         candidate = self._current_exiled_identity(payload["candidate"])
+        if linked_copy:
+            require_linked_copy_cast(self, item, candidate, actor=actor)
         cleanup_rows = payload["cleanup"]
         if not isinstance(cleanup_rows, list) or (
             producer == EXILE_CAST_PRODUCER_CASCADE and not cleanup_rows
-        ):
+        ) or (linked_copy and cleanup_rows):
             raise GameRuleError("Exile-cast cleanup identities are malformed")
         cleanup_cards = tuple(
             self._current_exiled_identity(row) for row in cleanup_rows
@@ -790,6 +809,7 @@ class OneShotExileCastChoiceOwnerMixin:
             maximum_mana_value=(
                 float(maximum) if maximum is not None else None
             ),
+            **({"instant_or_sorcery_only": True} if linked_copy else {}),
         )
         if _options_fingerprint(options) != payload["options_fingerprint"]:
             raise GameRuleError("Exile-cast options changed")
@@ -814,6 +834,11 @@ class OneShotExileCastChoiceOwnerMixin:
                 if key not in {"action", "cast", "choice", "option"}
             }
         )
+        if linked_copy and (
+            cast_response.get("card", candidate.ref) != candidate.ref
+            or type(cast_response.get("x", 0)) is not int or cast_response.get("x", 0) != 0
+        ):
+            raise GameRuleError("A linked copy cast requires the offered card and zero X")
         requested_face = str(cast_response.get("face") or "") or None
         requested_option = str(cast_response.get("cost_option") or "") or None
         matches = [

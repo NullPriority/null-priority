@@ -102,7 +102,9 @@ from .library_search_capability_shapes import (
     fixed_type_to_hand_search_node_capabilities,
 )
 from .mill_capability_shapes import fixed_mill_node_capabilities
-from .fractional_player_result_shapes import half_choice_node_capabilities, half_life_node_capabilities
+from .fractional_player_result_shapes import (
+    half_choice_node_capabilities, half_library_draw_node_capabilities, half_life_node_capabilities,
+)
 from .third_life_shapes import third_life_node_capabilities
 from .public_zone_move_capability_shapes import (
     fixed_public_zone_move_set_node_capabilities,
@@ -226,6 +228,7 @@ _COMPONENT_RESOLVERS = (
     fixed_affected_player_hand_exile_node_capabilities,
     fixed_affected_player_sacrifice_node_capabilities,
     half_choice_node_capabilities,
+    half_library_draw_node_capabilities,
     half_life_node_capabilities,
     third_life_node_capabilities,
     fixed_counter_placement_batch_node_capabilities,
@@ -299,6 +302,34 @@ def closed_effect_component_capabilities(
     target_schema: Mapping[str, Any] | None,
     mechanics: set[str],
 ) -> tuple[str, ...]:
+    from ..extra_combat_model import extra_combat_node_capabilities, uses_paid_attacking_combat
+    from .land_play_permissions import TURN_LAND_PLAY_ALLOWANCE_FIELD, turn_land_plays_node_capabilities
+
+    if len(effects) == 1 and uses_paid_attacking_combat(effects[0]):
+        return extra_combat_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+    if len(effects) == 1 and TURN_LAND_PLAY_ALLOWANCE_FIELD in effects[0]:
+        return turn_land_plays_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+    if (len(effects) == 1 and effects[0].get("op") == "copy_all_tokens"
+            and "schema_version" in effects[0]):
+        from ..token_copy_recipes import OPTIONAL_CONTROLLED_TOKEN_COPY_CAPABILITY, validate_optional_controlled_token_copy
+
+        if target_schema is not None or "cr-111-tokens" not in mechanics:
+            return ()
+        try:
+            validate_optional_controlled_token_copy(effects[0])
+        except (TypeError, ValueError):
+            return ()
+        return (OPTIONAL_CONTROLLED_TOKEN_COPY_CAPABILITY,)
+    from ..delayed_triggers import (
+        FIXED_NEXT_UPKEEP_PAYMENT_CAPABILITY, fixed_next_upkeep_payment_cost,
+    )
+
+    if ("cr-603-handling-triggered-abilities" in mechanics and target_schema is None and len(effects) == 1
+            and effects[0].get("op") == "delayed_trigger" and fixed_next_upkeep_payment_cost(effects[0]) is not None):
+        return (FIXED_NEXT_UPKEEP_PAYMENT_CAPABILITY, "trigger.placement.apnap")
+
     optional_payment = fixed_optional_mana_payment_node_capabilities(
         effects=effects,
         target_schema=target_schema,
@@ -346,11 +377,31 @@ def fixed_optional_mana_payment_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     """Recognize one positive fixed-mana wrapper around one closed effect."""
+    from .paid_entrant_artifact_copy import (
+        marks_paid_entrant_artifact_copy, paid_entrant_artifact_copy_node_dependencies,
+    )
+
+    if marks_paid_entrant_artifact_copy(effects):
+        return paid_entrant_artifact_copy_node_dependencies(effects, target_schema)
 
     if any(effect.get('schema_version') == 13 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
         from .optional_sacrifice_stats import optional_sacrifice_stat_node_capabilities
         return optional_sacrifice_stat_node_capabilities(effects=effects, target_schema=target_schema)
 
+    from .life_gain_counted_results import (
+        capped_life_gain_draw_node_capabilities,
+        life_gain_life_draw_node_capabilities,
+        uses_capped_life_gain_draw,
+        uses_life_gain_life_draw,
+    )
+    from .entrant_x_reflexive import entrant_x_node_capabilities, uses_entrant_x_payment
+
+    if any(uses_life_gain_life_draw(effect) for effect in effects):
+        return life_gain_life_draw_node_capabilities(effects=effects, target_schema=target_schema)
+    if any(uses_entrant_x_payment(effect) for effect in effects):
+        return entrant_x_node_capabilities(effects=effects, target_schema=target_schema)
+    if any(uses_capped_life_gain_draw(effect) for effect in effects):
+        return capped_life_gain_draw_node_capabilities(effects=effects, target_schema=target_schema)
     if any('life_gain_counter_result_version' in effect for effect in effects):
         from .life_gain_counted_results import life_gain_counter_payment_node_capabilities
         return life_gain_counter_payment_node_capabilities(effects=effects, target_schema=target_schema)
@@ -358,12 +409,18 @@ def fixed_optional_mana_payment_node_capabilities(
     if any(effect.get('schema_version') == 5 and effect.get('op') == OPTIONAL_MANA_PAYMENT_OPERATION for effect in effects):
         from .commander_learn_shapes import commander_learn_node_capabilities
         return commander_learn_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
+    from .nonmana_activation_copy import marks_activation_copy_payment, nonmana_activation_copy_node_dependencies
+
+    if any(marks_activation_copy_payment(effect) for effect in effects):
+        return nonmana_activation_copy_node_dependencies(effects, target_schema)
     from ..fixed_effect_payment import MANDATORY_SOURCE_COUNTER_FOLLOWUP_VERSION
     from ..spell_caster_sacrifice_payment import SPELL_CASTER_SACRIFICE_PAYMENT_VERSION
 
+    from .attached_copy_payment import VERSION as ATTACHED_COPY_PAYMENT_VERSION
+
     fixed_payment_versions = (
         2, 3, 4, 6, 7, 8, 9, 10, 11, SPELL_CASTER_SACRIFICE_PAYMENT_VERSION,
-        MANDATORY_SOURCE_COUNTER_FOLLOWUP_VERSION,
+        MANDATORY_SOURCE_COUNTER_FOLLOWUP_VERSION, ATTACHED_COPY_PAYMENT_VERSION,
     )
     if any(
         effect.get("schema_version") in fixed_payment_versions
@@ -431,6 +488,28 @@ def is_closed_optional_composed_effect_program(program):
             or is_closed_optional_player_life_exchange_program(program))
 
 
+def _versioned_optional_wrapper_is_closed(wrapper, target_schema, mechanics):
+    from .optional_draw_discard import is_entry_exempt_draw_discard, validate_entry_exempt_draw_discard
+    from .fixed_homogeneous_target_set_capability_shapes import validate_optional_graveyard_target_return
+    from .transform_capability_shapes import (
+        OPTIONAL_SOURCE_TRANSFORM_VERSION, TRIGGERED_SOURCE_TRANSFORM_MECHANIC,
+        optional_source_transform_child,
+    )
+
+    try:
+        if is_entry_exempt_draw_discard(wrapper):
+            validate_entry_exempt_draw_discard(wrapper)
+            return target_schema is None
+        if wrapper["schema_version"] == OPTIONAL_SOURCE_TRANSFORM_VERSION:
+            optional_source_transform_child(wrapper, player="$controller")
+            return target_schema is None and TRIGGERED_SOURCE_TRANSFORM_MECHANIC in mechanics
+        validate_optional_graveyard_target_return(wrapper, player="$controller")
+    except (TypeError, ValueError):
+        return False
+    return (isinstance(target_schema, Mapping) and type(target_schema.get("up_to")) is int
+            and target_schema["up_to"] == 1)
+
+
 def fixed_optional_effect_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -442,18 +521,52 @@ def fixed_optional_effect_node_capabilities(
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if FIXED_OPTIONAL_EFFECT_MECHANIC not in mechanics or len(effects) != 1:
         return ()
-    wrapper = effects[0]
-    if "schema_version" in wrapper:
-        from .fixed_homogeneous_target_set_capability_shapes import (
-            validate_optional_graveyard_target_return,
-        )
+    from .searched_library_pairs import searched_pair_node_capabilities
 
-        try:
-            validate_optional_graveyard_target_return(wrapper, player="$controller")
-        except (TypeError, ValueError):
-            return ()
-        if (not isinstance(target_schema, Mapping) or type(target_schema.get("up_to")) is not int
-                or target_schema["up_to"] != 1):
+    pair = searched_pair_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
+    if pair:
+        return pair
+    wrapper = effects[0]
+    from .optional_draw_discard import is_entry_exempt_draw_discard
+    from ..public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
+    history = (PUBLIC_HISTORY_QUERY_CAPABILITY,) if is_entry_exempt_draw_discard(wrapper) else ()
+    from .entry_creature_type_mana import (
+        is_optional_entry_shared_type_mana, optional_entry_shared_type_mana_node_capabilities,
+    )
+
+    from ..linked_library_imprint_model import uses_linked_artifact_library_choice
+    if uses_linked_artifact_library_choice(wrapper):
+        from .linked_library_imprint import linked_artifact_library_node_capabilities
+
+        return linked_artifact_library_node_capabilities(effects=effects, target_schema=target_schema)
+    if is_optional_entry_shared_type_mana(wrapper):
+        return optional_entry_shared_type_mana_node_capabilities(effects, target_schema)
+    from .landfall_life_loss_counters import uses_optional_loss_source_counters, optional_loss_source_counter_node_capabilities
+
+    if uses_optional_loss_source_counters(wrapper):
+        return optional_loss_source_counter_node_capabilities(effects=effects, target_schema=target_schema)
+    from .opposing_owner_entry_life import opposing_graveyard_life_node_capabilities, uses_opposing_graveyard_life
+
+    if uses_opposing_graveyard_life(wrapper):
+        return opposing_graveyard_life_node_capabilities(effects, target_schema)
+    from .optional_targeted_control import is_optional_targeted_control, optional_targeted_control_node_capabilities
+
+    if is_optional_targeted_control(wrapper):
+        return optional_targeted_control_node_capabilities(effects=effects, target_schema=target_schema)
+    from .event_player_result_shapes import (
+        fixed_event_player_damage_node_capabilities, is_optional_drawing_player_damage,
+        opponent_creature_entry_loss_node_capabilities, uses_opponent_creature_entry_loss,
+    )
+
+    if uses_opponent_creature_entry_loss(wrapper):
+        return opponent_creature_entry_loss_node_capabilities(effects, target_schema)
+    if is_optional_drawing_player_damage(wrapper):
+        damage = fixed_event_player_damage_node_capabilities(
+            effects=wrapper["effects"], target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        return tuple(sorted({FIXED_OPTIONAL_EFFECT_CAPABILITY, *damage})) if damage else ()
+    if "schema_version" in wrapper:
+        if not _versioned_optional_wrapper_is_closed(wrapper, target_schema, mechanics):
             return ()
         wrapper = {key: value for key, value in wrapper.items() if key != "schema_version"}
     if (
@@ -473,13 +586,25 @@ def fixed_optional_effect_node_capabilities(
     )
     if linked:
         return tuple(sorted({FIXED_OPTIONAL_EFFECT_CAPABILITY, *linked}))
+    from ..permanent_event_state_model import (
+        COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY, optional_draw_proliferate_is_closed,
+    )
+    if target_schema is None and optional_draw_proliferate_is_closed(nested):
+        components = tuple(closed_effect_component_capabilities(
+            (child,), target_schema=None, mechanics=mechanics - {FIXED_OPTIONAL_EFFECT_MECHANIC},
+        ) for child in nested)
+        if all(components):
+            return tuple(sorted({FIXED_OPTIONAL_EFFECT_CAPABILITY, COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY,
+                                 *(cap for owned in components for cap in owned)}))
+        return ()
     from .optional_draw_discard import optional_draw_discard_is_closed
     if target_schema is None and optional_draw_discard_is_closed(nested,player='$controller'):
         from ..compiler.affected_player_discard_templates import FIXED_CONTROLLER_DISCARD_MECHANIC
         discard = fixed_controller_discard_node_capabilities(effects=(nested[1],),target_schema=None,mechanic_ids=mechanics) if FIXED_CONTROLLER_DISCARD_MECHANIC in mechanics else fixed_affected_player_discard_node_capabilities(effects=(nested[1],),target_schema=None,mechanic_ids=mechanics,allow_controller=True)
         components=(closed_effect_component_capabilities((nested[0],),target_schema=None,mechanics=mechanics-{FIXED_OPTIONAL_EFFECT_MECHANIC}),
             discard)
-        return tuple(sorted({FIXED_OPTIONAL_EFFECT_CAPABILITY,*(cap for caps in components for cap in caps)})) if all(components) else ()
+        return tuple(sorted({FIXED_OPTIONAL_EFFECT_CAPABILITY, *history,
+                             *(cap for caps in components for cap in caps)})) if all(components) else ()
     if (
         not isinstance(nested, (list, tuple))
         or len(nested) != 1
@@ -546,6 +671,55 @@ def shared_damage_attack_runtime_dependencies(program):
     return required
 
 
+def _uses_controlled_creature_counter_choice(effects):
+    from ..counter_placement_targets import CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD
+
+    return any(effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == 1 for effect in effects)
+
+
+def _controlled_counter_proliferate_capabilities(effects, target_schema, mechanics):
+    from ..counter_placement_targets import (
+        CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD, controlled_creature_counter_choice_dependencies,
+    )
+    from ..counter_placement_event_model import PROLIFERATE_ORDER_VERSION_FIELD
+
+    first, second = effects
+    if (target_schema is not None or "cr-122-counters" not in mechanics
+            or first.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) != 1
+            or type(second.get(PROLIFERATE_ORDER_VERSION_FIELD)) is not int
+            or second.get(PROLIFERATE_ORDER_VERSION_FIELD) != 1):
+        return ()
+    try:
+        selected = controlled_creature_counter_choice_dependencies(first)
+    except (TypeError, ValueError):
+        return ()
+    proliferated = single_proliferate_node_capabilities(
+        effects=(second,), target_schema=None, mechanic_ids=mechanics,
+    )
+    return (FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, *selected, *proliferated) if selected and proliferated else ()
+
+
+def equipped_counter_proliferate_runtime_dependencies(program):
+    if not _uses_controlled_creature_counter_choice(program.effects):
+        return ()
+    from ..replacement.immutable import FrozenMap
+
+    equipped_hit = {"all": [
+        {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"},
+        {"field": "target_kind", "op": "eq", "value": "player"},
+        {"field": "combat", "op": "truthy", "value": True},
+    ]}
+    owned = fixed_effect_clause_sequence_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if (not owned or (program.event, program.active_zone) != ("damage.dealt", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(equipped_hit)
+            or program.cost_schema is not None or program.handlers):
+        raise ValueError("A controlled creature counter then Proliferate needs its original equipped combat occurrence")
+    return (*owned, "attachment.reference.current_or_lki", "trigger.event.normalized_damage",
+            "trigger.placement.apnap")
+
+
 def fixed_effect_clause_sequence_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -560,6 +734,14 @@ def fixed_effect_clause_sequence_node_capabilities(
         or len(effects) != 2
     ):
         return ()
+    if _uses_controlled_creature_counter_choice(effects):
+        return _controlled_counter_proliferate_capabilities(effects, target_schema, mechanics)
+    if effects[0].get("op") == "lose_life" and effects[1].get("ability_fragments"):
+        from .temporary_ability_grant import life_loss_temporary_trigger_capabilities
+
+        children = life_loss_temporary_trigger_capabilities(effects, target_schema, mechanics)
+        if children:
+            return (FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, *children)
     target_components = tuple(
         index
         for index, effect in enumerate(effects)
@@ -594,17 +776,60 @@ def fixed_effect_clause_sequence_node_capabilities(
     return tuple(sorted(dependencies))
 
 
+def fixed_proliferate_sequence_runtime_dependencies(program) -> tuple[str, ...]:
+    from ..compiler.fixed_effect_clause_sequences import FIXED_PROLIFERATE_SEQUENCE_TEMPLATE
+    provenance = getattr(program, "provenance", {})
+    triggered = FIXED_PROLIFERATE_SEQUENCE_TEMPLATE in getattr(program, "coverage", ())
+    if not triggered and provenance.get("template_id") != FIXED_PROLIFERATE_SEQUENCE_TEMPLATE:
+        return ()
+    from ..counter_placement_event_model import has_canonical_proliferate_choice_order
+    from ..semantic_runtime.activated_abilities import ACTIVATED_ABILITY_CATALOG_HANDLER_ID
+
+    if (program.target_schema is not None or len(program.effects) != 2
+            or not all(has_canonical_proliferate_choice_order(effect) for effect in program.effects)):
+        raise ValueError("Fixed Proliferate sequence requires two ordinary, untargeted versioned instructions")
+    if triggered:
+        from .event_subscriptions import FixedEventSubscription, FixedEventSubscriptionSet
+
+        source = {"field": "card", "op": "eq", "value": "$source.ref"}
+        expected = FixedEventSubscriptionSet(tuple(
+            FixedEventSubscription(event, source) for event in ("permanent.enter", "creature.attacks")
+        ))
+        if (program.event != "permanent.enter" or program.active_zone != "battlefield"
+                or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+                or FixedEventSubscriptionSet.from_condition(program.event_condition) != expected):
+            raise ValueError("Triggered Proliferate twice requires exactly its own entry and attack subscriptions")
+    elif (program.event != "activate" or program.cost_schema is None or len(program.handlers) != 1
+          or program.handlers[0].get("handler_id") != ACTIVATED_ABILITY_CATALOG_HANDLER_ID):
+        raise ValueError("Fixed Proliferate sequence requires its original activation")
+    required = fixed_effect_clause_sequence_node_capabilities(
+        effects=program.effects, target_schema=None, mechanic_ids=program.coverage,
+    )
+    if not required:
+        raise ValueError("Fixed Proliferate sequence lacks complete composition authority")
+    return required
+
+
 def is_closed_fixed_effect_clause_sequence_program(program) -> bool:
     """Recognize an exact program of two independently closed printed clauses."""
-    from ..compiler.fixed_effect_clause_sequences import DAMAGE_ATTACK_REQUIREMENT_TEMPLATE, SOURCE_CHARACTERISTIC_TAP_TEMPLATE
+    from ..compiler.fixed_effect_clause_sequences import (
+        DAMAGE_ATTACK_REQUIREMENT_TEMPLATE, FIXED_PROLIFERATE_SEQUENCE_TEMPLATE, SOURCE_CHARACTERISTIC_TAP_TEMPLATE,
+    )
+
+    from .temporary_ability_grant import LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE
 
     template = program.provenance.get("template_id")
-    if template == DAMAGE_ATTACK_REQUIREMENT_TEMPLATE:
+    if template in {DAMAGE_ATTACK_REQUIREMENT_TEMPLATE, FIXED_PROLIFERATE_SEQUENCE_TEMPLATE}:
+        validate = (
+            shared_damage_attack_runtime_dependencies if template == DAMAGE_ATTACK_REQUIREMENT_TEMPLATE
+            else fixed_proliferate_sequence_runtime_dependencies
+        )
         try:
-            required = shared_damage_attack_runtime_dependencies(program)
+            required = validate(program)
         except (TypeError, ValueError):
             return False
-    elif template in {"fixed-effect-clause-sequence-v1", SOURCE_CHARACTERISTIC_TAP_TEMPLATE}:
+    elif template in {"fixed-effect-clause-sequence-v1", SOURCE_CHARACTERISTIC_TAP_TEMPLATE,
+                       LIFE_LOSS_SELF_DEATH_GRANT_TEMPLATE}:
         required = fixed_effect_clause_sequence_node_capabilities(
             effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
         )

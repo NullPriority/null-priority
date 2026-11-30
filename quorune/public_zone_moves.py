@@ -7,12 +7,16 @@ replacement, incarnation, trigger, and journal transition to the canonical
 ``ZoneTransitionOwner``.
 """
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from enum import Enum
 import hashlib
 from typing import Any, Iterable, Mapping, Protocol, Sequence
 
 from .object_predicate import ObjectQueryError, ObjectQuerySpec
+from .rules.different_name_graveyard_return import (
+    CHOSEN_MOVE_VERSION as PUBLIC_CHOSEN_DIFFERENT_NAME_RETURN_VERSION, PERMANENT_QUERY,
+    chosen_permanents_have_different_names, graveyard_front_faces,
+)
 from .object_query import ObjectQueryResult, query_objects
 from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 from .rules.committed_quantity_followups import CommittedQuantityFollowup
@@ -26,6 +30,7 @@ from .rules.single_object_zone_transition import (
     prepare_single_object_zone_transition,
     request_for_card,
 )
+from .targets import owned_permanent_target_schema
 from .util import stable_json
 
 
@@ -38,11 +43,16 @@ GRAVEYARD_LIBRARY_TARGET_CAPABILITY = "zone.single_owner_move.graveyard_library_
 GRAVEYARD_LIBRARY_TARGET_FIELD = "graveyard_library_target_version"
 
 
+def owned_permanent_library_bottom_target_schema() -> dict[str, Any]:
+    return owned_permanent_target_schema()
+
+
 STACK_SPELL_EXILE_FIELD = "stack_spell_exile"
 
 
 class StackSpellExileScope(str, Enum):
     SELECTED = "selected_spells"
+    TARGET_PLOT = "target_spell_then_plot"
     OTHER_SPELLS_AND_ABILITIES = "other_spells_then_all_abilities"
 
 
@@ -52,7 +62,9 @@ class StackSpellExileSpec:
     schema_version: int = 1
 
     def __post_init__(self):
-        if type(self.schema_version) is not int or self.schema_version != 1 or not isinstance(self.scope, StackSpellExileScope):
+        expected_version = 2 if self.scope is StackSpellExileScope.TARGET_PLOT else 1
+        if (type(self.schema_version) is not int or self.schema_version != expected_version
+                or not isinstance(self.scope, StackSpellExileScope)):
             raise ValueError("Stack exile requires the exact spell scope")
 
     def to_dict(self):
@@ -66,6 +78,8 @@ class StackSpellExileSpec:
 
     @property
     def target_schema(self):
+        if self.scope is StackSpellExileScope.TARGET_PLOT:
+            return {"zones": ["stack"], "categories": ["spell"], "count": 1}
         if self.scope is not StackSpellExileScope.SELECTED:
             return None
         from .target_cardinality import AnnouncedTargetCardinality
@@ -77,12 +91,17 @@ class StackSpellExileSpec:
 
     def effect(self):
         fields = {"op": "exile", STACK_SPELL_EXILE_FIELD: self.to_dict()}
-        if self.scope is StackSpellExileScope.SELECTED:
+        if self.scope in {StackSpellExileScope.SELECTED, StackSpellExileScope.TARGET_PLOT}:
             fields["stacks"] = "$targets"
         return fields
 
     @property
     def capability_dependencies(self):
+        if self.scope is StackSpellExileScope.TARGET_PLOT:
+            from .cast_lifecycles import FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID
+
+            return ("zone.change.destination_replacement", "target.revalidate_resolution",
+                    "trigger.placement.apnap", FIXED_ZONE_CAST_LIFECYCLE_CAPABILITY_ID)
         if self.scope is StackSpellExileScope.SELECTED:
             from .target_cardinality import ANY_NUMBER_TARGET_CAPABILITY
 
@@ -118,10 +137,17 @@ def stack_spell_exile_runtime_dependencies(program):
     effects = (*program.effects, *getattr(program, "handlers", ()))
     if not any(STACK_SPELL_EXILE_FIELD in effect for effect in nested_effects(effects)):
         return ()
-    if ((program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or getattr(program, "handlers", ())):
+    spec = _checked_stack_spell_exile(program.effects, program.target_schema)
+    event_zone = program.event, program.active_zone
+    if spec.scope is StackSpellExileScope.TARGET_PLOT:
+        if (event_zone != ("permanent.enter.self", "battlefield") or not program.ability_id.startswith("trigger:")
+                or getattr(program, "handlers", ()) or program.event_condition is not None
+                or program.cost_schema is not None):
+            raise ValueError("Plotting an exiled spell requires the exact source entry trigger")
+    elif (event_zone != ("resolve", "stack") or not program.ability_id.startswith("spell:")
+          or getattr(program, "handlers", ())):
         raise ValueError("Stack exile requires its complete spell resolution")
-    return _checked_stack_spell_exile(program.effects, program.target_schema).capability_dependencies
+    return spec.capability_dependencies
 
 
 def is_closed_stack_spell_exile_program(program):
@@ -176,6 +202,49 @@ def own_graveyard_type_return_dependencies(value: Mapping[str, Any]) -> tuple[st
     return ("zone.move.fixed_public_set", OWN_GRAVEYARD_TYPE_RETURN_CAPABILITY)
 
 
+MIXED_ZONE_EXILE_FIELD = "mixed_zone_exile"
+MIXED_ZONE_EXILE_CAPABILITY = "zone.exile.fixed_mixed_sets"
+
+
+class MixedZoneExileScope(str, Enum):
+    HANDS_AND_GRAVEYARDS = "hands_and_graveyards"
+    CONTROLLER_HAND_DRAW_AND_PLAY = "controller_hand_draw_and_play"
+    ARTIFACTS_CREATURES_LANDS_HANDS_AND_GRAVEYARDS = "artifacts_creatures_lands_hands_and_graveyards"
+
+
+@dataclass(frozen=True, slots=True)
+class FixedMixedZoneExileSpec:
+    scope: MixedZoneExileScope
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.scope, MixedZoneExileScope):
+            raise PublicZoneMoveError("Mixed-zone exile requires one closed affected set")
+
+    def to_dict(self) -> dict[str, Any]:
+        version = 2 if self.scope is MixedZoneExileScope.CONTROLLER_HAND_DRAW_AND_PLAY else 1
+        return {"schema_version": version, MIXED_ZONE_EXILE_FIELD: self.scope.value}
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> FixedMixedZoneExileSpec:
+        if (not isinstance(value, Mapping) or set(value) != {"schema_version", MIXED_ZONE_EXILE_FIELD}
+                or type(value["schema_version"]) is not int or type(value[MIXED_ZONE_EXILE_FIELD]) is not str):
+            raise PublicZoneMoveError("Mixed-zone exile uses a closed versioned scope")
+        try:
+            spec = cls(MixedZoneExileScope(value[MIXED_ZONE_EXILE_FIELD]))
+        except ValueError as exc:
+            raise PublicZoneMoveError("Mixed-zone exile scope is unsupported") from exc
+        if spec.to_dict() != dict(value):
+            raise PublicZoneMoveError("Mixed-zone exile scope requires its original descriptor version")
+        return spec
+
+    def effect(self) -> dict[str, Any]:
+        return {"op": "move_public_zone_set", "source": "$source", "set": self.to_dict()}
+
+
+def is_mixed_zone_exile_spec(value: Any) -> bool:
+    return isinstance(value, Mapping) and MIXED_ZONE_EXILE_FIELD in value
+
+
 class PublicZoneOrigin(str, Enum):
     BATTLEFIELD = "battlefield"
     GRAVEYARD = "graveyard"
@@ -204,15 +273,44 @@ class PublicZoneSeatRelation(str, Enum):
     TARGET_PLAYER = "target_player"
 
 
+from .rules.cast_name_graveyard_returns import (
+    CAST_NAME_RETURN_VERSION, CAST_NAMES_FIELD, CAST_NAMES_VALUE, GRAVEYARD_CARDS, checked_spell_names,
+)
+
+
 PUBLIC_AURA_ENTRY_VERSION = 3
 ANNOUNCED_GRAVEYARD_RETURN_VERSION = 5
-PUBLIC_AURA_ENTRY_VERSIONS = (PUBLIC_AURA_ENTRY_VERSION, ANNOUNCED_GRAVEYARD_RETURN_VERSION)
+SAME_TURN_GRAVEYARD_RETURN_VERSION = 7
+TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION = 8
+PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSION = 9
+PUBLIC_CHOSEN_GRAVEYARD_TAPPED_LAND_VERSION = 10
+PUBLIC_EACH_GRAVEYARD_CHOSEN_RETURN_VERSION = 11
+PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS = (
+    PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSION, PUBLIC_CHOSEN_GRAVEYARD_TAPPED_LAND_VERSION,
+    PUBLIC_EACH_GRAVEYARD_CHOSEN_RETURN_VERSION,
+    PUBLIC_CHOSEN_DIFFERENT_NAME_RETURN_VERSION,
+)
+SAME_TURN_GRAVEYARD_RETURN_VERSIONS = (SAME_TURN_GRAVEYARD_RETURN_VERSION, TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION)
+PUBLIC_AURA_ENTRY_VERSIONS = (
+    PUBLIC_AURA_ENTRY_VERSION, ANNOUNCED_GRAVEYARD_RETURN_VERSION, *SAME_TURN_GRAVEYARD_RETURN_VERSIONS,
+    *PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS, CAST_NAME_RETURN_VERSION,
+)
 ANNOUNCED_GRAVEYARD_RETURN_CAPABILITY = "zone.move.announced_owned_graveyard_return"
 ANNOUNCED_MANA_VALUE_MAX_FIELD = "announced_mana_value_max"
 PUBLIC_GRAVEYARD_POWER_RETURN_VERSION = 4
 PUBLIC_SAME_NAME_MOVE_VERSION = 6
+PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION = 12
+PUBLIC_LOYALTY_COLORED_EXILE_VERSION = 13
+LOYALTY_COLORED_EXILE_QUERY = ObjectQuerySpec(zones=("battlefield",), colors_any=tuple("WUBRG"))
+NONHISTORIC_NONLAND_RETURN_CAPABILITY = "zone.move.nonhistoric_nonland_to_owner_hand"
 PUBLIC_SAME_NAME_MOVE_TARGET_FIELD = "same_name_target"
 PUBLIC_GRAVEYARD_POWER_RETURN_CAPABILITY = "zone.return.own_graveyard_creature_power_set"
+
+
+NONHISTORIC_NONLAND_QUERY = ObjectQuerySpec(
+    zones=("battlefield",), excluded_types=("artifact", "land"),
+    excluded_subtypes=("saga",), excluded_supertypes=("legendary",),
+)
 
 
 _GRAVEYARD_CREATURE_CARD_QUERY = ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False)
@@ -229,6 +327,46 @@ def public_graveyard_power_return_spec(maximum_power: int) -> PublicZoneMoveSetS
         graveyard_power=TargetNumericCharacteristicSpec(
             TargetNumericCharacteristic.POWER, TargetNumericComparison.AT_MOST, maximum_power,
         ),
+    )
+
+
+def _same_turn_graveyard_return_query(seat_relation):
+    from .external_entry_state_model import PERMANENT_CARD_TYPES
+
+    types = (
+        tuple(sorted(PERMANENT_CARD_TYPES)) if seat_relation is PublicZoneSeatRelation.ACTOR
+        else ("artifact", "creature", "enchantment", "land")
+    )
+    return ObjectQuerySpec(zones=("graveyard",), types_any=types, token=False)
+
+
+def same_turn_graveyard_return_spec(seat_relation, *, targeted=False):
+    version = TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION if targeted else SAME_TURN_GRAVEYARD_RETURN_VERSION
+    return PublicZoneMoveSetSpec(
+        query=_same_turn_graveyard_return_query(seat_relation),
+        origin=PublicZoneOrigin.GRAVEYARD, destination=PublicZoneDestination.BATTLEFIELD,
+        relation_axis=PublicZoneRelationAxis.OWNER, seat_relation=seat_relation,
+        battlefield_controller=PublicBattlefieldController.OWNER, schema_version=version,
+        battlefield_tapped=targeted, target_refs="$targets" if targeted else None,
+    )
+
+
+def targeted_same_turn_graveyard_return_schema():
+    from .target_history import GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD
+
+    return {
+        "zones": ["graveyard"], "categories": ["card"], "owner_relation": "you", "up_to": 2,
+        "types_any": list(_same_turn_graveyard_return_query(PublicZoneSeatRelation.ACTOR).types_any),
+        "token": False, GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD: True,
+    }
+
+
+def same_turn_graveyard_return_history_query(seat_relation):
+    from .public_history_query_model import PublicHistoryQuerySpec
+
+    return PublicHistoryQuerySpec(
+        "card_arrived_graveyard", relation="controller" if seat_relation is PublicZoneSeatRelation.ACTOR else "any_player",
+        schema_version=2, origin="battlefield",
     )
 
 
@@ -249,7 +387,13 @@ _SET_FIELDS_V2 = _SET_FIELDS_V1 | frozenset(
 )
 _SET_FIELDS_POWER_RETURN = _SET_FIELDS_V2 | {"graveyard_power"}
 _SET_FIELDS_ANNOUNCED_RETURN = _SET_FIELDS_V2 | {ANNOUNCED_MANA_VALUE_MAX_FIELD}
+_SET_FIELDS_ANNOUNCED_EXILE = _SET_FIELDS_V1 | {ANNOUNCED_MANA_VALUE_MAX_FIELD}
 _SET_FIELDS_SAME_NAME = _SET_FIELDS_V1 | {PUBLIC_SAME_NAME_MOVE_TARGET_FIELD}
+_SET_FIELDS_TARGETED_SAME_TURN = _SET_FIELDS_V2 | {"target_refs"}
+_SET_FIELDS_CHOSEN_RETURN = _SET_FIELDS_V2 | {"chosen_cards"}
+_SET_FIELDS_CAST_NAME_RETURN = _SET_FIELDS_V2 | {CAST_NAMES_FIELD}
+_CHOSEN_CREATURE_CARD_QUERY = ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False)
+_CHOSEN_LAND_CARD_QUERY = ObjectQuerySpec(zones=("graveyard",), types_all=("land",), token=False)
 
 
 def _nonempty(value: Any, *, field: str) -> str:
@@ -275,10 +419,14 @@ class PublicZoneMoveSetSpec:
     graveyard_power: TargetNumericCharacteristicSpec | None = None
     announced_mana_value_max: int | None = None
     same_name_target: str | None = None
+    target_refs: tuple[str, ...] | str | None = None
+    chosen_cards: tuple[PublicZoneMoveObject, ...] = ()
+    cast_spell_names: tuple[str, ...] | str | None = None
 
     def __post_init__(self) -> None:
         if type(self.schema_version) is not int or self.schema_version not in {
             1, 2, *PUBLIC_AURA_ENTRY_VERSIONS, PUBLIC_GRAVEYARD_POWER_RETURN_VERSION, PUBLIC_SAME_NAME_MOVE_VERSION,
+            PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_LOYALTY_COLORED_EXILE_VERSION,
         }:
             raise PublicZoneMoveError(
                 "Unsupported public zone-move set schema version"
@@ -354,8 +502,10 @@ class PublicZoneMoveSetSpec:
             raise PublicZoneMoveError("Graveyard power return requires its explicit set version")
         if self.schema_version == ANNOUNCED_GRAVEYARD_RETURN_VERSION:
             self._validate_announced_graveyard_return()
+        elif self.schema_version == PUBLIC_LOYALTY_COLORED_EXILE_VERSION:
+            self._validate_loyalty_colored_exile()
         elif self.announced_mana_value_max is not None:
-            raise PublicZoneMoveError("An announced mana-value return requires its explicit set version")
+            raise PublicZoneMoveError("An announced mana-value bound requires its explicit set version")
         if self.schema_version == PUBLIC_AURA_ENTRY_VERSION and self.destination is not PublicZoneDestination.BATTLEFIELD:
             raise PublicZoneMoveError("Public zone-move version three is reserved for Aura-capable battlefield entry")
         if (
@@ -379,7 +529,118 @@ class PublicZoneMoveSetSpec:
                 "Only target-player sets accept a target seat"
             )
 
+        if self.schema_version == PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION:
+            if (self.query != NONHISTORIC_NONLAND_QUERY or self.origin is not PublicZoneOrigin.BATTLEFIELD
+                    or self.destination is not PublicZoneDestination.OWNER_HAND
+                    or self.relation_axis is not PublicZoneRelationAxis.CONTROLLER
+                    or self.seat_relation is not PublicZoneSeatRelation.ANY or self.exclude_source):
+                raise PublicZoneMoveError("Nonhistoric return requires the complete untargeted nonland battlefield set")
         self._validate_same_name_target()
+        if self.schema_version in SAME_TURN_GRAVEYARD_RETURN_VERSIONS:
+            self._validate_same_turn_graveyard_return()
+        elif self.target_refs is not None:
+            raise PublicZoneMoveError("Original graveyard targets require the exact versioned return")
+        if self.schema_version in PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS:
+            self._validate_chosen_graveyard_return()
+        elif self.chosen_cards:
+            raise PublicZoneMoveError("Chosen creature cards require the exact owner-return version")
+        if self.schema_version == CAST_NAME_RETURN_VERSION:
+            self._validate_cast_name_return()
+        elif self.cast_spell_names is not None:
+            raise PublicZoneMoveError("Cast spell names require their explicit return version")
+
+    def _validate_cast_name_return(self):
+        if (self.origin is not PublicZoneOrigin.GRAVEYARD or self.destination is not PublicZoneDestination.BATTLEFIELD
+                or self.relation_axis is not PublicZoneRelationAxis.OWNER or self.seat_relation is not PublicZoneSeatRelation.ANY
+                or self.battlefield_controller is not PublicBattlefieldController.OWNER or self.battlefield_tapped
+                or self.query != GRAVEYARD_CARDS):
+            raise PublicZoneMoveError("A cast-name return requires every current graveyard and owner entry")
+        if self.cast_spell_names != CAST_NAMES_VALUE:
+            object.__setattr__(self, "cast_spell_names", checked_spell_names(self.cast_spell_names))
+
+    @property
+    def is_different_name_graveyard_return(self) -> bool:
+        # Both retained chosen-return descriptors use version 11. Their seat relations are disjoint.
+        return (self.schema_version == PUBLIC_CHOSEN_DIFFERENT_NAME_RETURN_VERSION
+                and self.seat_relation is PublicZoneSeatRelation.ACTOR)
+
+    def _validate_chosen_graveyard_return(self):
+        cards = self.chosen_cards
+        if self.is_different_name_graveyard_return:
+            self._validate_different_name_graveyard_return(cards)
+            return
+        if self.schema_version == PUBLIC_EACH_GRAVEYARD_CHOSEN_RETURN_VERSION:
+            if (
+                self.origin is not PublicZoneOrigin.GRAVEYARD or self.destination is not PublicZoneDestination.BATTLEFIELD
+                or self.relation_axis is not PublicZoneRelationAxis.OWNER or self.seat_relation is not PublicZoneSeatRelation.ANY
+                or self.battlefield_controller is not PublicBattlefieldController.ACTOR or self.battlefield_tapped
+                or self.query != ObjectQuerySpec(zones=("graveyard",), types_any=("creature", "planeswalker"), token=False)
+                or not isinstance(cards, (tuple, list)) or not cards
+                or any(not isinstance(card, PublicZoneMoveObject) for card in cards)
+                or len({card.object_id for card in cards}) != len(cards)
+                or len({card.owner for card in cards}) != len(cards)
+            ):
+                raise PublicZoneMoveError("Choose one creature or planeswalker card per represented graveyard")
+            object.__setattr__(self, "chosen_cards", tuple(cards))
+            return
+        tapped_land = self.schema_version == PUBLIC_CHOSEN_GRAVEYARD_TAPPED_LAND_VERSION
+        query = _CHOSEN_LAND_CARD_QUERY if tapped_land else _CHOSEN_CREATURE_CARD_QUERY
+        relation = PublicZoneSeatRelation.ACTOR if tapped_land else PublicZoneSeatRelation.ANY
+        allowed_counts = (1,) if tapped_land else (1, 2)
+        if (
+            self.origin is not PublicZoneOrigin.GRAVEYARD or self.destination is not PublicZoneDestination.BATTLEFIELD
+            or self.relation_axis is not PublicZoneRelationAxis.OWNER or self.seat_relation is not relation
+            or self.battlefield_controller is not PublicBattlefieldController.OWNER or self.battlefield_tapped is not tapped_land
+            or self.query != query or not isinstance(cards, (tuple, list))
+            or len(cards) not in allowed_counts or any(not isinstance(card, PublicZoneMoveObject) for card in cards)
+            or len({card.object_id for card in cards}) != len(cards)
+            or len({card.owner for card in cards}) != len(cards)
+        ):
+            message = ("Chosen land return requires one exact original land card in the actor's graveyard"
+                       if tapped_land else "Chosen creature return requires one exact original card per graveyard owner")
+            raise PublicZoneMoveError(message)
+        object.__setattr__(self, "chosen_cards", tuple(cards))
+
+    def _validate_different_name_graveyard_return(self, cards):
+        if (self.query != PERMANENT_QUERY
+                or self.origin is not PublicZoneOrigin.GRAVEYARD
+                or self.destination is not PublicZoneDestination.BATTLEFIELD
+                or self.relation_axis is not PublicZoneRelationAxis.OWNER
+                or self.seat_relation is not PublicZoneSeatRelation.ACTOR
+                or self.battlefield_controller is not PublicBattlefieldController.OWNER
+                or self.battlefield_tapped or self.exclude_source
+                or not isinstance(cards, (tuple, list)) or not cards
+                or any(not isinstance(card, PublicZoneMoveObject) for card in cards)
+                or len({card.object_id for card in cards}) != len(cards)
+                or len({card.owner for card in cards}) != 1):
+            raise PublicZoneMoveError("Different-name return requires a sealed actor-owned permanent card set")
+        object.__setattr__(self, "chosen_cards", tuple(cards))
+
+    def _validate_same_turn_graveyard_return(self) -> None:
+        targeted = self.schema_version == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION
+        if (
+            self.origin is not PublicZoneOrigin.GRAVEYARD or self.destination is not PublicZoneDestination.BATTLEFIELD
+            or self.relation_axis is not PublicZoneRelationAxis.OWNER
+            or self.seat_relation not in {PublicZoneSeatRelation.ACTOR, PublicZoneSeatRelation.ANY}
+            or self.battlefield_controller is not PublicBattlefieldController.OWNER
+            or self.battlefield_tapped is not targeted or (targeted and self.seat_relation is not PublicZoneSeatRelation.ACTOR)
+            or self.query != _same_turn_graveyard_return_query(self.seat_relation)
+        ):
+            raise PublicZoneMoveError("Same-turn graveyard return requires its exact owner scope and current card types")
+        if not targeted:
+            if self.target_refs is not None:
+                raise PublicZoneMoveError("The untargeted arrival return uses its full current set")
+            return
+        refs = self.target_refs
+        if refs == "$targets":
+            return
+        if (
+            not isinstance(refs, (tuple, list)) or len(refs) > 2
+            or any(type(ref) is not str or not ref or ref.startswith("$") for ref in refs)
+            or len(set(refs)) != len(refs)
+        ):
+            raise PublicZoneMoveError("A targeted arrival return requires zero to two distinct revalidated references")
+        object.__setattr__(self, "target_refs", tuple(refs))
 
     def _validate_same_name_target(self) -> None:
         if self.schema_version == PUBLIC_SAME_NAME_MOVE_VERSION:
@@ -418,6 +679,18 @@ class PublicZoneMoveSetSpec:
         ):
             raise PublicZoneMoveError("An announced return requires the exact owned creature and planeswalker set")
 
+    def _validate_loyalty_colored_exile(self) -> None:
+        if (
+            self.query != LOYALTY_COLORED_EXILE_QUERY
+            or self.origin is not PublicZoneOrigin.BATTLEFIELD
+            or self.destination is not PublicZoneDestination.EXILE
+            or self.relation_axis is not PublicZoneRelationAxis.CONTROLLER
+            or self.seat_relation is not PublicZoneSeatRelation.ANY
+            or self.exclude_source
+            or type(self.announced_mana_value_max) is not int
+            or self.announced_mana_value_max < 0
+        ):
+            raise PublicZoneMoveError("Loyalty exile requires the exact colored battlefield set and announced bound")
 
     def to_dict(self) -> dict[str, Any]:
         value = {
@@ -447,6 +720,12 @@ class PublicZoneMoveSetSpec:
             value[ANNOUNCED_MANA_VALUE_MAX_FIELD] = self.announced_mana_value_max
         if self.same_name_target is not None:
             value[PUBLIC_SAME_NAME_MOVE_TARGET_FIELD] = self.same_name_target
+        if self.target_refs is not None:
+            value["target_refs"] = list(self.target_refs) if isinstance(self.target_refs, tuple) else self.target_refs
+        if self.chosen_cards:
+            value["chosen_cards"] = [card.to_dict() for card in self.chosen_cards]
+        if self.cast_spell_names is not None:
+            value[CAST_NAMES_FIELD] = list(self.cast_spell_names) if isinstance(self.cast_spell_names, tuple) else self.cast_spell_names
         return value
 
     @classmethod
@@ -456,12 +735,27 @@ class PublicZoneMoveSetSpec:
             _SET_FIELDS_V2,
             _SET_FIELDS_POWER_RETURN,
             _SET_FIELDS_ANNOUNCED_RETURN,
+            _SET_FIELDS_ANNOUNCED_EXILE,
             _SET_FIELDS_SAME_NAME,
+            _SET_FIELDS_TARGETED_SAME_TURN,
+            _SET_FIELDS_CHOSEN_RETURN,
+            _SET_FIELDS_CAST_NAME_RETURN,
         } or ("graveyard_power" in value) != (value["schema_version"] == PUBLIC_GRAVEYARD_POWER_RETURN_VERSION) or (
             ANNOUNCED_MANA_VALUE_MAX_FIELD in value
-        ) != (value["schema_version"] == ANNOUNCED_GRAVEYARD_RETURN_VERSION) or (
+        ) != (value["schema_version"] in (ANNOUNCED_GRAVEYARD_RETURN_VERSION, PUBLIC_LOYALTY_COLORED_EXILE_VERSION)) or (
+            (frozenset(value) == _SET_FIELDS_ANNOUNCED_EXILE) != (value["schema_version"] == PUBLIC_LOYALTY_COLORED_EXILE_VERSION)
+        ) or (
             (frozenset(value) == _SET_FIELDS_SAME_NAME) != (value["schema_version"] == PUBLIC_SAME_NAME_MOVE_VERSION)
-        ):
+        ) or (
+            (frozenset(value) == _SET_FIELDS_TARGETED_SAME_TURN)
+            != (value["schema_version"] == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION)
+        ) or (
+            (frozenset(value) == _SET_FIELDS_CHOSEN_RETURN)
+            != (value["schema_version"] in PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS)
+        ) or (
+            value["schema_version"] == PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION
+            and frozenset(value) != _SET_FIELDS_V1
+        ) or ((CAST_NAMES_FIELD in value) != (value["schema_version"] == CAST_NAME_RETURN_VERSION)):
             raise PublicZoneMoveError(
                 "Public zone-move set fields are incomplete or unknown"
             )
@@ -485,6 +779,9 @@ class PublicZoneMoveSetSpec:
                                  if "graveyard_power" in value else None),
                 announced_mana_value_max=value.get(ANNOUNCED_MANA_VALUE_MAX_FIELD),
                 same_name_target=value.get(PUBLIC_SAME_NAME_MOVE_TARGET_FIELD),
+                target_refs=value.get("target_refs"),
+                chosen_cards=tuple(PublicZoneMoveObject.from_dict(row) for row in value.get("chosen_cards", ())),
+                cast_spell_names=value.get(CAST_NAMES_FIELD),
             )
         except (
             KeyError,
@@ -522,6 +819,25 @@ class PublicZoneMoveObject:
             ("controller", self.controller),
         ):
             _nonempty(value, field=f"Public zone-move {field}")
+
+    def to_dict(self):
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, value):
+        if not isinstance(value, Mapping) or set(value) != {"object_id", "logical_object_id", "ref", "owner", "controller"}:
+            raise PublicZoneMoveError("A chosen public object must retain its exact identity and owner")
+        return cls(**dict(value))
+
+    @classmethod
+    def from_row(cls, row):
+        return cls(row.object_id, row.logical_object_id, row.ref, row.owner, row.controller)
+
+    def matches_row(self, row):
+        return (
+            row is not None and row.object_id == self.object_id and row.logical_object_id == self.logical_object_id
+            and row.ref == self.ref and row.owner == self.owner and row.controller == self.controller
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -719,18 +1035,30 @@ def snapshot_public_zone_move_set(
     source_ref: str | None = None,
     object_rows: Sequence[ObjectQueryResult] | None = None,
 ) -> PublicZoneMoveSnapshot:
+    rows = query.public_zone_move_object_rows(actor) if object_rows is None else object_rows
+    if spec.chosen_cards:
+        choices = {card.object_id: card for card in spec.chosen_cards}
+        rows = tuple(row for row in rows if row.object_id in choices and choices[row.object_id].matches_row(row))
     selected = select_public_zone_move_objects(
-        query.public_zone_move_object_rows(actor) if object_rows is None else object_rows,
+        rows,
         spec,
         actor=actor,
         active_seats=query.public_zone_move_active_seats(),
         apnap_order=query.public_zone_move_apnap_order(),
         source_ref=source_ref,
     )
+    if spec.is_different_name_graveyard_return and (
+            len(selected) != len(spec.chosen_cards) or any(not row.physical_card for row in selected)
+            or not chosen_permanents_have_different_names(tuple(
+                (row.ref, query.public_zone_move_rules_names(row)) for row in selected))):
+        raise PublicZoneMoveError("The sealed group lost a graveyard incarnation or shares a rules name")
     if spec.same_name_target is not None:
         from .rules.same_name_zone_moves import select_same_name_zone_rows
 
         selected = select_same_name_zone_rows(query, spec, selected)
+    if spec.cast_spell_names is not None:
+        names = set(checked_spell_names(spec.cast_spell_names))
+        selected = tuple(row for row in selected if not names.isdisjoint(query.public_zone_move_rules_names(row)))
     return PublicZoneMoveSnapshot(
         spec=spec,
         objects=tuple(
@@ -747,14 +1075,15 @@ def snapshot_public_zone_move_set(
 
 
 def _exile_followup_rows(host, actor, spec, followup):
-    from .characteristic_query_boundary_model import PUBLIC_ZONE_FRONT_FACE_VERSION
+    from .characteristic_query_boundary_model import public_zone_front_faces_enabled
 
-    if (
-        not isinstance(followup, PublicExileFollowup)
-        or getattr(host.state, "characteristic_query_boundary_version", None) != PUBLIC_ZONE_FRONT_FACE_VERSION
-    ):
+    if not isinstance(followup, PublicExileFollowup):
         raise PublicZoneMoveError("Graveyard exile follow-up requires the current public face view")
     followup.validate_move(spec)
+    if followup.schema_version in {2, 3}:
+        return tuple(row for row in host.public_zone_move_object_rows(actor) if row.zone == "battlefield")
+    if not public_zone_front_faces_enabled(getattr(host.state, "characteristic_query_boundary_version", None)):
+        raise PublicZoneMoveError("Graveyard exile follow-up requires the current public face view")
     return tuple(
         row for row in host.public_zone_move_object_rows(actor)
         if row.zone == "graveyard"
@@ -767,31 +1096,96 @@ def _committed_exile_count(snapshot, rows, moved, followup) -> int:
     counted = {row.object_id for row in query_objects(rows, followup.query)} & selected.keys()
     return len({
         card.object_id for card in moved
-        if card.object_id in counted and card.zone == "exile"
-        and card.logical_object_id != selected[card.object_id]
+        if card.object_id in counted and card.logical_object_id != selected[card.object_id]
+        and (card.zone != "battlefield" if followup.schema_version == 2 else card.zone == "exile")
     })
+
+
+def _same_turn_graveyard_return_rows(host, actor, spec):
+    from .public_history_query_model import matching_public_history_events
+
+    refs = spec.target_refs
+    if spec.schema_version == TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION:
+        if not isinstance(refs, tuple):
+            raise PublicZoneMoveError("Targeted arrival return must use the revalidated target set")
+        if not refs:
+            return ()
+    events = matching_public_history_events(host.state, actor, same_turn_graveyard_return_history_query(spec.seat_relation))
+    if events is None:
+        raise PublicZoneMoveError("Current battlefield-to-graveyard arrival history is unavailable")
+    arrivals = {(event.actor, event.object_incarnation) for event in events}
+    return tuple(
+        row for row in host.public_zone_move_object_rows(actor)
+        if row.zone == "graveyard" and (row.owner, row.logical_object_id) in arrivals
+        and (refs is None or row.ref in refs)
+    )
+
+
+def resolve_fixed_mixed_zone_exile(host, *, actor, spec, reason, replacement_selections=()):
+    """Select the entire fixed hidden and public batch inside the authoritative owner."""
+    if spec.scope is MixedZoneExileScope.CONTROLLER_HAND_DRAW_AND_PLAY:
+        from .rules.controller_hand_exile import resolve_controller_hand_exile
+
+        return resolve_controller_hand_exile(host, actor, reason, replacement_selections)
+    from .zone_transitions import ZoneTransitionOwner
+
+    public_types = frozenset({"artifact", "creature", "land"})
+    live = frozenset(host.active_seats)
+    affected = set()
+    for seat in live:
+        for zone in ("hand", "graveyard"):
+            affected.update(object_id for object_id in host.state.players[seat].zones[zone]
+                            if host.state.cards[object_id].is_card_object)
+    if spec.scope is MixedZoneExileScope.ARTIFACTS_CREATURES_LANDS_HANDS_AND_GRAVEYARDS:
+        for card in host.state.cards.values():
+            if card.zone != "battlefield" or card.phased_out:
+                continue
+            types, _, _ = host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))
+            if not public_types.isdisjoint(types):
+                affected.add(card.object_id)
+    changes = tuple((object_id, "exile") for object_id in sorted(affected))
+    owners = tuple(sorted({host.state.cards[object_id].owner for object_id in affected}))
+    if changes or replacement_selections:
+        ZoneTransitionOwner(host).move_cards_simultaneously(
+            changes, reason=reason, log=False, replacement_selections=replacement_selections,
+        )
+    host._log(actor, "effect.fixed_mixed_zone_exile", "Moved the fixed mixed-zone batch toward exile.",
+              {"scope": spec.scope.value, "affected_count": len(changes)}, importance=2,
+              changed_players=owners,
+              changed_objects=tuple(object_id for object_id, _ in changes
+                                    if host.state.cards[object_id].zone == "exile"
+                                    and not host.state.cards[object_id].face_down))
+    return len(changes)
 
 
 def resolve_public_zone_move_set(
     host: PublicZoneMoveHost,
     *,
     actor: str,
-    spec: PublicZoneMoveSetSpec,
+    spec: PublicZoneMoveSetSpec | FixedMixedZoneExileSpec,
     reason: str,
     source_ref: str | None = None,
     replacement_selections: Sequence[str | Mapping[str, Any]] = (),
     followup: PublicExileFollowup | None = None,
     aura_target_refs: Mapping[str, str] | None = None,
-) -> PublicZoneMoveSnapshot | CommittedQuantityFollowup:
+) -> PublicZoneMoveSnapshot | CommittedQuantityFollowup | int:
     """Resolve a fixed public set through the canonical simultaneous owner."""
 
     _nonempty(actor, field="Public zone-move actor")
     _nonempty(reason, field="Public zone-move reason")
+    if isinstance(spec, FixedMixedZoneExileSpec):
+        if followup is not None or aura_target_refs is not None:
+            raise PublicZoneMoveError("Mixed-zone exile permits one move without a follow-up or Aura choices")
+        return resolve_fixed_mixed_zone_exile(
+            host, actor=actor, spec=spec, reason=reason, replacement_selections=replacement_selections,
+        )
     if aura_target_refs is not None and (
         spec.schema_version not in PUBLIC_AURA_ENTRY_VERSIONS or spec.destination is not PublicZoneDestination.BATTLEFIELD
     ):
         raise PublicZoneMoveError("Aura entry selections require version-three battlefield entry")
     rows = _exile_followup_rows(host, actor, spec, followup) if followup is not None else None
+    if spec.schema_version in SAME_TURN_GRAVEYARD_RETURN_VERSIONS:
+        rows = _same_turn_graveyard_return_rows(host, actor, spec)
     snapshot = snapshot_public_zone_move_set(
         host, actor=actor, spec=spec, source_ref=source_ref, object_rows=rows,
     )
@@ -830,6 +1224,10 @@ def resolve_public_zone_move_set(
             if spec.destination is PublicZoneDestination.BATTLEFIELD
             else None
         )
+        front_faces = graveyard_front_faces(host, snapshot.objects) if spec.is_different_name_graveyard_return else {}
+        putters = None if controllers is None else (
+            controllers if spec.cast_spell_names is not None else dict.fromkeys(controllers, actor)
+        )
         moved = ZoneTransitionOwner(host).move_cards_simultaneously(
             tuple(
                 (value.object_id, spec.destination.value)
@@ -843,8 +1241,9 @@ def resolve_public_zone_move_set(
                 else None
             ),
             destination_controllers=controllers,
-            putting_players={object_id: actor for object_id in controllers} if controllers is not None else None,
+            putting_players=putters,
             **({"aura_target_refs": aura_target_refs} if aura_target_refs is not None else {}),
+            **({"entry_faces": front_faces} if front_faces else {}),
             replacement_selections=replacement_selections,
         )
     host._log(
@@ -865,7 +1264,17 @@ def resolve_public_zone_move_set(
         ),
     )
     if followup is not None:
-        return followup.from_committed_count(_committed_exile_count(snapshot, rows, moved, followup))
+        if followup.schema_version == 3:
+            from .rules.affected_library_search_batch import committed_exile_land_search
+
+            original = {obj.object_id: obj for obj in snapshot.objects}
+            committed = tuple(card.object_id for card in moved
+                              if card.zone == "exile" and card.object_id in original
+                              and card.logical_object_id != original[card.object_id].logical_object_id)
+            return committed_exile_land_search(host, actor, (original[oid].controller for oid in committed))
+        return followup.from_committed_count(
+            _committed_exile_count(snapshot, rows, moved, followup), target_player=spec.target_seat,
+        )
     return snapshot
 
 

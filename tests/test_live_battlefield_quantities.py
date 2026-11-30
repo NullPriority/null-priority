@@ -5,9 +5,10 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from quorune.characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
-from test_public_query_effect_amounts import query_amount_record
+from test_public_query_effect_amounts import _query_amount_descriptors, query_amount_record
 from quorune.live_battlefield_quantities import LiveBattlefieldQuantitySpec, current_live_battlefield_count
 from quorune.object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from quorune.query_effect_amount_model import PublicQueryAmountSpec
@@ -52,21 +53,18 @@ class LiveBattlefieldQuantityCompilerTests(unittest.TestCase):
                     capability_registry=registry, capability_profile='commander_review')
                 self.assertEqual('exact', ir.status, ir.material_residuals)
                 effects = ir.faces[0].nodes[0].effects
-                def quantities(value):
-                    if isinstance(value, dict):
-                        if value.get('kind') == 'live_battlefield_quantity':
-                            yield value
-                        for child in value.values():
-                            yield from quantities(child)
-                    elif isinstance(value, (list, tuple)):
-                        for child in value:
-                            yield from quantities(child)
-                quantity = next(quantities(effects))
-                self.assertEqual(relation, quantity['controller_relation'])
-                self.assertEqual(excluded, quantity['exclude_source'])
-                self.assertEqual(list(keywords), quantity['query']['keywords_all'])
+                amount, = _query_amount_descriptors(effects)
+                quantity = PublicQueryAmountSpec.from_dict(amount).quantity
+                if isinstance(quantity, CharacteristicQuantitySpec):
+                    scopes = {'any': CharacteristicQuantityScope.ALL_ZONES,
+                              'source_controller': CharacteristicQuantityScope.CONTROLLER_ZONE}
+                    self.assertIs(scopes[relation], quantity.scope)
+                else:
+                    self.assertEqual(relation, quantity.controller_relation)
+                self.assertEqual(excluded, quantity.exclude_source)
+                self.assertEqual(keywords, quantity.query.keywords_all)
                 if attacking is not None:
-                    self.assertEqual(attacking, quantity['query']['state_predicate']['attacking'])
+                    self.assertIs(attacking, quantity.query.state_predicate.attacking)
 
 
 class LiveBattlefieldQuantityModelTests(unittest.TestCase):

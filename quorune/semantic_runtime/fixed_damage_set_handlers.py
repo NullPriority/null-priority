@@ -7,7 +7,7 @@ from ..announced_damage import ANNOUNCED_DAMAGE_EFFECT_FIELD, AllocatedDamageRec
 from ..rules.collective_source_damage import COLLECTIVE_DAMAGE_RECIPIENTS, allocated_collective_damage
 from ..fixed_damage_set_model import (
     DEALT_LIFE_GAIN_FIELD,
-    DefendingCreatureDamageGroup,
+    CombatPlayerCreatureDamageGroup,
     FixedDamageSetError,
     FixedDamageSetSpec,
     PermanentControllerRelation,
@@ -139,7 +139,7 @@ class FixedDamageSetHandler:
             except FixedDamageSetError as exc:
                 raise SemanticNodeError(str(exc)) from exc
         for group in spec.groups if spec is not None else ():
-            if isinstance(group, DefendingCreatureDamageGroup):
+            if isinstance(group, CombatPlayerCreatureDamageGroup):
                 context.query.require_known_seat(group.player)
                 continue
             if (

@@ -42,8 +42,17 @@ class SpellOwnerTargetingTests(unittest.TestCase):
     def test_shared_matcher_uses_spell_owner_across_target_controllers(self):
         state=GameState(game_id='spell-owner-query',config=GameConfig(),players={},cards={},deck_names={},
             commander_oracle_ids={},turn_order=[],current_turn=None,last_normal_turn_player=None)
-        host=SimpleNamespace(state=state,
-            _relation_matches=lambda seat,actor,relation:relation=='any' or relation=='you' and seat==actor or relation=='opponent' and seat!=actor)
+        class MatchHost(TargetSelectionOwnerMixin):
+            @staticmethod
+            def _relation_matches(seat, actor, relation):
+                return (
+                    relation == "any"
+                    or (relation == "you" and seat == actor)
+                    or (relation == "opponent" and seat != actor)
+                )
+
+        host = MatchHost()
+        host.state = state
         group=target_plan(SCHEMA).groups[0]
         source=TargetingSource('spell',source_controller='A',spell_owner='B')
         values=TargetCharacteristicSnapshot(types=frozenset({'creature'})).row_values()

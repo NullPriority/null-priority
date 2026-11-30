@@ -13,14 +13,94 @@ GRAVEYARD_CAST_OPERATION = "cast_targeted_graveyard_spell"
 GRAVEYARD_CAST_CAPABILITY = "casting.resolution.targeted_graveyard"
 GRAVEYARD_CAST_MECHANIC = "targeted-resolving-graveyard-cast"
 GRAVEYARD_CAST_FIELDS = frozenset({"op", "player", "card", "owner_relation", "exile_on_graveyard"})
+GRAVEYARD_CAST_MAXIMUM = "mana_value_maximum"
+EQUIPPED_PLAYER_COMBAT_DAMAGE = FrozenMap({"all": [
+    {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"},
+    {"field": "target_kind", "op": "eq", "value": "player"},
+    {"field": "combat", "op": "truthy", "value": True},
+]})
+
+
+def surveil_graveyard_cast_effects():
+    return (
+        {"op": "surveil", "player": "$controller", "count": 2},
+        {"op": GRAVEYARD_CAST_OPERATION, "player": "$controller", "owner_relation": "you",
+         "exile_on_graveyard": True, GRAVEYARD_CAST_MAXIMUM: 2},
+    )
+
+
+def is_bounded_graveyard_cast(effect):
+    return isinstance(effect, Mapping) and GRAVEYARD_CAST_MAXIMUM in effect
+
+
+def _validate_bounded_graveyard_cast(effect, *, resolved):
+    expected = surveil_graveyard_cast_effects()[1]
+    if resolved:
+        player = effect.get("player")
+        if type(player) is not str or not player or player.startswith("$"):
+            raise ValueError("The bounded graveyard cast requires its resolving player")
+        expected["player"] = player
+        if "card" in effect:
+            card = effect["card"]
+            if type(card) is not str or not card or card.startswith("$"):
+                raise ValueError("The bounded graveyard cast requires its current selection")
+            expected["card"] = card
+    if (effect != expected or type(effect.get(GRAVEYARD_CAST_MAXIMUM)) is not int
+            or effect.get("exile_on_graveyard") is not True):
+        raise ValueError("The bounded graveyard cast instruction changed")
+FIRST_PAID_GRAVEYARD_CAST_FIELD = "first_paid_cast_version"
+FIRST_PAID_GRAVEYARD_CAST_CAPABILITY = "casting.resolution.targeted_graveyard_first_paid"
+ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD = "any_type_paid_cast_version"
+ANY_TYPE_PAID_GRAVEYARD_CAST_CAPABILITY = "casting.resolution.targeted_graveyard_paid_any_type"
+
+
+def first_paid_graveyard_cast(effect):
+    return FIRST_PAID_GRAVEYARD_CAST_FIELD in effect
+
+
+def first_paid_graveyard_cast_effect():
+    return {"op": GRAVEYARD_CAST_OPERATION, "player": "$controller", "card": "$target.0",
+            "owner_relation": "you", "exile_on_graveyard": False, FIRST_PAID_GRAVEYARD_CAST_FIELD: 1}
+
+
+def any_type_paid_graveyard_cast(effect):
+    return ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD in effect
+
+
+def any_type_paid_graveyard_cast_effect():
+    return {"op": GRAVEYARD_CAST_OPERATION, "player": "$controller", "card": "$target.0",
+            "owner_relation": "any", "exile_on_graveyard": True, ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD: 1}
 
 
 def validate_graveyard_cast_effect(effect, *, resolved=False):
-    if (not isinstance(effect, Mapping) or set(effect) != GRAVEYARD_CAST_FIELDS
-            or effect["op"] != GRAVEYARD_CAST_OPERATION or effect["owner_relation"] not in ("any", "opponent", "you")
-            or type(effect["exile_on_graveyard"]) is not bool
-            or effect["owner_relation"] == "you" and not effect["exile_on_graveyard"]):
+    if is_bounded_graveyard_cast(effect):
+        _validate_bounded_graveyard_cast(effect, resolved=resolved)
+        return
+    if not isinstance(effect, Mapping):
+        raise ValueError("The resolving graveyard cast instruction must be a mapping")
+    paid = first_paid_graveyard_cast(effect)
+    any_type = any_type_paid_graveyard_cast(effect)
+    if paid and any_type:
+        raise ValueError("Graveyard cast payment authorities cannot be combined")
+    fields = GRAVEYARD_CAST_FIELDS
+    if paid:
+        fields |= {FIRST_PAID_GRAVEYARD_CAST_FIELD}
+    if any_type:
+        fields |= {ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD}
+    if (set(effect) != fields or effect["op"] != GRAVEYARD_CAST_OPERATION
+            or effect["owner_relation"] not in ("any", "opponent", "you")
+            or type(effect["exile_on_graveyard"]) is not bool):
         raise ValueError("The resolving graveyard cast instruction changed")
+    if paid:
+        version = effect[FIRST_PAID_GRAVEYARD_CAST_FIELD]
+        if type(version) is not int or version != 1 or effect["owner_relation"] != "you" or effect["exile_on_graveyard"]:
+            raise ValueError("The first paid graveyard cast requires the exact owned-card permission")
+    elif any_type:
+        version = effect[ANY_TYPE_PAID_GRAVEYARD_CAST_FIELD]
+        if type(version) is not int or version != 1 or effect["owner_relation"] != "any" or not effect["exile_on_graveyard"]:
+            raise ValueError("Any-type spending requires its exact public graveyard cast and exile rider")
+    elif effect["owner_relation"] == "you" and not effect["exile_on_graveyard"]:
+        raise ValueError("The free owned graveyard cast requires its exile rider")
     if resolved:
         if any(type(effect[key]) is not str or not effect[key] for key in ("player", "card")):
             raise ValueError("The graveyard cast requires a bound controller and card")
@@ -40,9 +120,12 @@ class GraveyardCastIntent:
     options_fingerprint: str
     response: FrozenMap
     replacement_selections: tuple[str | FrozenMap, ...] = ()
+    assist_payment: FrozenMap | None = None
 
     def __post_init__(self):
         validate_graveyard_cast_effect(self.effect, resolved=True)
+        if self.effect.get("card") is None:
+            raise ValueError("The resolving graveyard cast intent requires its selected card")
         if not isinstance(self.effect, FrozenMap):
             object.__setattr__(self, "effect", FrozenMap(self.effect))
         if isinstance(self.response, Mapping) and not isinstance(self.response, FrozenMap):
@@ -59,19 +142,37 @@ class GraveyardCastIntent:
         ):
             raise ValueError("The resolving cast requires canonical replacement selections")
         object.__setattr__(self, "replacement_selections", selections)
+        if self.assist_payment is not None:
+            from .rules.casting.assist_frame import AssistCastFrame, assist_mana_bundle
+            from .errors import GameRuleError
+
+            payment = self.assist_payment
+            try:
+                if not isinstance(payment, Mapping) or set(payment) != {"frame", "caster_payment"}:
+                    raise ValueError("Resolving Assist payment has unknown fields")
+                frame = AssistCastFrame.from_dict(payment["frame"])
+                if (frame.resolving_choice is None or frame.stage != "caster_payment"
+                        or frame.caster != self.effect["player"] or frame.source_ref != self.effect["card"]):
+                    raise ValueError("Resolving Assist payment changed its original intent")
+                assist_mana_bundle(payment["caster_payment"])
+            except GameRuleError as exc:
+                raise ValueError(str(exc)) from exc
+            object.__setattr__(self, "assist_payment", FrozenMap(payment))
 
     def identity(self):
         return {"stack_ref": self.stack_ref, "effect": thaw_value(self.effect),
                 "logical_object_id": self.logical_object_id, "options_fingerprint": self.options_fingerprint,
-                "response": thaw_value(self.response)}
+                "response": thaw_value(self.response),
+                **({"assist_payment":thaw_value(self.assist_payment)} if self.assist_payment is not None else {})}
 
 
 def decode_graveyard_cast_identity(value):
+    fields = {"stack_ref", "effect", "logical_object_id", "options_fingerprint", "response"}
     if (not isinstance(value, Mapping)
-            or set(value) != {"stack_ref", "effect", "logical_object_id", "options_fingerprint", "response"}
+            or set(value) not in (fields, fields | {"assist_payment"})
             or not all(isinstance(value[key], Mapping) for key in ("effect", "response"))):
         raise ValueError("The graveyard cast continuation identity is malformed")
     return GraveyardCastIntent(
         value["stack_ref"], FrozenMap(value["effect"]), value["logical_object_id"],
-        value["options_fingerprint"], FrozenMap(value["response"]),
+        value["options_fingerprint"], FrozenMap(value["response"]), assist_payment=value.get("assist_payment"),
     ).identity()

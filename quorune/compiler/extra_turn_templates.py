@@ -5,10 +5,14 @@ from __future__ import annotations
 from . import regex_working_set as re
 
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+from .oracle_source_text import without_parenthetical_reminder
 from ..public_history_query_model import SPELL_COLOR_HISTORY_FIELD
+from ..turn_priority_model import FIXED_NEXT_TURN_CONTROL_MECHANIC, TURN_CONTROL_LIFETIME_VERSION_FIELD
+from ..rules.fixed_rule_action_coverage import FIXED_END_TURN_CAPABILITY, FIXED_END_TURN_MECHANIC
 
 FIXED_EXTRA_TURN_MECHANIC = "fixed-extra-turn-after-current"
 FIXED_EXTRA_TURN_CAPABILITY = "turn.extra.fixed_after_current"
+END_TURN_VERSION_FIELD = "end_turn_version"
 EXTRA_TURN_END_STEP_LOSS_FIELD = "extra_turn_end_step_loss_version"
 OPPONENT_CAST_EXTRA_TURN_COLOR_FIELD = "opponent_cast_color"
 _COLOR_NAMES = {"white": "W", "blue": "U", "black": "B", "red": "R", "green": "G"}
@@ -32,6 +36,35 @@ _EXTRA_TURN = re.compile(
 )
 
 
+_NEXT_TURN_CONTROL = re.compile(
+    r"You control target player during that player['’]s next turn\.", re.IGNORECASE
+)
+
+
+def fixed_next_turn_control_target():
+    return {"zones": ["player"], "categories": ["player"], "player_relation": "any", "count": 1}
+
+
+def fixed_next_turn_control_instruction():
+    return {"op": "control_next_turn", "player": "$target.0", TURN_CONTROL_LIFETIME_VERSION_FIELD: 1}
+
+
+def fixed_next_turn_control_effect_template(text: str):
+    material = " ".join(without_parenthetical_reminder(text).split())
+    if not _NEXT_TURN_CONTROL.fullmatch(material):
+        return None
+    return ("fixed-next-turn-control-v1", (fixed_next_turn_control_instruction(),),
+            fixed_next_turn_control_target(), (FIXED_NEXT_TURN_CONTROL_MECHANIC, "cr-115-targets"))
+
+
+def fixed_end_turn_effect_template(text: str):
+    material = " ".join(without_parenthetical_reminder(text).casefold().split())
+    if material not in {"end the turn", "end the turn."}:
+        return None
+    return ("fixed-end-turn-v1", ({"op": "end_turn", END_TURN_VERSION_FIELD: 1},),
+            None, (FIXED_END_TURN_MECHANIC,))
+
+
 def fixed_extra_turn_end_step_loss_effect():
     return {"op": "extra_turn", "player": "$controller", "source": "$source",
             EXTRA_TURN_END_STEP_LOSS_FIELD: 1}
@@ -43,7 +76,11 @@ def opponent_color_extra_turn_effect(color: str):
 
 
 def fixed_extra_turn_effect_template(text: str):
+    from .main_phase_combats import controlled_attacker_combat_template
+
     normalized = " ".join(text.split())
+    if controlled_attackers := controlled_attacker_combat_template(normalized):
+        return controlled_attackers
     if match := _OPPONENT_COLOR_EXTRA_TURN.fullmatch(normalized):
         color = _COLOR_NAMES[match["color"].casefold()]
         return ("fixed-opponent-cast-color-extra-turn-v1", (opponent_color_extra_turn_effect(color),),

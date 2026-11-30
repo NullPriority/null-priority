@@ -409,3 +409,191 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
         self.assertEqual((2,2),tuple(session.engine._numeric_stat(target.object_id,x) for x in ('power','toughness')))
         self.assertIn('trample',session.engine._combat_keywords(session.state.cards[target.object_id]))
         self.private_replay(session,private)
+
+class HybridAnnouncedSacrificeCompilerTests(unittest.TestCase):
+    PRICE_AND_RESULT = (
+        "{X}{B/G}, {T}, Sacrifice another creature: Search your library for a creature card "
+        "with mana value X or less, put it onto the battlefield, then shuffle. Activate only as a sorcery."
+    )
+
+    def test_hybrid_announced_payment_is_exact_and_neighbors_remain_material(self):
+        registry = load_default_capability_registry()
+
+        def compile(text):
+            return compile_oracle_card(record(text, "Creature"), capability_registry=registry,
+                                       capability_profile="commander_review")
+
+        text = self.PRICE_AND_RESULT
+        result = compile(text)
+        self.assertEqual("exact", result.status, result.material_residuals)
+        node, = result.faces[0].nodes
+        self.assertEqual(1, node.cost["announced_x_symbols"])
+        self.assertEqual({"B", "G"}, {
+            next(color for color, amount in row["requirements"].items() if amount)
+            for row in node.cost["mana_cost_options"]
+        })
+        self.assertEqual(1, node.cost["choices"][0]["other"])
+        self.assertIn("activation.selected_zone_change.fixed", node.capability_dependencies)
+        for changed in (
+            text.replace("{B/G}", "{2/G}"), text.replace("{B/G}", "{B/G/P}"),
+            text.replace("another creature", "another artifact"),
+            text.replace("X or less", "X or greater"),
+            text.replace(" Activate only as a sorcery.", ""),
+            text + "\nUnknown materially unsupported instruction.",
+        ):
+            with self.subTest(changed=changed):
+                self.assertTrue(compile(changed).material_residuals)
+        with patch("quorune.compiler.activation_x_costs._announced_x_hybrid_sacrifice_cost", return_value=None):
+            self.assertTrue(compile(text).material_residuals)
+
+
+class HybridAnnouncedSacrificeRuntimeTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = controls.ScalarMillWordingRuntimeTests.session
+    add = controls.ScalarMillWordingRuntimeTests.add
+    checkpoint = controls.ScalarMillWordingRuntimeTests.checkpoint
+    resolve = controls.ScalarMillWordingRuntimeTests.resolve
+    replay = controls.ScalarMillWordingRuntimeTests.replay
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        path = Path(cls.temp.name) / "hybrid-announced-sacrifice.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/announced-x-activation-cards.json",
+            ROOT / "tests/fixtures/qualified-library-search-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Hybrid activation witnesses", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 20),
+        ], ["Generic Bound Commander"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temp.cleanup()
+
+    def world(self, seed, mana, *, ready=True, offer_fodder=True, main_phase=True):
+        session = self.session(seed)
+        source = self.add(session.engine, "Fiend Artisan")
+        source.acquired_control_turn_count = -1 if ready else session.state.players["A"].turns_begun
+        fodder = self.add(session.engine, "Grizzly Bears", ref="own-fodder",
+                          seat="A" if offer_fodder else "B")
+        enemy = self.add(session.engine, "Grizzly Bears", ref="opposing-fodder", seat="B")
+        artifact = self.add(session.engine, "Sol Ring", ref="artifact-fodder")
+        artifact.tapped = True
+        cards = {name: self.add(session.engine, name, zone="library", ref="library-witness-" + str(index))
+                 for index, name in enumerate(("Ornithopter", "Ivy Elemental", "Grizzly Bears",
+                                               "Elvish Archdruid", "Sol Ring"))}
+        self.add(session.engine, "Ornithopter", seat="B", zone="library", ref="opposing-library-witness")
+        self.add(session.engine, "Sol Ring", zone="graveyard", ref="graveyard-noncreature")
+        self.add(session.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="opposing-graveyard")
+        engine = session.engine
+        engine.state.active_player = "A"
+        engine.state.started = True
+        engine.state.phase, engine.state.step = ("precombat_main", "main") if main_phase else ("beginning", "upkeep")
+        engine.state.players["A"].mana_pool.update(mana)
+        engine._grant_priority("A")
+        engine.pump()
+        self.assertTrue(controls.ScalarMillWordingRuntimeTests.binding(self, session, source)["strict_capability_ready"])
+        self.checkpoint(session)
+        return session, source, fodder, enemy, artifact, cards
+
+    def offers(self, session, source):
+        return [row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                if row["id"].startswith("activate:" + source.ref + ":")]
+
+    def reject(self, session, principal, response):
+        before = authoritative_state_hash(session.state)
+        result = session.act("pilot:" + principal, response)
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+
+    def test_original_hybrid_announced_sacrifice_executes_both_arms_and_replays(self):
+        for seed, x, mana, color, expected in (
+            (71241100, 2, {"B": 1, "G": 1, "C": 2}, "B",
+             {"Ivy Elemental", "Ornithopter", "Grizzly Bears"}),
+            (71241101, 0, {"G": 1}, "G", {"Ornithopter"}),
+        ):
+            with self.subTest(x=x, color=color):
+                session, source, fodder, enemy, artifact, cards = self.world(seed, mana)
+                self.assertEqual(1, session.engine._numeric_stat(source.object_id, "power"))
+                action, = self.offers(session, source)
+                self.assertEqual(0, action["choice_schema"]["x"]["minimum"])
+                self.assertEqual({fodder.ref}, set(action["cost_summary"]["choose_cost"][0]["legal_refs"]))
+                options = {key: row["id"] for row in action["cost_options"] for key in ("B", "G")
+                           if row["requirements"].get(key)}
+                self.assertEqual({key for key in ("B", "G") if mana.get(key)}, set(options))
+                command = {"action_id": action["id"], "pay": "auto", "x": x,
+                           "cost_option": options[color], "cost_cards": [fodder.ref]}
+                for invalid in (
+                    {"x": True}, {"x": x + 50}, {"cost_option": "fabricated"},
+                    {"cost_cards": [source.ref]}, {"cost_cards": [enemy.ref]}, {"cost_cards": [artifact.ref]},
+                ):
+                    self.reject(session, "A", {**command, **invalid})
+                accepted = session.act("pilot:A", command)
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertTrue(session.state.cards[source.object_id].tapped)
+                self.assertEqual("graveyard", session.state.cards[fodder.object_id].zone)
+                self.assertEqual(2, session.engine._numeric_stat(source.object_id, "power"))
+                remaining_mana = session.state.players["A"].mana_pool
+                self.assertEqual(0, remaining_mana[color])
+                self.assertEqual(x + 1, sum(mana.values()) - sum(remaining_mana.values()))
+                self.assertEqual(x, session.state.stack[-1].x_value)
+                session = self.replay(session, load=True)
+                self.assertEqual("semantic.search", self.resolve(session).kind)
+                schema = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal_actions"][0]["choice_schema"]
+                self.assertEqual({cards[n].ref for n in expected}, set(schema["legal_refs"]))
+                self.assertEqual((0, 1), (schema["minimum"], schema["maximum"]))
+                for seat in "BCD":
+                    for card in cards.values():
+                        self.assertNotIn(card.ref, json.dumps(session.packet("pilot:" + seat, full=True)))
+                for rejected in set(cards) - expected:
+                    self.reject(session, "A", {"action_id": "choose", "search_cards": [cards[rejected].ref]})
+                self.reject(session, "B", {"action_id": "choose", "search_cards": [cards["Ivy Elemental"].ref]})
+                session = self.replay(session, load=True)
+                chosen = [cards["Grizzly Bears"]] if x else []
+                opponent_library = tuple(session.state.players["B"].zones["library"])
+                own_library = tuple(session.state.players["A"].zones["library"])
+                accepted = session.act("pilot:A", {"action_id": "choose", "search_cards": [c.ref for c in chosen]})
+                self.assertTrue(accepted.ok, accepted.summary)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual(opponent_library, tuple(session.state.players["B"].zones["library"]))
+                self.assertNotEqual(own_library, tuple(session.state.players["A"].zones["library"]))
+                if chosen:
+                    current = session.state.cards[chosen[0].object_id]
+                    self.assertEqual(("battlefield", "A", False), (current.zone, current.controller, current.tapped))
+                else:
+                    self.assertEqual(set(own_library), set(session.state.players["A"].zones["library"]))
+                self.replay(session, load=True)
+
+    def test_hybrid_runtime_binding_rejects_changed_price_and_search_bound(self):
+        session, source, *_ = self.world(71241112, {"B": 1, "C": 2})
+        program, = (value for value in session.engine.semantics.programs_for_oracle(source.oracle_id, event="activate")
+                    if value.effects)
+        for changed in (
+            replace(program, cost_schema={**program.cost_schema, "announced_x_symbols": 2}),
+            replace(program, cost_schema={**program.cost_schema, "choices": []}),
+            replace(program, effects=({**program.effects[0], "selector": {"types": ["creature"],
+                        "mana_value": {"maximum": 2}}},)),
+        ):
+            bound = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(bound["strict"], bound)
+
+    def test_hybrid_activation_offer_requires_usable_source_timing_mana_and_fodder(self):
+        cases = (
+            ({"mana": {"C": 5}}, False),
+            ({"mana": {"G": 1}, "ready": False}, False),
+            ({"mana": {"G": 1}, "offer_fodder": False}, False),
+            ({"mana": {"G": 1}, "main_phase": False}, False),
+            ({"mana": {"G": 1}}, True),
+        )
+        for index, (settings, expected) in enumerate(cases):
+            with self.subTest(settings=settings):
+                session, source, *_ = self.world(71241110 + index, **settings)
+                self.assertEqual(expected, bool(self.offers(session, source)))
+                if not expected:
+                    self.reject(session, "A", {"action_id": "activate:" + source.ref + ":ab2",
+                                               "pay": "auto", "x": 0})

@@ -48,7 +48,8 @@ class QualifiedAttackDefenderModelTests(unittest.TestCase):
         from types import SimpleNamespace
         from quorune.rules.combat_defending_players import combat_defending_player_runtime_dependencies
         values=dict(event='creature.attacks',event_condition=self.condition(),active_zone='battlefield',target_schema=None,
-            coverage=(),effects=({'op':'lose_life','player':'$context.defending_player','amount':1},{'op':'life','player':'$controller','delta':1}))
+            coverage=(),handlers=(),capability_dependencies=(),
+            effects=({'op':'lose_life','player':'$context.defending_player','amount':1},{'op':'life','player':'$controller','delta':1}))
         self.assertEqual(('life.change.effect','resolution.event_player.fixed_result'),combat_defending_player_runtime_dependencies(SimpleNamespace(**values)))
         for change in ({'active_zone':'hand'},{'target_schema':{}},
                 {'effects':({'op':'lose_life','player':'$context.defending_player','amount':True},)}):
@@ -58,7 +59,8 @@ class QualifiedAttackDefenderModelTests(unittest.TestCase):
         from types import SimpleNamespace
         from quorune.rules.combat_defending_players import combat_defending_player_runtime_dependencies
         values=dict(event='creature.attacks',event_condition=self.condition(),active_zone='battlefield',target_schema=None,
-            coverage=(),effects=({'op':'create_token','controller':'$controller','name':'Insect Token','quantity':1},))
+            coverage=(),handlers=(),capability_dependencies=(),
+            effects=({'op':'create_token','controller':'$controller','name':'Insect Token','quantity':1},))
         self.assertEqual((),combat_defending_player_runtime_dependencies(SimpleNamespace(**values)))
         values.update(event_condition={'field':'card','op':'eq','value':'$source.ref'},
             effects=({'op':'lose_life','player':'$context.defending_player','amount':1},))

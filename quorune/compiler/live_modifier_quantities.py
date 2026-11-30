@@ -28,7 +28,8 @@ def source_modifier_quantity(text):
 
 def attached_object_quantity(text):
     text=' '.join(text.strip().rstrip('.').split()).casefold()
-    reduction={'of its colors':Reduction.DISTINCT_COLORS,'its mana value':Reduction.MAXIMUM_MANA_VALUE}.get(text)
+    reduction = {"of its colors": Reduction.DISTINCT_COLORS, "its mana value": Reduction.MAXIMUM_MANA_VALUE,
+                 "counter on it": Reduction.TOTAL_COUNTERS}.get(text)
     return CharacteristicQuantitySpec(Scope.ATTACHED_OBJECT,schema_version=4,reduction=reduction) if reduction is not None else None
 
 
@@ -48,8 +49,14 @@ def quantified_public_modifier_handler(text, *, source_name: str | None = None):
     from .query_characteristic_templates import query_characteristic_quantity,query_characteristic_value
     from .continuous_templates import fixed_query_keyword_grant_handler
     from .creature_subtypes import canonical_creature_subtype_surface
-    from ..semantic_runtime.quantified_anthems import (QuantifiedAnthemHandler,
-        QUANTIFIED_ANTHEM_HANDLER,QUANTIFIED_ANTHEM_CAPABILITY)
+    from ..semantic_runtime.quantified_anthems import (
+        QuantifiedAnthemHandler, QUANTIFIED_ANTHEM_HANDLER, QUANTIFIED_ANTHEM_CAPABILITY,
+        RECIPIENT_ATTACK_ANTHEM_CAPABILITY, recipient_attack_anthem_descriptor,
+        controlled_dual_zone_subtype_quantity, dual_zone_subtype_anthem_dependencies,
+    )
+    if " ".join(text.split()).casefold() == "each creature you control gets +1/+0 for each time it has attacked this turn.":
+        return ("continuous-recipient-attack-anthem-v1", (recipient_attack_anthem_descriptor(),),
+                (*QuantifiedAnthemHandler().capability_dependencies, RECIPIENT_ATTACK_ANTHEM_CAPABILITY))
     fixed=re.fullmatch(r'(?P<subject>.+?) gets? (?P<power>[+-]\d+)/(?P<toughness>[+-]\d+) for each '
         r'(?P<quantity>.+?)(?: and ha(?:ve|s) (?P<abilities>.+?))?\.',text.strip(),re.I)
     variable=re.fullmatch(r'(?P<subject>.+?) gets? (?P<power>[+-](?:X|0))/(?P<toughness>[+-](?:X|0)), '
@@ -63,7 +70,16 @@ def quantified_public_modifier_handler(text, *, source_name: str | None = None):
     relation,predicate,exclude_source=subject
     phrase=match['quantity'];exclude_recipient=False
     other=re.fullmatch(r'other (?P<subtype>[A-Za-z]+) on the battlefield',phrase,re.I)
-    if other is not None:
+    dual = None if fixed is None else re.fullmatch(
+        r"(?P<controlled>[a-z]+) you control and each (?P<buried>[a-z]+) card in your graveyard",
+        phrase, re.I,
+    )
+    if dual is not None:
+        subtype = canonical_creature_subtype_surface(dual["controlled"])
+        if subtype is None or subtype != canonical_creature_subtype_surface(dual["buried"]):
+            return None
+        quantity = controlled_dual_zone_subtype_quantity(subtype)
+    elif other is not None:
         subtype=canonical_creature_subtype_surface(other['subtype'])
         if subtype is None:return None
         quantity=CharacteristicQuantitySpec(Scope.ALL_ZONES,
@@ -85,7 +101,8 @@ def quantified_public_modifier_handler(text, *, source_name: str | None = None):
     try:QuantifiedAnthemHandler().validate(descriptor)
     except (TypeError,ValueError):return None
     descriptors=[descriptor]
-    capabilities={'continuous.power_toughness.fixed_anthem',QUANTIFIED_ANTHEM_CAPABILITY}
+    capabilities={'continuous.power_toughness.fixed_anthem',QUANTIFIED_ANTHEM_CAPABILITY,
+                  *dual_zone_subtype_anthem_dependencies(descriptor)}
     abilities=match.groupdict().get('abilities')
     if abilities:
         keyword=fixed_query_keyword_grant_handler(f"{match['subject']} have {abilities}.")

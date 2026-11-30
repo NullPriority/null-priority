@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Cavern-Hoard Dragon Oracle and rulings",
+  "cards": [
+    {
+      "oracle_id": "939e8448-013a-4aef-9a92-7c883a77a1a0",
+      "name": "Cavern-Hoard Dragon",
+      "mana_cost": "{7}{R}{R}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "This spell costs {X} less to cast, where X is the greatest number of artifacts an opponent controls.\nFlying, trample, haste\nWhenever this creature deals combat damage to a player, you create a Treasure token for each artifact that player controls.",
+      "power": "6",
+      "toughness": "6",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [
+        "Flying",
+        "Treasure",
+        "Haste",
+        "Trample"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2026-08-14",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "cmc": 9.0
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "939e8448-013a-4aef-9a92-7c883a77a1a0",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "Cavern-Hoard Dragon's first ability counts only the artifacts controlled by the opponent who controls the greatest number of artifacts among your opponents. If you have an opponent who controls two artifacts and another opponent who controls three artifacts, Cavern-Hoard Dragon's mana cost would be reduced by {3}."
+    },
+    {
+      "oracle_id": "939e8448-013a-4aef-9a92-7c883a77a1a0",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "If the greatest number of artifacts an opponent controls is seven or more, Cavern-Hoard Dragon costs {R}{R} to cast."
+    },
+    {
+      "oracle_id": "939e8448-013a-4aef-9a92-7c883a77a1a0",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "Once a player has announced that they are casting Cavern-Hoard Dragon, no player may take actions to try and change the greatest number of artifacts an opponent controls before Cavern-Hoard Dragon's cost is locked in."
+    },
+    {
+      "oracle_id": "939e8448-013a-4aef-9a92-7c883a77a1a0",
+      "published_at": "2023-06-16",
+      "source": "wotc",
+      "comment": "Cavern-Hoard Dragon's last ability cares about the number of artifacts that player controls as the ability resolves."
+    }
+  ]
+}

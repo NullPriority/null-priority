@@ -31,6 +31,7 @@ _REWRITES = (
     (re.compile(rf'Put a number of (?P<counter>\+1/\+1) counters on (?P<target>[^.]+?) equal to {_STAT}', re.I),
      r'Put X \g<counter> counters on \g<target>'),
     (re.compile(rf'(?P<verb>gains?) life equal to {_STAT}', re.I), r'\g<verb> X life'),
+    (re.compile(rf'(?P<result>Each opponent loses) life equal to {_STAT}', re.I), r'\g<result> X life'),
 )
 _PAID_PERMANENT = r'the sacrificed (?P<permanent_type>artifact|creature|permanent)'
 _MANA_VALUE = rf"{_PAID_PERMANENT}['’]s mana value"
@@ -43,6 +44,24 @@ _MANA_VALUE_REWRITES = (
      r'\g<body>.'),
 )
 _MANA_VALUE_OUTPUT = re.compile(rf'Add an amount of (?P<symbol>\{{[WUBRGC]\}}) equal to {_MANA_VALUE}\.', re.I)
+
+
+def has_paid_creature_mana_value_output(text: str) -> bool:
+    match = _MANA_VALUE_OUTPUT.fullmatch(text.strip())
+    return match is not None and match["permanent_type"].casefold() == "creature"
+
+
+def paid_sacrifice_activation_mana_output(ability):
+    from ..public_quantity_mana_abilities import paid_sacrifice_mana_price_type
+    from ..public_quantity_mana_model import PAID_SACRIFICE_QUANTITY_MANA_VERSION, PublicQuantityManaOutput
+
+    match = _MANA_VALUE_OUTPUT.fullmatch(ability.effect_text.strip())
+    if match is None or match["permanent_type"].casefold() != paid_sacrifice_mana_price_type(ability.choices):
+        return None
+    return PublicQuantityManaOutput(
+        "fixed", (match["symbol"][1].upper(),), ScalarEffectAmountSpec.from_dict(_mana_value_scalar()),
+        schema_version=PAID_SACRIFICE_QUANTITY_MANA_VERSION,
+    )
 
 
 def _stat_value(field: str, coefficient: int = 1):

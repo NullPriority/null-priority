@@ -1,0 +1,164 @@
+"""Read event-specific trigger condition values without dispatching or creating triggers."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from ..errors import GameRuleError
+from ..evolve import EVOLVE_EVENT_CONDITION_FIELD
+from ..increment_model import CONDITION_FIELD as INCREMENT_CONDITION_FIELD
+from ..model import CardInstance
+from ..renown import RENOWN_EVENT_CONDITION_FIELD, RenownError, renown_condition_holds
+from .evolve_entrant import evolve_event_condition_holds
+from .increment_condition import current_increment_condition
+from .opposing_end_step_advantage import FIELD as END_STEP_ADVANTAGE_FIELD, opposing_end_step_advantage_value
+
+
+def _keyword_intervening_condition_actual(
+    host,
+    field: str,
+    *,
+    source: CardInstance,
+    context: Mapping[str, Any],
+) -> bool:
+    """Evaluate typed keyword conditions outside the generic dispatcher."""
+    if field==INCREMENT_CONDITION_FIELD:
+        try:return current_increment_condition(host,source,context)
+        except ValueError as exc:raise GameRuleError(str(exc)) from exc
+    from ..soulbond_model import SOULBOND_SELF_CONDITION, SOULBOND_OTHER_CONDITION
+    if field in {SOULBOND_SELF_CONDITION, SOULBOND_OTHER_CONDITION}:
+        from ..soulbond_state import intervening_pair_available
+        return intervening_pair_available(host, source, context, other_entry=field == SOULBOND_OTHER_CONDITION)
+
+    if field == RENOWN_EVENT_CONDITION_FIELD:
+        try:
+            return renown_condition_holds(source, context)
+        except RenownError as exc:
+            raise GameRuleError(str(exc)) from exc
+    if field != EVOLVE_EVENT_CONDITION_FIELD:
+        raise GameRuleError(
+            f"Unsupported typed keyword condition field {field!r}"
+        )
+    return evolve_event_condition_holds(host, source, context)
+
+
+def _extended_action_condition_actual(host,condition,*,source,context):
+    field=condition.get('field')
+    from ..fixed_counter_movement_model import SOURCE_HAS_COUNTERS
+    from ..permanent_designations import INFINITY_SOURCE_FIELD, current_harnessed
+
+    if field == INFINITY_SOURCE_FIELD:
+        return True, current_harnessed(source)
+
+    if field == SOURCE_HAS_COUNTERS:
+        from ..counter_snapshot import permanent_counter_total
+
+        return True, source.zone == "battlefield" and not source.phased_out and permanent_counter_total(source.counters) > 0
+    from ..land_entry_condition_model import (
+        ENTRANT_LAND_ADVANTAGE_FIELD, OTHER_LAND_ARRIVAL_FIELD,
+        entrant_land_advantage_leaf_is_closed, other_land_arrival_leaf_is_closed,
+    )
+    from ..block_characteristic_model import BLOCK_CHARACTERISTIC_CONDITION
+    from .attack_batches import attack_declaration_condition_actual
+    from .entrant_name_absence import ENTRANT_NAME_ABSENCE_FIELD, entrant_name_absence_actual
+    from .defended_attack_draw import DEFENDED_ATTACK_DRAW_FIELD, defended_attack_count_actual
+    from ..spell_history_ordinal_model import QUALIFIED_SPELL_ORDINAL_FIELD
+    from ..entry_designations import LINKED_OPPONENT_UPKEEP_FIELD, LINKED_PLAYER_CAST_FIELD
+    from .cast_target_copy import CAST_TARGET_COPY_CONDITION_FIELD, cast_target_copy_condition_holds
+    from .cast_source_spell_copy import SOURCE_CAST_COPY_CONDITION_FIELD, source_cast_copy_condition_holds
+    from .event_spell_copy import ATTACK_CAST_COPY_FIELD, attacking_cast_copy_condition_holds
+    from .nonmana_activation_copy import ATTACHED_ACTIVATION_COPY_FIELD, equipped_activation_condition_holds
+    from .cast_creature_set_spell_copy import (
+        CAST_CREATURE_SET_COPY_CONDITION, cast_creature_set_copy_condition_value,
+    )
+    try:
+        if field == END_STEP_ADVANTAGE_FIELD:
+            return True, opposing_end_step_advantage_value(host, condition, context, source.controller)
+        if field == ENTRANT_LAND_ADVANTAGE_FIELD:
+            from .event_subscriptions import entrant_land_advantage_holds
+
+            if not entrant_land_advantage_leaf_is_closed(condition):
+                raise ValueError("Invalid entering-opponent land advantage condition")
+            return True, entrant_land_advantage_holds(host, context, trigger_controller=source.controller)
+        if field == OTHER_LAND_ARRIVAL_FIELD:
+            from .event_subscriptions import other_land_arrival_holds
+
+            if not other_land_arrival_leaf_is_closed(condition):
+                raise ValueError("Invalid opponent land history condition")
+            return True, other_land_arrival_holds(host.state, context)
+        if field == ENTRANT_NAME_ABSENCE_FIELD:
+            return True, entrant_name_absence_actual(host, condition, context, source.controller)
+        if field == DEFENDED_ATTACK_DRAW_FIELD:
+            return True, defended_attack_count_actual(condition, context, source.controller)
+        if field == CAST_CREATURE_SET_COPY_CONDITION:
+            return True, cast_creature_set_copy_condition_value(host, condition, context, source)
+        if field == CAST_TARGET_COPY_CONDITION_FIELD:
+            return True, cast_target_copy_condition_holds(host, condition, context, source)
+        if field == SOURCE_CAST_COPY_CONDITION_FIELD:
+            return True, source_cast_copy_condition_holds(host, condition, context, source)
+        if field == ATTACK_CAST_COPY_FIELD:
+            return True, attacking_cast_copy_condition_holds(host, condition, context, source)
+        if field == ATTACHED_ACTIVATION_COPY_FIELD:
+            return True, equipped_activation_condition_holds(host, condition, context, source)
+        if field in {LINKED_OPPONENT_UPKEEP_FIELD, LINKED_PLAYER_CAST_FIELD}:
+            from .linked_entry_opponent import current_linked_entry_opponent, current_linked_entry_player
+
+            if set(condition) != {"field", "op", "value"} or condition["op"] != "truthy" or condition["value"] is not True:
+                raise ValueError("A linked entry seat condition requires its closed event comparison")
+            resolve_seat = current_linked_entry_player if field == LINKED_PLAYER_CAST_FIELD else current_linked_entry_opponent
+            seat = resolve_seat(host, source)
+            return True, seat is not None and context.get("player") == seat
+        from .spell_cast_events import (
+            CREATURE_GROWTH_CAST_FIELD, SOURCE_POWER_CAST_FIELD, controlled_creature_spell_power_five,
+            opposing_noncreature_cast_below_source_power,
+        )
+        if field == SOURCE_POWER_CAST_FIELD:
+            return True, opposing_noncreature_cast_below_source_power(host, condition, context, source)
+        if field == CREATURE_GROWTH_CAST_FIELD:
+            return True, controlled_creature_spell_power_five(host, condition, context, source)
+        from .increment_condition import PAID_CAST_POWER_FIELD, paid_cast_power_actual
+
+        if field == PAID_CAST_POWER_FIELD:
+            return True, paid_cast_power_actual(host, condition, context, source)
+        if field == 'cast_mana_value_matches_source_counter':
+            from .source_counter_cast_value import SourceCounterCastValueSpec
+            return True,SourceCounterCastValueSpec.from_condition(condition).matches(source,context)
+        if field==BLOCK_CHARACTERISTIC_CONDITION:
+            from .block_characteristics import block_counterpart_matches
+            return True,block_counterpart_matches(condition,context)
+        if field==QUALIFIED_SPELL_ORDINAL_FIELD:
+            from .spell_history_ordinals import qualified_spell_cast_number
+            return True,qualified_spell_cast_number(host.state,condition,context)
+        return attack_declaration_condition_actual(host, condition, source=source, context=context)
+    except (ValueError,TypeError,KeyError) as exc:raise GameRuleError(str(exc)) from exc
+
+
+def _source_attachment_condition_actual(
+    host,
+    field: str,
+    condition: Mapping[str, Any],
+    source: CardInstance,
+) -> str | None:
+    if field == "source_attachment_target_ref":
+        attached = host.state.cards.get(source.attached_to or "")
+        return attached.ref if attached is not None else None
+    if field == "source_attached_player":
+        from ..attachments import current_attached_player_seat
+
+        return current_attached_player_seat(source, host.state.players)
+    from ..scheduled_player import current_attachment_controller
+
+    return current_attachment_controller(host, source, condition)
+
+
+def source_controller_characteristic_count(host, source: CardInstance, characteristic: str, type_part: int) -> int:
+    """Count the current type or subtype matches controlled by the source's controller."""
+    return sum(
+        1
+        for object_id in host.state.players[source.controller].zones["battlefield"]
+        if host.state.cards[object_id].controller == source.controller
+        and characteristic in host._type_parts(
+            str(host._effective_card_data(object_id).get("type_line") or "")
+        )[type_part]
+    )

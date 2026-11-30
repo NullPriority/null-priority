@@ -8,6 +8,12 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, pass_current
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.card_programs.binding import bind_semantic_program_runtime
+from quorune.deck import DeckDefinition, DeckEntry
+from quorune.rules.impulse_spawn_settlement import UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY
+from test_controller_creature_keyword_absence import register_card
+import test_greatest_artifact_upkeep as native_upkeep
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.errors import GameRuleError
@@ -903,6 +909,214 @@ class FixedImpulseAccessRuntimeTests(unittest.TestCase):
             replay = replay_record(record_dir, self.db, verify=True)
         self.assertTrue(replay["ok"], replay)
         self.assertEqual(expected_hash, replay["final_state_hash"])
+
+
+DRACOSAUR = "Bonehoard Dracosaur"
+PROFILE = "commander_review"
+
+
+class UpkeepExileTypeTokensTests(InheritedNativeFixture, unittest.TestCase):
+    start_upkeep = native_upkeep.GreatestArtifactUpkeepTests.start_upkeep
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "upkeep-exile-types.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "event-damage-source-cards.json",
+            fixtures / "upkeep-exile-type-tokens-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Upkeep exile types", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def scene(self, seed, first, second):
+        game = self.session(seed)
+        source = self.add(game.engine, DRACOSAUR)
+        second = self.add(game.engine, second, zone="library", ref="upkeep-exile-second")
+        first = self.add(game.engine, first, zone="library", ref="upkeep-exile-first")
+        self.assert_closed(game, source)
+        return game, source, first, second
+
+    def until(self, game, predicate):
+        for _ in range(4):
+            super().until(game, lambda current: predicate(current)
+                          or current.state.pending_decision.kind == "cleanup.discard")
+            if predicate(game):
+                return
+            principal, = game.pending_principals()
+            actor = principal.removeprefix("pilot:")
+            decision = game.state.pending_decision.payload_by_actor[actor]
+            cards = [row["id"] for row in decision["hand"][:decision["count"]]]
+            action = game.act(principal, {"action_id": "discard", "cards": cards})
+            self.assertTrue(action.ok, action.summary)
+        self.fail("Unable to finish ordinary cleanup discards")
+
+    def actions_for_a(self, game):
+        self.priority(game, "A")
+        return {row["id"] for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]}
+
+    def tokens(self, game):
+        rows = [card for card in game.state.cards.values()
+                if card.zone == "battlefield" and card.controller == "A" and card.is_token]
+        ordered = sorted(rows, key=lambda card: card.zone_timestamp)
+        return [(game.engine._type_parts(game.engine._effective_card_data(card)["type_line"])[1], card)
+                for card in ordered]
+
+    def test_upkeep_token_ability_requires_exact_scope_result_and_play_duration(self):
+        record = self.db.lookup(DRACOSAUR)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        face, = ir.faces
+        trigger, = (node for node in face.nodes if node.event == "step.begin")
+        self.assertIn(UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY, trigger.capability_dependencies)
+        bound, runtime_registry = register_card(self.db, self.registry, DRACOSAUR)
+        self.assertTrue(bound["strict_capability_ready"], bound)
+        program, = (row for row in runtime_registry.programs_for_oracle(record.oracle_id)
+                    if UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY in row.capability_dependencies)
+        for mutation in (
+            {"event_condition": None},
+            {"effects": ({**program.effects[0], "count": 3},)},
+            {"effects": ({**program.effects[0], "duration": "until_end_of_next_turn"},)},
+        ):
+            with self.subTest(mutation=mutation):
+                refused = bind_semantic_program_runtime(replace(program, **mutation),
+                                                         capability_registry=self.registry, profile=PROFILE)
+                self.assertFalse(refused["strict"], refused)
+        dependencies = tuple(dep for dep in program.capability_dependencies if dep != UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY)
+        omitted = replace(program, capability_dependencies=dependencies,
+                          capability_closure=self.registry.closure(dependencies, profile=PROFILE).to_dict())
+        refused = bind_semantic_program_runtime(omitted, capability_registry=self.registry, profile=PROFILE)
+        self.assertIn("capability:undeclared_runtime_dependency:" + UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY,
+                      refused["blockers"])
+        with patch("quorune.compiler.impulse_access_templates.upkeep_exile_type_tokens_trigger_result", return_value=None):
+            omitted = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertTrue(omitted.material_residuals)
+
+    def test_mixed_upkeep_exile_creates_dinosaur_then_treasure_and_enables_paid_play(self):
+        game, source, land, spell = self.scene(69_603_021, "Island", "Unsummon")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        other = self.add(game.engine, "Grizzly Bears", seat="C")
+        self.add(game.engine, "Island", seat="B")
+        secret = self.add(game.engine, "Grizzly Bears", seat="D", zone="hand", ref="unrelated-upkeep-private")
+        self.assertTrue({"flying", "first strike"}.issubset(game.engine._combat_keywords(source)))
+        self.start_upkeep(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.cast(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        tokens = self.tokens(game)
+        self.assertEqual([{"dinosaur"}, {"treasure"}], [kinds for kinds, _card in tokens])
+        dinosaur = tokens[0][1]
+        self.assertEqual((3, 1), tuple(game.engine._numeric_stat(dinosaur.object_id, name)
+                                       for name in ("power", "toughness")))
+        self.assertEqual(["R"], game.engine._effective_card_data(dinosaur)["colors"])
+        self.assertNotIn(secret.ref, str(game.packet("pilot:A", full=True)))
+        self.assertNotIn("play-land:" + land.ref, self.actions_for_a(game))
+        for card in (land, spell):
+            current = game.state.cards[card.object_id]
+            self.assertEqual("exile", current.zone)
+            self.assertFalse(current.annotations["temporary_play_permission"]["without_mana_cost"])
+        self.until(game, lambda current: current.state.phase == "precombat_main")
+        self.assertIn("play-land:" + land.ref, self.actions_for_a(game))
+        result = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
+        self.priority(game, "A")
+        offer = self.action(game, "A", spell)
+        self.assertTrue(any(row["requirements"].get("U") == 1 for row in offer["cost_options"]))
+        self.cast(game, "A", spell, [other.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[other.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_same_kind_results_once_and_exile_play_respects_incarnation_and_cleanup(self):
+        for index, (first, second, token) in enumerate((
+            ("Island", "Generic Bound Plains", "dinosaur"),
+            ("Unsummon", "Grizzly Bears", "treasure"),
+        )):
+            with self.subTest(token=token):
+                game, source, left, untouched = self.scene(69_400_071 + index, first, second)
+                pull = self.add(game.engine, "Pull from Eternity", seat="B", zone="hand")
+                crypt = self.add(game.engine, "Tormod's Crypt", seat="B")
+                self.add(game.engine, "Generic Bound Plains", seat="B")
+                for card in (pull, crypt):
+                    self.assert_closed(game, card)
+                self.start_upkeep(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual([{token}], [kinds for kinds, _card in self.tokens(game)])
+                first_id = game.state.cards[left.object_id].logical_object_id
+                self.cast(game, "B", pull, [left.ref])
+                self.resolve_top(game)
+                self.assertEqual("graveyard", game.state.cards[left.object_id].zone)
+                self.priority(game, "B")
+                ability, = game.engine._activated_abilities(game.state.cards[crypt.object_id])
+                result = game.act("pilot:B", {"action_id": f"activate:{crypt.ref}:{ability.ability_id}",
+                                              "targets": ["A"], "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                self.resolve_top(game)
+                current = game.state.cards[left.object_id]
+                self.assertEqual("exile", current.zone)
+                self.assertNotEqual(first_id, current.logical_object_id)
+                self.assertNotIn("temporary_play_permission", current.annotations)
+                self.assertIn("temporary_play_permission", game.state.cards[untouched.object_id].annotations)
+                self.until(game, lambda current: current.state.active_player == "B" and current.state.step == "upkeep")
+                self.assertEqual("exile", game.state.cards[untouched.object_id].zone)
+                self.assertNotIn("temporary_play_permission", game.state.cards[untouched.object_id].annotations)
+                self.assertEqual(0, self.trigger_count(game, source))
+                self.replay(game, load=True)
+
+    def test_competing_destination_replacements_resume_and_skip_the_redirected_type(self):
+        from quorune.semantic_runtime import zone_replacements as replacements
+
+        game, source, land, spell = self.scene(69_616_041, "Island", "Grizzly Bears")
+        provider = self.add(game.engine, "Generic Bound Mentor", seat="B")
+        original = replacements.collect_zone_change_replacement_effects
+        handler = replacements.ZoneDestinationReplacementHandler()
+        alternatives = []
+        for destination in ("hand", "graveyard"):
+            descriptor = {
+                "handler_id": handler.handler_id, "schema_version": handler.schema_version, "event": handler.event,
+                "condition": {"destination": "exile", "object_kind": "card", "owner_relation": "opponent"},
+                "destination": destination, "counters": {},
+            }
+            effect = handler.source_replacement_effect(
+                descriptor, source_ref=provider.ref, source_controller="B", component_id=destination,
+            )
+            alternatives.append(replace(effect, conditions={
+                **effect.conditions, "object_ref": {"eq": land.ref},
+            }))
+
+        def add_fixture_choices(host, **scope):
+            return (*original(host, **scope), *alternatives)
+
+        with patch.object(replacements, "collect_zone_change_replacement_effects", side_effect=add_fixture_choices):
+            self.start_upkeep(game)
+            self.assertEqual(1, self.trigger_count(game, source))
+            decision = self.resolve(game)
+            self.assertEqual(("replacement.order", ["A"]), (decision.kind, decision.actors))
+            self.assertEqual("library", game.state.cards[land.object_id].zone)
+            self.assertEqual("library", game.state.cards[spell.object_id].zone)
+            self.assertFalse(self.tokens(game))
+            game = self.replay(game, load=True)
+            option = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
+                          if row["id"] == alternatives[0].effect_id)
+            result = game.act("pilot:A", {"action_id": "choose", "replacement": option["id"]})
+            self.assertTrue(result.ok, result.summary)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual("hand", game.state.cards[land.object_id].zone)
+            self.assertNotIn("temporary_play_permission", game.state.cards[land.object_id].annotations)
+            self.assertEqual("exile", game.state.cards[spell.object_id].zone)
+            self.assertIn("temporary_play_permission", game.state.cards[spell.object_id].annotations)
+            self.assertEqual([{"treasure"}], [kinds for kinds, _card in self.tokens(game)])
+            self.replay(game, load=True)
 
 
 if __name__ == "__main__":

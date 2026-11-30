@@ -556,7 +556,7 @@ class SharedTypeLibraryCompilerTests(unittest.TestCase):
         from quorune.rules.shared_type_library import materialize_shared_type_library_source
         card=CardInstance("source","SOURCE","fixture:source","Source","A","A","battlefield")
         current={"type_line":"Creature — Elf Shaman","colors":["G"]}
-        host=SimpleNamespace(state=SimpleNamespace(cards={card.object_id:card},stack=[],pending_trigger_batches=[]),
+        host=SimpleNamespace(state=SimpleNamespace(cards={card.object_id:card},stack=[],pending_trigger_batches=[],delayed_triggers=[]),
             _effective_card_data=lambda c:dict(current))
         item=SimpleNamespace(source_object_id=card.object_id,card_object_id=None,kind="triggered_ability",ref="S",
             context={"source_logical_object_id":card.logical_object_id})

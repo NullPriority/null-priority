@@ -18,7 +18,9 @@ _NUMBER_WORDS = {
     "eight": 8,
     "nine": 9,
     "ten": 10,
+    "thirteen": 13,
     "twenty": 20,
+    "thirty": 30,
 }
 
 

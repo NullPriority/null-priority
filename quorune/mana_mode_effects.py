@@ -5,8 +5,10 @@ from typing import Any, Callable, Mapping, Protocol, Sequence, TypeAlias
 
 from .damage import damage_proposal, DamageError, resolve_damage_batch
 from .errors import GameRuleError
+from .fixed_mana_results import GAIN_CONTROLLER_LIFE, PLACE_MANA_NEST_COUNTER, PLACE_MANA_POINT_COUNTER
 from .life_state import LifeStateError, pay_life_cost
 from .rules.activation_counter_cost import SourceCounterRemovalCost
+from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
 
 
 class ManaModeEffectHost(Protocol):
@@ -35,12 +37,33 @@ class PayLife:
 
 
 @dataclass(frozen=True, slots=True)
+class GainControllerLife:
+    effect_index: int
+    amount: int
+
+
+@dataclass(frozen=True, slots=True)
 class SacrificeManaSource:
     effect_index: int
 
 
 @dataclass(frozen=True, slots=True)
+class ExileHandManaSource:
+    effect_index: int
+
+
+@dataclass(frozen=True, slots=True)
+class ExertManaSource:
+    effect_index: int
+
+
+@dataclass(frozen=True, slots=True)
 class SkipActorUntap:
+    effect_index: int
+
+
+@dataclass(frozen=True, slots=True)
+class ArmNextCastLibraryAccess:
     effect_index: int
 
 
@@ -56,7 +79,15 @@ class SacrificeDepletedManaSource:
     counter_name: str
 
 
-ManaModeEffect: TypeAlias = DealDamageToController | PayLife | SacrificeManaSource | SkipActorUntap | RemoveManaSourceCounters | SacrificeDepletedManaSource
+@dataclass(frozen=True, slots=True)
+class PlaceManaSourceCounter:
+    effect_index: int
+    counter_name: str
+
+
+ManaModeEffect: TypeAlias = (DealDamageToController | PayLife | GainControllerLife | SacrificeManaSource
+                             | ExileHandManaSource | ExertManaSource | SkipActorUntap | RemoveManaSourceCounters | SacrificeDepletedManaSource
+                             | PlaceManaSourceCounter | ArmNextCastLibraryAccess)
 
 
 def _exact_fields(
@@ -87,6 +118,13 @@ def _decode_damage(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
     return DealDamageToController(index, _amount(effect, operation="Damage"))
 
 
+def _decode_life_gain(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
+    amount = _amount(effect, operation="Life gain")
+    if not 1 <= amount <= 20:
+        raise GameRuleError("Mana life gain requires a fixed positive amount")
+    return GainControllerLife(index, amount)
+
+
 def _decode_life_payment(
     effect: Mapping[str, Any], index: int
 ) -> ManaModeEffect:
@@ -102,9 +140,24 @@ def _decode_sacrifice(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
     return SacrificeManaSource(index)
 
 
+def _decode_hand_exile(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
+    _exact_fields(effect, {"op"}, message="Hand-source exile mana requires only its operation")
+    return ExileHandManaSource(index)
+
+
+def _decode_exert_mana(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
+    _exact_fields(effect, {"op"}, message="Mana exert only admits its closed operation")
+    return ExertManaSource(index)
+
+
 def _decode_skip_untap(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
     _exact_fields(effect,{'op'},message='Next-actor untap mana result requires only its operation')
     return SkipActorUntap(index)
+
+
+def _decode_next_cast_library_access(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
+    _exact_fields(effect, {"op"}, message="Next-cast library mana requires only its operation")
+    return ArmNextCastLibraryAccess(index)
 
 
 def _decode_counter_cost(effect,index):
@@ -124,13 +177,29 @@ def _decode_counter_depletion(effect: Mapping[str, Any], index: int) -> ManaMode
     return SacrificeDepletedManaSource(index,result.counter_name)
 
 
+def _decode_point_counter(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
+    _exact_fields(effect, {"op"}, message="Mana point placement requires only its operation")
+    return PlaceManaSourceCounter(index, "point")
+
+
+def _decode_nest_counter(effect: Mapping[str, Any], index: int) -> ManaModeEffect:
+    _exact_fields(effect, {"op"}, message="Mana nest placement requires only its operation")
+    return PlaceManaSourceCounter(index, "nest")
+
+
 _MODE_EFFECT_DECODERS: Mapping[
     str, Callable[[Mapping[str, Any], int], ManaModeEffect]
 ] = {
     "damage_self": _decode_damage,
+    GAIN_CONTROLLER_LIFE: _decode_life_gain,
+    PLACE_MANA_POINT_COUNTER: _decode_point_counter,
+    PLACE_MANA_NEST_COUNTER: _decode_nest_counter,
     "pay_life": _decode_life_payment,
     "sacrifice_source": _decode_sacrifice,
+    "exile_hand_source": _decode_hand_exile,
+    "exert_mana_source": _decode_exert_mana,
     'skip_actor_untap': _decode_skip_untap,
+    NEXT_CAST_LIBRARY_ACCESS: _decode_next_cast_library_access,
     'remove_source_counters': _decode_counter_cost,
     'sacrifice_if_no_counters': _decode_counter_depletion,
 }
@@ -170,6 +239,15 @@ def mana_damage_event_belongs_to_payment(event_id: str, payment_id: str) -> bool
     source, separator, index = event_id[len(prefix):].rpartition(":")
     return bool(source and separator and index.isascii() and index.isdecimal()
                 and (index == "0" or not index.startswith("0")))
+
+
+def mana_result_event_belongs_to_payment(event_id: str, payment_id: str) -> bool:
+    from .rules.mana_life_result import mana_life_event_belongs_to_payment
+    from .rules.mana_point_result import mana_counter_event_belongs_to_payment
+
+    return (mana_damage_event_belongs_to_payment(event_id, payment_id)
+            or mana_life_event_belongs_to_payment(event_id, payment_id)
+            or mana_counter_event_belongs_to_payment(event_id, payment_id))
 
 
 def _damage_proposal_id(
@@ -268,11 +346,10 @@ def _apply_sacrifice(
     payment_id: str | None,
     replacement_selections_by_event: Mapping[str, Any] | None,
 ) -> None:
-    if (
-        source is None
-        or source.controller != seat
-        or source.zone != "battlefield"
-    ):
+    from .sacrifice_prohibition_model import sacrifice_is_prohibited
+
+    if (source is None or source.controller != seat or source.zone != "battlefield"
+            or sacrifice_is_prohibited(host.state, source)):
         raise GameRuleError("The mana source cannot be sacrificed")
     selections = _replacement_selections(
         replacement_selections_by_event, mana_sacrifice_payment_event_id(payment_id, source.ref),
@@ -284,6 +361,26 @@ def _apply_sacrifice(
         semantic_events=True,
         **({"replacement_selections": selections} if selections else {}),
     )
+
+
+def pay_hand_exile_mana_cost(host, seat, source, *, replacement_selections=()):
+    from .effect_runtime.hand_inspection import commit_selected_hand_reveal
+
+    if (source is None or source.zone != "hand" or source.owner != seat
+            or source.object_id not in host.state.players[seat].zones["hand"]):
+        raise GameRuleError("Hand exile mana requires the actor's current hand card")
+    record = host.card_record(source)
+    if record is None:
+        raise GameRuleError("Hand exile mana lacks its pinned source")
+    commit_selected_hand_reveal(
+        host,
+        {"object_id": source.object_id, "logical_object_id": source.logical_object_id,
+         "ref": source.ref, "player": seat, "oracle_id": record.oracle_id, "name": record.name},
+        source_ref=source.ref,
+        summary="A card was revealed to activate a mana ability.",
+    )
+    host.move_card(source.object_id, "exile", reason="mana ability cost",
+                   semantic_events=True, replacement_selections=replacement_selections)
 
 
 def apply_mana_mode_effects(
@@ -310,6 +407,19 @@ def apply_mana_mode_effects(
             )
         elif isinstance(effect, PayLife):
             _apply_life_payment(host, effect, seat=seat)
+        elif isinstance(effect, GainControllerLife):
+            from .rules.mana_life_result import apply_mana_life_gain
+
+            apply_mana_life_gain(host, seat, effect.amount, effect.effect_index, source=source,
+                                 payment_id=payment_id, selections_by_event=replacement_selections_by_event)
+        elif isinstance(effect, PlaceManaSourceCounter):
+            from .rules.mana_point_result import apply_mana_point_counter, apply_mana_source_counter
+
+            options = dict(source=source, payment_id=payment_id, selections_by_event=replacement_selections_by_event)
+            if effect.counter_name == "point":
+                apply_mana_point_counter(host, seat, effect.effect_index, **options)
+            else:
+                apply_mana_source_counter(host, seat, effect.effect_index, counter_name=effect.counter_name, **options)
         elif isinstance(effect,RemoveManaSourceCounters):
             from .rules.activation.counter_costs import plan_source_counter_removal_payment,SourceCounterActivationCostError
             from .counter_removal import commit_counter_removals,CounterRemovalError
@@ -323,6 +433,19 @@ def apply_mana_mode_effects(
                     and card.logical_object_id == source.logical_object_id and card.controller == seat
                     and not card.counters.get(effect.counter_name,0)):
                 host.apply_effect({'op':'sacrifice','card':card.ref,'reason':'mana ability result'},actor=seat)
+        elif isinstance(effect, ExileHandManaSource):
+            selections = _replacement_selections(
+                replacement_selections_by_event, mana_sacrifice_payment_event_id(payment_id, source.ref),
+            ) if payment_id and source is not None else ()
+            pay_hand_exile_mana_cost(host, seat, source, replacement_selections=selections)
+        elif isinstance(effect, ExertManaSource):
+            from .rules.exert_mana import apply_mana_exert
+
+            apply_mana_exert(host, source, actor=seat)
+        elif isinstance(effect, ArmNextCastLibraryAccess):
+            from .rules.next_cast_library_access import arm_next_cast_library_access
+
+            arm_next_cast_library_access(host, seat, source)
         elif isinstance(effect,SkipActorUntap):
             from .tap_state import prohibit_next_player_untap
             if source is None:raise GameRuleError('Next-actor untap mana result requires its original source')

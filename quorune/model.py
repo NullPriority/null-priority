@@ -6,6 +6,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Mapping
+from .card_printing import CardPrinting
 from .composition_storage import PermanentCompositionStorage
 from .dungeon_progress import DungeonJourney
 from .creature_subtypes import canonical_creature_subtype
@@ -14,8 +15,11 @@ from .spell_resolution_name_model import SpellResolutionNameLedger
 from .spell_resolution_name_codec import read_resolution_name_ledger, resolution_name_state_fields
 
 from .library_search_model import (
+    COMMITTED_LIBRARY_SEARCH_VERSION,
     FETCH_ENTRY_PLACEMENT_VERSION,
+    committed_library_search_fields,
     fetch_entry_placement_fields,
+    read_committed_library_search_version,
     read_fetch_entry_placement_version,
 )
 from .continuous_effect_model import (
@@ -31,8 +35,14 @@ from .damage_modifier_state import (
 )
 from .permanent_event_state_model import BATTLEFIELD_ENTRY_PLAYER_VERSION_FIELD, read_battlefield_entry_player_version
 from .turn_priority_model import (
+    ELIMINATION_EVENT_VERSION_FIELD,
     PRIORITY_CONCESSION_RESUME_FIELD,
     PRIORITY_CONCESSION_STABILIZATION_VERSION_FIELD,
+    POST_RESOLUTION_PRIORITY_SEAT_FIELD,
+    POST_RESOLUTION_PRIORITY_VERSION_FIELD,
+    read_elimination_event_version,
+    read_post_resolution_priority_seat,
+    read_post_resolution_priority_version,
     read_priority_concession_resume,
     read_priority_concession_stabilization_version,
 )
@@ -45,10 +55,24 @@ from .declaration_rule_effects import (
     continuous_journal_effect_from_dict,
 )
 from .trigger_batches import PendingTriggerBatch, TriggerBatchError
-from .extra_combat_model import EXTRA_COMBAT_PHASES_FIELD, decode_extra_combat_phases
+from .extra_combat_model import (
+    EXTRA_COMBAT_PHASES_FIELD,
+    INSERTED_MAIN_COUNT_FIELD,
+    MAIN_PHASE_COMBATS_FIELD,
+    MainPhaseCombatSchedule as LegacyMainPhaseCombatSchedule,
+    decode_extra_combat_phases,
+    decode_inserted_main_phase_count,
+    decode_main_phase_combat_schedule as decode_legacy_main_phase_combat_schedule,
+)
+from .rules.main_phase_combat_model import (
+    SCHEDULE_FIELD,
+    MainPhaseCombatSchedule,
+    decode_main_phase_combat_schedule,
+)
 from .additional_beginning_model import (
     ADDITIONAL_BEGINNING_FIELD, AdditionalBeginningPhases, decode_additional_beginning,
 )
+from .additional_end_step_model import ADDITIONAL_END_STEPS_FIELD, AdditionalEndSteps, decode_additional_end_steps
 from .turn_skip_model import ScheduledTurnSkip, decode_scheduled_turn_skips
 from .next_player_untap_model import NextPlayerUntapRestriction, decode_next_player_untap_restrictions
 from .util import normalize_mana_bundle, stable_json
@@ -56,8 +80,9 @@ from .source_continuity import SourceContinuityHistory
 from .soulbond_model import SoulbondPair, canonical_pair_book
 from .spell_mana_counts import SpellManaSpentCounts, normalize_stack_mana_counts, spell_mana_counts_version
 from .mana_source_counter_payment_model import (
-    mana_source_counter_payment_fields,read_mana_source_counter_payment_version,
-    mana_cost_order_fields,read_mana_cost_order_version,
+    LAND_MANA_TAP_VERSION, land_mana_tap_event_fields, read_land_mana_tap_event_version,
+    MANA_AUTO_PAYMENT_PREFERENCE_VERSION, mana_auto_payment_preference_fields,
+    read_mana_payment_state_versions, mana_source_counter_payment_fields, mana_cost_order_fields,
 )
 from .ability_source_information import (
     ABILITY_SOURCE_INFORMATION_VERSION,
@@ -85,6 +110,9 @@ from .cast_event_type_model import (
     card_play_event_fact_state_fields,
     card_play_event_fact_version,
     read_card_play_event_fact_version,
+    LEGENDARY_SORCERY_FIELD,
+    legendary_sorcery_rule_version,
+    read_legendary_sorcery_rule_version,
 )
 from .cast_source_placement_model import (
     cast_placement_state_fields, cast_source_placement_version, read_target_announcement_timing_version,
@@ -109,7 +137,9 @@ from .face_down_characteristics_model import (
     FACE_DOWN_DEPARTURE_REVEAL_VERSION, face_down_characteristics_version, face_down_departure_reveal_version,
 )
 from .library_selection_knowledge_model import library_selection_knowledge_version
-from .characteristic_query_boundary_model import PUBLIC_ZONE_FRONT_FACE_VERSION, characteristic_query_boundary_version
+from .ability_fragment_primitives import SAGA_INTRINSIC_ABILITY_VERSION, saga_intrinsic_ability_version
+from .rad_counter_model import RAD_TRIGGER_VERSION, RAD_VERSION_FIELD, rad_trigger_version, read_rad_trigger_version
+from .characteristic_query_boundary_model import PRIVATE_HAND_ENTRY_FRONT_FACE_VERSION, characteristic_query_boundary_version
 from .stack_resolution_authority_model import (
     COPIED_SPELL_ENTRY_AUTHORITY_VERSION,
     stack_resolution_authority_version,
@@ -119,7 +149,7 @@ from .stack_resolution_authority_model import (
 from .state_based_legend_model import legend_rule_choice_version
 from .token_copy_value_model import predefined_token_name_version, token_copy_value_version
 from .blocking_requirement_model import ResolvedBlockingRequirement,normalize_blocking_requirements
-from .banding_model import ninjutsu_band_retention_version, normalize_attack_bands
+from .banding_model import entry_attack_publication_version, ninjutsu_band_retention_version, normalize_attack_bands
 from .counter_placement_event_model import counter_quantity_provenance_version
 
 CONTROL_HISTORY_VERSION = 2
@@ -193,6 +223,7 @@ class CardInstance:
     owner: str
     controller: str
     zone: str
+    printing: CardPrinting | None = field(default=None, kw_only=True)
     is_token: bool = False
     is_commander: bool = False
     # CR 903.3 designation belongs to this physical card, not its Oracle
@@ -236,6 +267,8 @@ class CardInstance:
     # CR 702.112b public noncopiable designation for this logical object.
     # False is omitted from serialized state for historical replay parity.
     renowned: bool = False
+    # CR 701.64 public designation. False is omitted from historical checkpoints.
+    harnessed: bool = False
     # CR 716.2b public noncopiable Class level designation. ``None`` means
     # the permanent has no explicit designation and is treated as level 1.
     class_level: int | None = None
@@ -325,6 +358,8 @@ class CardInstance:
             )
         if type(self.renowned) is not bool:
             raise ValueError("A renowned designation must be a boolean")
+        if type(self.harnessed) is not bool or (self.harnessed and self.zone != "battlefield"):
+            raise ValueError("Harnessed must be a boolean on the current battlefield permanent")
         if self.suspected_at is not None and (
             type(self.suspected_at) is not int or self.suspected_at < 0 or self.zone != "battlefield"
         ):
@@ -368,6 +403,10 @@ class CardInstance:
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
+        if self.printing is None:
+            payload.pop("printing")
+        else:
+            payload["printing"] = self.printing.to_dict()
         if self.permanent_composition is None:
             payload.pop('permanent_composition')
         else:
@@ -376,6 +415,8 @@ class CardInstance:
             payload.pop("source_continuity")
         if self.phasing_record is None:
             payload.pop("phasing_record")
+        else:
+            payload["phasing_record"] = self.phasing_record.to_dict()
         if self.commander_designation_id is None:
             # Preserve byte-for-byte historical checkpoint payloads. The
             # GameState identity-version marker distinguishes new records.
@@ -390,6 +431,8 @@ class CardInstance:
         if not self.renowned:
             # Keep historical Game Record v3 card payloads byte-compatible.
             payload.pop("renowned")
+        if not self.harnessed:
+            payload.pop("harnessed")
         if self.class_level is None:
             payload.pop("class_level")
         if not self.unearthed:
@@ -412,6 +455,8 @@ class CardInstance:
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "CardInstance":
         payload = dict(data)
+        if "printing" in payload:
+            payload["printing"] = CardPrinting.from_dict(payload["printing"])
         if 'permanent_composition' in payload:
             payload['permanent_composition']=PermanentCompositionStorage.from_dict(payload['permanent_composition'])
         if "source_continuity" in payload:
@@ -689,10 +734,26 @@ class DelayedTrigger:
                 "Delayed-trigger referred-object IDs must be nonempty strings"
             )
         self.referred_object_ids = list(dict.fromkeys(values))
+        from .received_damage_model import RECEIVED_DAMAGE_WATCH_FIELD, ReceivedDamageWatch
+
+        if RECEIVED_DAMAGE_WATCH_FIELD in self.stack_template:
+            ReceivedDamageWatch.from_trigger(self)
         if isinstance(self.condition, dict) and "next_cast_copy" in self.condition:
             from .event_spell_copy_model import next_cast_copy_trigger_spec
 
             next_cast_copy_trigger_spec(self)
+        if isinstance(self.condition, dict) and "watched_combat_damage_draw" in self.condition:
+            from .delayed_combat_draw_model import validate_watched_combat_draw_trigger
+
+            validate_watched_combat_draw_trigger(self)
+        if isinstance(self.condition, dict) and "next_cast_library_access" in self.condition:
+            from .next_cast_library_model import validate_next_cast_library_trigger
+
+            validate_next_cast_library_trigger(self)
+        from .turn_creature_cast_draw_model import TURN_CREATURE_CAST_DRAW_FIELD, validate_turn_creature_cast_draw_trigger
+
+        if isinstance(self.condition, dict) and TURN_CREATURE_CAST_DRAW_FIELD in self.condition:
+            validate_turn_creature_cast_draw_trigger(self)
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -890,6 +951,8 @@ class GameConfig:
     realistic_mulligan_guard: bool = True
     max_players: int = 6
     trace_level: str = "standard"
+    priority_special_actions_version: int | None = 1
+    identical_trigger_order_version: int | None = 1
 
     def effective_profile(self, player_count: int) -> str:
         if self.profile != "auto":
@@ -913,11 +976,22 @@ class GameConfig:
         return False
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        result = asdict(self)
+        for field_name in ("priority_special_actions_version", "identical_trigger_order_version"):
+            if result[field_name] is None:
+                result.pop(field_name)
+        return result
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "GameConfig":
-        return cls(**data)
+        version_errors = {
+            "priority_special_actions_version": "Unsupported priority special actions version",
+            "identical_trigger_order_version": "Unsupported identical trigger order version",
+        }
+        for field_name, error in version_errors.items():
+            if field_name in data and (type(data[field_name]) is not int or data[field_name] != 1):
+                raise ValueError(error)
+        return cls(**({field_name: None for field_name in version_errors} | data))
 
 
 def unearth_leave_replacement_version(value: Any) -> int | None:
@@ -962,7 +1036,11 @@ def read_scheduled_turn_fields(data: dict[str, Any]) -> dict[str, Any]:
     return {
         "extra_turns": [TurnEntry.from_dict(turn) for turn in data.get("extra_turns", [])],
         "extra_combat_phases": decode_extra_combat_phases(data),
+        "main_phase_extra_combats": decode_legacy_main_phase_combat_schedule(data),
+        "main_phase_combat_schedule": decode_main_phase_combat_schedule(data),
+        INSERTED_MAIN_COUNT_FIELD: decode_inserted_main_phase_count(data),
         "additional_beginning_phases": decode_additional_beginning(data),
+        "additional_end_steps": decode_additional_end_steps(data),
         "scheduled_turn_skips": decode_scheduled_turn_skips(
             data.get("scheduled_turn_skips", ()), data["players"],
             active_player=data.get("active_player"), turn_sequence=int(data.get("turn_sequence", 0)),
@@ -970,6 +1048,19 @@ def read_scheduled_turn_fields(data: dict[str, Any]) -> dict[str, Any]:
         "next_player_untap_restrictions": decode_next_player_untap_restrictions(
             data.get("next_player_untap_restrictions", ()), data["players"],
         ),
+    }
+
+
+def _read_damage_replacement_fields(data: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "shield_counter_damage_version": read_shield_counter_damage_version(data),
+        "damage_prevention_result_version": read_damage_prevention_result_version(data),
+        "damage_prevention_shields": [
+            DamagePreventionShield.from_dict(item) for item in data.get("damage_prevention_shields", [])
+        ],
+        "damage_redirections": [
+            DamageRedirectionEffect.from_dict(item) for item in data.get("damage_redirections", [])
+        ],
     }
 
 
@@ -996,7 +1087,11 @@ class GameState:
     soulbond_pairs: tuple[SoulbondPair, ...] | None = None
     extra_turns: list[TurnEntry] = field(default_factory=list)
     extra_combat_phases: int = field(default=0, kw_only=True)
+    main_phase_extra_combats: LegacyMainPhaseCombatSchedule | None = field(default=None, kw_only=True)
+    main_phase_combat_schedule: MainPhaseCombatSchedule | None = field(default=None, kw_only=True)
+    inserted_main_phase_count: int = field(default=0, kw_only=True)
     additional_beginning_phases: AdditionalBeginningPhases | None = field(default=None, kw_only=True)
+    additional_end_steps: AdditionalEndSteps | None = field(default=None, kw_only=True)
     scheduled_turn_skips: list[ScheduledTurnSkip] = field(default_factory=list)
     next_player_untap_restrictions: tuple[NextPlayerUntapRestriction, ...] = field(default=(), kw_only=True)
     active_player: str | None = None
@@ -1023,6 +1118,7 @@ class GameState:
     # checkpoints whose temporary continuous effects used annotations.
     continuous_dependency_order_version: int | None = CONTINUOUS_DEPENDENCY_ORDER_VERSION
     fetch_entry_placement_version: int | None = FETCH_ENTRY_PLACEMENT_VERSION
+    committed_library_search_version: int | None = COMMITTED_LIBRARY_SEARCH_VERSION
     continuous_effects: list[ContinuousJournalEffect] | None = field(
         default_factory=list
     )
@@ -1061,10 +1157,12 @@ class GameState:
     spell_mana_counts_version: int | None = 1
     mana_source_counter_payment_version: int | None = 1
     mana_cost_order_version: int | None = 1
+    mana_auto_payment_preference_version: int | None = MANA_AUTO_PAYMENT_PREFERENCE_VERSION
     ability_source_information_version: int | None = ABILITY_SOURCE_INFORMATION_VERSION
     declare_attack_cast_version: int | None = 1
     upkeep_completed: bool | None = False
     cast_face_offers_version: int | None = CURRENT_CAST_FACE_OFFERS_VERSION
+    legendary_sorcery_rule_version: int | None = 1
     cast_source_placement_version: int | None = 1
     target_announcement_timing_version: int | None = None
     ward_mana_offer_version: int | None = 1
@@ -1083,7 +1181,10 @@ class GameState:
     face_down_characteristics_version: int | None = 1
     face_down_departure_reveal_version: int | None = FACE_DOWN_DEPARTURE_REVEAL_VERSION
     library_selection_knowledge_version: int | None = 1
-    characteristic_query_boundary_version: int | None = PUBLIC_ZONE_FRONT_FACE_VERSION
+    land_mana_tap_event_version: int | None = LAND_MANA_TAP_VERSION
+    saga_intrinsic_ability_version: int | None = SAGA_INTRINSIC_ABILITY_VERSION
+    rad_trigger_version: int | None = RAD_TRIGGER_VERSION
+    characteristic_query_boundary_version: int | None = PRIVATE_HAND_ENTRY_FRONT_FACE_VERSION
     stack_resolution_authority_version: int | None = COPIED_SPELL_ENTRY_AUTHORITY_VERSION
     token_copy_value_version: int | None = 1
     predefined_token_name_version: int | None = 1
@@ -1091,6 +1192,7 @@ class GameState:
     permanent_event_state_version: int | None = ZONE_EVENT_NUMERICS_VERSION
     battle_cry_resolution_version: int | None = 1
     ninjutsu_band_retention_version: int | None = 1
+    attacking_entry_publication_version: int | None = 1
     ward_discard_order_version: int | None = 1
     block_characteristics_version: int | None = 1
     unblocked_attacker_event_version: int | None = CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION
@@ -1100,6 +1202,9 @@ class GameState:
     battlefield_entry_player_version: int | None = 1
     priority_concession_stabilization_version: int | None = 1
     priority_concession_resume_from: str | None = None
+    elimination_event_publication_version: int | None = 1
+    post_resolution_priority_version: int | None = 1
+    post_resolution_priority_seat: str | None = None
     unearth_leave_replacement_version: int | None = 1
     counter_quantity_provenance_version: int | None = 1
     departed_turn_boundary_version: int | None = None
@@ -1122,18 +1227,31 @@ class GameState:
         return [seat for seat in self.turn_order if self.players[seat].in_game]
 
     def _turn_schedule_fields(self) -> dict[str, Any]:
+        saga_intrinsic_ability_version(self.saga_intrinsic_ability_version)
+        rad_version = rad_trigger_version(self.rad_trigger_version)
         departed_turn_version = self._departed_turn_boundary_version(self.departed_turn_boundary_version)
         return {
             "turn_order": list(self.turn_order),
             "current_turn": self.current_turn.to_dict() if self.current_turn else None,
             "last_normal_turn_player": self.last_normal_turn_player,
+            **({"saga_intrinsic_ability_version": self.saga_intrinsic_ability_version}
+               if self.saga_intrinsic_ability_version is not None else {}),
+            **({RAD_VERSION_FIELD: rad_version} if rad_version is not None else {}),
             **({"departed_turn_boundary_version": departed_turn_version} if departed_turn_version is not None else {}),
             **({PRIORITY_CONCESSION_RESUME_FIELD: self.priority_concession_resume_from}
                if self.priority_concession_resume_from is not None else {}),
+            **({POST_RESOLUTION_PRIORITY_SEAT_FIELD: self.post_resolution_priority_seat}
+               if self.post_resolution_priority_seat is not None else {}),
             "extra_turns": [turn.to_dict() for turn in self.extra_turns],
             **({EXTRA_COMBAT_PHASES_FIELD: self.extra_combat_phases} if self.extra_combat_phases else {}),
+            **({INSERTED_MAIN_COUNT_FIELD: self.inserted_main_phase_count} if self.inserted_main_phase_count else {}),
+            **({MAIN_PHASE_COMBATS_FIELD: self.main_phase_extra_combats.to_dict()}
+               if self.main_phase_extra_combats is not None else {}),
+            **({SCHEDULE_FIELD: self.main_phase_combat_schedule.to_dict()} if self.main_phase_combat_schedule else {}),
             **({ADDITIONAL_BEGINNING_FIELD: self.additional_beginning_phases.to_dict()}
                if self.additional_beginning_phases is not None else {}),
+            **({ADDITIONAL_END_STEPS_FIELD: self.additional_end_steps.to_dict()}
+               if self.additional_end_steps is not None else {}),
             **(
                 {"scheduled_turn_skips": [grant.to_dict() for grant in self.scheduled_turn_skips]}
                 if self.scheduled_turn_skips else {}
@@ -1150,21 +1268,27 @@ class GameState:
             DAMAGE_PREVENTION_RESULT_VERSION_FIELD: self.damage_prevention_result_version,
             BATTLEFIELD_ENTRY_PLAYER_VERSION_FIELD: self.battlefield_entry_player_version,
             PRIORITY_CONCESSION_STABILIZATION_VERSION_FIELD: self.priority_concession_stabilization_version,
+            ELIMINATION_EVENT_VERSION_FIELD: self.elimination_event_publication_version,
+            POST_RESOLUTION_PRIORITY_VERSION_FIELD: self.post_resolution_priority_version,
             "qualified_attack_facts_version": qualified_attack_facts_version(self.qualified_attack_facts_version),
             "permanent_event_state_version": permanent_event_state_version(self.permanent_event_state_version),
             "battle_cry_resolution_version": battle_cry_resolution_version(self.battle_cry_resolution_version),
             "ninjutsu_band_retention_version": ninjutsu_band_retention_version(self.ninjutsu_band_retention_version),
+            "attacking_entry_publication_version": entry_attack_publication_version(self.attacking_entry_publication_version),
             "ward_discard_order_version": ward_discard_order_version(self.ward_discard_order_version),
             "unearth_leave_replacement_version": unearth_leave_replacement_version(self.unearth_leave_replacement_version),
             "block_characteristics_version": block_characteristics_version(self.block_characteristics_version),
             "unblocked_attacker_event_version": unblocked_attacker_event_version(self.unblocked_attacker_event_version),
             "ward_mana_offer_version": ward_mana_offer_version(self.ward_mana_offer_version),
+            LEGENDARY_SORCERY_FIELD: legendary_sorcery_rule_version(self.legendary_sorcery_rule_version),
         }
         present = {name: version for name, version in versions.items() if version is not None}
         read_shield_counter_damage_version(present)
         read_damage_prevention_result_version(present)
         read_battlefield_entry_player_version(present)
         read_priority_concession_stabilization_version(present)
+        read_elimination_event_version(present)
+        read_post_resolution_priority_version(present)
         present.update(continuous_dependency_order_fields(self.continuous_dependency_order_version))
         present.update(fetch_entry_placement_fields(self.fetch_entry_placement_version))
         present.update(evolve_entrant_lki_fields(self.evolve_entrant_lki_version))
@@ -1196,7 +1320,22 @@ class GameState:
         if self.upkeep_completed is not None:
             self.upkeep_completed = True
 
-    def to_dict(self, *, include_ephemeral: bool = True) -> dict[str, Any]:
+    def _serialized_journal_and_decision(self, include_ephemeral: bool, copy_journal_context: bool) -> dict[str, Any]:
+        return {
+            "events": [event.to_dict() for event in self.events] if include_ephemeral else [],
+            "annotations": copy.deepcopy(self.annotations) if copy_journal_context else self.annotations,
+            "action_opportunities": (
+                copy.deepcopy(self.action_opportunities) if copy_journal_context else self.action_opportunities
+            ),
+            "opportunity_sequence": self.opportunity_sequence,
+            "timestamp_sequence": self.timestamp_sequence,
+            "pending_decision": self.pending_decision.to_dict() if self.pending_decision else None,
+            "capabilities": {token: cap.to_dict() for token, cap in self.capabilities.items()} if include_ephemeral else {},
+        }
+
+    def to_dict(
+        self, *, include_ephemeral: bool = True, copy_journal_context: bool = True,
+    ) -> dict[str, Any]:
         record_versions = self._record_version_fields()
         legend_rule_choice_version(self.legend_rule_choice_version)
         effect_destruction_version = self._effect_destruction_replacement_version(
@@ -1232,6 +1371,7 @@ class GameState:
             "players": {seat: player.to_dict() for seat, player in self.players.items()},
             "cards": {object_id: card.to_dict() for object_id, card in self.cards.items()},
             **({"tap_state_event_version": self.tap_state_event_version} if self.tap_state_event_version is not None else {}),
+            **land_mana_tap_event_fields(self.land_mana_tap_event_version),
             **({"soulbond_pairs": [pair.to_dict() for pair in canonical_pair_book(self.soulbond_pairs)]}
                if self.soulbond_pairs is not None else {}),
             "deck_names": dict(self.deck_names),
@@ -1255,6 +1395,7 @@ class GameState:
             **({'spell_mana_counts_version':self.spell_mana_counts_version} if self.spell_mana_counts_version is not None else {}),
             **mana_source_counter_payment_fields(self.mana_source_counter_payment_version),
             **mana_cost_order_fields(self.mana_cost_order_version),
+            **mana_auto_payment_preference_fields(self.mana_auto_payment_preference_version),
             **({'ability_source_information_version':self.ability_source_information_version} if self.ability_source_information_version is not None else {}),
             **({'declare_attack_cast_version':self.declare_attack_cast_version} if self.declare_attack_cast_version is not None else {}),
             **({"upkeep_completed": self.upkeep_completed}
@@ -1278,6 +1419,7 @@ class GameState:
             **({'explore_action_version':self.explore_action_version} if self.explore_action_version is not None else {}),
             **self._face_status_provenance_fields(),
             **({'library_selection_knowledge_version':self.library_selection_knowledge_version} if self.library_selection_knowledge_version is not None else {}),
+            **committed_library_search_fields(self.committed_library_search_version),
             **({'characteristic_query_boundary_version':self.characteristic_query_boundary_version} if self.characteristic_query_boundary_version is not None else {}),
             **({"stack_resolution_authority_version": self.stack_resolution_authority_version}
                if self.stack_resolution_authority_version is not None else {}),
@@ -1327,13 +1469,7 @@ class GameState:
                 batch.to_dict() for batch in self.pending_trigger_batches
             ],
             "combat": self.combat.to_dict(),
-            "events": [event.to_dict() for event in self.events] if include_ephemeral else [],
-            "annotations": copy.deepcopy(self.annotations),
-            "action_opportunities": copy.deepcopy(self.action_opportunities),
-            "opportunity_sequence": self.opportunity_sequence,
-            "timestamp_sequence": self.timestamp_sequence,
-            "pending_decision": self.pending_decision.to_dict() if self.pending_decision else None,
-            "capabilities": {token: cap.to_dict() for token, cap in self.capabilities.items()} if include_ephemeral else {},
+            **self._serialized_journal_and_decision(include_ephemeral, copy_journal_context),
             "started": self.started,
             "game_over": self.game_over,
             "winner": self.winner,
@@ -1352,6 +1488,9 @@ class GameState:
             battlefield_entry_player_version=read_battlefield_entry_player_version(data),
             priority_concession_stabilization_version=read_priority_concession_stabilization_version(data),
             priority_concession_resume_from=read_priority_concession_resume(data),
+            elimination_event_publication_version=read_elimination_event_version(data),
+            post_resolution_priority_version=read_post_resolution_priority_version(data),
+            post_resolution_priority_seat=read_post_resolution_priority_seat(data),
             land_entry_affordability_version=land_entry_affordability_version(
                 data.get(LAND_ENTRY_PAYMENT_VALIDATION_FIELD)
             ),
@@ -1389,6 +1528,10 @@ class GameState:
                 data.get("face_down_departure_reveal_version"),
             ),
             library_selection_knowledge_version=library_selection_knowledge_version(data.get('library_selection_knowledge_version')),
+            committed_library_search_version=read_committed_library_search_version(data),
+            land_mana_tap_event_version=read_land_mana_tap_event_version(data),
+            saga_intrinsic_ability_version=saga_intrinsic_ability_version(data.get("saga_intrinsic_ability_version")),
+            rad_trigger_version=read_rad_trigger_version(data),
             characteristic_query_boundary_version=characteristic_query_boundary_version(data.get('characteristic_query_boundary_version')),
             stack_resolution_authority_version=stack_resolution_authority_version(data.get("stack_resolution_authority_version")),
             token_copy_value_version=token_copy_value_version(data.get('token_copy_value_version')),
@@ -1406,16 +1549,17 @@ class GameState:
             current_turn=(TurnEntry.from_dict(data["current_turn"]) if data.get("current_turn") else None),
             last_normal_turn_player=data.get("last_normal_turn_player"),
             spell_mana_counts_version=spell_mana_counts_version(data.get('spell_mana_counts_version')),
-            mana_source_counter_payment_version=read_mana_source_counter_payment_version(data),
-            mana_cost_order_version=read_mana_cost_order_version(data),
+            **read_mana_payment_state_versions(data),
             ability_source_information_version=ability_source_information_version(data.get('ability_source_information_version')),
             declare_attack_cast_version=declare_attack_cast_version(data.get('declare_attack_cast_version')),
             upkeep_completed=read_upkeep_completion(data),
             cast_face_offers_version=cast_face_offers_version(data.get('cast_face_offers_version')),
+            legendary_sorcery_rule_version=read_legendary_sorcery_rule_version(data),
             qualified_attack_facts_version=qualified_attack_facts_version(data.get('qualified_attack_facts_version')),
             permanent_event_state_version=permanent_event_state_version(data.get('permanent_event_state_version')),
             battle_cry_resolution_version=battle_cry_resolution_version(data.get('battle_cry_resolution_version')),
             ninjutsu_band_retention_version=ninjutsu_band_retention_version(data.get('ninjutsu_band_retention_version')),
+            attacking_entry_publication_version=entry_attack_publication_version(data.get('attacking_entry_publication_version')),
             ward_discard_order_version=ward_discard_order_version(data.get("ward_discard_order_version")),
             block_characteristics_version=block_characteristics_version(data.get('block_characteristics_version')),
             unblocked_attacker_event_version=unblocked_attacker_event_version(data.get('unblocked_attacker_event_version')),
@@ -1441,16 +1585,7 @@ class GameState:
             step=str(data.get("step", "mulligan")),
             stack=[StackItem.from_dict(item) for item in data.get("stack", [])],
             delayed_triggers=[DelayedTrigger.from_dict(item) for item in data.get("delayed_triggers", [])],
-            shield_counter_damage_version=read_shield_counter_damage_version(data),
-            damage_prevention_result_version=read_damage_prevention_result_version(data),
-            damage_prevention_shields=[
-                DamagePreventionShield.from_dict(item)
-                for item in data.get("damage_prevention_shields", [])
-            ],
-            damage_redirections=[
-                DamageRedirectionEffect.from_dict(item)
-                for item in data.get("damage_redirections", [])
-            ],
+            **_read_damage_replacement_fields(data),
             continuous_dependency_order_version=read_continuous_dependency_order_version(data),
             fetch_entry_placement_version=read_fetch_entry_placement_version(data),
             continuous_effects=(
@@ -1521,6 +1656,11 @@ class GameState:
     def _continuous_effects_from_dict(
         data: Any, players: Mapping[str, Any],
     ) -> list[ContinuousJournalEffect]:
+        from .game_hand_size_model import ResolvedNoMaximumHandSize
+        from .next_turn_attack_restriction_model import ResolvedNextTurnAttackRestriction
+        from .counter_bound_attack_model import ResolvedCounterBoundAttackRestriction
+        from .turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
+
         if not isinstance(data, list):
             raise ValueError("continuous_effects must be an array")
         effects = [continuous_journal_effect_from_dict(effect) for effect in data]
@@ -1528,6 +1668,12 @@ class GameState:
             expiry_player = getattr(effect, "expires_on_next_turn_of", None)
             if expiry_player is not None and expiry_player not in players:
                 raise ValueError("Continuous effect names an unknown expiry player")
+            if isinstance(effect, ResolvedTurnMatchOutcomeProtection) and effect.controller not in players:
+                raise ValueError("Turn outcome protection names an unknown resolving player")
+            if isinstance(effect, ResolvedNoMaximumHandSize) and effect.controller not in players:
+                raise ValueError("Game-duration hand-size rule names an unknown player")
+            if isinstance(effect, (ResolvedNextTurnAttackRestriction, ResolvedCounterBoundAttackRestriction)):
+                effect.validate_players(players)
         return effects
 
     def save(self, path: str | Path) -> None:

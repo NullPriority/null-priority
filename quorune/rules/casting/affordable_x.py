@@ -14,16 +14,28 @@ if TYPE_CHECKING:
 
 def quoted_printed_x_price(host, card, option, response):
     """Keep the exact base and surcharges behind a composed X quote."""
+    from ...harmonize import FINGERPRINT as HARMONIZE_FINGERPRINT
+    from ...kicker import POSITIVE_GENERIC_KICKER_X
+    from ...cast_lifecycles import GRANTED_ESCAPE_USE_FIELD
+    from ...semantic_runtime.battlefield_blitz import GRANTED_BLITZ_FIELD
     from ...phasing_model import has_announced_phase_out_targets
     from ..announced_mana_value_target import ANNOUNCED_MANA_VALUE_LIMIT
+    from ..multikicker_target_shapes import TARGET_FIELD as MULTIKICKER_TARGET_FIELD
     from .spell_text import CAST_TEXT_FRAMES
 
     spliced_phasing = CAST_TEXT_FRAMES in option and has_announced_phase_out_targets(option.get("effects", ()))
-    if not option.get(ANNOUNCED_MANA_VALUE_LIMIT) and not spliced_phasing:
+    kicker_x = option.get(POSITIVE_GENERIC_KICKER_X)
+    granted_escape = GRANTED_ESCAPE_USE_FIELD in option
+    granted_blitz = option.get(GRANTED_BLITZ_FIELD)
+    if (
+        kicker_x is None and not option.get(ANNOUNCED_MANA_VALUE_LIMIT)
+        and not (spliced_phasing or granted_escape or granted_blitz or HARMONIZE_FINGERPRINT in option
+                 or MULTIKICKER_TARGET_FIELD in option)
+    ):
         return None
 
     units = 1
-    if spliced_phasing:
+    if spliced_phasing or granted_escape or granted_blitz:
         from ...util import parse_mana_symbols
         from .face_queries import current_printed_cast_mana_cost
 
@@ -34,10 +46,17 @@ def quoted_printed_x_price(host, card, option, response):
         if not units:
             return None
     requirements = dict(option["base_requirements"])
-    requirements["GENERIC"] -= units * (response.get("x") or 0)
+    charged_x = (granted_blitz["priced_x"] if granted_blitz else
+                 kicker_x if kicker_x is not None else response.get("x") or 0)
+    requirements["GENERIC"] -= units * charged_x
     price = {"requirements": requirements}
     if "snow" in option:
         price["snow"] = option["snow"]
+    if granted_blitz is not None:
+        price[GRANTED_BLITZ_FIELD] = granted_blitz
+        from ...printed_mana_cost_model import PRINTED_PHYREXIAN_LIFE_FIELD
+        if PRINTED_PHYREXIAN_LIFE_FIELD in option:
+            price[PRINTED_PHYREXIAN_LIFE_FIELD] = option[PRINTED_PHYREXIAN_LIFE_FIELD]
     return price, units
 
 
@@ -57,9 +76,14 @@ def _maximum_affordable_x_with_mechanics(
     reserved_credit_sources: Collection[str] = (),
     quoted_price: tuple[Mapping[str, Any], int] | None = None,
 ) -> int:
-    from .costs import _apply_payment_mechanics, _apply_static_reductions
+    from ...semantic_runtime.cast_costs import active_spell_mana_floor, apply_final_spell_mana_floor
+    from .costs import _apply_payment_mechanics
+    from .source_placement import quote_cast_affordability
+    from .static_modifiers import apply_cast_static_reductions
 
+    mana_floor = active_spell_mana_floor(host)
     credit_sources = set(reserved_credit_sources)
+    can_pay = quote_cast_affordability(host, seat, spend_context)
     maximum = -1
     for value in range(minimum, limit + generic_credit + 1):
         if quoted_price is None:
@@ -81,13 +105,14 @@ def _maximum_affordable_x_with_mechanics(
                 apply_target_cost_increase(option)
             if generic_credit:
                 option[HAND_CREDIT_AMOUNT] = generic_credit
-            _apply_static_reductions(
+            apply_cast_static_reductions(
                 host,
                 seat,
                 card,
                 option,
                 program=program,
             )
+            apply_final_spell_mana_floor(option, mana_floor)
             payment = _apply_payment_mechanics(
                 host,
                 seat,
@@ -101,11 +126,9 @@ def _maximum_affordable_x_with_mechanics(
             if payment is None:
                 continue
             _, selected = payment
-            if host._cost_is_affordable(
-                seat,
+            if can_pay(
                 option["requirements"],
                 exclude_sources={source.object_id for source in selected} | credit_sources,
-                spend_context=spend_context,
                 **cast_snow_payment_kwargs(option),
             ):
                 value_payable = True

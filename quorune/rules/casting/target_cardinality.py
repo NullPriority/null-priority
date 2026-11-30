@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from typing import Any
 
+from ..announced_x_modal import DESTROY_MODE, bind_announced_x_modal_targets, uses_announced_x_modal
 from ...target_cardinality import (
     AnnouncedTargetCardinality, bind_announced_target_schema, link_announced_public_bounds,
 )
@@ -17,7 +18,33 @@ def bind_target_count_option(program: Any, option: Mapping[str, Any], response: 
     from .kicked_targets import bind_kicked_targets
     try:option=bind_kicked_targets(program,option)
     except (TypeError,ValueError):return None
-    if not isinstance(schema, Mapping) or "count_parameter" not in schema:
+    if uses_announced_x_modal(schema):
+        if not has_mana_x or option.get("target_schema") is not None:
+            return None
+        try:
+            bound = bind_announced_x_modal_targets(schema, response.get("x"))
+        except (TypeError, ValueError, KeyError):
+            return None
+        return {**deepcopy(dict(option)), "target_schema": bound, "announced_x_modal_mode": DESTROY_MODE}
+    if not isinstance(schema, Mapping):
+        return deepcopy(dict(option))
+    from ..multikicker_target_shapes import TARGET_FIELD, bound_target_schema, target_count
+
+    if TARGET_FIELD in schema:
+        x = response.get("x")
+        if (not has_mana_x or option.get("target_schema") is not None
+                or x is not None and (type(x) is not int or x < 0)):
+            return None
+        try:
+            count = target_count(schema, option)
+            bound = bound_target_schema(schema, count)
+        except (TypeError, ValueError):
+            return None
+        return {
+            **deepcopy(dict(option)), "target_schema": bound, TARGET_FIELD: count,
+            **({"announced_target_x": 0} if option.get("x_value_policy") == "zero" else {}),
+        }
+    if "count_parameter" not in schema:
         return deepcopy(dict(option))
     try:
         spec = AnnouncedTargetCardinality.from_dict(schema["count_parameter"])
@@ -37,8 +64,28 @@ def bind_target_count_option(program: Any, option: Mapping[str, Any], response: 
         "target_count_parameter": spec.to_dict()}
 
 
+def validate_multikicker_target_commit(program, option, targets):
+    from ..multikicker_target_shapes import TARGET_FIELD, bound_target_schema, target_count
+
+    schema = getattr(program, "target_schema", None) or {}
+    if TARGET_FIELD not in schema:
+        return
+    count = target_count(schema, option)
+    if (count != len(targets) or len(set(targets)) != count or option.get(TARGET_FIELD) != count
+            or option.get("target_schema") != bound_target_schema(schema, count)):
+        raise ValueError("Multikicker commitment changed its announced distinct targets")
+
+
 def public_target_count_schema(schema: Mapping[str, Any], option: Mapping[str, Any]) -> dict[str, Any]:
     result = deepcopy(dict(schema))
+    mode = option.get("announced_x_modal_mode")
+    if mode == DESTROY_MODE:
+        incoming = result.get("mode_schemas", {}).get(mode)
+        if incoming is not None:
+            result["mode_schemas"][mode] = link_announced_public_bounds(
+                incoming, AnnouncedTargetCardinality().to_dict(),
+            )
+        return result
     raw = option.get("target_count_parameter")
     if raw is None:
         return result

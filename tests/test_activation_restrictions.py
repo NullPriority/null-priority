@@ -68,6 +68,107 @@ def _permanent(
     )
 
 
+class StaticActivationRestrictionQueryTests(unittest.TestCase):
+    def test_permission_preflight_keeps_copied_faces_and_attached_fragments(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+
+        from quorune.ability_fragments import (
+            ActivationProhibitionSpec, CURRENT_ABILITY_FRAGMENT_COVERAGE, StaticComponentSpec,
+        )
+        from quorune.copiable_program_source import COPIABLE_ORACLE_FIELD
+        from quorune.entry_copy import COPIABLE_FACE_FIELD, copiable_oracle_id
+        from quorune.model import CardInstance
+        from quorune.semantics import SemanticProgram, SemanticRegistry
+
+        def permanent(ref, seat, oracle):
+            return CardInstance(ref, ref, oracle, ref, seat, seat, "battlefield")
+
+        source = permanent("activation-source", "A", "subject-oracle")
+        unrelated = permanent("unrelated", "C", "unrelated-oracle")
+        attachment = permanent("attached", "B", "custom-token:attached")
+        attachment.attached_to = source.object_id
+        printed = permanent("printed", "D", "printed-oracle")
+        printed.annotations.update(
+            chosen_name=source.printed_name,
+            copy_overrides={COPIABLE_ORACLE_FIELD: "copiable-oracle", COPIABLE_FACE_FIELD: "Front face"},
+        )
+        board = [source, unrelated, attachment, printed]
+        pinned_oracles = {
+            source.oracle_id: SimpleNamespace(oracle_id=source.oracle_id, faces=()),
+            unrelated.oracle_id: SimpleNamespace(oracle_id=unrelated.oracle_id, faces=()),
+            "copiable-oracle": SimpleNamespace(
+                oracle_id="copiable-oracle", faces=({"name": "Front face"}, {"name": "Back face"}),
+            ),
+        }
+
+        def load_oracle(oracle):
+            if oracle not in pinned_oracles:
+                raise KeyError(f"Unknown oracle_id: {oracle}")
+            return pinned_oracles[oracle]
+
+        def load_record(card):
+            oracle = copiable_oracle_id(card)
+            return None if oracle.startswith("custom-token:") else load_oracle(oracle)
+
+        _, descriptor, _ = static_activation_restriction_handler(_RESTRICTION_TEXT)
+        program = SemanticProgram(
+            key="printed-activation-restriction", label="Printed restriction", oracle_id=printed.oracle_id,
+            active_zone="battlefield", ability_id="static:printed", event=ACTIVATION_PERMISSION_EVENT,
+            provenance={"face_id": "back"}, handlers=[descriptor],
+            coverage=[CURRENT_ABILITY_FRAGMENT_COVERAGE],
+        )
+        semantics = SemanticRegistry(include_builtin_packs=False)
+        semantics.put(replace(program, key="only-copiable", oracle_id="copiable-oracle"))
+        semantics.put(replace(program, key="custom-provider", oracle_id=attachment.oracle_id))
+        read_record = mock.Mock(side_effect=load_record)
+        require_oracle = mock.Mock(side_effect=load_oracle)
+
+        def current_data(card):
+            fragments = (StaticComponentSpec(program.key),) if card is printed and not card.face_down else ()
+            return {"name": card.printed_name, "ability_fragments": fragments}
+
+        def current_fragments(card, **_options):
+            return (ActivationProhibitionSpec("all", schema_version=2, relation="attached"),) if card is attachment else ()
+
+        host = SimpleNamespace(
+            active_seats=("A", "B", "C", "D"),
+            state=SimpleNamespace(active_player="A"),
+            semantics=semantics,
+            card_db=SimpleNamespace(require_oracle_id=require_oracle),
+            card_record=read_record,
+            _semantic_event_sources=lambda **_options: board,
+            _effective_card_data=current_data,
+            _effective_ability_fragments=current_fragments,
+            semantic_program_is_current_trusted=lambda _program: True,
+        )
+        ability = SimpleNamespace(mana_ability=False, loyalty_delta=None)
+
+        def prohibiting_sources():
+            return [value.restriction_source_ref for value in current_activation_prohibitions(host, source, ability)]
+
+        self.assertEqual(["attached"], prohibiting_sources())
+        read_record.assert_not_called()
+        self.assertEqual(
+            [mock.call("subject-oracle"), mock.call("unrelated-oracle"), mock.call("copiable-oracle")],
+            require_oracle.call_args_list,
+        )
+        board.append(permanent("missing", "A", "missing-oracle"))
+        with self.assertRaisesRegex(KeyError, "Unknown oracle_id: missing-oracle"):
+            prohibiting_sources()
+        board.pop()
+
+        semantics.put(program)
+        self.assertEqual(["attached"], prohibiting_sources())
+        read_record.assert_called_once_with(printed)
+        read_record.reset_mock()
+        printed.annotations["copy_overrides"][COPIABLE_FACE_FIELD] = "Back face"
+        self.assertEqual(["attached", "printed"], prohibiting_sources())
+        read_record.assert_called_once_with(printed)
+        printed.face_down = True
+        self.assertEqual(["attached"], prohibiting_sources())
+
+
 class StaticActivationRestrictionCompilerTests(unittest.TestCase):
     def setUp(self):
         self.capabilities = load_default_capability_registry()

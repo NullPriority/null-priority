@@ -1482,3 +1482,145 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
                 self.assertEqual(a_life + (2 if pay else 0), session.state.players["A"].life)
                 self.assertEqual(b_life - (2 if pay else 0), session.state.players["B"].life)
                 self.replay(session, load=True)
+
+
+class ApexAltisaurFightTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "apex-altisaur.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database(
+            [fixtures / "bound-effect-program-cards.json", fixtures / "apex-altisaur-cards.json"], path,
+        )
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Optional source fights",
+            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
+            ["Generic Bound Commander"],
+        )
+
+    def test_both_fight_nodes_keep_optional_targets_and_received_incarnation(self):
+        record = self.db.lookup("Apex Altisaur")
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        entry, enrage = ir.faces[0].nodes
+        self.assertEqual("damage.received", enrage.event)
+        self.assertEqual((1, 2), (entry.span.line, enrage.span.line))
+        self.assertEqual(entry.effects, enrage.effects)
+        self.assertEqual(entry.target_schema, enrage.target_schema)
+        group, = enrage.target_schema["groups"]
+        self.assertEqual((0, 1, "opponent"), (group["min"], group["max"], group["controller_relation"]))
+        self.assertIn("trigger.event.normalized_received_damage", enrage.capability_dependencies)
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.compiler.fixed_public_event_trigger_bindings import fixed_public_event_binding_spec
+
+        binding = fixed_public_event_binding_spec(record.oracle_text.splitlines()[1].split(" — ", 1)[1])
+        self.assertEqual(
+            [
+                {"field": "target_kind", "op": "eq", "value": "permanent"},
+                {"field": "target", "op": "eq", "value": "$source.ref"},
+                {"field": "target_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+            ],
+            binding.condition["all"],
+        )
+        self.assertIn(CURRENT_ABILITY_FRAGMENT_COVERAGE, enrage.runtime_coverage)
+
+    def enter_altisaur(self, game, altisaur):
+        self.assert_closed(game, altisaur)
+        self.cast(game, "A", altisaur)
+        self.resolve_top(game)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+
+    def test_actual_fights_repeat_enrage_and_allow_zero_targets_in_exact_replay(self):
+        game = self.session(701140851)
+        altisaur = self.add(game.engine, "Apex Altisaur", zone="hand")
+        first = self.add(game.engine, "Grizzly Bears", seat="B", ref="apex-first-bear")
+        second = self.add(game.engine, "Grizzly Bears", seat="C", ref="apex-second-bear")
+        spare = self.add(game.engine, "Grizzly Bears", seat="D", ref="apex-spare-bear")
+        friendly = self.add(game.engine, "Grizzly Bears", ref="apex-friendly-bear")
+        self.prepare(game, mana={"C": 7, "G": 2})
+        self.checkpoint(game)
+
+        self.enter_altisaur(game, altisaur)
+        before = authoritative_state_hash(game.state)
+        for illegal in ([friendly.ref], [first.ref, second.ref]):
+            self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": illegal}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self.target(game, "A", [first.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[first.object_id].zone)
+        self.assertEqual(2, game.state.cards[altisaur.object_id].marked_damage)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        game = self.replay(game, load=True)
+
+        self.target(game, "A", [second.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[second.object_id].zone)
+        self.assertEqual(4, game.state.cards[altisaur.object_id].marked_damage)
+        self.target(game, "A", [])
+        self.resolve_top(game)
+        self.assertEqual(4, game.state.cards[altisaur.object_id].marked_damage)
+        self.assertEqual(0, game.state.cards[spare.object_id].marked_damage)
+        self.assertEqual([], game.state.stack)
+        self.replay(game, load=True)
+
+    def test_actual_fight_rechecks_each_original_participant_after_cloudshift(self):
+        for blink_source in (False, True):
+            with self.subTest(blink_source=blink_source):
+                game = self.session(701140852 + blink_source)
+                altisaur = self.add(game.engine, "Apex Altisaur", zone="hand")
+                opponent = self.add(game.engine, "Grizzly Bears", seat="B")
+                seat = "A" if blink_source else "B"
+                cloudshift = self.add(game.engine, "Cloudshift", seat=seat, zone="hand")
+                self.add(game.engine, "Generic Bound Plains", seat=seat, ref="apex-response-plains")
+                self.prepare(game, mana={"C": 7, "G": 2})
+                self.checkpoint(game)
+                self.enter_altisaur(game, altisaur)
+                self.target(game, "A", [opponent.ref])
+
+                blinked = altisaur if blink_source else opponent
+                original = game.state.cards[blinked.object_id].logical_object_id
+                self.cast(game, seat, cloudshift, [blinked.ref])
+                self.resolve_top(game)
+                self.assertNotEqual(original, game.state.cards[blinked.object_id].logical_object_id)
+                if blink_source:
+                    self.target(game, "A", [])
+                    self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                for participant in (altisaur, opponent):
+                    self.assertEqual("battlefield", game.state.cards[participant.object_id].zone)
+                    self.assertEqual(0, game.state.cards[participant.object_id].marked_damage)
+                self.assertEqual([], game.state.stack)
+                self.replay(game, load=True)
+
+    def test_prevented_or_zero_reciprocal_damage_creates_no_actual_enrage(self):
+        for prevent in (False, True):
+            with self.subTest(prevent=prevent):
+                game = self.session(701140854 + prevent)
+                altisaur = self.add(game.engine, "Apex Altisaur", zone="hand")
+                opponent = self.add(game.engine, "Samite Healer" if prevent else "Wall of Omens", seat="B")
+                opponent.acquired_control_turn_count = -1
+                self.add(game.engine, "Grizzly Bears", seat="C", ref="apex-spare-trigger-target")
+                self.prepare(game, mana={"C": 7, "G": 2})
+                self.checkpoint(game)
+                self.enter_altisaur(game, altisaur)
+                self.target(game, "A", [opponent.ref])
+                if prevent:
+                    self.priority(game, "B")
+                    ability, = game.engine._activated_abilities(game.state.cards[opponent.object_id])
+                    result = game.act("pilot:B", {
+                        "action_id": f"activate:{opponent.ref}:{ability.ability_id}",
+                        "targets": [altisaur.ref],
+                        "pay": "auto",
+                    })
+                    self.assertTrue(result.ok, result.summary)
+                    self.resolve_top(game)
+                self.resolve_top(game)
+                self.assertEqual("graveyard", game.state.cards[opponent.object_id].zone)
+                self.assertEqual(0, game.state.cards[altisaur.object_id].marked_damage)
+                self.assertEqual("priority", game.state.pending_decision.kind)
+                self.assertEqual([], game.state.stack)
+                self.replay(game, load=True)

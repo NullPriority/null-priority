@@ -8,7 +8,11 @@ from typing import Any, Mapping, Protocol, Sequence
 from .errors import GameRuleError
 from .fractional_quantity_model import HalfQuantitySpec
 from .query_effect_amount_model import OpponentHandMillCount
+from .selected_graveyard_mill_count import SelectedGraveyardMillCount
 from .model import CardInstance
+from .replacement.model import ReplaceableEvent, ReplacementEventBatch
+from .replacement.ordering import ReplacementChoiceRequired, advance_replacement_batch
+from .semantic_runtime.mill_replacements import MILL_AMOUNT_EVENT, collect_mill_amount_replacements
 from .zone_transition_model import PUBLIC_ZONES
 from .zone_transitions import ZoneTransitionOwner
 
@@ -62,6 +66,11 @@ class MillObjectIdentity:
 class MillPlan:
     request: MillRequest
     top_first: tuple[MillObjectIdentity, ...]
+    effective_count: int | None = None
+
+    @property
+    def amount(self) -> int:
+        return self.request.count if self.effective_count is None else self.effective_count
 
     def __post_init__(self) -> None:
         identities = tuple(self.top_first)
@@ -70,7 +79,8 @@ class MillPlan:
                 not isinstance(value, MillObjectIdentity)
                 for value in identities
             )
-            or len(identities) > self.request.count
+            or type(self.amount) is not int or self.amount < 0
+            or len(identities) > self.amount
             or len({value.object_id for value in identities}) != len(identities)
         ):
             raise GameRuleError(
@@ -98,13 +108,16 @@ class MillResult:
     player: str
     requested_count: int
     cards: tuple[MilledCardResult, ...]
+    effective_count: int | None = None
 
     def __post_init__(self) -> None:
         cards = tuple(self.cards)
         if (
             type(self.requested_count) is not int
             or self.requested_count < 0
-            or len(cards) > self.requested_count
+            or (self.effective_count is not None
+                and (type(self.effective_count) is not int or self.effective_count < 0))
+            or len(cards) > (self.requested_count if self.effective_count is None else self.effective_count)
             or any(not isinstance(card, MilledCardResult) for card in cards)
         ):
             raise GameRuleError("Mill results require a bounded typed card set")
@@ -133,7 +146,7 @@ def event_mill_recipient_has_left(
 
 def mill_request(
     host: MillHost, *, actor: str, player: str,
-    count: int | HalfQuantitySpec | OpponentHandMillCount, reason: str,
+    count: int | HalfQuantitySpec | OpponentHandMillCount | SelectedGraveyardMillCount, reason: str,
 ) -> MillRequest:
     if isinstance(count, HalfQuantitySpec):
         host._require_seat(player, in_game=True)
@@ -146,18 +159,61 @@ def mill_request(
         if not isinstance(hand, list):
             raise GameRuleError("Current opponent hand count is unavailable")
         count = len(hand)
+    elif isinstance(count, SelectedGraveyardMillCount):
+        host._require_seat(player, in_game=True)
+        graveyard = host.state.players[player].zones["graveyard"]
+        count = sum(host.state.cards[object_id].object_kind == "card" for object_id in graveyard)
     return MillRequest(actor=actor, player=player, count=count, reason=reason)
 
 
-def prepare_mill(host: MillHost, request: MillRequest) -> MillPlan:
+def resolve_mill_amounts(host: MillHost, requests: Sequence[MillRequest], selections=(), *, effects=None):
+    """Resolve quantity choices first, retaining the suffix for physical movement."""
+    for request in requests:
+        host._require_seat(request.actor, in_game=True)
+        host._require_seat(request.player, in_game=True)
+    positive = tuple(request for request in requests if request.count)
+    if not positive:
+        return tuple(request.count for request in requests), tuple(selections)
+    if effects is None:
+        effects = collect_mill_amount_replacements(host, tuple(request.player for request in positive))
+    if not effects:
+        return tuple(request.count for request in requests), tuple(selections)
+    batch = ReplacementEventBatch(
+        batch_id=MILL_AMOUNT_EVENT,
+        events=tuple(ReplaceableEvent(
+            event_id=f"{MILL_AMOUNT_EVENT}:{request.player}", kind=MILL_AMOUNT_EVENT,
+            affected_player=request.player, payload={
+                "actor": request.actor, "player": request.player,
+                "requested_count": request.count, "count": request.count,
+            },
+        ) for request in positive),
+        apnap_order=tuple(host.apnap_order()),
+    )
+    progress = advance_replacement_batch(
+        batch, effects, selections=selections, require_all_selections=False, allow_bound_single_event=True,
+    )
+    if progress.pending is not None:
+        raise ReplacementChoiceRequired(batch=progress.batch, effects=effects, pending=progress.pending)
+    counts = {event.affected_player: event.payload.get("count") for event in progress.batch.events}
+    if any(type(count) is not int or count < 0 for count in counts.values()):
+        raise GameRuleError("Mill amount replacements must produce nonnegative fixed counts")
+    return (tuple(counts.get(request.player, request.count) for request in requests),
+            tuple(selections)[progress.consumed_selections:])
+
+
+def prepare_mill(host: MillHost, request: MillRequest, *, effective_count: int | None = None) -> MillPlan:
     """Snapshot the exact current top cards for one mandatory instruction."""
 
     host._require_seat(request.actor, in_game=True)
     host._require_seat(request.player, in_game=True)
     library = host.state.players[request.player].zones["library"]
-    object_ids = tuple(reversed(library[-request.count :])) if request.count else ()
+    amount = request.count if effective_count is None else effective_count
+    if type(amount) is not int or amount < 0:
+        raise GameRuleError("Mill snapshots require a nonnegative resolved count")
+    object_ids = tuple(reversed(library[-amount:])) if amount else ()
     return MillPlan(
         request=request,
+        effective_count=effective_count,
         top_first=tuple(
             MillObjectIdentity.from_card(host.state.cards[object_id])
             for object_id in object_ids
@@ -171,9 +227,8 @@ def _validate_plan(host: MillHost, plan: MillPlan) -> tuple[str, ...]:
     host._require_seat(request.player, in_game=True)
     library = host.state.players[request.player].zones["library"]
     object_ids = tuple(identity.object_id for identity in plan.top_first)
-    current_top = (
-        tuple(reversed(library[-len(object_ids) :])) if object_ids else ()
-    )
+    count = len(object_ids) if plan.effective_count is None else plan.amount
+    current_top = tuple(reversed(library[-count:])) if count else ()
     if current_top != object_ids:
         raise GameRuleError("The library top changed before Mill committed")
     for identity in plan.top_first:
@@ -208,7 +263,11 @@ def commit_mill(
         if object_ids
         else ()
     )
-    return _finish_mill(host, plan, object_ids, moved)
+    result = _finish_mill(host, plan, object_ids, moved)
+    from .rules.committed_nonland_mill import publish_committed_nonland_mill
+
+    publish_committed_nonland_mill(host, (result,))
+    return result
 
 
 def _finish_mill(
@@ -251,6 +310,7 @@ def _finish_mill(
         player=plan.request.player,
         requested_count=plan.request.count,
         cards=results,
+        effective_count=plan.effective_count,
     )
 
 
@@ -258,10 +318,39 @@ def mill_cards(
     host: MillHost, request: MillRequest, *,
     replacement_selections: Sequence[str | None | Mapping[str, Any]] = (),
 ) -> MillResult:
-    return commit_mill(host, prepare_mill(host, request), replacement_selections=replacement_selections)
+    (amount,), remaining = resolve_mill_amounts(host, (request,), replacement_selections)
+    plan = prepare_mill(host, request, effective_count=amount if amount != request.count else None)
+    return commit_mill(host, plan, replacement_selections=remaining)
 
 
-def mill_player_batch(host: MillHost, requests: Sequence[MillRequest]) -> tuple[MillResult, ...]:
+def current_public_milled_cards(
+    host: MillHost, result: MillResult,
+) -> tuple[CardInstance, ...]:
+    """Find the exact milled cards that still occupy their public destinations."""
+
+    if not isinstance(result, MillResult):
+        raise GameRuleError("A linked Mill instruction requires the committed result")
+    cards = []
+    for outcome in result.cards:
+        if outcome.destination not in PUBLIC_ZONES:
+            continue
+        card = host.state.cards.get(outcome.identity.object_id)
+        if (
+            card is not None
+            and card.zone == outcome.destination
+            and card.logical_object_id == outcome.destination_logical_object_id
+            and card.owner == result.player
+            and card.is_card_object
+            and not card.face_down
+        ):
+            cards.append(card)
+    return tuple(cards)
+
+
+def mill_player_batch(
+    host: MillHost, requests: Sequence[MillRequest], *,
+    replacement_selections: Sequence[str | None | Mapping[str, Any]] = (),
+) -> tuple[MillResult, ...]:
     """Validate every player's top snapshot before one simultaneous zone move."""
     requests = tuple(requests)
     if any(not isinstance(request, MillRequest) for request in requests):
@@ -270,7 +359,9 @@ def mill_player_batch(host: MillHost, requests: Sequence[MillRequest]) -> tuple[
         raise GameRuleError("Mill batches require distinct players")
     if len({(request.actor, request.reason) for request in requests}) > 1:
         raise GameRuleError("Mill batches require one actor and reason")
-    plans = tuple(prepare_mill(host, request) for request in requests)
+    amounts, movement_selections = resolve_mill_amounts(host, requests, replacement_selections)
+    plans = tuple(prepare_mill(host, request, effective_count=amount if amount != request.count else None)
+                  for request, amount in zip(requests, amounts, strict=True))
     identities = tuple(_validate_plan(host, plan) for plan in plans)
     object_ids = tuple(object_id for group in identities for object_id in group)
     moved = (
@@ -278,6 +369,7 @@ def mill_player_batch(host: MillHost, requests: Sequence[MillRequest]) -> tuple[
             [(object_id, "graveyard") for object_id in object_ids],
             reason=requests[0].reason,
             log=False,
+            replacement_selections=movement_selections,
         ) if object_ids else ()
     )
     results = []
@@ -288,11 +380,16 @@ def mill_player_batch(host: MillHost, requests: Sequence[MillRequest]) -> tuple[
             if plan.request.count else MillResult(plan.request.player, 0, ())
         )
         offset += len(group)
-    return tuple(results)
+    committed = tuple(results)
+    from .rules.committed_nonland_mill import publish_committed_nonland_mill
+
+    publish_committed_nonland_mill(host, committed)
+    return committed
 
 
 __all__ = [
     "commit_mill",
+    "current_public_milled_cards",
     "MilledCardResult",
     "MillHost",
     "MillObjectIdentity",

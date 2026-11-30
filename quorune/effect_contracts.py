@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .rules.controller_private_top_exile_model import CONTROLLER_PRIVATE_TOP_EXILE_OPERATION
+from .opponent_library_exile_model import EACH_OPPONENT_TOP_EXILE_OPERATION, OPPONENT_LIBRARY_EXILE_PLAY_OPERATION
+
 REANIMATE_OPERATION = "".join(("re", "animate"))
 
 
@@ -28,18 +31,27 @@ EFFECT_FAMILY_CONTRACTS = (
                 "add_counter_selected",
                 "delayed_mana",
                 "delayed_pact_payment",
+                CONTROLLER_PRIVATE_TOP_EXILE_OPERATION,
+                EACH_OPPONENT_TOP_EXILE_OPERATION,
                 "goad",
                 "gain_class_level",
                 "increase_speed",
                 "set_day_night",
                 "mana",
+                OPPONENT_LIBRARY_EXILE_PLAY_OPERATION,
                 "grant_next_spell_payment",
                 "grant_cast_cascade",
                 "next_spell_improvise",
                 "next_spell_uncounterable",
                 "grant_next_spell_cost_reduction",
+                "grant_target_graveyard_escape",
+                "grant_target_graveyard_flashback",
+                "grant_graveyard_spell_set_flashback",
+                "grant_owned_graveyard_turn_play",
                 "grant_uncounterable_hexproof_from_colors_until_end",
                 "grant_turn_spell_source_color_protection",
+                "grant_turn_creature_target_prohibition",
+                "all_player_turn_rule",
                 "veil_of_summer",
             }
         ),
@@ -63,6 +75,8 @@ EFFECT_FAMILY_CONTRACTS = (
                 "exile_all",
                 "exile_graveyard",
                 "exile_opponent_graveyards",
+                "exile_opponents_graveyards_for_turn_cast",
+                "return_opponents_graveyard_exile_pool",
                 "exile_top_library_card",
                 "linked_exile_return",
                 "return_linked_exiled_objects",
@@ -155,7 +169,8 @@ EFFECT_FAMILY_CONTRACTS = (
         rule_references=("508.1c", "509.1b", "611.2c"),
         operations=frozenset(
             {"grant_declaration_restriction_until_end_of_turn", "require_blocking_this_combat", "detain_permanents",
-             "restrict_permanent_actions_until_next_turn"}
+             "restrict_permanent_actions_until_next_turn", "commit_apnap_counter_attack_truce",
+             "schedule_chosen_attack_turn"}
         ),
     ),
     EffectFamilyContract(

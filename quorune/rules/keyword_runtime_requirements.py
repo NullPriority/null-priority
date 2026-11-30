@@ -8,11 +8,40 @@ from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES,TRIGGE
 
 
 def registered_component_capabilities(descriptor,registered):
-    """Keep the inventory union, while binding one validated fragment variant."""
+    """Bind direct capabilities for the validated descriptor variant."""
     from ..semantic_runtime.ability_fragments import (
-        TRIGGER_MULTIPLIER_FRAGMENT_HANDLER_ID,TriggerMultiplierAbilityFragmentHandler,
+        TRIGGER_MULTIPLIER_FRAGMENT_HANDLER_ID, TriggerMultiplierAbilityFragmentHandler,
+        WARD_SACRIFICE_FRAGMENT_HANDLER_ID, WardSacrificeAbilityFragmentHandler,
     )
+    from ..semantic_runtime.cross_zone_type_additions import (
+        CROSS_ZONE_TYPE_ADDITION_HANDLER, CrossZoneTypeAdditionHandler,
+    )
+    if descriptor.get("handler_id") == CROSS_ZONE_TYPE_ADDITION_HANDLER:
+        return CrossZoneTypeAdditionHandler().required_capabilities(descriptor)
+
+    from ..semantic_runtime.global_alternative_costs import GLOBAL_ALTERNATIVE_HANDLER, GlobalAlternativeCostHandler
+    if descriptor.get("handler_id") == GLOBAL_ALTERNATIVE_HANDLER:
+        return GlobalAlternativeCostHandler().required_capabilities(descriptor)
+
+    from ..semantic_runtime.subtype_composite_grants import (
+        SUBTYPE_COMPOSITE_GRANT_HANDLER, FixedSubtypeCompositeGrantHandler,
+    )
+    if descriptor.get("handler_id") == SUBTYPE_COMPOSITE_GRANT_HANDLER:
+        return FixedSubtypeCompositeGrantHandler().required_capabilities(descriptor)
+
     dependencies=tuple(registered['capability_dependencies'])
+    from ..kicker import KICKER_COST_HANDLER_ID, POSITIVE_GENERIC_KICKER_CAPABILITY
+    from ..semantic_runtime.kicker import FixedManaKickerHandler
+
+    if descriptor.get("handler_id") == KICKER_COST_HANDLER_ID:
+        spec = FixedManaKickerHandler().validate(descriptor)
+        return (POSITIVE_GENERIC_KICKER_CAPABILITY,) if spec.has_positive_generic_x else dependencies
+
+    if descriptor.get("handler_id") == "rule.cast.prohibition.fixed-public.v1":
+        from ..semantic_runtime.static_cast_rules import static_cast_descriptor_variant_dependencies
+
+        if timing := static_cast_descriptor_variant_dependencies(descriptor):
+            return timing
     from ..semantic_runtime.fixed_characteristic_settings import (
         NONOWNER_CREATURE_MODIFIER_HANDLER, NonownerCreatureModifierHandler,
     )
@@ -23,6 +52,11 @@ def registered_component_capabilities(descriptor,registered):
         from ..characteristic_fragments import CONTROLLER_TURN_LIFE_LOSS_CAPABILITIES
 
         return (*dependencies, *CONTROLLER_TURN_LIFE_LOSS_CAPABILITIES)
+    if descriptor.get("handler_id") == WARD_SACRIFICE_FRAGMENT_HANDLER_ID:
+        fragment = WardSacrificeAbilityFragmentHandler().validate(descriptor)
+        if fragment.capability_id not in dependencies:
+            raise ValueError("Ward sacrifice variant has no registered owner")
+        return (fragment.capability_id,)
     if descriptor.get('handler_id')!=TRIGGER_MULTIPLIER_FRAGMENT_HANDLER_ID:return dependencies
     fragment=TriggerMultiplierAbilityFragmentHandler().validate(descriptor)
     if fragment.capability_id not in dependencies:
@@ -87,6 +121,9 @@ def _fragment_descriptor_requirements(value):
             own.add(DECLARATION_COMPONENT_CAPABILITY_ID)
             owner = getattr(fragment, 'capability_id', None)
             if owner is not None: own.add(owner)
+            from ..battlefield_mana_value_query import even_mana_value_blocker_dependencies
+
+            own.update(even_mana_value_blocker_dependencies(fragment))
             if value.get('kind') == 'declaration_requirement' and fragment.condition is not None:
                 own.add('continuous.characteristics.fixed_public_state')
         if value.get('kind') in {'static_component','copiable_program_source','copiable_static_instance','trigger_multiplier'}:
@@ -100,6 +137,9 @@ def _fragment_descriptor_requirements(value):
             owner = getattr(fragment, 'capability_id', None)
             if owner is not None: own.add(owner)
         fragment_data = value.get("value")
+        if (value.get("kind") == "ward" and isinstance(fragment_data, Mapping)
+                and fragment_data.get("life_payment") is not None):
+            own.add(ability_fragment_from_dict(value).capability_id)
         if (value.get("kind") == "block_capacity" and isinstance(fragment_data, Mapping)
                 and fragment_data.get("schema_version") == 2):
             from ..block_capacity_model import EQUIPMENT_BLOCK_CAPACITY_CAPABILITY
@@ -142,6 +182,16 @@ def _granted_evolve_dependencies(program):
 def keyword_runtime_dependencies(program):
     from ..cipher_model import CIPHER_CAPABILITY
     required = set(attached_keyword_runtime_dependencies(program))
+    from .commander_companion_roles import companion_role_runtime_dependencies
+
+    required.update(companion_role_runtime_dependencies(program))
+    from ..read_ahead import read_ahead_grant_descriptor_dependencies
+
+    for descriptor in program.handlers:
+        granted_read_ahead = read_ahead_grant_descriptor_dependencies(descriptor)
+        if granted_read_ahead and (program.event, program.active_zone) != ("characteristics.evaluate", "battlefield"):
+            raise ValueError("Read Ahead grants require a current battlefield static component")
+        required.update(granted_read_ahead)
     required.update(_granted_evolve_dependencies(program))
     from .recover import recover_program_dependencies
     required.update(recover_program_dependencies(program))
@@ -154,6 +204,8 @@ def keyword_runtime_dependencies(program):
     if 'banding' in program.coverage:
         required.add('combat.banding')
     required.update(_fragment_descriptor_requirements((program.handlers, program.effects)))
+    from .mana_point_result import mana_counter_runtime_dependencies
+    required.update(mana_counter_runtime_dependencies(program))
     if program.provenance.get('granted_only') and program.ability_id.startswith('ability:granted:'):
         from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
         from ..granted_activation_model import RESTRICTED_MANA_GRANT_CAPABILITY

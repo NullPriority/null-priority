@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -14,6 +13,7 @@ import test_reanimation_followup as linked
 import test_self_public_zone_casting as actions
 import test_splice as splice
 
+from raw_semantic_program import raw_semantic_program
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -44,7 +44,7 @@ class HandEntryFollowupCompilerTests(unittest.TestCase):
         self.assertEqual("sacrifice", decode_hand_entry_followup(effect).departure)
         self.assertIn(HAND_ENTRY_FOLLOWUP_CAPABILITY, node.capability_dependencies)
         self.assertIn(HAND_ENTRY_FOLLOWUP_CAPABILITY, hand_entry_followup_runtime_dependencies(
-            SimpleNamespace(effects=({"nested": [effect]},), target_schema=None)))
+            raw_semantic_program(effects=({"nested": [effect]},), target_schema=None)))
         for text in (LINKED.replace("That creature gains", "That artifact gains"),
             LINKED.replace("Sacrifice that creature", "Its controller sacrifices it"),
             LINKED.replace("the next end step", "your next end step"),
@@ -55,7 +55,7 @@ class HandEntryFollowupCompilerTests(unittest.TestCase):
         for altered in ({**effect, "schema_version": True}, {**effect, "followup": {**effect["followup"], "power_boost": 2}},
             {key: value for key, value in effect.items() if key != "followup"}):
             with self.subTest(altered=altered), self.assertRaises(ValueError):
-                hand_entry_followup_runtime_dependencies(SimpleNamespace(effects=(altered,), target_schema=None))
+                hand_entry_followup_runtime_dependencies(raw_semantic_program(effects=(altered,), target_schema=None))
 
     def test_withdrawing_delayed_authority_preserves_ordinary_private_entry(self):
         from quorune.rules.evidence import validate_capability_evidence_index

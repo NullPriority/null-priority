@@ -75,8 +75,32 @@ class TriggeredGraveyardBattlefieldCompilerTests(unittest.TestCase):
         self.assertEqual(("battlefield", "creature.dies"), (node.active_zone, node.event))
         self.assertEqual({"field": "attachments", "op": "contains_any", "value": ["$source.ref"]}, node.event_condition)
         self.assertEqual("$attachment_departure.source", node.effects[0]["source"])
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.semantics import SemanticRegistry
+
+        paid_return = ("Whenever another creature is put into your graveyard from the battlefield, you may pay {B}. "
+                       "If you do, return this card from your graveyard to the battlefield.")
+        record = query_record(paid_return)
+        paid = compile_oracle_card(record, capability_registry=registry, capability_profile='commander_review')
+        self.assertEqual("exact", paid.status, paid.material_residuals)
+        paid_node, = paid.faces[0].nodes
+        self.assertEqual(("graveyard", "creature.dies"), (paid_node.active_zone, paid_node.event))
+        self.assertEqual({"all": [
+            {"field": "owner", "op": "eq", "value": "$source.owner"},
+            {"field": "card", "op": "ne", "value": "$source.ref"},
+        ]}, paid_node.event_condition)
+        self.assertEqual("offer_optional_mana_payment", paid_node.effects[0]["op"])
+        self.assertIn(CAPABILITY, paid_node.capability_dependencies)
+        paid_program = compile_best_available_card_program(
+            SimpleNamespace(rulings=lambda record: ()), record, semantic_registry=SemanticRegistry(),
+            capability_registry=registry, capability_profile='commander_review',
+        )
+        self.assertTrue(bind_card_program_runtime(
+            paid_program, capability_registry=registry, profile='commander_review',
+        )["strict_capability_ready"])
         texts = (
-            'Whenever another creature is put into your graveyard from the battlefield, you may pay {B}. If you do, return this card from your graveyard to the battlefield.',
+            paid_return.replace("into your graveyard", "into an opponent's graveyard", 1),
             'Whenever a Dragon you control dies while this card is in your graveyard, you may return this card from your graveyard to the battlefield.',
             'Whenever you draw your third card in a turn, return this card from your graveyard to the battlefield tapped.',
             'Whenever a land you control enters, return this card from your graveyard to the battlefield with a +1/+1 counter on it.',

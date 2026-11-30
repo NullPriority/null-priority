@@ -101,7 +101,10 @@ class ActivationRestrictionMaterialTests(unittest.TestCase):
                 chosen_color_mana_handler_descriptor(ChosenColorActivatedManaAbilitySpec(actual,ChosenColorManaOutput(1))))
             for descriptor in descriptors:
                 with self.subTest(handler=descriptor['handler_id'],selected=selected):
-                    program=SimpleNamespace(handlers=(descriptor,),event='activate',cost_schema={},effects=())
+                    program = SimpleNamespace(
+                        handlers=(descriptor,), event='activate', cost_schema={}, effects=(),
+                        capability_dependencies=(), provenance={}, coverage=(),
+                    )
                     required=activation_restriction_runtime_dependencies(program)
                     self.assertEqual(selected,'activation.selected_tap.fixed_legendary' in required)
 

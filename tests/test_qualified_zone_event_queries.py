@@ -18,6 +18,7 @@ from copy import deepcopy
 from dataclasses import replace
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -84,6 +85,27 @@ class QualifiedZoneEventCompilerTests(unittest.TestCase):
                 self.assertEqual(event, nodes[0].event)
                 self.assertEqual(text, nodes[0].text)
                 self.assertEqual(1, nodes[0].span.line)
+
+
+    def test_singular_battlefield_exile_uses_the_committed_destination_and_original_source(self):
+        text = "Whenever a creature is exiled from the battlefield, put a +1/+1 counter on this creature."
+        ir = self.compile(text)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual("permanent.leave", node.event)
+        self.assertEqual({"all": [{"field": "types", "op": "contains_any", "value": ["creature"]},
+                                  {"field": "to", "op": "eq", "value": "exile"}]}, node.event_condition)
+        self.assertEqual(({"op": "place_counters", "card": "$source.zone_object",
+                           "counter": "+1/+1", "amount": 1, "source": "$source"},), node.effects)
+        self.assertIsNone(node.target_schema)
+        self.assertIn("trigger.event.qualified_zone_change", node.capability_dependencies)
+        self.assertNotIn("one_or_more_event_batch", node.runtime_coverage)
+        for changed in (text.replace("battlefield", "graveyard"), text.replace("a creature", "a card"),
+                        text.replace("a creature", "one or more creatures")):
+            self.assertNotEqual("exact", self.compile(changed).status)
+        with patch("quorune.compiler.qualified_zone_event_bindings._BATTLEFIELD_CREATURE_EXILE",
+                   new=re.compile(r"(?!)")):
+            self.assertNotEqual("exact", self.compile(text).status)
 
     def test_anywhere_graveyard_arrival_uses_destination_subject_predicate(self):
         text = 'Whenever a creature card is put into your graveyard from anywhere, draw a card.'

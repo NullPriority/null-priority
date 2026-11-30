@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session
+from runtime_card_fixture import RuntimeCardFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckLoader
 from quorune.evolve import (
@@ -329,10 +330,7 @@ class EvolveRuntimeTests(unittest.TestCase):
                 oracle_text="Evolve, evolve",
                 keywords=("Evolve",),
             )
-            from unittest.mock import patch
-            by_oracle_id = self.db.by_oracle_id
-            self.enterContext(patch.object(self.db, 'by_oracle_id', side_effect=lambda identity:
-                record if identity == record.oracle_id else by_oracle_id(identity)))
+            record = self.db.add_record(record)
             source.oracle_id = record.oracle_id
             source.printed_name = record.name
         for program in tuple(engine.semantics.programs_for_oracle(source.oracle_id)):
@@ -398,6 +396,7 @@ class EvolveRuntimeTests(unittest.TestCase):
         self.assertEqual(1, source.counters["+1/+1"])
 
     def test_multiple_evolve_instances_trigger_separately(self):
+        self.db = RuntimeCardFixture.fork(self, self.db)
         session = self.session(70210002)
         engine = session.engine
         source = self.add_card(

@@ -1,8 +1,8 @@
 """CR603.3d/608.2b: a target relation preserves a proved occurrence player."""
 
 import unittest
-from types import SimpleNamespace
 
+from raw_semantic_program import raw_semantic_program
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from test_granted_skulk import record
@@ -37,14 +37,14 @@ class OccurrencePlayerTargetCompilerTests(unittest.TestCase):
         from quorune.compiler.direct_target import DirectPermanentTargetSpec
         from quorune.rules.event_player_targets import event_player_target_runtime_dependencies
         schema=DirectPermanentTargetSpec(types_any=('artifact',),controller_seat='$context.target').to_target_schema()
-        program=SimpleNamespace(event='damage.dealt',event_condition={'field':'target_kind','op':'eq','value':'player'},
+        program=raw_semantic_program(event='damage.dealt',event_condition={'field':'target_kind','op':'eq','value':'player'},
             active_zone='battlefield',target_schema=schema,coverage=(),effects=())
         self.assertEqual(('target.revalidate_resolution',),event_player_target_runtime_dependencies(program))
         for change in ({'event_condition':None},{'event_condition':{'field':'target_kind','op':'eq','value':'permanent'}},
                 {'event':'creature.attacks'},{'active_zone':'graveyard'},
                 {'event_condition':{'any':[program.event_condition,{'field':'target_kind','op':'eq','value':'permanent'}]}}):
             with self.subTest(change=change),self.assertRaises(ValueError):
-                event_player_target_runtime_dependencies(SimpleNamespace(**{**vars(program),**change}))
+                event_player_target_runtime_dependencies(raw_semantic_program(**{**vars(program),**change}))
 
     def test_ambiguous_that_player_and_correlated_or_multiple_targets_remain_residual(self):
         registry=load_default_capability_registry()

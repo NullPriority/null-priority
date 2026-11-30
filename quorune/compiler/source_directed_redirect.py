@@ -9,7 +9,9 @@ from . import regex_working_set as re
 
 def source_directed_redirect_spec(text: str, *, source_name: str):
     match = re.fullmatch(
-        r"(?P<optional>You may )?change a target of target spell or ability to (?P<recipient>[^.]+)\.",
+        r"(?:(?P<optional>You may )?change a target of target spell or ability"
+        r"|(?P<single>You may change the target of target instant or sorcery spell with a single target))"
+        r" to (?P<recipient>[^.]+)\.",
         " ".join(text.split()), re.IGNORECASE,
     )
     if match is None:
@@ -17,7 +19,8 @@ def source_directed_redirect_spec(text: str, *, source_name: str):
     recipient = match["recipient"]
     if source_self_permanent_type(recipient) != "creature" and not SourceReferenceSpec(source_name).matches(recipient):
         return None
-    return SourceDirectedRedirectSpec(optional=bool(match["optional"]))
+    single = bool(match["single"])
+    return SourceDirectedRedirectSpec(optional=single or bool(match["optional"]), single_instant_or_sorcery=single)
 
 
 def source_directed_redirect_template(text, *, source_name, source_is_permanent):

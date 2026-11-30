@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import re
 
+from ...artifact_hand_mana_model import ARTIFACT_HAND_MANA_STEP, ArtifactHandManaStep
 from ...errors import GameRuleError
 from ...mana import ManaStepInput
 from ...replacement.immutable import FrozenMap, thaw_value
@@ -56,6 +57,7 @@ class AssistManaStep:
     replacements: FrozenMap = FrozenMap({})
     input: ManaStepInput | None = None
     triggered_mana_option: str | None = None
+    artifact_hand_reveal: ArtifactHandManaStep | None = None
 
     def __post_init__(self):
         if (type(self.seat) is not str or not self.seat or type(self.source) is not str or not self.source
@@ -68,7 +70,14 @@ class AssistManaStep:
                     or not selections or any(not ((type(value) is str and value) or isinstance(value, Mapping))
                                             for value in selections)):
                 raise GameRuleError("Assist mana replacement journal is malformed")
-        object.__setattr__(self, "bundle", assist_mana_bundle(self.bundle, allow_zero=False))
+        artifact = self.artifact_hand_reveal
+        bundle = assist_mana_bundle(self.bundle, allow_zero=artifact is not None)
+        if artifact is not None and (
+            not isinstance(artifact, ArtifactHandManaStep) or not self.tap_source or self.input is not None
+            or bundle != FrozenMap({"C": artifact.colorless} if artifact.colorless else {})
+        ):
+            raise GameRuleError("Assist artifact mana requires the same selected cards and tap output")
+        object.__setattr__(self, "bundle", bundle)
         object.__setattr__(self, "replacements", FrozenMap(self.replacements))
         if self.triggered_mana_option is not None:
             try:
@@ -86,7 +95,14 @@ class AssistManaStep:
             if value[TRIGGERED_MANA_OPTION_FIELD] is None:
                 raise GameRuleError("Assist triggered mana option is missing")
             fields |= {TRIGGERED_MANA_OPTION_FIELD}
+        if isinstance(value, Mapping) and ARTIFACT_HAND_MANA_STEP in value:
+            fields |= {ARTIFACT_HAND_MANA_STEP}
         data = dict(_closed_mapping(value, fields, "Assist mana activation fields changed"))
+        if ARTIFACT_HAND_MANA_STEP in data:
+            try:
+                data[ARTIFACT_HAND_MANA_STEP] = ArtifactHandManaStep.from_dict(data[ARTIFACT_HAND_MANA_STEP])
+            except ValueError as exc:
+                raise GameRuleError(str(exc)) from exc
         if has_input:
             try:
                 data["input"] = ManaStepInput.from_dict(data["input"])
@@ -100,6 +116,8 @@ class AssistManaStep:
             result["input"] = self.input.to_dict()
         if self.triggered_mana_option is not None:
             result[TRIGGERED_MANA_OPTION_FIELD] = self.triggered_mana_option
+        if self.artifact_hand_reveal is not None:
+            result[ARTIFACT_HAND_MANA_STEP] = self.artifact_hand_reveal.to_dict()
         return result
 
     def to_dict(self):
@@ -137,10 +155,13 @@ class AssistCastFrame:
     pending: PendingAssistReplacement | None = None
     contribution: FrozenMap | None = None
     schema_version: int = 1
+    resolving_choice: FrozenMap | None = None
 
     def __post_init__(self):
         if (
-            type(self.schema_version) is not int or self.schema_version != 1
+            type(self.schema_version) is not int or self.schema_version not in (1, 2)
+            or self.schema_version == 1 and self.resolving_choice is not None
+            or self.schema_version == 2 and not isinstance(self.resolving_choice, Mapping)
             or any(type(value) is not str or not value for value in (self.caster, self.helper, self.source_ref))
             or self.caster == self.helper
             or type(self.stage) is not str
@@ -155,7 +176,8 @@ class AssistCastFrame:
             or not isinstance(self.cast_response.get("_mana_payment_id"), str)
             or not self.cast_response["_mana_payment_id"]
             or ASSIST_INTERNAL_FIELDS.intersection(self.cast_response)
-            or self.priority_frame.get("priority_player") != self.caster
+            or self.schema_version == 1 and self.priority_frame.get("priority_player") != self.caster
+            or self.schema_version == 2 and self.priority_frame.get("priority_player") is not None
         ):
             raise GameRuleError("Assist cast frame does not bind the original action")
         if not isinstance(self.plans, (tuple, list)) or any(not isinstance(step, AssistManaStep) for step in self.plans):
@@ -177,6 +199,15 @@ class AssistCastFrame:
         object.__setattr__(self, "priority_frame", FrozenMap(self.priority_frame))
         object.__setattr__(self, "cast_response", FrozenMap(self.cast_response))
         object.__setattr__(self, "plans", tuple(self.plans))
+        if self.resolving_choice is not None:
+            from .resolving_assist import retained_resolving_assist_choice
+
+            *_, intent = retained_resolving_assist_choice(self.resolving_choice, self.caster, self.source_ref)
+            refs = self.priority_frame.get("stack_refs")
+            if (not isinstance(refs, (list, tuple)) or not refs or refs[-1] != intent.stack_ref
+                    or self.payment_id != f"{intent.stack_ref}:targeted-graveyard:{intent.logical_object_id}"):
+                raise GameRuleError("Resolving Assist must retain its exact original payment and parent frame")
+            object.__setattr__(self, "resolving_choice", FrozenMap(self.resolving_choice))
 
     @property
     def actor(self):
@@ -191,7 +222,10 @@ class AssistCastFrame:
 
     @classmethod
     def from_dict(cls, value):
-        raw = _closed_mapping(value, _FRAME_FIELDS, "Assist cast frame fields changed")
+        fields = _FRAME_FIELDS
+        if isinstance(value, Mapping) and value.get("schema_version") == 2:
+            fields |= {"resolving_choice"}
+        raw = _closed_mapping(value, fields, "Assist cast frame fields changed")
         plans = raw["plans"]
         if not isinstance(plans, (tuple, list)):
             raise GameRuleError("Assist mana plans are malformed")
@@ -206,4 +240,5 @@ class AssistCastFrame:
             "plans": [step.to_dict() for step in self.plans],
             "pending": None if self.pending is None else self.pending.to_dict(),
             "contribution": None if self.contribution is None else thaw_value(self.contribution),
+            **({"resolving_choice": thaw_value(self.resolving_choice)} if self.schema_version == 2 else {}),
         }

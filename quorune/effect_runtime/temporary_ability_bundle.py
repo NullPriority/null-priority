@@ -5,7 +5,12 @@ from __future__ import annotations
 from ..continuous_effect_model import ContinuousOperation,Layer
 from ..continuous_effect_state import create_resolution_continuous_effect,resolution_effect_source
 from ..errors import GameRuleError
-from ..rules.temporary_ability_grant import decode_temporary_ability_grant,BACKUP_CONTEXT,BACKUP_COVERAGE
+from ..rules.temporary_ability_grant import (
+    BACKUP_CONTEXT, BACKUP_COVERAGE, decode_temporary_ability_grant, each_color_protection_query,
+    is_each_color_protection_bundle, validate_temporary_combat_draw_unblockable_child,
+    validate_power_bounded_combat_draw_child,
+)
+from ..rules.combat_prevention_draw import CombatPreventionDrawSpec, FRAGMENT_KIND as COMBAT_PREVENTION_DRAW_FRAGMENT
 from ..object_predicate import ObjectQuerySpec
 
 
@@ -16,32 +21,48 @@ def printed_backup_source_context(source,program):
     return {BACKUP_CONTEXT:True}
 
 
-def apply_temporary_ability_bundle(host,effect,*,actor,reason):
-    instruction={k:v for k,v in effect.items() if k!='_runtime_source'}
-    if instruction.get('schema_version') == 9:
-        from ..continuous_effect_state import ResolutionContinuousComponent, create_resolution_continuous_effect_components
-        if (set(instruction) != {'op', 'schema_version', 'card', 'power', 'toughness', 'ability_fragments'}
-                or type(instruction['power']) is not int or type(instruction['toughness']) is not int):
-            raise GameRuleError('Coupled temporary ability fields are malformed')
+def _apply_coupled_temporary_bundle(host, effect, instruction, *, actor):
+    from ..rules.blocked_damage_cast import represents_grant, validate_grant_resolution
+
+    extra = {'keywords'} if represents_grant(instruction) else set()
+    if extra:
         try:
-            _, fragments = decode_temporary_ability_grant({'op': instruction['op'], 'schema_version': 7,
-                'card': instruction['card'] or 'stale-recipient', 'keywords': [],
-                'ability_fragments': instruction['ability_fragments'], 'exclude_source': False, 'printed_only': False})
+            validate_grant_resolution(host, effect, instruction, actor=actor)
         except (TypeError, ValueError, KeyError) as exc:
             raise GameRuleError(str(exc)) from exc
-        if len(fragments) != 1 or fragments[0]['kind'] not in {'granted_activated', 'granted_triggered'}:
-            raise GameRuleError('Coupled temporary ability requires one independently compiled child')
-        if instruction['card'] is None:
-            return []
-        card = host._resolve_object(actor, instruction['card'], zones={'battlefield'})
-        _verify_child_programs(host, fragments)
-        components = (ResolutionContinuousComponent(Layer.ABILITY, '6',
-            tuple(ContinuousOperation('add_ability_fragment', f) for f in fragments)),
-            ResolutionContinuousComponent(Layer.POWER_TOUGHNESS, '7c',
-                (ContinuousOperation('modify_power_toughness', [instruction['power'], instruction['toughness']]),)))
-        create_resolution_continuous_effect_components(host, source=resolution_effect_source(host, effect),
-            targets=(card,), components=components)
-        return [card.ref]
+    from ..continuous_effect_state import ResolutionContinuousComponent, create_resolution_continuous_effect_components
+    if (set(instruction) != {'op', 'schema_version', 'card', 'power', 'toughness', 'ability_fragments', *extra}
+            or type(instruction['power']) is not int or type(instruction['toughness']) is not int):
+        raise GameRuleError('Coupled temporary ability fields are malformed')
+    try:
+        _, fragments = decode_temporary_ability_grant({'op': instruction['op'], 'schema_version': 7,
+            'card': instruction['card'] or 'stale-recipient', 'keywords': [],
+            'ability_fragments': instruction['ability_fragments'], 'exclude_source': False, 'printed_only': False})
+    except (TypeError, ValueError, KeyError) as exc:
+        raise GameRuleError(str(exc)) from exc
+    if len(fragments) != 1 or fragments[0]['kind'] not in {'granted_activated', 'granted_triggered'}:
+        raise GameRuleError('Coupled temporary ability requires one independently compiled child')
+    if instruction['card'] is None:
+        return []
+    card = host._resolve_object(actor, instruction['card'], zones={'battlefield'})
+    _verify_child_programs(host, fragments)
+    components = (ResolutionContinuousComponent(Layer.ABILITY, '6', (
+        *(ContinuousOperation('add_ability', keyword) for keyword in instruction.get('keywords', ())),
+        *(ContinuousOperation('add_ability_fragment', f) for f in fragments),
+    )),
+        ResolutionContinuousComponent(Layer.POWER_TOUGHNESS, '7c',
+            (ContinuousOperation('modify_power_toughness', [instruction['power'], instruction['toughness']]),)))
+    create_resolution_continuous_effect_components(host, source=resolution_effect_source(host, effect),
+        targets=(card,), components=components)
+    return [card.ref]
+
+
+def apply_temporary_ability_bundle(host,effect,*,actor,reason):
+    instruction={k:v for k,v in effect.items() if k!='_runtime_source'}
+    from ..rules.blocked_damage_cast import GRANT_VERSION
+
+    if instruction.get('schema_version') in {9, GRANT_VERSION}:
+        return _apply_coupled_temporary_bundle(host, effect, instruction, actor=actor)
     if instruction.get('schema_version') == 8:
         from ..continuous_effect_state import matching_battlefield_objects
         from ..rules.resolution_characteristic_shapes import fixed_resolution_characteristic_set_is_closed
@@ -56,8 +77,9 @@ def apply_temporary_ability_bundle(host,effect,*,actor,reason):
                 'ability_fragments': instruction['ability_fragments'], 'exclude_source': False, 'printed_only': False})
         except (TypeError, ValueError, KeyError) as exc:
             raise GameRuleError(str(exc)) from exc
-        if len(fragments) != 1 or fragments[0]['kind'] not in {'granted_activated', 'granted_triggered'}:
-            raise GameRuleError('Temporary query grant requires one activated or triggered ability')
+        all_color_protection = query == each_color_protection_query(actor) and is_each_color_protection_bundle(fragments)
+        if not all_color_protection and (len(fragments) != 1 or fragments[0]['kind'] not in {'granted_activated', 'granted_triggered'}):
+            raise GameRuleError('Temporary query grant requires one closed ability bundle')
         targets = matching_battlefield_objects(host, query)
         _verify_child_programs(host, fragments)
         if targets:
@@ -78,7 +100,17 @@ def apply_temporary_ability_bundle(host,effect,*,actor,reason):
             item=next((i for i in host.state.stack if i.ref==source.stack_ref),None)
             if item is None or type(item.context.get(BACKUP_CONTEXT)) is not bool:raise GameRuleError('Printed ability grant requires its locked source origin')
             if not item.context[BACKUP_CONTEXT]:return []
-        _verify_child_programs(host, fragments)
+        _verify_child_programs(host, fragments, grantor_context=(actor, source, card, instruction))
+        if fragments and fragments[0]["kind"] == "granted_triggered":
+            stack_item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
+            activation = host.semantics.get(stack_item.semantic_key) if stack_item is not None else None
+            validate_temporary_combat_draw_unblockable_child(activation, host.semantics.get)
+            validate_power_bounded_combat_draw_child(activation, host.semantics.get)
+        if fragments and fragments[0]["kind"] == COMBAT_PREVENTION_DRAW_FRAGMENT:
+            if not source.stack_ref or not any(item.ref == source.stack_ref for item in host.state.stack):
+                raise GameRuleError("Combat prevention and draw requires its resolving grant")
+            instance = CombatPreventionDrawSpec(2, f"{source.stack_ref}:{card.logical_object_id}")
+            fragments = ({"kind": COMBAT_PREVENTION_DRAW_FRAGMENT, "value": instance.to_dict()},)
         operations=tuple([*(ContinuousOperation('add_ability',k) for k in keywords),*(ContinuousOperation('add_ability_fragment',value) for value in fragments)])
         if operations:create_resolution_continuous_effect(host,source=source,targets=(card,),layer=Layer.ABILITY,sublayer='6',operations=operations)
     except (TypeError,ValueError,KeyError) as exc:raise GameRuleError(str(exc)) from exc
@@ -86,8 +118,13 @@ def apply_temporary_ability_bundle(host,effect,*,actor,reason):
     return [card.ref]
 
 
-def _verify_child_programs(host, fragments):
+def _verify_child_programs(host, fragments, *, grantor_context=None):
+    from ..rules.grantor_damage_redirection import is_grantor_redirect_fragment
+    from .grantor_damage_redirection import verify_resolving_grantor_redirect
+
     for fragment in fragments:
+        if is_grantor_redirect_fragment(fragment):
+            verify_resolving_grantor_redirect(host, fragment, grantor_context)
         if fragment['kind'] in {'granted_activated', 'granted_triggered'}:
             program = host.semantics.get(fragment['value']['semantic_key'])
             if program is None or not host.semantic_program_is_current_trusted(program):

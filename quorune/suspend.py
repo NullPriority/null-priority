@@ -3,7 +3,10 @@ from __future__ import annotations
 """Typed fixed Suspend special action and exile trigger lifecycle."""
 
 from dataclasses import replace
-from typing import Any, Mapping, Protocol, Sequence
+from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
+
+if TYPE_CHECKING:
+    from .cost_payments import ManaCostPayment
 
 from .cast_lifecycles import (
     FixedCastLifecycleKind,
@@ -12,7 +15,10 @@ from .cast_lifecycles import (
 )
 from .cast_timing import cast_timing_is_legal
 from .compiled_cast_lifecycles import compiled_fixed_cast_lifecycle_specs
-from .compiled_cast_timing import compiled_cast_timing_permissions, compiled_self_cast_restriction_reason
+from .compiled_cast_timing import (
+    compiled_cast_timing_permissions, compiled_self_cast_restriction_reason,
+    owned_off_battlefield_flash_permissions,
+)
 from .counter_placement import (
     commit_prepared_counter_placements,
     CounterPlacementError,
@@ -29,6 +35,7 @@ from .errors import GameRuleError, StateInvariantError
 from .mana_undo import clear_mana_undo_stack
 from .model import CardInstance, StackItem
 from .rules.action_proposals import ActionOffer, freeze_json
+from .rules.cast_spell_suspend import CastSuspendedExile, EXILE_MARKER, current_cast_suspended_exile
 from .rules.temporary_cast_timing import temporary_cast_timing_permissions
 from .semantic_runtime.static_cast_rules import static_cast_prohibition_reason
 from .stack_resolution import complete_stack_resolution
@@ -75,7 +82,7 @@ class SuspendHost(Protocol):
         response: Mapping[str, Any],
         *,
         spend_context: Any = None,
-    ) -> tuple[dict[str, int], list[dict[str, Any]]]: ...
+    ) -> ManaCostPayment: ...
 
     def move_card(self, object_id: str, destination: str, **kwargs: Any) -> Any: ...
 
@@ -109,6 +116,22 @@ def _suspend_spec(
     return values[0] if len(values) == 1 else None
 
 
+def record_cast_suspension(host: SuspendHost, card: CardInstance) -> None:
+    """Bind the linked Suspend grant to the card that actually reached exile."""
+    if card.zone != "exile" or card.object_kind != "card":
+        raise GameRuleError("A cast-suspension grant needs its physical exile incarnation")
+    marker = CastSuspendedExile(card.logical_object_id, grants_suspend=_suspend_spec(host, card) is None)
+    card.annotations[EXILE_MARKER] = marker.to_dict()
+
+
+def _exile_suspend_spec(host: SuspendHost, card: CardInstance):
+    spec = _suspend_spec(host, card)
+    if spec is not None:
+        return spec
+    marker = current_cast_suspended_exile(card)
+    return marker if marker is not None and marker.grants_suspend else None
+
+
 def _suspend_timing_is_legal(
     host: SuspendHost,
     seat: str,
@@ -121,11 +144,14 @@ def _suspend_timing_is_legal(
     type_line = str(face.get("type_line") or "") if face else record.type_line
     face_name = str(face.get("name") or "") if face else None
     temporary = temporary_cast_timing_permissions(host, seat, card, face=face)
-    if temporary and (compiled_self_cast_restriction_reason(host, seat, card, face_name=face_name)
-                      or static_cast_prohibition_reason(host, seat, card, face=face)):
+    if (compiled_self_cast_restriction_reason(host, seat, card, face_name=face_name)
+            or static_cast_prohibition_reason(host, seat, card, face=face, x_unannounced=True)):
         return False
+    from .rules.casting.face_queries import prospective_cast_card
+
     printed = compiled_cast_timing_permissions(host, card, face_name=face_name, actor=seat)
-    return cast_timing_is_legal(host.state, seat, type_line, (*printed, *temporary))
+    live = owned_off_battlefield_flash_permissions(host, prospective_cast_card(host, card, face_name), seat)
+    return cast_timing_is_legal(host.state, seat, type_line, (*printed, *live, *temporary))
 
 
 def build_suspend_offer(
@@ -246,12 +272,13 @@ def commit_suspend(
         counter_event_id=counter_event_id,
     )
     clear_mana_undo_stack(host.state.players[seat].stats)
-    spent, activations = host._pay_for_cost(
+    mana_payment = host._pay_for_cost(
         seat,
         spec.mana_cost,
         response,
         spend_context=None,
     )
+    spent, activations = mana_payment.spent, mana_payment.activations
     host.move_card(
         card.object_id,
         "exile",
@@ -320,7 +347,7 @@ def suspend_upkeep_trigger_items(
     result: list[StackItem] = []
     for object_id in tuple(host.state.players[active_player].zones["exile"]):
         card = host.state.cards[object_id]
-        spec = _suspend_spec(host, card)
+        spec = _exile_suspend_spec(host, card)
         if (
             spec is None
             or card.owner != active_player
@@ -351,10 +378,16 @@ def suspend_upkeep_trigger_items(
 def _current_trigger_card(
     host: SuspendHost,
     item: StackItem,
-) -> tuple[CardInstance | None, FixedCastLifecycleSpec | None]:
+) -> tuple[CardInstance | None, FixedCastLifecycleSpec | CastSuspendedExile | None]:
     card = host.state.cards.get(item.source_object_id or "")
     raw_spec = item.context.get("suspend_spec")
     try:
+        if isinstance(raw_spec, Mapping) and "grants_suspend" in raw_spec:
+            marker = CastSuspendedExile.from_dict(raw_spec)
+            if marker.grants_suspend and marker == current_cast_suspended_exile(card) and card.owner == item.controller:
+                if card.logical_object_id == item.context.get("source_logical_object_id"):
+                    return card, marker
+            return None, None
         spec = (
             FixedCastLifecycleSpec.from_dict(raw_spec)
             if isinstance(raw_spec, Mapping)
@@ -402,6 +435,8 @@ def _finish_intrinsic_trigger(
 def suspend_last_counter_trigger_items(
     host: SuspendHost,
     transitions: Sequence[Any],
+    *,
+    cast_suspended_only: bool = False,
 ) -> tuple[StackItem, ...]:
     result: list[StackItem] = []
     for transition in transitions:
@@ -415,7 +450,9 @@ def suspend_last_counter_trigger_items(
         card = host.state.cards.get(transition.subject_id)
         if card is None or card.zone != "exile":
             continue
-        spec = _suspend_spec(host, card)
+        if (current_cast_suspended_exile(card) is not None) != cast_suspended_only:
+            continue
+        spec = _exile_suspend_spec(host, card)
         if spec is None:
             continue
         ref = host._next_ref("S")

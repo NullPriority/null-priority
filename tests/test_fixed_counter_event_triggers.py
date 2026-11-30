@@ -1756,7 +1756,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         )
 
         with patch(
-            "quorune.oracle_ir.fixed_typed_event_effect_trigger_node",
+            "quorune.compiler.controlled_spell_counter_nodes.fixed_typed_event_effect_trigger_node",
             return_value=None,
         ):
             mutated = self.compile(text)
@@ -2524,24 +2524,16 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
                 ),
             )
 
-        residual_cases = (
-            (
-                "Innkeeper's Talent",
-                "If you would put one or more counters",
-                {
-                    "replacement applicability",
-                    "self-replacement and prevention ordering",
-                },
-            ),
-            (
-                "Invasion of Moag // Bloomwielder Dryads",
-                "As a Siege enters",
-                {
-                    "continuous-effect layers and dependencies",
-                },
-            ),
+        from quorune.card_programs import bind_card_program_runtime
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.semantics import SemanticRegistry
+
+        promoted_cases = (
+            ("Innkeeper's Talent", "counter.placement.quantity_replacement"),
+            ("Invasion of Moag // Bloomwielder Dryads", "counter.producer.fixed_permanent_set_effect"),
         )
-        for name, residual_text, expected_blockers in residual_cases:
+        for name, companion in promoted_cases:
             with self.subTest(name=name):
                 record = self.db.lookup(name, fuzzy=False)
                 compiled = compile_oracle_card(
@@ -2557,19 +2549,50 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
                 ]
                 self.assertEqual(1, len(trigger_nodes))
                 self.assertTrue(trigger_nodes[0].exact)
-                self.assertNotEqual("exact", compiled.status)
-                self.assertTrue(
-                    any(
-                        residual_text in residual.text
-                        for residual in compiled.material_residuals
-                    )
+                self.assertEqual("exact", compiled.status, compiled.material_residuals)
+                self.assertTrue(any(
+                    node.exact and companion in node.capability_dependencies
+                    for face in compiled.faces for node in face.nodes
+                ))
+                program = compile_best_available_card_program(
+                    self.db, record, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.capabilities, capability_profile="commander_review",
                 )
-                blockers = {
-                    blocker
-                    for residual in compiled.material_residuals
-                    for blocker in residual.blockers
-                }
-                self.assertGreaterEqual(blockers, expected_blockers)
+                self.assertTrue(bind_card_program_runtime(
+                    program, capability_registry=self.capabilities, profile="commander_review",
+                )["strict_capability_ready"])
+
+                raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                next(row for row in raw["capabilities"] if row["id"] == companion).update(
+                    status="blocked", blockers=["Withdraw the represented counter companion"],
+                )
+                withdrawn = CapabilityRegistry(raw)
+                withdrawn.mark_evidence_verified(self.capabilities.evidence_fingerprint)
+                partial = compile_oracle_card(record, capability_registry=withdrawn, capability_profile="commander_review")
+                self.assertTrue(partial.material_residuals)
+                retained = partial
+                if name == "Innkeeper's Talent":
+                    unsupported = (
+                        "If you would put one or more counters on a creature or planeswalker you control or on yourself, "
+                        "put that many of each of those kinds of counters minus one instead."
+                    )
+                    ordinary = replace(
+                        record, oracle_id="fixture:counter-companion-boundary", name="Fixture Counter Enchantment",
+                        type_line="Enchantment", oracle_text=f"{trigger_nodes[0].text}\n{unsupported}",
+                    )
+                    retained = compile_oracle_card(
+                        ordinary, capability_registry=self.capabilities, capability_profile="commander_review",
+                    )
+                    self.assertTrue(any(unsupported in residual.text for residual in retained.material_residuals))
+                self.assertTrue(any(node.exact and node.template_id in TEMPLATE_IDS
+                                    for face in retained.faces for node in face.nodes))
+                unready = compile_best_available_card_program(
+                    self.db, record, semantic_registry=SemanticRegistry(),
+                    capability_registry=withdrawn, capability_profile="commander_review",
+                )
+                self.assertFalse(bind_card_program_runtime(
+                    unready, capability_registry=withdrawn, profile="commander_review",
+                )["strict_capability_ready"])
 
                 trigger_programs = [
                     program
@@ -3258,11 +3281,20 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         self.assertEqual("exact", direct.status, direct.material_residuals)
         self.assertEqual("combat.player_attacked", direct.faces[0].nodes[0].event)
         self.assertIn("trigger.event.direct_player_attack", direct.faces[0].nodes[0].capability_dependencies)
+        food = self.compile(
+            "Whenever you sacrifice one or more Foods, draw a card.", type_line="Creature — Advisor",
+        )
+        self.assertEqual("exact", food.status, food.material_residuals)
+        self.assertEqual("permanent.sacrificed", food.faces[0].nodes[0].event)
+        self.assertIn(
+            "trigger.event.controller_food_sacrifice_group",
+            food.faces[0].nodes[0].capability_dependencies,
+        )
         cases = (
             "Whenever this creature becomes tapped for the first time each turn, draw a card.",
             "Whenever you cycle or discard a card for the first time each turn, draw a card.",
             "Whenever you discard a card for the first time each turn, draw a card.",
-            "Whenever you sacrifice one or more Foods, draw a card.",
+            "Whenever you sacrifice one or more Foods during combat, draw a card.",
             "Whenever one or more creature tokens you control deal combat "
             "damage to a player, draw a card.",
             "Whenever you attack a player with exactly two creatures, draw a card.",

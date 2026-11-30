@@ -1,0 +1,189 @@
+.choice-form-fields:has(> .combat-assignment) {
+  container: combat-choice / inline-size;
+}
+
+.combat-assignment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: .55rem .9rem;
+  padding-block-end: .15rem;
+}
+
+@container combat-choice (width >= 42rem) {
+  .combat-assignment { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+}
+
+.combat-picker-header,
+.combat-bank-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .3rem .55rem;
+}
+
+.combat-picker-header {
+  grid-column: 1 / -1;
+  font-size: .78rem;
+}
+
+.combat-picker-header button { min-block-size: 2rem; padding-inline: .3rem; }
+.combat-bank-heading { margin-block-end: .25rem; color: var(--muted); font-size: .73rem; }
+.combat-bank-heading .card-page-controls button { min-inline-size: 2rem; min-block-size: 2rem; }
+
+.combat-source-grid,
+.combat-lanes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 4.1rem), 1fr));
+  gap: .35rem;
+}
+
+.combat-lanes { align-items: start; }
+.combat-lanes[data-seat-targets="true"] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 5.6rem), 1fr));
+}
+
+.combat-source,
+.combat-destination {
+  position: relative;
+  display: grid;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  inline-size: 100%;
+  padding: .17rem;
+  border-color: var(--line-strong);
+  background: var(--surface-raised);
+  color: var(--ink);
+  text-transform: none;
+  white-space: normal;
+}
+
+.combat-source[aria-pressed="true"],
+.legal-destination .combat-destination {
+  outline: 2px solid var(--table-highlight, var(--accent));
+  outline-offset: -2px;
+}
+
+.combat-assignment :is(.combat-source, .combat-destination):hover {
+  background: var(--surface-raised);
+  border-color: var(--table-highlight, var(--accent));
+  transform: none;
+}
+
+.combat-assignment button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+
+.combat-destination[aria-disabled="true"] { cursor: default; }
+
+.combat-card-face {
+  display: grid;
+  min-inline-size: 0;
+}
+
+.combat-card-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  aspect-ratio: 1.8;
+  overflow: hidden;
+  border-radius: .19rem;
+  background: var(--surface);
+}
+
+.combat-card-art img {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.combat-fallback {
+  position: relative;
+  align-self: center;
+  display: block;
+  overflow-wrap: anywhere;
+  padding: .18rem;
+  color: var(--ink);
+  font: 650 .68rem/1.15 system-ui, sans-serif;
+}
+
+.combat-card-art .combat-fallback { max-block-size: 100%; overflow: auto; }
+.combat-fallback small { display: block; margin-block-start: .12rem; }
+
+.combat-card-footer {
+  display: flex;
+  align-items: baseline;
+  gap: .12rem;
+  min-inline-size: 0;
+  margin: .16rem .06rem .03rem;
+  line-height: 1.15;
+}
+
+.combat-card-stats {
+  min-inline-size: 0;
+  margin-inline-start: auto;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  font: 750 .8rem/1.15 var(--mono);
+}
+
+.combat-source-status {
+  color: var(--table-highlight, var(--accent));
+  font: 750 .75rem/1.25 var(--mono);
+}
+
+.combat-assignment-description {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.combat-lane {
+  display: grid;
+  min-inline-size: 0;
+  gap: .22rem;
+}
+
+.combat-lane-status { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .1rem .2rem; }
+.combat-lane small { color: var(--muted); font-size: .63rem; line-height: 1.1; }
+.combat-lane .attacker-block-status[data-blocked="true"] { color: var(--table-highlight, var(--accent)); }
+.combat-lane .combat-block-minimum { color: #ffdb9e; }
+
+.combat-lane .link-button { min-block-size: 1.9rem; padding: .12rem .18rem; line-height: 1.15; text-transform: none; }
+.combat-connections { display: grid; gap: .15rem; margin: 0; padding: 0; list-style: none; }
+.combat-connections li { min-inline-size: 0; }
+.combat-connections button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .12rem;
+  max-inline-size: 100%;
+  inline-size: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: .68rem;
+  text-align: start;
+}
+.combat-connections button > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-shell .expanded-table-choice .contextual-decision.combat-decision {
+  min-block-size: 0;
+  max-block-size: calc(100dvh - 1rem - 2 * clamp(.75rem, 2vw, 1.4rem) - 2px);
+}
+
+.game-shell .expanded-table-choice .contextual-decision.combat-decision > .contextual-fields {
+  min-block-size: 0;
+  max-block-size: none;
+}

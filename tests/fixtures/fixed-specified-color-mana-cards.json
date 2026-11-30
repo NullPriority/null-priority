@@ -1,0 +1,214 @@
+{
+  "cards": [
+    {
+      "cmc": 4.0,
+      "color_identity": [
+        "G",
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{3}{R}",
+      "name": "Goblin Clearcutter",
+      "oracle_id": "08a01139-1b1e-4a32-bb00-3a9660cce1ef",
+      "oracle_text": "{T}, Sacrifice a Forest: Add three mana in any combination of {R} and/or {G}.",
+      "power": "3",
+      "produced_mana": [
+        "G",
+        "R"
+      ],
+      "released_at": "2003-02-03",
+      "toughness": "3",
+      "type_line": "Creature — Goblin"
+    },
+    {
+      "cmc": 1.0,
+      "color_identity": [
+        "G",
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "legal",
+        "pioneer": "not_legal",
+        "predh": "legal",
+        "premodern": "legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{R}",
+      "name": "Orcish Lumberjack",
+      "oracle_id": "383e3fe4-8558-4561-8632-6eadb5d5963c",
+      "oracle_text": "{T}, Sacrifice a Forest: Add three mana in any combination of {R} and/or {G}.",
+      "power": "1",
+      "produced_mana": [
+        "G",
+        "R"
+      ],
+      "released_at": "2014-06-16",
+      "toughness": "1",
+      "type_line": "Creature — Orc"
+    },
+    {
+      "cmc": 4.0,
+      "color_identity": [
+        "B",
+        "R",
+        "U"
+      ],
+      "colors": [],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{4}",
+      "name": "Relic of Sauron",
+      "oracle_id": "b3a81bb1-cbd5-41a0-8dd4-faea06593f84",
+      "oracle_text": "{T}: Add two mana in any combination of {U}, {B}, and/or {R}.\n{3}, {T}: Draw two cards, then discard a card.",
+      "power": null,
+      "produced_mana": [
+        "B",
+        "R",
+        "U"
+      ],
+      "released_at": "2026-08-14",
+      "toughness": null,
+      "type_line": "Artifact"
+    },
+    {
+      "cmc": 0,
+      "color_identity": [
+        "G"
+      ],
+      "colors": [],
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "commander": "legal"
+      },
+      "mana_cost": "",
+      "name": "Generic Specified Forest",
+      "oracle_id": "00000000-0000-4000-8000-000000006058",
+      "oracle_text": "({T}: Add {G}.)",
+      "produced_mana": [
+        "G"
+      ],
+      "released_at": "2026-01-01",
+      "type_line": "Basic Land — Forest"
+    },
+    {
+      "cmc": 2,
+      "color_identity": [
+        "U",
+        "R"
+      ],
+      "colors": [
+        "U",
+        "R"
+      ],
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "commander": "legal"
+      },
+      "mana_cost": "{U}{R}",
+      "name": "Generic Mixed Cost",
+      "oracle_id": "00000000-0000-4000-8000-000000006059",
+      "oracle_text": "",
+      "power": "2",
+      "produced_mana": [],
+      "released_at": "2026-01-01",
+      "toughness": "2",
+      "type_line": "Creature — Test"
+    }
+  ],
+  "fixture_kind": "public_exact-list_card_data",
+  "rulings": [
+    {
+      "comment": "The ability can grant {G}{G}{G}, {R}{G}{G}, {R}{R}{G}, or {R}{R}{R}.",
+      "oracle_id": "08a01139-1b1e-4a32-bb00-3a9660cce1ef",
+      "published_at": "2004-10-04",
+      "source": "wotc"
+    }
+  ],
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle and rulings subset with constructed witnesses"
+}

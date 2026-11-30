@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, pass_current
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
@@ -1044,8 +1045,11 @@ class AllPlayerMillRuntimeTests(unittest.TestCase):
         self.replay(session)
 
     def test_sequential_player_mill_mutant_is_killed_by_original_bell(self):
-        def sequential(host, requests):
-            return tuple(mill_cards(host, request) for request in requests)
+        def sequential(host, requests, *, replacement_selections=()):
+            return tuple(
+                mill_cards(host, request, replacement_selections=replacement_selections)
+                for request in requests
+            )
 
         with patch("quorune.milling.mill_player_batch", sequential):
             with self.assertRaisesRegex(AssertionError, "all-player Mill lost simultaneous commit"):
@@ -1288,3 +1292,288 @@ class HalfLibraryMillRuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MillAmountReplacementTests(InheritedNativeFixture, unittest.TestCase):
+    crystal = "The Water Crystal"
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        fixture = ROOT / "tests/fixtures"
+        path = Path(cls.temporary.name) / "mill-amount.sqlite3"
+        build_fixture_database([
+            fixture / "bound-effect-program-cards.json", fixture / "mill-amount-replacement-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Mill quantities", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_positive_mill_order_uses_affected_seat_and_preserves_original_amount(self):
+        from types import SimpleNamespace
+        from quorune.milling import resolve_mill_amounts
+        from quorune.replacement.ordering import ReplacementChoiceRequired
+        from quorune.semantic_runtime import runtime_component_inventory
+        from quorune.semantic_runtime.mill_replacements import MillAmountHandler, MillAmountSource, mill_amount_descriptor
+
+        handler = MillAmountHandler()
+        self.assertEqual(1, sum(row["handler_id"] == handler.handler_id
+                                for row in runtime_component_inventory()))
+        host = SimpleNamespace(_require_seat=lambda *args, **kw: None, apnap_order=lambda: ("A", "B", "C"))
+        request = MillRequest("A", "B", 2, "Mill quantity witness")
+        zero = MillRequest("A", "C", 0, "Mill quantity witness")
+        props = (
+            *handler.lower(mill_amount_descriptor("add_four"), MillAmountSource("E1", "A", "four")),
+            *handler.lower(mill_amount_descriptor("double"), MillAmountSource("E2", "C", "double")),
+        )
+        with self.assertRaises(ReplacementChoiceRequired) as caught:
+            resolve_mill_amounts(host, (request, zero), effects=props)
+        pending = caught.exception
+        self.assertEqual("B", pending.pending.choice.chooser)
+        event, = pending.batch.events
+        self.assertEqual(("A", "B", 2), tuple(event.payload[key] for key in ("actor", "player", "requested_count")))
+        self.assertEqual(((12, 0), ()), resolve_mill_amounts(host, (request, zero), (props[0].effect_id,), effects=props))
+        self.assertEqual(((8, 0), ()), resolve_mill_amounts(host, (request, zero), (props[1].effect_id,), effects=props))
+        own = MillRequest("A", "A", 2, "Controller mills")
+        self.assertEqual(((2,), ()), resolve_mill_amounts(host, (own,), effects=props[:1]))
+
+    def crystals(self, game):
+        first = self.add(game.engine, self.crystal, seat="A", ref="crystal-a")
+        second = self.add(game.engine, self.crystal, seat="D", ref="crystal-d")
+        self.assert_closed(game, first)
+        self.assert_closed(game, second)
+        return first, second
+
+    def truncate(self, game, seat, count):
+        library = game.state.players[seat].zones["library"]
+        for object_id in tuple(library[:-count]) if count else tuple(library):
+            game.engine.move_card(object_id, "outside", log=False, semantic_events=False)
+
+    def amount_choice(self, game, seat, *, foreign="A", kind="mill.amount", source=None):
+        decision = game.packet("pilot:" + seat, full=True)["decision"]
+        self.assertEqual("replacement.order", decision["kind"])
+        self.assertEqual([seat], game.state.pending_decision.actors)
+        self.assertIsNone(game.packet("pilot:" + foreign, full=True)["decision"])
+        grain = game.state.pending_decision.continuation["replacement_batch"]
+        self.assertTrue(all(row["kind"] == kind for row in grain["events"]))
+        options = decision["ctx"]["options"]
+        before = authoritative_state_hash(game.state)
+        first = options[0] if source is None else next(row for row in options if f":{source.ref}:" in row["id"])
+        command = {"action_id": "choose", "replacement": first["id"]}
+        self.assertFalse(game.act("pilot:" + foreign, command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:" + seat, command)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_actual_crystal_cast_reduction_and_opponent_mill_are_independent(self):
+        game = self.session(7011701)
+        source, _ = self.crystals(game)
+        draw = self.add(game.engine, "Divination", zone="hand")
+        self.truncate(game, "B", 3)
+        self.prepare(game, mana={"C": 6, "U": 3})
+        self.checkpoint(game)
+        offer = self.action(game, "A", draw)
+        base = next(option for option in offer["cost_options"] if option["id"] == "normal")["requirements"]
+        self.assertEqual({"GENERIC": 1, "U": 1}, {key:value for key,value in base.items() if value})
+        libraries = {seat:tuple(game.state.players[seat].zones["library"]) for seat in "ABCD"}
+        count = len(game.state.players["A"].zones["hand"])
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        ability, = (row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
+        result = game.act("pilot:A", {"action_id": ability["id"], "pay": "manual", "payment": {"C": 4, "U": 2}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertIsNotNone(self.resolve(game))
+        self.assertEqual(libraries, {seat:tuple(game.state.players[seat].zones["library"]) for seat in "ABCD"})
+        game = self.replay(game, load=True)
+        self.amount_choice(game, "B")
+        self.assertEqual(libraries, {seat:tuple(game.state.players[seat].zones["library"]) for seat in "ABCD"})
+        self.amount_choice(game, "C")
+        self.assertEqual(libraries["A"], tuple(game.state.players["A"].zones["library"]))
+        for seat, bonus in (("B", 8), ("C", 8), ("D", 4)):
+            remaining = max(0, len(libraries[seat]) - count - bonus)
+            self.assertEqual(libraries[seat][:remaining], tuple(game.state.players[seat].zones["library"]))
+        self.replay(game, load=True)
+
+    def test_actual_mill_cost_uses_printed_affordability_and_choices_before_payment(self):
+        game = self.session(7011702)
+        self.crystals(game)
+        source = self.add(game.engine, "Millikin", seat="B")
+        self.assert_closed(game, self.add(game.engine, "Rest in Peace", seat="D"))
+        self.assert_closed(game, self.add(game.engine, "Leyline of the Void", seat="C"))
+        source.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.truncate(game, "B", 2)
+        self.prepare(game, actor="B", active="B")
+        self.checkpoint(game)
+        library = tuple(game.state.players["B"].zones["library"])
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
+        self.assertEqual(1, offer["cost_summary"]["mill_library"])
+        result = game.act("pilot:B", {"action_id": offer["id"]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self.assertEqual(library, tuple(game.state.players["B"].zones["library"]))
+        game = self.replay(game, load=True)
+        self.amount_choice(game, "B")
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self.assertEqual(library, tuple(game.state.players["B"].zones["library"]))
+        game = self.replay(game, load=True)
+        self.amount_choice(game, "B", kind="zone.change")
+        self.assertEqual(library, tuple(game.state.players["B"].zones["library"]))
+        self.amount_choice(game, "B", kind="zone.change")
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertTrue(all(game.state.cards[object_id].zone == "exile" for object_id in library))
+        self.assertFalse(game.state.players["B"].zones["library"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.players["B"].mana_pool["C"])
+        self.replay(game, load=True)
+
+    def test_actual_dredge_and_empty_hand_draw_fallback_share_mill_order(self):
+        for dredge in (True, False):
+            with self.subTest(dredge=dredge):
+                game = self.session(7011703 + dredge)
+                self.crystals(game)
+                spell = self.add(game.engine, "Reach Through Mists", seat="B", zone="hand")
+                source = self.add(game.engine, "Darkblast", seat="B", zone="graveyard") if dredge else (
+                    self.add(game.engine, "Chains of Mephistopheles", seat="C"))
+                for card in (spell, source):
+                    self.assert_closed(game, card)
+                for object_id in tuple(game.state.players["B"].zones["hand"]):
+                    if object_id != spell.object_id:
+                        game.engine.move_card(object_id, "outside", log=False, semantic_events=False)
+                self.truncate(game, "B", 4)
+                library = tuple(game.state.players["B"].zones["library"])
+                self.prepare(game, actor="B", active="B", mana={"U": 1})
+                self.checkpoint(game)
+                self.cast_for(game, "B", spell)
+                self.assertIsNotNone(self.resolve(game))
+                if dredge:
+                    self.assertEqual("draw.replacement", game.state.pending_decision.kind)
+                    result = game.act("pilot:B", {"action_id":"choose","choice":source.ref})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                self.assertEqual(library, tuple(game.state.players["B"].zones["library"]))
+                game = self.replay(game, load=True)
+                self.amount_choice(game, "B")
+                self.assertFalse(game.state.players["B"].zones["library"])
+                self.assertTrue(game.state.players["B"].in_game)
+                if dredge:
+                    self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                else:
+                    self.assertFalse(game.state.players["B"].zones["hand"])
+                self.replay(game, load=True)
+
+    def millikin_offer(self, game, seat, source):
+        actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next((row for row in actions if row["id"].startswith("activate:" + source.ref + ":")), None)
+
+    def test_actual_bruvac_and_crystal_apply_both_orders_before_printed_mill_cost(self):
+        for index, (doubling_first, available, committed) in enumerate((
+            (False, 16, 10), (True, 16, 6), (False, 1, 1),
+        )):
+            with self.subTest(doubling_first=doubling_first, available=available):
+                game = self.session(7011710 + index)
+                source = self.add(game.engine, "Bruvac the Grandiloquent", zone="hand")
+                crystal = self.add(game.engine, self.crystal, seat="D")
+                millikin = self.add(game.engine, "Millikin", seat="B")
+                backup = self.add(game.engine, "Millikin", seat="B", ref="bruvac-unused-millikin")
+                for equipment in (millikin, backup):
+                    equipment.acquired_control_turn_count = -1
+                hidden = self.add(game.engine, "Generic Bound Plains", seat="B", zone="library", ref="bruvac-hidden-top")
+                self.truncate(game, "B", available)
+                for card in (source, crystal, millikin):
+                    self.assert_closed(game, card)
+                self.prepare(game, mana={"C": 2, "U": 1})
+                self.checkpoint(game)
+                offer = self.action(game, "A", source)
+                normal, = [option for option in offer["cost_options"] if option["id"] == "normal"]
+                self.assertEqual({"GENERIC": 2, "U": 1},
+                                 {color: units for color, units in normal["requirements"].items() if units})
+                self.cast_for(game, "A", source)
+                self.resolve_top(game)
+                self.priority(game, "B")
+                offer = self.millikin_offer(game, "B", millikin)
+                self.assertIsNotNone(offer)
+                self.assertEqual(1, offer["cost_summary"]["mill_library"])
+                library = tuple(game.state.players["B"].zones["library"])
+                self.assertEqual(available, len(library))
+                result = game.act("pilot:B", {"action_id": offer["id"]})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(library, tuple(game.state.players["B"].zones["library"]))
+                self.assertFalse(game.state.cards[millikin.object_id].tapped)
+                self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:B", full=True)["decision"]))
+                game = self.replay(game, load=True)
+                self.amount_choice(game, "B", source=source if doubling_first else crystal)
+                self.assertEqual(library[:-committed], tuple(game.state.players["B"].zones["library"]))
+                self.assertTrue(all(game.state.cards[obj].zone == "graveyard" for obj in library[-committed:]))
+                self.assertTrue(game.state.cards[millikin.object_id].tapped)
+                self.assertEqual(committed, len(game.state.players["B"].zones["graveyard"]))
+                if available == 1:
+                    self.assertIsNone(self.millikin_offer(game, "B", backup))
+                self.replay(game, load=True)
+
+    def test_actual_two_bruvacs_multiply_separately_and_exclude_their_own_mill(self):
+        game = self.session(7011715)
+        first = self.add(game.engine, "Bruvac the Grandiloquent", ref="bruvac-a")
+        second = self.add(game.engine, "Bruvac the Grandiloquent", seat="D", ref="bruvac-d")
+        millikins = {seat: self.add(game.engine, "Millikin", seat=seat, ref=f"bruvac-mill-{seat}")
+                     for seat in ("A", "C")}
+        for source in millikins.values():
+            source.acquired_control_turn_count = -1
+        for card in (first, second, *millikins.values()):
+            self.assert_closed(game, card)
+        self.prepare(game, actor="C", active="C")
+        self.checkpoint(game)
+        for seat, count in (("C", 4), ("A", 2)):
+            self.priority(game, seat)
+            library = tuple(game.state.players[seat].zones["library"])
+            offer = self.millikin_offer(game, seat, millikins[seat])
+            result = game.act("pilot:" + seat, {"action_id": offer["id"]})
+            self.assertTrue(result.ok, result.summary)
+            if seat == "C":
+                self.assertEqual(library, tuple(game.state.players[seat].zones["library"]))
+                game = self.replay(game, load=True)
+                self.amount_choice(game, seat, source=second)
+            self.assertEqual(library[:-count], tuple(game.state.players[seat].zones["library"]))
+            self.assertEqual(count, len(game.state.players[seat].zones["graveyard"]))
+        self.replay(game, load=True)
+
+    def test_actual_bruvac_doubles_dredge_without_affecting_surveil(self):
+        for dredge in (False, True):
+            with self.subTest(dredge=dredge):
+                game = self.session(7011720 + dredge)
+                source = self.add(game.engine, "Bruvac the Grandiloquent")
+                spell = self.add(game.engine, "Reach Through Mists" if dredge else "Consider", seat="B", zone="hand")
+                if dredge:
+                    replaced = self.add(game.engine, "Darkblast", seat="B", zone="graveyard")
+                top = self.add(game.engine, "Generic Bound Plains", seat="B", zone="library", ref="bruvac-draw-top")
+                self.truncate(game, "B", 4)
+                library = tuple(game.state.players["B"].zones["library"])
+                for card in (source, spell):
+                    self.assert_closed(game, card)
+                self.prepare(game, actor="B", active="B", mana={"U": 1})
+                self.checkpoint(game)
+                self.cast_for(game, "B", spell)
+                pending = self.resolve(game)
+                self.assertEqual("draw.replacement" if dredge else "semantic.choice", pending.kind)
+                self.assertEqual(library, tuple(game.state.players["B"].zones["library"]))
+                game = self.replay(game, load=True)
+                command = {"action_id": "choose", "choice": replaced.ref} if dredge else {
+                    "action_id": "choose", "cards": {"top": [], "graveyard": [top.ref]},
+                }
+                result = game.act("pilot:B", command)
+                self.assertTrue(result.ok, result.summary)
+                if dredge:
+                    self.assertFalse(game.state.players["B"].zones["library"])
+                    self.assertEqual("hand", game.state.cards[replaced.object_id].zone)
+                    self.assertTrue(all(game.state.cards[obj].zone == "graveyard" for obj in library))
+                else:
+                    self.assertEqual(library[:2], tuple(game.state.players["B"].zones["library"]))
+                    self.assertEqual("hand", game.state.cards[library[-2]].zone)
+                    self.assertEqual("graveyard", game.state.cards[top.object_id].zone)
+                    self.assertFalse(any(event.kind == "card_milled_graveyard" for event in game.state.turn_history.events))
+                self.replay(game, load=True)

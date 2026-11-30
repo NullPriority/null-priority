@@ -8,10 +8,58 @@ from ..damage_values import DamageRecipientSnapshot
 from ..damage_scope_facts import current_damage_scope_facts,current_damage_combat_partners,canonical_damage_scope_facts
 from ..damage_prevention_permission import UNPREVENTABLE_SOURCE_FACT
 from .permanent_event_state import captured_permanent_event_state
+from ..permanent_event_state_model import (
+    ABOVE_BASE_POWER_CAPABILITY, COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY, COUNTERED_DAMAGE_SOURCE_CAPABILITY,
+    CREATURE_TOKEN_DAMAGE_CAPABILITY,
+)
 
 
 def _normalized_keywords(values):
     return tuple(sorted({" ".join(str(value).casefold().split()) for value in values if str(value).strip()}))
+
+
+def _subscribes_to_creature_damage_fact(host, source, card_types, capability):
+    registry = getattr(host, "semantics", None)
+    if (registry is None or source.zone != "battlefield" or source.phased_out
+            or "creature" not in card_types):
+        return False
+    return any(program.trust_level == "trusted" and capability in program.capability_dependencies
+               for program in registry.programs_for_event("damage.dealt"))
+
+
+def _source_counter_presence(host, source, card_types):
+    """Only a retained subscriber requests its extra public source fact."""
+    if not _subscribes_to_creature_damage_fact(host, source, card_types, COUNTERED_DAMAGE_SOURCE_CAPABILITY):
+        return None
+    amount = source.counters.get("+1/+1", 0)
+    if type(amount) is not int or amount < 0:
+        raise DamageError("Damage source counter amounts must be nonnegative integers")
+    return amount > 0
+
+
+def _source_power_above_base(host, source, card_types):
+    if not _subscribes_to_creature_damage_fact(host, source, card_types, ABOVE_BASE_POWER_CAPABILITY):
+        return None
+    from ..object_query import exact_numeric_characteristic
+
+    values = host._effective_card_data(source, include_base_power=True)
+    effective = exact_numeric_characteristic(source, values, "power")
+    base = values.get("base_power")
+    return effective > base if type(base) is int and effective is not None else None
+
+
+def _source_any_counter_presence(host, source, card_types):
+    if not _subscribes_to_creature_damage_fact(host, source, card_types, COUNTERED_COMBAT_DRAW_PROLIFERATE_CAPABILITY):
+        return None
+    from ..counter_snapshot import permanent_counter_total
+
+    return permanent_counter_total(source.counters) > 0
+
+
+def _source_creature_token(host, source, card_types):
+    if _subscribes_to_creature_damage_fact(host, source, card_types, CREATURE_TOKEN_DAMAGE_CAPABILITY):
+        return source.is_token
+    return None
 
 
 def source_snapshot(
@@ -21,6 +69,7 @@ def source_snapshot(
     controller: str,
     source_card: Any | None = None,
     characteristics: Mapping[str, Any] | None = None,
+    combat: bool = False,
 ) -> DamageSourceSnapshot:
     """Capture CR 120.1/120.2 source facts before event transformation."""
 
@@ -75,6 +124,10 @@ def source_snapshot(
     if source_has_unpreventable_damage(host,data):
         scope_facts = canonical_damage_scope_facts((*scope_facts,UNPREVENTABLE_SOURCE_FACT))
     return DamageSourceSnapshot(
+        had_plus_one_counter=_source_counter_presence(host, source, card_types) if combat else None,
+        had_any_counter=_source_any_counter_presence(host, source, card_types) if combat else None,
+        power_above_base=_source_power_above_base(host, source, card_types) if combat else None,
+        is_creature_token=_source_creature_token(host, source, card_types) if combat else None,
         permanent_state=captured_permanent_event_state(host,source,data),
         physical_commander_identities=physical_commander_damage_identities(source),
         ref=source.ref,

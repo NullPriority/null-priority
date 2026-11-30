@@ -8,9 +8,8 @@ from ..cast_cost_modifiers import (
     CHOSEN_TYPE_CAST_COST_CAPABILITY, CHOSEN_TYPE_CAST_COST_HANDLER_ID,
     CastCostAffectedController, CastCostModifierError, PublicCastCostModifierV2Spec,
 )
-from ..morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
+from ..linked_card_type import CAPABILITY as LINKED_CARD_TYPE_CAPABILITY, COST_HANDLER, LISTED_SPELL_TYPES, OPTIONS
 from ..object_predicate import ObjectQuerySpec
-from ..object_query import object_query_result
 from ..rules.chosen_type_events import chosen_type_event_value
 from .component_registry import exact_fields
 from .context import SemanticNodeError
@@ -64,23 +63,32 @@ class ChosenTypeSpellCostModifierHandler:
         return (replace(modifier, predicates_any=(predicate,)),)
 
 
-def chosen_type_cost_spell_row(host, caster, card, *, cast_type_line, face_down_method):
-    """Use the declared spell on its proposed stack, including face-down values."""
-    from ..rules.casting.source_placement import prospective_characteristic_read_host
+def linked_card_type_cost_descriptor():
+    modifier = PublicCastCostModifierV2Spec(
+        affected_controller=CastCostAffectedController.SOURCE_CONTROLLER,
+        predicates_any=(ObjectQuerySpec(),),
+        mana_adjustment=(("GENERIC", -1),),
+    )
+    return {"handler_id": COST_HANDLER, "schema_version": 1, "event": "cast.cost.modify",
+            "modifier": modifier.to_dict()}
 
-    candidate = card
-    if face_down_method is not None:
-        candidate = replace(card, face_down=True, annotations={
-            **card.annotations, MORPH_FACE_DOWN_ANNOTATION: face_down_characteristics(face_down_method),
-        })
-    read_host = prospective_characteristic_read_host(host, caster, candidate)
-    spell = read_host.state.cards[card.object_id]
-    effective = read_host._effective_card_data(spell)
-    type_line = (
-        cast_type_line if cast_type_line is not None and face_down_method is None
-        else str(effective.get("type_line") or "")
-    )
-    return object_query_result(
-        spell, effective, type_parts=read_host._type_parts(type_line),
-        known_to_actor=True, attached_to_ref=None,
-    )
+
+@dataclass(frozen=True, slots=True)
+class LinkedCardTypeSpellCostModifierHandler(ChosenTypeSpellCostModifierHandler):
+    handler_id: str = COST_HANDLER
+    rule_references: tuple[str, ...] = ("109.5", "118.7a", "205.2b", "601.2f", "607.2d", "707.6")
+    capability_dependencies: tuple[str, ...] = (LINKED_CARD_TYPE_CAPABILITY,)
+
+    def validate(self, descriptor):
+        modifier = ChosenTypeSpellCostModifierHandler.validate(self, descriptor)
+        if modifier.to_dict() != linked_card_type_cost_descriptor()["modifier"]:
+            raise SemanticNodeError("Linked card-type costs require the exact fixed own-spell reduction")
+        return modifier
+
+    def lower(self, descriptor, card_type):
+        modifier = self.validate(descriptor)
+        if card_type is None:
+            return ()
+        if card_type not in OPTIONS and card_type not in LISTED_SPELL_TYPES:
+            raise SemanticNodeError("Linked card-type reduction requires a legal entry choice")
+        return (replace(modifier, predicates_any=(ObjectQuerySpec(types_all=(card_type,)),)),)

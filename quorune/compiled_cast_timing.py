@@ -7,7 +7,7 @@ from .cast_timing import (
     CAST_PERMISSION_ACTIVE_ZONE,
     CAST_PERMISSION_EVENT,
     CastTimingPermission,
-    OpponentUpkeepCastWindow,
+    ControllerCombatCastWindow, OpponentUpkeepCastWindow,
     canonical_cast_timing_permissions,
 )
 from .semantic_runtime.cast_permissions import (
@@ -80,6 +80,27 @@ def compiled_cast_timing_permissions(
     return canonical_cast_timing_permissions(result)
 
 
+def has_owned_off_battlefield_flash(host, card):
+    """Read the grant and its recipient from the same live layer-six view."""
+    from .continuous_effect_model import Layer
+    from .semantic_runtime.continuous_registry import owned_off_battlefield_flash_effects
+
+    if not owned_off_battlefield_flash_effects(host, card):
+        return False
+    actual = host._effective_card_data(card, maximum_layer=Layer.ABILITY)
+    return ("creature" in host._type_parts(actual["type_line"])[0]
+            and any(str(keyword).casefold() == "flash" for keyword in actual.get("keywords", ())))
+
+
+def owned_off_battlefield_flash_permissions(host, card, caster, *, face_down_method=None):
+    from .semantic_runtime.continuous_registry import owned_off_battlefield_flash_effects
+
+    if not owned_off_battlefield_flash_effects(host, card):
+        return ()
+    view = _prospective_flash_spell(card, caster, face_down_method)
+    return (CastTimingPermission(),) if has_owned_off_battlefield_flash(host, view) else ()
+
+
 def compiled_self_cast_restriction_reason(host, actor, card, *, face_name=None):
     """Check one proposed face against the actual caster before payment."""
     from .semantic_runtime.self_cast_restrictions import (
@@ -111,7 +132,7 @@ def compiled_self_cast_restriction_reason(host, actor, card, *, face_name=None):
             if actor not in host.state.players:
                 raise SemanticNodeError('Intrinsic cast restriction requires the authenticated caster')
             condition, = default_cast_permission_registry().lower(descriptor, None)
-            if isinstance(condition, OpponentUpkeepCastWindow):
+            if isinstance(condition, (OpponentUpkeepCastWindow, ControllerCombatCastWindow)):
                 if not condition.permits(host.state, actor):
                     return "self_cast_condition"
                 continue
@@ -187,16 +208,22 @@ def compiled_conditional_flash_stack_effects(host,card):
     return tuple(effects)
 
 
+def _prospective_flash_spell(card, caster, face_down_method):
+    view = replace(card, zone="stack", controller=caster)
+    if face_down_method is not None:
+        from .morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
+
+        view = replace(view, face_down=True, annotations={
+            **view.annotations, MORPH_FACE_DOWN_ANNOTATION: face_down_characteristics(face_down_method),
+        })
+    return view
+
+
 def prospective_conditional_flash_spell_data(host,card,caster, *, face_down_method=None):
     """Read only a detached proposed stack view for conditional-Flash costs."""
     conditional,_=conditional_flash_authorship(host,card)
     if not conditional:return host._effective_card_data(card)
-    view=replace(card,zone='stack',controller=caster)
-    if face_down_method is not None:
-        from .morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
-        view=replace(view,face_down=True,annotations={**view.annotations,
-            MORPH_FACE_DOWN_ANNOTATION:face_down_characteristics(face_down_method)})
-    return host._effective_card_data(view)
+    return host._effective_card_data(_prospective_flash_spell(card, caster, face_down_method))
 
 
 __all__ = [

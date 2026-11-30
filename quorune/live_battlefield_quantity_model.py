@@ -12,6 +12,15 @@ LIVE_BATTLEFIELD_QUANTITY_KIND = 'live_battlefield_quantity'
 LIVE_BATTLEFIELD_QUANTITY_CAPABILITY = 'quantity_expression.live_battlefield_count'
 LIVE_QUALIFIED_CREATURE_COUNT_CAPABILITY = 'quantity_expression.live_qualified_creature_count'
 LIVE_ATTACKING_PLAYER_COUNT_CAPABILITY = 'quantity_expression.live_attacking_player_count'
+OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION = 4
+OWNED_OPPONENT_BATTLEFIELD_COUNT_CAPABILITY = "quantity_expression.owned_opponent_battlefield_count"
+_OWNED_OPPONENT_QUERY = ObjectQuerySpec(zones=("battlefield",), owner="$controller")
+
+
+def owned_opponent_battlefield_quantity():
+    return LiveBattlefieldQuantitySpec(
+        "source_opponents", _OWNED_OPPONENT_QUERY, schema_version=OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION,
+    )
 
 
 def _closed_qualified_creature_query(query: ObjectQuerySpec) -> bool:
@@ -34,12 +43,17 @@ class LiveBattlefieldQuantitySpec:
     schema_version: int = 1
 
     def __post_init__(self):
-        if (type(self.schema_version) is not int or self.schema_version not in (1, 2, 3)
+        if (type(self.schema_version) is not int or self.schema_version not in (1, 2, 3, OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION)
                 or type(self.controller_relation) is not str
                 or self.controller_relation not in {'any', 'source_controller', 'source_opponents'}
                 or type(self.exclude_source) is not bool):
             raise ValueError('Live battlefield quantity identity is unsupported')
         q = self.query
+        if self.schema_version == OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION:
+            if (self.controller_relation != "source_opponents" or self.exclude_source
+                    or not isinstance(q, ObjectQuerySpec) or q != _OWNED_OPPONENT_QUERY):
+                raise ValueError("Owned opponent counts require the exact resolving controller and live public set")
+            return
         if self.schema_version == 3:
             if (self.controller_relation != 'any' or self.exclude_source
                     or not isinstance(q,ObjectQuerySpec) or q != ObjectQuerySpec(zones=('battlefield',),types_all=('creature',),
@@ -66,7 +80,9 @@ class LiveBattlefieldQuantitySpec:
         return (LIVE_BATTLEFIELD_QUANTITY_CAPABILITY,
             *((LIVE_QUALIFIED_CREATURE_COUNT_CAPABILITY,*object_query_capabilities(self.query))
                 if self.schema_version == 2 else ()),
-            *((LIVE_ATTACKING_PLAYER_COUNT_CAPABILITY,) if self.schema_version == 3 else ()))
+            *((LIVE_ATTACKING_PLAYER_COUNT_CAPABILITY,) if self.schema_version == 3 else ()),
+            *((OWNED_OPPONENT_BATTLEFIELD_COUNT_CAPABILITY,) if
+              self.schema_version == OWNED_OPPONENT_BATTLEFIELD_COUNT_VERSION else ()))
 
     def to_dict(self):
         value = {'kind': LIVE_BATTLEFIELD_QUANTITY_KIND, 'schema_version': self.schema_version,

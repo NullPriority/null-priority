@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from common import keep_all, load_assets, register_current_fixture_programs
-from quorune import CommanderSession, GameConfig
+from common import ROOT, keep_all, load_assets, register_current_fixture_programs
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune import CommanderSession, GameConfig, oracle_ir as oracle_ir_owner, preflight as preflight_owner
+from quorune.carddb import CardDatabase
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import GameRuleError
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import register_generated_programs
@@ -18,6 +24,7 @@ from quorune.report import derive_review
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import _VALIDATION_REGISTRY
 from quorune.semantics import SemanticProgram, SemanticRegistry
+from scripts.build_test_database import build_fixture_database
 
 
 class SemanticPreflightV2Tests(unittest.TestCase):
@@ -122,6 +129,49 @@ class SemanticPreflightV2Tests(unittest.TestCase):
             "spell_effect", offer["material_effect_categories"]
         )
 
+    def test_preflight_reuses_only_request_local_matching_oracle_ir(self):
+        card = "An Offer You Can't Refuse"
+        deck = DeckDefinition(
+            "First list", [DeckEntry(card), DeckEntry("Island", 2, tags=["Mana"]),
+                           DeckEntry("Island", 3, tags=["Distinguished printing"])],
+            [], source="first input",
+        )
+        register = preflight_owner._register_deck_programs
+
+        def register_without_capture(db, deck, registry, capabilities, profile, captured):
+            return register(db, deck, registry, capabilities, profile, {})
+
+        with patch.object(preflight_owner, "_register_deck_programs", register_without_capture):
+            ordinary = semantic_preflight(self.db, deck, collect_source_diagnostics=True)
+        with (
+            patch.object(oracle_ir_owner, "compile_oracle_card", wraps=oracle_ir_owner.compile_oracle_card) as compiler,
+            patch.object(preflight_owner, "_status_oracle_ir", wraps=preflight_owner._status_oracle_ir) as fallback,
+        ):
+            first = semantic_preflight(self.db, deck, collect_source_diagnostics=True)
+            self.assertEqual([1, 2, 3], [row["quantity"] for row in first["cards"]])
+            self.assertCountEqual([card, "Island"], [call.args[0].name for call in compiler.call_args_list])
+            compiler.reset_mock()
+            second = semantic_preflight(self.db, replace(deck, name="Second list", source="second input"))
+            self.assertCountEqual([card, "Island"], [call.args[0].name for call in compiler.call_args_list])
+            fallback.assert_not_called()
+        self.assertEqual(ordinary, first)
+        self.assertEqual("Second list", second["deck"])
+        self.assertEqual("second input", second["source"])
+        self.assertNotEqual(first["deck_source_fingerprint"], second["deck_source_fingerprint"])
+
+        record = self.db.lookup(card)
+        capabilities = load_default_capability_registry()
+        ir = oracle_ir_owner.compile_oracle_card(
+            record, capability_registry=capabilities, capability_profile="commander_review",
+        )
+        registry = SemanticRegistry()
+        with patch.object(preflight_owner, "_status_oracle_ir", wraps=preflight_owner._status_oracle_ir) as fallback:
+            card_semantic_status(
+                record, registry, db=self.db, capability_registry=capabilities,
+                _compiled_oracle_ir=(replace(record, type_line="Creature"), ir),
+            )
+        fallback.assert_called_once_with(record, capabilities, "commander_review")
+
     def test_trusted_program_is_invalidated_by_source_hash_drift(self):
         registry = SemanticRegistry()
         record = self.db.lookup("An Offer You Can't Refuse")
@@ -190,6 +240,33 @@ class SemanticPreflightV2Tests(unittest.TestCase):
         self.assertIn("static_ability", row["material_effect_categories"])
         self.assertIn("keyword:ward", row["unresolved"])
         self.assertEqual("unresolved", row["status"])
+
+    def test_transforming_planeswalkers_use_bound_face_local_loyalty_lines(self):
+        from quorune.card_programs.model import _ability_face_id
+
+        capabilities = load_default_capability_registry()
+        for name in (
+            "Ral, Monsoon Mage // Ral, Leyline Prodigy",
+            "Jace, Vryn's Prodigy // Jace, Telepath Unbound",
+        ):
+            with self.subTest(card=name):
+                record = self.db.lookup(name, fuzzy=False)
+                registry = SemanticRegistry()
+                register_current_fixture_programs(
+                    self.db, registry, (record,), capability_registry=capabilities,
+                )
+                report = card_semantic_status(record, registry, db=self.db, capability_registry=capabilities)
+                self.assertEqual("fully_playable", report["status"], report["unresolved"])
+                loyalty_programs = [
+                    program for program in registry.programs_for_oracle(record.oracle_id)
+                    if program.ability_id.startswith("ability:") and _ability_face_id(program) == record.faces[-1]["name"]
+                ]
+                self.assertTrue(loyalty_programs)
+                for program in loyalty_programs:
+                    registry.remove(program.key)
+                report = card_semantic_status(record, registry, db=self.db, capability_registry=capabilities)
+                self.assertNotEqual("fully_playable", report["status"])
+                self.assertTrue(any(reason.startswith("activated_ability:") for reason in report["unresolved"]))
 
     def test_each_nonmana_activated_ability_needs_exact_coverage(self):
         row = card_semantic_status(
@@ -1011,6 +1088,63 @@ class NormalizedZoneEventTests(unittest.TestCase):
         )
         engine._cast("B", {"card": enforcer.ref})
         self.assertEqual("stack", enforcer.zone)
+
+
+class FaceActivationPreflightTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "balamb-transform-preflight.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/balamb-garden-transform-preflight-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Face activation", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_front_transform_and_back_crew_keep_distinct_current_programs(self):
+        card = self.db.lookup("Balamb Garden, SeeD Academy", fuzzy=False)
+        registry = SemanticRegistry()
+        register_current_fixture_programs(self.db, registry, (card,), capability_registry=self.registry)
+        legacy = f"{card.oracle_id}:ability:ab3"
+        self.assertEqual("Balamb Garden, Airborne", registry.get(legacy).provenance["face_id"])
+        front = registry.get(f"{legacy}:face:Balamb Garden, SeeD Academy")
+        self.assertEqual("ability:ab3:face:Balamb Garden, SeeD Academy", front.ability_id)
+        self.assertEqual("trusted", front.trust_level)
+        self.assertIn("permanent.transform.face_change", front.capability_dependencies)
+        report = card_semantic_status(card, registry, db=self.db, capability_registry=self.registry)
+        self.assertEqual("fully_playable", report["status"], report["unresolved"])
+        missing = card_semantic_status(card, SemanticRegistry(), db=self.db, capability_registry=self.registry)
+        self.assertIn("keyword:transform", missing["unresolved"])
+
+    def test_native_balamb_pays_for_the_original_front_and_replays_the_transform(self):
+        game = self.session(157001)
+        game.state.config.semantic_policy = "trusted_only"
+        balamb = self.add(game.engine, "Balamb Garden, SeeD Academy // Balamb Garden, Airborne", ref="test-balamb")
+        balamb.active_face = "Balamb Garden, SeeD Academy"
+        town = self.add(game.engine, "Treno, Dark City", ref="test-other-town")
+        town.tapped = True
+        self.assert_closed(game, balamb)
+        self.prepare(game, mana={"C": 4, "G": 1, "U": 1})
+        self.checkpoint(game)
+        self.priority(game, "A")
+        action = f"activate:{balamb.ref}:ab3"
+        outcome = game.act("pilot:A", {"action_id": action, "pay": "auto"})
+        self.assertTrue(outcome.ok, outcome.summary)
+        stack_item = game.state.stack[-1]
+        self.assertEqual(
+            f"{balamb.oracle_id}:ability:ab3:face:Balamb Garden, SeeD Academy",
+            stack_item.semantic_key,
+        )
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        current = game.state.cards[balamb.object_id]
+        self.assertEqual(("Balamb Garden, Airborne", 1), (current.active_face, current.transform_count))
+        self.replay(game, load=True)
 
 
 if __name__ == "__main__":

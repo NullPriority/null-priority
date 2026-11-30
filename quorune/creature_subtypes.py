@@ -45,6 +45,8 @@ CREATURE_SUBTYPES = frozenset(
     for value in _PINNED_CREATURE_SUBTYPES.replace("\n", "").split("|")
     if value.strip()
 )
+# The pinned playtest catalog includes this printed subtype after the rules snapshot.
+CREATURE_SUBTYPES = CREATURE_SUBTYPES | {"klingon"}
 CREATURE_SUBTYPE_RULE_REFERENCE = "205.3m"
 CREATURE_SUBTYPE_SNAPSHOT = "2026-06-19"
 

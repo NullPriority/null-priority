@@ -9,6 +9,7 @@ import uuid
 from unittest.mock import patch
 
 from common import ROOT, keep_all, load_assets, make_session
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardRecord
 from quorune.compiler.fixed_library_selection_templates import (
     FIXED_LIBRARY_SELECTION_CAPABILITY,
@@ -103,8 +104,12 @@ class LibrarySelectionPredicateNativeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name)/'library-predicate.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
-            ROOT/'tests/fixtures/library-selection-predicate-cards.json'], path)
+        build_fixture_database(
+            [ROOT / 'tests/fixtures/bound-effect-program-cards.json',
+             ROOT / 'tests/fixtures/library-selection-predicate-cards.json',
+             ROOT / 'tests/fixtures/controlled-transformed-permanent-static-count-cards.json'],
+            path,
+        )
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Library predicate witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
@@ -190,6 +195,88 @@ class LibrarySelectionPredicateNativeTests(unittest.TestCase):
         self.replay(session, load=True)
 
 
+    def _cast_library_choice_creature(self, seed, card_names):
+        session = self.session(seed)
+        engine = session.engine
+        for oid in tuple(session.state.players['A'].zones['library']):
+            engine.move_card(oid, 'outside', log=False)
+        library = tuple(
+            self.add(engine, name, zone='library', ref=f'pest-library-{i}')
+            for i, name in enumerate(card_names)
+        )
+        source = self.add(engine, 'Overgrown Pest', zone='hand', ref='printed-overgrown-pest')
+        program = compile_best_available_card_program(
+            self.db, self.db.lookup(source.printed_name), semantic_registry=SemanticRegistry(),
+            capability_registry=self.registry, capability_profile='commander_review',
+        )
+        self.assertTrue(bind_card_program_runtime(
+            program, capability_registry=self.registry, profile='commander_review',
+        )['strict_capability_ready'])
+        action = self.ready(session, source, {'G': 1, 'C': 2})
+        self.checkpoint(session)
+        self.assertTrue(session.act('pilot:A', {'action_id': action['id'], 'pay': 'auto'}).ok)
+        return session, library
+
+    def test_original_overgrown_pest_reveals_only_one_qualifying_pinned_card_and_replays(self):
+        session, library = self._cast_library_choice_creature(
+            3640703,
+            ('Generic Bound Plains', 'Generic Bound Body', 'Generic Bound Plains',
+             'Kessig Prowler // Sinuous Predator', 'Bala Ged Recovery // Bala Ged Sanctuary', 'Graf Rats'),
+        )
+        outside, single_faced, land, nonmodal, modal, meld = library
+        self.assertEqual('semantic.choice', self.resolve(session).kind)
+        offer = session.packet('pilot:A', full=True)['decision']
+        schema = offer['legal_actions'][0]['choice_schema']
+        self.assertEqual({card.ref for card in (land, nonmodal, modal, meld)}, set(schema['legal_refs']))
+        for seat in 'BCD':
+            projected = json.dumps(session.packet('pilot:' + seat, full=True))
+            self.assertTrue(all(card.ref not in projected for card in library))
+        session = self.replay(session, load=True)
+        before = authoritative_state_hash(session.state)
+        for principal, cards in (
+            ('pilot:B', [meld.ref]),
+            ('pilot:A', [outside.ref]),
+            ('pilot:A', [single_faced.ref]),
+            ('pilot:A', [land.ref, modal.ref]),
+            ('pilot:A', {'hand': [meld.ref], 'bottom': []}),
+        ):
+            rejected = session.act(principal, {'action_id': 'choose', 'cards': cards})
+            self.assertFalse(rejected.ok, rejected.summary)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        chosen = session.act('pilot:A', {'action_id': 'choose', 'cards': [meld.ref]})
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual('hand', session.state.cards[meld.object_id].zone)
+        ids = session.state.players['A'].zones['library']
+        self.assertEqual(outside.object_id, ids[-1])
+        self.assertEqual({card.object_id for card in library if card is not meld}, set(ids))
+        event = next(event for event in reversed(session.state.events) if event.code == 'library.selection')
+        self.assertEqual([meld.ref], list(event.details['objects']))
+        self.assertEqual(4, event.details['remainder_count'])
+        self.replay(session, load=True)
+
+    def test_original_overgrown_pest_can_decline_or_bottom_a_short_no_match_library(self):
+        for names, selectable in (
+            (('Generic Bound Body', 'Generic Bound Plains'), True),
+            (('Generic Bound Body', 'Generic Bound Growth'), False),
+        ):
+            with self.subTest(selectable=selectable):
+                session, library = self._cast_library_choice_creature(3640704, names)
+                pending = self.resolve(session)
+                if selectable:
+                    self.assertEqual('semantic.choice', pending.kind)
+                    self.assertTrue(session.act('pilot:A', {'action_id': 'choose', 'cards': []}).ok)
+                    self.assertIsNone(self.resolve(session))
+                else:
+                    self.assertIsNone(pending)
+                self.assertEqual({card.object_id for card in library},
+                                 set(session.state.players['A'].zones['library']))
+                event = next(event for event in reversed(session.state.events) if event.code == 'library.selection')
+                self.assertEqual([], list(event.details['objects']))
+                self.assertEqual(2, event.details['remainder_count'])
+                self.replay(session, load=True)
+
+
 class FixedLibrarySelectionCompilerTests(unittest.TestCase):
     def test_card_qualifiers_and_optional_slots_preserve_independent_meaning(self):
         for phrase, expected in (
@@ -216,6 +303,30 @@ class FixedLibrarySelectionCompilerTests(unittest.TestCase):
         self.assertEqual(2, len(template.predicate_groups))
         self.assertEqual(['creature'], template.predicate_groups[0][0]['types_any'])
         self.assertEqual(['land'], template.predicate_groups[1][0]['types_any'])
+
+    def test_land_or_double_faced_library_shape_requires_private_optional_reveal_and_random_bottom(self):
+        from copy import deepcopy
+
+        text = ('Look at the top five cards of your library. You may reveal a land or double-faced card '
+                'from among them and put that card into your hand. Put the rest on the bottom of your library '
+                'in a random order.')
+        template = fixed_library_selection_effect_template(text)
+        effect = template.compiled()[1][0]
+        def capabilities(value):
+            return fixed_library_selection_node_capabilities(
+                effects=(value,), target_schema=None, mechanic_ids=(FIXED_LIBRARY_SELECTION_MECHANIC,),
+            )
+        self.assertEqual((FIXED_LIBRARY_SELECTION_CAPABILITY,), capabilities(effect))
+        for fields in (
+            {'public_reveal': True}, {'selected_reveal': False}, {'remainder_order': 'chosen'},
+            {'maximum': 2}, {'look_count': True},
+        ):
+            with self.subTest(fields=fields):
+                self.assertEqual((), capabilities({**effect, **fields}))
+        malformed = deepcopy(effect)
+        malformed['predicate_groups'][0][1]['double_faced_card'] = 1
+        self.assertEqual((), capabilities(malformed))
+        self.assertIsNone(fixed_library_selection_effect_template(text.replace('double-faced', 'two-faced')))
 
     def test_unknown_library_qualifiers_fail_closed_and_real_subtypes_remain_literal(self):
         for phrase in ('double-faced', 'creature with flying', 'card with the chosen name', 'invented magic qualifier'):
@@ -891,5 +1002,417 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
         self.assertEqual(1, remainder.counters["void"])
 
 
+class PsychicShuffleNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        fixture_dir = ROOT / "tests" / "fixtures"
+        path = Path(cls.temporary.name) / "psychic-surgery.sqlite3"
+        build_fixture_database([fixture_dir / name for name in (
+            "bound-effect-program-cards.json", "scryfall-exact-lists.json",
+            "announced-x-library-search-cards.json", "psychic-surgery-cards.json", "targeted-spell-control-cards.json",
+        )], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Private shuffle", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def prepared_zenith(self, seed, seat, *, empty=False):
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        game = self.session(seed)
+        surgery = self.add(game.engine, "Psychic Surgery")
+        zenith = self.add(game.engine, "Green Sun's Zenith", seat=seat, zone="hand")
+        if empty:
+            library = game.state.players[seat].zones["library"]
+            ZoneTransitionOwner(game.engine).move_cards_simultaneously(
+                [(oid, "graveyard") for oid in tuple(library)], reason="Prepare empty library", log=False,
+            )
+        self.assert_closed(game, surgery)
+        self.assert_closed(game, zenith)
+        self.prepare(game, actor=seat, active=seat, mana={"G": 1})
+        game.state.config.semantic_policy = "trusted_only"
+        self.checkpoint(game)
+        action = self.action(game, seat, zenith)
+        cast = game.act("pilot:" + seat, {"action_id": action["id"], "x": 0, "pay": "auto"})
+        self.assertTrue(cast.ok, cast.summary)
+        self.assertEqual("semantic.search", self.resolve(game).kind)
+        baseline = game.state.players[seat].stats.get("shuffle_count", 0)
+        self.choose(game, seat, search_cards=[])
+        return game, surgery, zenith, baseline
+
+    def choose(self, game, actor="A", **payload):
+        result = game.act("pilot:" + actor, {"action_id": "choose", **payload})
+        self.assertTrue(result.ok, result.summary)
+
+    def order_triggers(self, game, source, baseline):
+        self.assertEqual("trigger.order", game.state.pending_decision.kind)
+        triggers = {item.event_facts["shuffle_count"]: item for batch in game.state.pending_trigger_batches
+                    for item in batch.items if item.source_object_id == source.object_id}
+        self.assertEqual({baseline + 1, baseline + 2}, set(triggers))
+        self.assertEqual({"B"}, {item.event_facts["player"] for item in triggers.values()})
+        result = game.act("pilot:A", {"action_id": "order", "triggers":
+                                      [item.ref for item in triggers.values()]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(2, self.trigger_count(game, source))
+
+    def assert_look_choice(self, game):
+        decision = self.resolve(game)
+        summary = (None if decision is None else (decision.kind, decision.actors),
+                   game.state.stack[-1].to_dict() if game.state.stack else None,
+                   game.packet("pilot:A", full=True).get("decision"))
+        self.assertIsNotNone(decision, summary)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors), summary)
+
+    @staticmethod
+    def top_objects(game, seat="B"):
+        return tuple(game.state.cards[oid] for oid in reversed(game.state.players[seat].zones["library"][-2:]))
+
+    def test_actual_zenith_two_shuffles_offer_separate_current_private_top_choices(self):
+        game, source, _, baseline = self.prepared_zenith(70120011, "B")
+        self.order_triggers(game, source, baseline)
+        self.assert_look_choice(game)
+        top = self.top_objects(game)
+        refs = [card.ref for card in top]
+        for seat in "ABCD":
+            self.assertTrue(all(ref not in json.dumps(game.packet("pilot:" + seat, full=True)) for ref in refs))
+        game = self.replay(game, load=True)
+        self.choose(game, choice="look")
+        packet = game.packet("pilot:A", full=True)["decision"]
+        self.assertTrue(all(ref in json.dumps(packet) for ref in refs))
+        for seat in "BCD":
+            self.assertTrue(all(ref not in json.dumps(game.packet("pilot:" + seat, full=True)) for ref in refs))
+        stable = authoritative_state_hash(game.state)
+        for seat, cards in (("B", {"top": refs, "exile": []}), ("A", {"top": [], "exile": refs})):
+            result = game.act("pilot:" + seat, {"action_id": "choose", "cards": cards})
+            self.assertFalse(result.ok, result.summary)
+            self.assertEqual(stable, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        self.choose(game, cards={"top": refs[::-1], "exile": []})
+        self.assertEqual(refs[::-1], [card.ref for card in self.top_objects(game)])
+        self.assert_look_choice(game)
+        self.choose(game, choice="look")
+        current = game.packet("pilot:A", full=True)["decision"]
+        legal = current["legal_actions"][0]["choice_schema"]["legal_refs"]
+        self.assertEqual(refs[::-1], legal)
+        self.choose(game, cards={"top": refs[:1], "exile": refs[1:]})
+        exiled = game.state.cards[top[1].object_id]
+        self.assertEqual("exile", exiled.zone)
+        self.assertFalse(exiled.face_down)
+        self.assertEqual(refs[0], self.top_objects(game)[0].ref)
+        for seat in "ABCD":
+            self.assertIn(exiled.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.replay(game, load=True)
+
+    def test_actual_zenith_empty_to_one_card_shuffles_and_ignores_the_controller(self):
+        own, source, _, baseline = self.prepared_zenith(70120012, "A")
+        self.settle(own)
+        self.assertEqual(0, self.trigger_count(own, source))
+        self.assertEqual(baseline + 2, own.state.players["A"].stats["shuffle_count"])
+        self.replay(own, load=True)
+        game, source, zenith, baseline = self.prepared_zenith(70120013, "B", empty=True)
+        self.order_triggers(game, source, baseline)
+        self.assert_look_choice(game)
+        (only,) = self.top_objects(game)
+        self.assertEqual(zenith.object_id, only.object_id)
+        before = {seat: tuple(game.state.players[seat].zones["library"]) for seat in "ABCD"}
+        self.choose(game, choice="decline")
+        self.assertEqual(before, {seat: tuple(game.state.players[seat].zones["library"]) for seat in "ABCD"})
+        self.assert_look_choice(game)
+        self.choose(game, choice="look")
+        self.choose(game, cards={"top": [], "exile": [only.ref]})
+        self.assertEqual([], game.state.players["B"].zones["library"])
+        self.assertEqual("exile", game.state.cards[only.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_foreign_controlled_zenith_shuffles_the_owners_library_without_triggering_for_it(self):
+        game = self.session(70120015)
+        surgery = self.add(game.engine, "Psychic Surgery")
+        zenith = self.add(game.engine, "Green Sun's Zenith", seat="B", zone="hand")
+        snatch = self.add(game.engine, "Aethersnatch", seat="C", zone="hand")
+        for card in (surgery, zenith, snatch):
+            self.assert_closed(game, card)
+        self.prepare(game, actor="B", active="B", mana={"G": 1})
+        game.state.players["C"].mana_pool.update({"C": 4, "U": 2})
+        game.state.config.semantic_policy = "trusted_only"
+        counts = {seat: game.state.players[seat].stats.get("shuffle_count", 0) for seat in "BC"}
+        self.checkpoint(game)
+        action = self.action(game, "B", zenith)
+        cast = game.act("pilot:B", {"action_id": action["id"], "x": 0, "pay": "auto"})
+        self.assertTrue(cast.ok, cast.summary)
+        subject = game.state.stack[-1]
+        self.cast(game, "C", snatch, [subject.ref])
+        self.resolve_top(game)
+        self.assertEqual("C", game.state.stack[-1].controller)
+        self.assertEqual("semantic.search", self.resolve(game).kind)
+        self.choose(game, "C", search_cards=[])
+        self.assertEqual(1, self.trigger_count(game, surgery))
+        triggered, = game.state.stack
+        self.assertEqual("C", triggered.context["player"])
+        self.assertEqual(counts["C"] + 1, triggered.context["shuffle_count"])
+        self.assertEqual(counts["B"] + 1, game.state.players["B"].stats["shuffle_count"])
+        self.assertEqual("library", game.state.cards[zenith.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assert_look_choice(game)
+        self.choose(game, choice="decline")
+        self.replay(game, load=True)
+
+    def test_exact_psychic_shuffle_withdrawal_and_modified_authority_fail_closed(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.opponent_library_shuffle import OPPONENT_SHUFFLE_CAPABILITIES
+
+        game = self.session(70120014)
+        card = self.add(game.engine, "Psychic Surgery")
+        self.assert_closed(game, card)
+        (program,) = game.engine.semantics.programs_for_oracle(card.oracle_id)
+        for missing in OPPONENT_SHUFFLE_CAPABILITIES:
+            deps = tuple(cap for cap in program.capability_dependencies if cap != missing)
+            changed = replace(program, capability_dependencies=deps,
+                              capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+            bound = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+            self.assertIn("capability:undeclared_runtime_dependency:" + missing, bound["blockers"])
+        record = self.db.by_oracle_id(card.oracle_id)
+        for stale in (record.oracle_text.replace("an opponent", "you"),
+                      record.oracle_text.replace("top two", "top three"),
+                      record.oracle_text.replace("may exile one", "exile two")):
+            ir = compile_oracle_card(replace(record, oracle_text=stale), capability_registry=self.registry)
+            self.assertNotEqual("exact", ir.status)
+        invalid = replace(program, effects=[{**program.effects[0], "library_owner": "$controller"}])
+        self.assertFalse(bind_semantic_program_runtime(
+            invalid, capability_registry=self.registry, profile="commander_review",
+        )["strict"])
+
+
 if __name__ == "__main__":
     unittest.main()
+
+EXPRESSIVE_ITERATION = (
+    "Look at the top three cards of your library. Put one of them into your hand, "
+    "put one of them on the bottom of your library, and exile one of them. "
+    "You may play the exiled card this turn."
+)
+
+
+class ExpressiveIterationNativeTests(InheritedNativeFixture, unittest.TestCase):
+    ready = bound_witnesses.BoundEffectProgramRuntimeTests.ready
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "expressive-iteration.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/library-selection-predicate-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Private partition witness", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def iteration(self, seed, *, names, only_cards=False, payment_land=False):
+        game = self.session(seed)
+        engine = game.engine
+        hand = game.state.players["A"].zones["hand"]
+        if hand:
+            engine.move_card(hand[0], "outside", log=False)
+        if payment_land:
+            self.add(engine, "Generic Bound Plains", ref="iteration-payment")
+        if only_cards:
+            for object_id in tuple(game.state.players["A"].zones["library"]):
+                engine.move_card(object_id, "outside", log=False)
+        cards = [
+            self.add(engine, name, zone="library", ref=f"iteration-role-{index}")
+            for index, name in enumerate(names)
+        ]
+        source = self.add(engine, "Expressive Iteration", zone="hand", ref="iteration-source")
+        self.assert_closed(game, source)
+        action = self.ready(game, source, {"R": 1, "U": 1})
+        self.checkpoint(game)
+        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        decision = self.resolve(game)
+        if len(cards) > 1:
+            self.assertIsNotNone(decision)
+            self.assertEqual("semantic.choice", decision.kind)
+        else:
+            self.assertIsNone(decision)
+        return game, tuple(card.object_id for card in cards)
+
+    def submit(self, game, *, hand, remainder, actor="A"):
+        return game.act("pilot:" + actor, {
+            "action_id": "choose",
+            "cards": {"hand": [hand], "remainder": list(remainder)},
+        })
+
+    def actions(self, game, seat="A"):
+        return {
+            row["id"] for row in game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        }
+
+    def test_iteration_partitions_privately_then_plays_the_exiled_land(self):
+        game, ids = self.iteration(873001, names=(
+            "Generic Bound Plains", "Generic Bound Growth", "Generic Bound Body",
+        ))
+        land, hand, bottom = (game.state.cards[object_id] for object_id in ids)
+        for card in (land, hand, bottom):
+            self.assertIn(card.ref, json.dumps(game.packet("pilot:A", full=True)))
+            for seat in "BCD":
+                self.assertNotIn(card.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.assertNotIn("temporary_play_permission", land.annotations)
+        before = authoritative_state_hash(game.state)
+        for actor, remainder in (
+            ("B", [bottom.ref, land.ref]), ("A", [hand.ref, land.ref]), ("A", [bottom.ref, "unissued"]),
+        ):
+            self.assertFalse(self.submit(game, hand=hand.ref, remainder=remainder, actor=actor).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        result = self.submit(game, hand=hand.ref, remainder=[bottom.ref, land.ref])
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        land, hand, bottom = (game.state.cards[object_id] for object_id in ids)
+        self.assertEqual(("exile", "hand", "library"), (land.zone, hand.zone, bottom.zone))
+        self.assertEqual(bottom.object_id, game.state.players["A"].zones["library"][0])
+        self.assertEqual(["A"], bottom.known_to)
+        for seat in "BCD":
+            packet = json.dumps(game.packet("pilot:" + seat, full=True))
+            self.assertIn(land.ref, packet)
+            self.assertNotIn(hand.ref, packet)
+            self.assertNotIn(bottom.ref, packet)
+        self.settle(game)
+        action = f"play-land:{land.ref}"
+        self.assertIn(action, self.actions(game))
+        self.assertTrue(game.act("pilot:A", {"action_id": action}).ok)
+        self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
+        self.assertEqual(0, game.state.players["A"].land_plays_remaining)
+        self.assertNotIn("temporary_play_permission", game.state.cards[land.object_id].annotations)
+        self.replay(game, load=True)
+
+    def test_iteration_short_libraries_use_only_the_printed_prefix(self):
+        names = ("Generic Bound Plains", "Generic Bound Body")
+        for count in range(3):
+            with self.subTest(available=count):
+                game, ids = self.iteration(873010 + count, names=names[:count], only_cards=True)
+                if count == 2:
+                    hand, bottom = (game.state.cards[object_id] for object_id in ids)
+                    result = self.submit(game, hand=hand.ref, remainder=[bottom.ref])
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(game))
+                self.assertEqual(
+                    tuple(["hand", "library"][:count]),
+                    tuple(game.state.cards[object_id].zone for object_id in ids),
+                )
+                self.assertEqual(list(ids[1:]), game.state.players["A"].zones["library"])
+                self.assertEqual([], game.state.players["A"].zones["exile"])
+                self.replay(game)
+
+    def test_iteration_binds_play_to_actual_exile_and_expires_at_cleanup(self):
+        from quorune.impulse_access import temporary_play_permission_is_current
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        names = ("Generic Bound Draw Loss", "Generic Bound Growth", "Generic Bound Body")
+        game, ids = self.iteration(873021, names=names)
+        exile, hand, bottom = (game.state.cards[object_id] for object_id in ids)
+        result = self.submit(game, hand=hand.ref, remainder=[bottom.ref, exile.ref])
+        self.assertTrue(result.ok, result.summary)
+        self.settle(game)
+        card = game.state.cards[exile.object_id]
+        permission = card.annotations["temporary_play_permission"]
+        self.assertTrue(temporary_play_permission_is_current(game.state, "A", card, permission))
+        self.assertFalse(temporary_play_permission_is_current(game.state, "B", card, permission))
+        self.assertNotIn(f"cast:{card.ref}", self.actions(game))
+        self.until(game, lambda s: s.state.active_player != "A" or (
+            s.state.pending_decision is not None and s.state.pending_decision.kind == "cleanup.discard"
+        ))
+        if game.state.active_player == "A":
+            context = game.packet("pilot:A", full=True)["decision"]["ctx"]
+            result = game.act("pilot:A", {
+                "action_id": "discard", "cards": [row["id"] for row in context["hand"][:context["count"]]],
+            })
+            self.assertTrue(result.ok, result.summary)
+            self.until(game, lambda s: s.state.active_player != "A")
+        card = game.state.cards[exile.object_id]
+        self.assertEqual("exile", card.zone)
+        self.assertNotIn("temporary_play_permission", card.annotations)
+        self.replay(game, load=True)
+
+        game, ids = self.iteration(873022, names=names)
+        exile, hand, bottom = (game.state.cards[object_id] for object_id in ids)
+        original_move = ZoneTransitionOwner.move_cards_simultaneously
+        arrivals = []
+
+        def redirect(owner, moves, **kwargs):
+            requested = list(moves)
+            if requested == [(exile.object_id, "exile")]:
+                self.assertEqual(bottom.object_id, game.state.players["A"].zones["library"][0])
+                self.assertEqual("hand", game.state.cards[hand.object_id].zone)
+                arrivals.append("exile")
+                requested = [(exile.object_id, "hand")]
+            return original_move(owner, requested, **kwargs)
+
+        with patch.object(ZoneTransitionOwner, "move_cards_simultaneously", autospec=True, side_effect=redirect):
+            result = self.submit(game, hand=hand.ref, remainder=[bottom.ref, exile.ref])
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(["exile"], arrivals)
+        redirected = game.state.cards[exile.object_id]
+        self.assertEqual("hand", redirected.zone)
+        self.assertNotIn("temporary_play_permission", redirected.annotations)
+
+        game, ids = self.iteration(873023, names=(
+            "Generic Bound Body", "Generic Bound Growth", "Generic Bound Draw Loss",
+        ), payment_land=True)
+        exile, hand, bottom = (game.state.cards[object_id] for object_id in ids)
+        result = self.submit(game, hand=hand.ref, remainder=[bottom.ref, exile.ref])
+        self.assertTrue(result.ok, result.summary)
+        self.settle(game)
+        card = game.state.cards[exile.object_id]
+        action = f"cast:{card.ref}"
+        self.assertIn(action, self.actions(game))
+        result = game.act("pilot:A", {"action_id": action, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards["fixture:iteration-payment"].tapped)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
+        self.assertNotIn("temporary_play_permission", game.state.cards[card.object_id].annotations)
+        self.replay(game, load=True)
+
+    def test_iteration_shape_and_dependency_withdrawal_fail_closed(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.library_play_partition import PRIVATE_HAND_BOTTOM_EXILE_CAPABILITY as capability
+
+        record = replace(base_record(), oracle_text=EXPRESSIVE_ITERATION)
+        ir = compile_oracle_card(record, capability_registry=self.registry)
+        self.assertEqual("exact", ir.status)
+        template = fixed_library_selection_effect_template(record.oracle_text)
+        _, effects, target, mechanics = template.compiled()
+        for mutation in (
+            {"schema_version": True}, {"remainder_destination": "exile"}, {"look_count": 2},
+            {"public_reveal": True}, {"player": "$target.0"},
+        ):
+            self.assertEqual((), fixed_library_selection_node_capabilities(
+                effects=({**effects[0], **mutation},), target_schema=target, mechanic_ids=mechanics,
+            ))
+        for text in (
+            record.oracle_text.replace("this turn", "until your next turn"),
+            record.oracle_text.replace("play", "cast"),
+            record.oracle_text.replace("exile one of them", "you may exile one of them"),
+        ):
+            self.assertNotEqual("exact", compile_oracle_card(replace(record, oracle_text=text),
+                                                           capability_registry=self.registry).status)
+        with patch("quorune.compiler.fixed_library_selection_templates.PrivateHandBottomExileEffectTemplate",
+                   return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(record, capability_registry=self.registry).status)
+        game = self.session(873025)
+        source = self.add(game.engine, "Expressive Iteration", zone="hand")
+        programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertEqual(1, len(programs))
+        program, = programs
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        dependencies = tuple(dep for dep in program.capability_dependencies if dep != capability)
+        mutant = replace(program, capability_dependencies=dependencies,
+                         capability_closure=self.registry.closure(dependencies, profile="commander_review").to_dict())
+        binding = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(binding["strict"])
+        self.assertIn(f"capability:undeclared_runtime_dependency:{capability}", binding["blockers"])

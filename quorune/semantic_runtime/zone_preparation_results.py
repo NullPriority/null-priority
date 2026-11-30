@@ -18,6 +18,9 @@ def prepared_from_zone_event(
     devour_sacrifices: tuple[PreparedZoneChange,...] = (),
     graveyard_copy_exiles: tuple[PreparedZoneChange,...] = (),
 ) -> PreparedZoneChange:
+    from ..replacement.entry_counter_types import retain_committed_zone_counters
+
+    event = retain_committed_zone_counters(event)
     counter_events: list[ReplaceableEvent] = []
 
     def visit(current: ReplaceableEvent) -> None:
@@ -27,9 +30,12 @@ def prepared_from_zone_event(
             visit(child)
 
     visit(event)
-    from ..rules.entry_subtype_grants import entry_subtype_grants
-    try:entry_subtype_grants(event)
-    except (ValueError,TypeError) as exc:raise ZoneReplacementError(str(exc)) from exc
+    from ..rules.entry_subtype_grants import entry_enchantment_form, entry_subtype_grants
+    try:
+        entry_subtype_grants(event)
+        entry_enchantment_form(event)
+    except (ValueError, TypeError) as exc:
+        raise ZoneReplacementError(str(exc)) from exc
     raw_grants = event.payload.get("entry_keyword_grants", ())
     if not isinstance(raw_grants, (list, tuple)):
         raise ZoneReplacementError("Entry keyword grants must be an array")
@@ -96,4 +102,5 @@ def prepared_from_zone_event(
         journal=journal,
         devour_sacrifices=devour_sacrifices,
         graveyard_copy_exiles=graveyard_copy_exiles,
+        entry_admission=subject.entry_admission,
     )

@@ -239,15 +239,16 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         self.prepare(s)
         self.checkpoint(s)
         self.assertEqual((4, 4), self.stats(s, source))
-        for seat in 'CD':
-            packet = s.packet('pilot:'+seat, full=True)
+        self.assertEqual((['B'], ['B']), (hidden.known_to, hidden.revealed_to))
+        for principal in ('pilot:A', 'pilot:C', 'pilot:D', 'spectator'):
+            packet = s.packet(principal, full=True)
             view = next(card for card in packet['state']['players']['B']['ex'] if card['id'] == hidden.ref)
             self.assertEqual('?', view['n'])
             self.assertNotIn('cid', view)
-        for seat in 'AB':
-            packet = s.packet('pilot:'+seat, full=True)
-            view = next(card for card in packet['state']['players']['B']['ex'] if card['id'] == hidden.ref)
-            self.assertEqual(hidden.printed_name, view['n'])
+        packet = s.packet('pilot:B', full=True)
+        view = next(card for card in packet['state']['players']['B']['ex'] if card['id'] == hidden.ref)
+        self.assertEqual(hidden.printed_name, view['n'])
+        self.assertEqual(hidden.oracle_id[:8], view['cid'])
         s.engine.change_control(source.object_id, 'B', reason='exile condition current controller boundary')
         self.assertEqual((2, 2), self.stats(s, source))
         s.engine.change_control(source.object_id, 'A', reason='exile condition restored controller')

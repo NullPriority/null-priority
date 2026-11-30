@@ -65,7 +65,8 @@ class LinkedExileReturnCompilerTests(unittest.TestCase):
         self.assertEqual(3, returning["spec"]["schema_version"])
         for node in (entry, departure):
             program = dict(effects=node.effects, target_schema=node.target_schema, active_zone=node.active_zone,
-                           event=node.event, event_condition=None, handlers=(), cost_schema=None)
+                           event=node.event, event_condition=None, handlers=(), cost_schema=None,
+                           capability_dependencies=(), coverage=(), trigger_limit=None, provenance={})
             required = linked_ability_exile_runtime_dependencies(SimpleNamespace(**program))
             self.assertIn("zone.exile.linked_ability_pair", required)
             self.assertIn("zone.linked_exile_return.fixed", required)
@@ -1068,3 +1069,349 @@ class LinkedExileReturnActionTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+FLUX_INSTRUCTION = (
+    "Exile target creature you control, then return that card to the battlefield under its owner's control. "
+    "If it's a Spirit, put a +1/+1 counter on it."
+)
+
+
+class EssenceFluxNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "essence-flux.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures" / path for path in (
+            "bound-effect-program-cards.json", "linked-exile-return-cards.json",
+            "linked-exile-and-life-cards.json", "shared-type-library-cards.json", "fixed-disturb-cards.json",
+        )], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Returned subtype witness", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 25),
+        ], ["Generic Bound Commander"])
+
+    @staticmethod
+    def subtype(game, card):
+        from quorune.characteristic_evaluation import type_parts
+
+        return type_parts(game.engine._effective_card_data(card)["type_line"])[1]
+
+    def flux(self, game, target, *, forbidden=None, resolve=True):
+        source = self.add(game.engine, "Essence Flux", zone="hand", ref="flux-spell")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"U": 1})
+        offer = next(row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                     if row["id"] == f"cast:{source.ref}")
+        self.assertIn(target.ref, offer["target_schema"]["legal_refs"])
+        self.checkpoint(game)
+        if forbidden is not None:
+            before = authoritative_state_hash(game.state)
+            self.assertNotIn(forbidden.ref, offer["target_schema"]["legal_refs"])
+            result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto", "targets": [forbidden.ref]})
+            self.assertFalse(result.ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self.cast(game, "A", source, [target.ref])
+        if resolve:
+            return self.resolve(game)
+        return None
+
+    def test_flux_uses_the_returned_controller_and_current_spirit_subtype(self):
+        for nexus_seat, expected in (("A", 0), ("B", 1)):
+            with self.subTest(nexus=nexus_seat):
+                game = self.session(4007001 + expected)
+                target = self.add(game.engine, "Generic Bound Body", seat="B", ref="flux-borrowed-target")
+                enemy = self.add(game.engine, "Generic Bound Body", seat="C", ref="flux-forbidden")
+                self.add(game.engine, "Maskwood Nexus", seat=nexus_seat, ref="flux-type-source")
+                game.engine.change_control(target.object_id, "A", reason="borrowed creature fixture")
+                target.counters["+1/+1"] = 3
+                self.assertEqual(nexus_seat == "A", "spirit" in self.subtype(game, target))
+                old = target.logical_object_id
+                self.assertIsNone(self.flux(game, target, forbidden=enemy))
+                returned = game.state.cards[target.object_id]
+                self.assertEqual(("B", "battlefield", 2), (returned.controller, returned.zone, returned.zone_change_counter))
+                self.assertNotEqual(old, returned.logical_object_id)
+                self.assertEqual(bool(expected), "spirit" in self.subtype(game, returned))
+                self.assertEqual(expected, returned.counters.get("+1/+1", 0))
+                self.replay(game, load=True)
+
+    def test_flux_ignores_token_and_transformed_departure_characteristics(self):
+        game = self.session(4007004)
+        target = self.add(game.engine, "Dennick, Pious Apprentice // Dennick, Pious Apparition", ref="flux-back-face")
+        target.active_face = "Dennick, Pious Apparition"
+        self.assertIn("spirit", self.subtype(game, target))
+        self.assertIsNone(self.flux(game, target))
+        returned = game.state.cards[target.object_id]
+        self.assertEqual("battlefield", returned.zone)
+        self.assertEqual(2, returned.zone_change_counter)
+        self.assertIn("human", self.subtype(game, returned))
+        self.assertNotIn("spirit", self.subtype(game, returned))
+        self.assertNotIn("+1/+1", returned.counters)
+        self.replay(game, load=True)
+
+        game = self.session(4007005)
+        token_ref, = game.engine.create_token("A", name="Flux Spirit token", characteristics={
+            "type_line": "Creature — Spirit", "power": "1", "toughness": "1", "colors": ["W"],
+        })
+        token = game.engine._resolve_object("A", token_ref, zones={"battlefield"})
+        self.assertIsNone(self.flux(game, token))
+        self.assertNotIn(token.object_id, game.state.players["A"].zones["battlefield"])
+        residual = game.state.cards.get(token.object_id)
+        if residual is not None:
+            self.assertNotIn("+1/+1", residual.counters)
+        self.replay(game, load=True)
+
+        game = self.session(4007006)
+        target = self.add(game.engine, "Generic Bound Body", ref="flux-stale-target")
+        bounce = self.add(game.engine, "Generic Blink Bounce", seat="B", zone="hand", ref="flux-response")
+        game.state.players["B"].mana_pool["W"] = 1
+        self.flux(game, target, resolve=False)
+        self.cast(game, "B", bounce, [target.ref])
+        self.assertIsNone(self.resolve(game))
+        stale = game.state.cards[target.object_id]
+        self.assertEqual(("hand", 1), (stale.zone, stale.zone_change_counter))
+        self.assertNotIn("+1/+1", stale.counters)
+        self.replay(game, load=True)
+
+    def test_flux_counter_replacement_order_resumes_after_committed_return(self):
+        game = self.session(4007008)
+        engine = game.engine
+        target = self.add(engine, "Generic Bound Body", seat="B", ref="flux-replacement-subject")
+        self.add(engine, "Maskwood Nexus", seat="B", ref="flux-replacement-spirit")
+        self.add(engine, "Generic Blink Counter Doubler", seat="B", ref="flux-double")
+        self.add(engine, "Generic Blink Counter Addition", seat="B", ref="flux-plus")
+        private = self.add(engine, "Generic Bound Growth", seat="C", zone="hand", ref="flux-private")
+        engine.change_control(target.object_id, "A", reason="borrowed creature fixture")
+        original = target.logical_object_id
+        decision = self.flux(game, target)
+        self.assertIsNotNone(decision)
+        self.assertEqual("replacement.order", decision.kind)
+        self.assertEqual(["pilot:B"], game.pending_principals())
+        returned = game.state.cards[target.object_id]
+        self.assertEqual(("battlefield", "B", 2), (returned.zone, returned.controller, returned.zone_change_counter))
+        identity = returned.logical_object_id
+        self.assertNotEqual(original, identity)
+        self.assertNotIn("+1/+1", returned.counters)
+        game = self.replay(game, load=True)
+        option = next(row["id"] for row in game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+                      if "flux-plus" in row["id"])
+        command = {"action_id": "choose", "replacement": option}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:B", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        returned = game.state.cards[target.object_id]
+        self.assertEqual((identity, 2, 4), (returned.logical_object_id, returned.zone_change_counter, returned.counters["+1/+1"]))
+        for seat in "ABD":
+            self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.replay(game, load=True)
+
+    def test_flux_strict_shape_and_rider_dependency_withdrawal(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.linked_return_subtype_counter import LINKED_RETURN_SUBTYPE_COUNTER_CAPABILITY as capability
+
+        ir = compile_oracle_card(record(FLUX_INSTRUCTION), capability_registry=self.registry)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual((0, len(FLUX_INSTRUCTION)), (node.span.start, node.span.end))
+        self.assertEqual(["exile", "return", "post_return_counter"], [row["phase"] for row in node.effects])
+        self.assertIn(capability, node.capability_dependencies)
+        for effects, target in (
+            (tuple(node.effects[:-1]), node.target_schema),
+            ((node.effects[0], node.effects[2], node.effects[1]), node.target_schema),
+            (node.effects, {**node.target_schema, "controller_relation": "opponent"}),
+        ):
+            self.assertEqual((), linked_exile_return_node_capabilities(
+                effects=effects, target_schema=target, mechanic_ids=node.mechanics,
+            ))
+        for text in (
+            FLUX_INSTRUCTION.replace("a Spirit", "a Zombie"),
+            FLUX_INSTRUCTION.replace("a +1/+1 counter", "two +1/+1 counters"),
+            FLUX_INSTRUCTION.replace("under its owner's control", "under your control"),
+        ):
+            self.assertNotEqual("exact", compile_oracle_card(record(text), capability_registry=self.registry).status)
+        game = self.session(4007010)
+        source = self.add(game.engine, "Essence Flux", zone="hand")
+        program, = game.engine.semantics.programs_for_oracle(source.oracle_id)
+        self.assertTrue(game.engine.semantic_program_is_current_trusted(program))
+        deps = tuple(value for value in program.capability_dependencies if value != capability)
+        mutant = replace(program, capability_dependencies=deps,
+                         capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        binding = bind_semantic_program_runtime(mutant, capability_registry=self.registry, profile="commander_review")
+        self.assertFalse(binding["strict"])
+        self.assertIn(f"capability:undeclared_runtime_dependency:{capability}", binding["blockers"])
+
+
+class SoulherderExileNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "soulherder-exile-events.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                                ROOT / "tests/fixtures/soulherder-exile-event-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Original Soulherder exile events", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def play(self, seed):
+        game = self.session(seed)
+        for player in game.state.players.values():
+            for object_id in tuple(player.zones["hand"][3:]):
+                game.engine.move_card(object_id, "library", log=False)
+        return game
+
+    def current(self, game, card):
+        return game.state.cards[card.object_id]
+
+    def act(self, game, seat, action_id, **fields):
+        result = game.act(f"pilot:{seat}", {"action_id": action_id, **fields})
+        self.assertTrue(result.ok, result.summary)
+
+    def refuse(self, game, seat, action_id, **fields):
+        before = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{seat}", {"action_id": action_id, **fields})
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def exile_triggers(self, game, observer):
+        return [item for item in game.state.stack if item.source_object_id == observer.object_id
+                and item.context.get("event") == "permanent.leave"]
+
+    def test_actual_simultaneous_exile_counts_every_creature_including_tokens_and_command(self):
+        game = self.play(1303001)
+        soulherder = self.add(game.engine, "Soulherder", ref="soulherder-observer")
+        commander_id, = game.state.players["B"].zones["command"]
+        commander = game.state.cards[commander_id]
+        bear = self.add(game.engine, "Grizzly Bears", seat="B", ref="soulherder-bear")
+        old_card = self.add(game.engine, "Grizzly Bears", seat="C", zone="graveyard", ref="soulherder-grave-card")
+        plain_ring = self.add(game.engine, "Sol Ring", seat="B", ref="soulherder-noncreature")
+        animated_ring = self.add(game.engine, "Sol Ring", seat="B", ref="soulherder-animated")
+        animation = self.add(game.engine, "Ensoul Artifact", seat="B", zone="hand")
+        exile = self.add(game.engine, "Sudden Disappearance", seat="B", zone="hand")
+        alarm = self.add(game.engine, "Raise the Alarm", seat="B", zone="hand")
+        crypt = self.add(game.engine, "Tormod's Crypt", seat="B")
+        for card in (soulherder, animation, exile, alarm, crypt):
+            self.assert_closed(game, card)
+        self.prepare(game, active="B", actor="B", mana={"C": 7, "U": 1, "W": 3})
+        self.checkpoint(game)
+
+        action = next(item["id"] for item in game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+                      if item["id"].startswith("activate:" + crypt.ref + ":"))
+        self.act(game, "B", action, targets=["C"], pay="auto")
+        self.resolve_top(game)
+        self.assertEqual("exile", self.current(game, old_card).zone)
+        self.assertEqual([], self.exile_triggers(game, soulherder))
+
+        self.cast_for(game, "B", commander, reserve={"C": 7, "U": 1, "W": 2})
+        self.resolve_top(game)
+        self.cast_for(game, "B", animation, [animated_ring.ref], reserve={"C": 6, "W": 2})
+        self.resolve_top(game)
+        self.cast_for(game, "B", alarm, reserve={"C": 5, "W": 1})
+        self.resolve_top(game)
+        tokens = [card for card in game.state.cards.values()
+                  if card.is_token and card.zone == "battlefield" and card.controller == "B"]
+        self.assertEqual(2, len(tokens))
+        before = {card.ref: self.current(game, card).logical_object_id
+                  for card in (commander, bear, animated_ring, *tokens)}
+        original_source = self.current(game, soulherder).logical_object_id
+
+        self.cast_for(game, "B", exile, ["B"])
+        pending = self.resolve(game)
+        self.assertEqual(("state.commander_zone", ["B"]), (pending.kind, pending.actors))
+        self.assertEqual("exile", self.current(game, commander).zone)
+        self.refuse(game, "A", "command")
+        game = self.replay(game, load=True)
+        self.act(game, "B", "command")
+        self.assertEqual("command", self.current(game, commander).zone)
+        pending = self.resolve(game)
+        self.assertEqual(("trigger.order", ["A"]), (pending.kind, pending.actors))
+        queued = [item for batch in game.state.pending_trigger_batches for item in batch.items]
+        self.act(game, "A", "order", triggers=[item.ref for item in queued])
+
+        triggers = self.exile_triggers(game, soulherder)
+        self.assertEqual(len(before), len(triggers))
+        self.assertEqual(before, {item.context["card"]: item.context["card_object_identity"] for item in triggers})
+        for item in triggers:
+            self.assertEqual(("A", [], "battlefield", "exile", original_source),
+                             (item.controller, item.targets, item.context["from"], item.context["to"],
+                              item.context["source_logical_object_id"]))
+            self.assertIn("creature", item.context["types"])
+        self.assertEqual("exile", self.current(game, plain_ring).zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(len(before), self.current(game, soulherder).counters.get("+1/+1"))
+        self.assertEqual("command", self.current(game, commander).zone)
+        self.assertTrue(all(card.object_id not in game.state.players["B"].zones["battlefield"] for card in tokens))
+        self.replay(game, load=True)
+
+    def prepare_own_end_step(self, seed):
+        game = self.play(seed)
+        soulherder = self.add(game.engine, "Soulherder", ref="soulherder-end-step")
+        borrowed = self.add(game.engine, "Grizzly Bears", seat="D", ref="soulherder-borrowed")
+        opponent = self.add(game.engine, "Grizzly Bears", seat="C", ref="soulherder-opponent")
+        artifact = self.add(game.engine, "Sol Ring", ref="soulherder-artifact")
+        seize = self.add(game.engine, "Act of Treason", zone="hand")
+        flicker = self.add(game.engine, "Flicker of Fate", seat="B", zone="hand")
+        self.add(game.engine, "Plains", seat="B", ref="soulherder-blink-plains-one")
+        self.add(game.engine, "Plains", seat="B", ref="soulherder-blink-plains-two")
+        for card in (soulherder, seize, flicker):
+            self.assert_closed(game, card)
+        borrowed.counters["+1/+1"] = 1
+        self.prepare(game, mana={"C": 2, "R": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", seize, [borrowed.ref])
+        self.resolve_top(game)
+        self.assertEqual(("D", "A"), (self.current(game, borrowed).owner, self.current(game, borrowed).controller))
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.until(game, lambda s: s.state.step == "end_step")
+        self.assertEqual("A", game.state.active_player)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind,
+                         [(item.label, item.controller, item.context.get("event")) for item in game.state.stack])
+        for ref in (soulherder.ref, opponent.ref, artifact.ref):
+            self.refuse(game, "A", "choose", targets=[ref])
+        self.refuse(game, "B", "choose", targets=[borrowed.ref])
+        self.act(game, "A", "choose", targets=[borrowed.ref])
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        return game, soulherder, borrowed, flicker
+
+    def test_actual_optional_end_step_blinks_the_announced_other_creature_for_its_owner(self):
+        declined, observer, kept, _ = self.prepare_own_end_step(1303002)
+        old_kept = self.current(declined, kept).logical_object_id
+        declined = self.replay(declined, load=True)
+        self.act(declined, "A", "choose", choice="decline")
+        self.assertIsNone(self.resolve(declined))
+        self.assertEqual(old_kept, self.current(declined, kept).logical_object_id)
+        self.assertEqual([], self.exile_triggers(declined, observer))
+        self.replay(declined)
+
+        game, soulherder, borrowed, flicker = self.prepare_own_end_step(1303003)
+        prior_bear = self.current(game, borrowed).logical_object_id
+        original_source = self.current(game, soulherder).logical_object_id
+        game = self.replay(game, load=True)
+        self.act(game, "A", "choose", choice="apply")
+        returned = self.current(game, borrowed)
+        self.assertEqual(("battlefield", "D", {}), (returned.zone, returned.controller, returned.counters))
+        self.assertNotEqual(prior_bear, returned.logical_object_id)
+        counter, = self.exile_triggers(game, soulherder)
+        self.assertEqual(prior_bear, counter.context["card_object_identity"])
+
+        resolved = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(resolved))
+        self.assertEqual(1, self.current(resolved, soulherder).counters.get("+1/+1"))
+        self.replay(resolved)
+
+        self.cast_for(game, "B", flicker, [soulherder.ref])
+        self.resolve_top(game)
+        self.assertNotEqual(original_source, self.current(game, soulherder).logical_object_id)
+        old_triggers = self.exile_triggers(game, soulherder)
+        self.assertEqual({borrowed.ref, soulherder.ref}, {item.context["card"] for item in old_triggers})
+        self.assertEqual({original_source}, {item.context["source_logical_object_id"] for item in old_triggers})
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({}, self.current(game, soulherder).counters)
+        self.replay(game, load=True)

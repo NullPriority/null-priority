@@ -51,9 +51,43 @@ def record_damage_turn_history(
     )
 
 
+def committed_damage_to_player_this_turn(state: Any, recipient: str) -> int | None:
+    """Sum the actual final damage results for one current-turn recipient."""
+    history = state.turn_history
+    if history is None or history.schema_version != 1 or history.turn_sequence != state.turn_sequence:
+        return None
+    return sum(event.amount for event in history.events
+               if event.kind == "player_damaged" and event.target == recipient)
+
+
+def players_dealt_combat_damage_by_this_turn(state: Any, source_incarnation: str) -> tuple[str, ...]:
+    """Read the distinct player recipients of one original source's combat damage."""
+    from .turn_history import current_turn_history_events
+
+    return tuple(sorted({
+        event.target for event in current_turn_history_events(
+            state.turn_history, turn_sequence=state.turn_sequence, kind="player_damaged",
+        )
+        if event.object_incarnation == source_incarnation and event.target_kind == "player"
+        and event.target in state.players and event.amount > 0 and COMBAT_DAMAGE_HISTORY_MARKER in event.types
+    }))
+
+
+def maximum_committed_damage_this_turn(state: Any) -> int | None:
+    """Read the largest single dealt-damage result in the current public journal."""
+    history = state.turn_history
+    if history is None or history.schema_version != 1 or history.turn_sequence != state.turn_sequence:
+        return None
+    return max((event.amount for event in history.events
+                if event.kind in ("player_damaged", "permanent_damaged")), default=0)
+
+
 __all__ = [
     "COMBAT_DAMAGE_HISTORY_MARKER",
+    "committed_damage_to_player_this_turn",
     "COMMANDER_DAMAGE_HISTORY_MARKER",
     "DamageTurnHistoryHost",
+    "maximum_committed_damage_this_turn",
+    "players_dealt_combat_damage_by_this_turn",
     "record_damage_turn_history",
 ]

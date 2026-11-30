@@ -6,7 +6,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.carddb import CardDatabase
-from quorune.characteristic_query_boundary_model import characteristic_query_boundary_version
+from quorune.characteristic_query_boundary_model import (
+    PRIVATE_HAND_ENTRY_FRONT_FACE_VERSION, characteristic_query_boundary_version,
+)
 from quorune.continuous_effect_model import Layer
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.model import GameConfig,GameState
@@ -21,7 +23,7 @@ class CompletedCharacteristicQueryOwnerTests(unittest.TestCase):
     def test_current_and_absent_boundary_round_trip_with_exact_record_provenance(self):
         state=GameState(game_id='completed-characteristic-query',config=GameConfig(),players={},cards={},
             deck_names={},commander_oracle_ids={},turn_order=[],current_turn=None,last_normal_turn_player=None)
-        wire=state.to_dict();self.assertEqual(2,wire['characteristic_query_boundary_version'])
+        wire=state.to_dict();self.assertEqual(PRIVATE_HAND_ENTRY_FRONT_FACE_VERSION,wire['characteristic_query_boundary_version'])
         self.assertEqual(wire,GameState.from_dict(wire).to_dict())
         current={'format':format_state_versions(state)};validate_state_versions(current,state)
         prior_wire={**wire,'characteristic_query_boundary_version':1}
@@ -34,7 +36,7 @@ class CompletedCharacteristicQueryOwnerTests(unittest.TestCase):
         validate_state_versions(historical,legacy)
         for manifest,checkpoint in ((current,legacy),(historical,state),(current,prior),(prior_manifest,state)):
             with self.assertRaises(ValueError):validate_state_versions(manifest,checkpoint)
-        for bad in (True,False,0,3,'1',{},[]):
+        for bad in (True,False,0,4,'1',{},[]):
             with self.subTest(bad=bad):
                 with self.assertRaises(ValueError):characteristic_query_boundary_version(bad)
                 with self.assertRaises(ValueError):GameState.from_dict({**wire,'characteristic_query_boundary_version':bad})

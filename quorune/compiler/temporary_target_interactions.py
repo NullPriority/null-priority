@@ -15,8 +15,8 @@ from ..ability_fragments import (
 )
 from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from ..rules.temporary_target_interactions import (
-    TEMPORARY_TARGET_INTERACTION_CAPABILITY,
-    TargetConditionSpec,
+    TEMPORARY_TARGET_INTERACTION_CAPABILITY, CHOSEN_COLOR_TARGET_GRANT_MECHANIC,
+    TargetConditionSpec, chosen_color_target_grant_effect,
 )
 from ..rules.temporary_declaration_restrictions import (
     temporary_declaration_restriction,
@@ -132,6 +132,21 @@ def _fixed_protection_template(
             "cr-611-continuous-effects",
             "protection",
         ),
+    )
+
+
+def _chosen_color_target_grants_template(text):
+    if text.casefold() != (
+        "choose a color. another target creature you control gains toxic 1 and hexproof from that color "
+        "until end of turn. it can't be blocked by creatures of that color this turn."
+    ):
+        return None
+    target = direct_permanent_target_spec("another target creature you control")
+    return TemporaryTargetInteractionTemplate(
+        _effects=(chosen_color_target_grant_effect(),),
+        _target_schema=target.to_target_schema(),
+        _mechanics=(TEMPORARY_TARGET_INTERACTION_MECHANIC, CHOSEN_COLOR_TARGET_GRANT_MECHANIC,
+                    "cr-115-targets", "cr-611-continuous-effects", "cr-509-declare-blockers-step"),
     )
 
 
@@ -481,6 +496,7 @@ def temporary_target_interaction_effect_template(
     normalized = _without_reminder(text)
     for parser in (
         _fixed_protection_template,
+        _chosen_color_target_grants_template,
         _chosen_protection_template,
         _chosen_keyword_template,
         _conditional_template,
@@ -507,7 +523,8 @@ def restrict_temporary_interaction_context(
     nodes: list[OracleNode],
     residuals: list[OracleResidual],
 ) -> list[OracleNode]:
-    """Cost-X belongs only to a spell face whose mana cost actually binds X."""
+    """Require an independently represented X price for a temporary result."""
+    from ..rules.announced_subtype_sacrifice import is_announced_subtype_cost_schema
 
     mana_cost = record.mana_cost
     if record.faces:
@@ -519,7 +536,8 @@ def restrict_temporary_interaction_context(
     result = []
     for node in nodes:
         if TEMPORARY_TARGET_INTERACTION_MECHANIC in node.mechanics and _uses_cost_x(node.effects) and (
-            node.kind != "spell_ability" or "{X}" not in mana_cost.upper()
+            (node.kind != "spell_ability" or "{X}" not in mana_cost.upper())
+            and not (node.kind == "activated_ability" and is_announced_subtype_cost_schema(node.cost))
         ):
             residual = append_residual(
                 residuals, kind="quantity_expression", text=node.text,

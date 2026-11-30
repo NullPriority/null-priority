@@ -1463,6 +1463,55 @@
         "tlr": "legal",
         "vintage": "legal"
       }
+    },
+    {
+      "cmc": 2.0,
+      "color_identity": [
+        "B",
+        "G"
+      ],
+      "colors": [
+        "B",
+        "G"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{B/G}{B/G}",
+      "name": "Fiend Artisan",
+      "oracle_id": "43b8456a-3333-4936-a09c-324327619c36",
+      "oracle_text": "This creature gets +1/+1 for each creature card in your graveyard.\n{X}{B/G}, {T}, Sacrifice another creature: Search your library for a creature card with mana value X or less, put it onto the battlefield, then shuffle. Activate only as a sorcery.",
+      "power": "1",
+      "produced_mana": [],
+      "released_at": "2020-04-24",
+      "toughness": "1",
+      "type_line": "Creature \u2014 Nightmare"
     }
   ],
   "rulings": [
@@ -1615,6 +1664,24 @@
       "published_at": "2018-03-16",
       "source": "wotc",
       "comment": "The returned card won't be the target of any spells or abilities that targeted it before. Any spells that don't target, such as Akroma's Vengeance, will still affect it."
+    },
+    {
+      "comment": "Because damage remains marked on a creature until the damage is removed as the turn ends, nonlethal damage dealt to Fiend Artisan may become lethal if creature cards leave your graveyard during that turn.",
+      "oracle_id": "43b8456a-3333-4936-a09c-324327619c36",
+      "published_at": "2020-04-17",
+      "source": "wotc"
+    },
+    {
+      "comment": "Fiend Artisan's first ability applies only while it's on the battlefield.",
+      "oracle_id": "43b8456a-3333-4936-a09c-324327619c36",
+      "published_at": "2020-04-17",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a card in a player's library has {X} in its mana cost, X is considered to be 0.",
+      "oracle_id": "43b8456a-3333-4936-a09c-324327619c36",
+      "published_at": "2020-04-17",
+      "source": "wotc"
     }
   ]
 }

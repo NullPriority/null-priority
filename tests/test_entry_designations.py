@@ -170,8 +170,27 @@ class EntryDesignationTests(unittest.TestCase):
                         for face in ir.faces for node in face.nodes))
                     self.assertTrue(binding["strict_capability_ready"],binding)
                 else:
-                    self.assertFalse(binding["strict_capability_ready"])
-                    self.assertFalse(binding["compatible_ready"])
+                    self.assertEqual("Gauntlet of Power", record.name)
+                    self.assertEqual("exact", ir.status, ir.material_residuals)
+                    self.assertTrue(binding["strict_capability_ready"], binding)
+                    capabilities = {cap for face in ir.faces for node in face.nodes for cap in node.capability_dependencies}
+                    companion = "mana.triggered.source_chosen_color"
+                    self.assertTrue({companion, "continuous.power_toughness.fixed_anthem"} <= capabilities)
+                    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                    next(row for row in raw["capabilities"] if row["id"] == companion).update(
+                        status="blocked", blockers=["Withdraw the chosen-color mana companion"],
+                    )
+                    withdrawn = CapabilityRegistry(raw)
+                    withdrawn.mark_evidence_verified(registry.evidence_fingerprint)
+                    partial = compile_best_available_card_program(
+                        self.db, record, semantic_registry=SemanticRegistry(),
+                        capability_registry=withdrawn, capability_profile="commander_review",
+                    )
+                    partial_binding = bind_card_program_runtime(
+                        partial, capability_registry=withdrawn, profile="commander_review",
+                    )
+                    self.assertFalse(partial_binding["strict_capability_ready"])
+                    self.assertFalse(partial_binding["compatible_ready"])
 
     def test_entry_designation_dependency_and_compiler_mutations_fail_closed(self):
         raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
@@ -308,7 +327,15 @@ class EntryDesignationTests(unittest.TestCase):
         self.assertIn("replacement", decision["kind"])
         self.assertEqual("stack", engine.state.cards[spell.object_id].zone)
         selected = next(option["id"] for option in decision["ctx"]["options"] if option["id"].endswith(":elf"))
+        types = decision["ctx"]["entry_creature_types"]
+        self.assertEqual("Choose a creature type.", decision["ctx"]["prompt"])
+        self.assertEqual({"label": "Elf", "preferred": True}, types[selected])
+        self.assertIn({"label": "Bird", "preferred": True}, types.values())
+        self.assertIn({"label": "Brushwagg", "preferred": False}, types.values())
         before = authoritative_state_hash(engine.state)
+        self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
+        self.assertIsNone(session.packet("spectator", full=True)["decision"])
+        self.assertEqual(before, authoritative_state_hash(engine.state))
         rejected = session.act("pilot:B", {"action_id": "choose", "choices": {"replacement": selected}})
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))

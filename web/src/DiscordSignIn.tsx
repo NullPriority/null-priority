@@ -1,0 +1,69 @@
+import { useEffect, useState } from "react";
+import { api } from "./api";
+import { rememberLobbyRouteForDiscord } from "./lobbyRoutes";
+
+const callbackProblems: Readonly<Record<string, string>> = {
+  unavailable: "Discord sign-in is unavailable. You can continue as a guest.",
+  invalid: "Discord returned an invalid sign-in response. Try again.",
+  expired: "This Discord sign-in has expired. Start a new sign-in.",
+  canceled: "Discord sign-in was canceled. Try again or continue as a guest.",
+  provider: "Discord couldn’t complete sign-in. Try again in a moment.",
+  account: "Couldn’t use that Discord account. Try again with the account you want to use.",
+};
+
+export function DiscordSignIn({ linkCurrent = false, showButton = true, disabled, onOpeningChange }: {
+  linkCurrent?: boolean;
+  showButton?: boolean;
+  disabled?: boolean;
+  onOpeningChange?: (opening: boolean) => void;
+}) {
+  const [available, setAvailable] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const failure = url.searchParams.get("discord_error");
+    if (failure === null) return;
+    url.searchParams.delete("discord_error");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    if (Object.hasOwn(callbackProblems, failure)) setProblem(callbackProblems[failure]);
+  }, []);
+  useEffect(() => {
+    if (!showButton) return;
+    let current = true;
+    void api.authenticationProviders().then((providers) => {
+      if (current) setAvailable(providers.discord);
+    }).catch(() => undefined);
+    return () => { current = false; };
+  }, [showButton]);
+  if (!available && !problem) return null;
+
+  async function start() {
+    if (busy || disabled) return;
+    setBusy(true);
+    onOpeningChange?.(true);
+    setProblem("");
+    try {
+      const result = await api.beginDiscordSignIn(linkCurrent);
+      rememberLobbyRouteForDiscord();
+      window.location.assign(result.authorization_url);
+    } catch (caught) {
+      setProblem(caught instanceof Error ? caught.message : "Couldn’t open Discord sign-in.");
+      setBusy(false);
+      onOpeningChange?.(false);
+    }
+  }
+
+  return <div className={linkCurrent ? undefined : "discord-entry"}>
+    {available && showButton && <>
+      {!linkCurrent && <>
+        <h2>Discord account</h2>
+        <p>Create an account or sign in to open your saved decks and settings.</p>
+      </>}
+      <button type="button" className="quiet-button" disabled={busy || disabled} onClick={() => void start()}>
+        {busy ? "Opening Discord…" : linkCurrent ? "Link Discord account" : "Sign in with Discord"}
+      </button>
+    </>}
+    {problem && <p role="alert">{problem}</p>}
+  </div>;
+}

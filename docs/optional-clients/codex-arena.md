@@ -1,5 +1,5 @@
 ---
-title: "Quorune Pilot Harness adapter"
+title: "Null Priority Pilot Harness adapter"
 status: "current"
 authoritative_source: "optional pilot configuration, fixed-seat tools, and compatibility commands"
 verified: "2026-08-07"
@@ -8,9 +8,9 @@ maintenance: "hand-maintained"
 concern: "codex-arena-adapter"
 ---
 
-# Quorune Pilot Harness adapter
+# Null Priority Pilot Harness adapter
 
-The Quorune Pilot Harness is an optional protocol-adapter experiment. It is not product
+The Null Priority Pilot Harness is an optional protocol-adapter experiment. It is not product
 execution, a rules authority, or a CI/merge/release dependency. One neutral
 coordinator routes tasks to persistent seat-isolated strategy sessions. The
 coordinator is not a player and never chooses or replaces a seat action.

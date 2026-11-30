@@ -1,7 +1,7 @@
 from __future__ import annotations
 from ..entry_copy import copiable_oracle_id
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from typing import Any, Mapping, Protocol, Sequence
 
@@ -11,6 +11,7 @@ from ..replacement_effects import (
     ReplacementClass,
     ReplacementEffect,
 )
+from ..replacement.operations import HALF_ROUNDED_UP_PREVENTION_VERSION
 from ..damage_modifier_state import DamageModifierError, DamagePreventionScope
 from ..entry_designations import (
     LINKED_PLAYER_DAMAGE_CAPABILITIES, LINKED_PLAYER_DAMAGE_HANDLER_ID, linked_player_damage_descriptor,
@@ -26,9 +27,19 @@ from .counter_prevention import FixedCounterPreventionHandler, COUNTER_PREVENTIO
 
 
 from ..rules.damage_capability_shapes import (
+    HALF_DAMAGE_PREVENTION_CAPABILITY, HALF_DAMAGE_PREVENTION_HANDLER, half_damage_prevention_descriptor,
     NONCOMBAT_PREVENTION_LIFE_GAIN_CAPABILITY,
     NONCOMBAT_PREVENTION_LIFE_GAIN_HANDLER,
     noncombat_prevention_life_gain_descriptor,
+)
+from ..rules.static_prevention_trigger import (
+    DEPENDENCIES as STATIC_PREVENTION_TRIGGER_DEPENDENCIES,
+    HANDLER as STATIC_PREVENTION_TRIGGER_HANDLER,
+    static_prevention_trigger_descriptor,
+)
+from ..rules.prevention_component_shapes import (
+    OTHER_CREATURE_COUNTER_PREVENTION_DEPENDENCIES, OTHER_CREATURE_COUNTER_PREVENTION_HANDLER,
+    other_creature_counter_prevention_descriptor,
 )
 
 
@@ -37,6 +48,8 @@ _QUANTITY_V2_HANDLER_ID = "replacement.damage.quantity.v2"
 _FIXED_PREVENTION_HANDLER_ID = "prevention.damage.fixed.v1"
 _UNTAPPED_PREVENTION_HANDLER_ID = "prevention.damage.fixed.untapped.v3"
 _ALL_PREVENTION_HANDLER_ID = "prevention.damage.all.v1"
+STATIC_INCARNATION_PREVENTION_HANDLER = "prevention.damage.static-source-incarnation-counter.v1"
+STATIC_INCARNATION_PREVENTION_CAPABILITY = "damage.prevention.static_source_incarnation_counter"
 _STATIC_REDIRECTION_HANDLER_ID = "replacement.damage.redirect-to-source.v1"
 _RELATIONS = {"any", "source_controller", "opponent"}
 _TARGET_KINDS = {"player", "permanent"}
@@ -93,8 +106,10 @@ class AllDamagePreventionScopeNode:
 @dataclass(frozen=True, slots=True)
 class AllDamagePreventionNode:
     scopes: tuple[AllDamagePreventionScopeNode, ...]
+    counters_on_recipient: bool = field(default=False, kw_only=True)
     damage_remaining: int | None = None
     gain_for_controller: bool = False
+    half_rounded_up: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -788,11 +803,20 @@ class AllDamagePreventionHandler:
     ) -> tuple[ReplacementEffect, ...]:
         node = self.validate(descriptor)
         operation = PreventAmount()
+        if node.counters_on_recipient:
+            from ..replacement.operations import COUNTER_AFTERMATH_PREVENTION_VERSION
+
+            operation = PreventAmount(
+                schema_version=COUNTER_AFTERMATH_PREVENTION_VERSION, counter_placing_player=context.source_controller,
+            )
         if node.damage_remaining is not None:
             operation = PreventAmount(schema_version=2, damage_remaining=node.damage_remaining)
         if node.gain_for_controller:
             operation = PreventAmount(schema_version=3, life_gain_player=context.source_controller)
         result = "prevent all but one damage" if node.damage_remaining is not None else "prevent all damage"
+        if node.half_rounded_up:
+            operation = PreventAmount(schema_version=HALF_ROUNDED_UP_PREVENTION_VERSION)
+            result = "prevent half the damage, rounded up"
         effects: list[ReplacementEffect] = []
         for index, entry in enumerate(node.scopes):
             if (
@@ -834,6 +858,101 @@ class AllDamagePreventionHandler:
                 )
             )
         return tuple(effects)
+
+
+def static_incarnation_prevention_descriptor():
+    return {
+        "handler_id": STATIC_INCARNATION_PREVENTION_HANDLER,
+        "schema_version": 1, "event": "damage",
+        "condition": {"scopes": [{
+            "damage_kind": "any", "source_controller_turn_only": False,
+            "scope": DamagePreventionScope(
+                target_controller_relation="source_controller", target_kinds=("player",),
+            ).to_dict(),
+        }]},
+        "modification": {"amount": "all"},
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class StaticIncarnationPreventionHandler(AllDamagePreventionHandler):
+    handler_id: str = STATIC_INCARNATION_PREVENTION_HANDLER
+    family: str = "prevention.damage.static-source-incarnation-counter"
+    rule_references: tuple[str, ...] = ("120.4b", "122.6", "615.5", "615.12", "615.12a", "616.1")
+    capability_dependencies: tuple[str, ...] = (STATIC_INCARNATION_PREVENTION_CAPABILITY,)
+
+    def validate(self, descriptor):
+        if (type(descriptor.get("schema_version")) is not int
+                or dict(descriptor) != static_incarnation_prevention_descriptor()):
+            raise SemanticNodeError("Static incarnation prevention requires its exact controller-player scope")
+        return AllDamagePreventionHandler.validate(self, descriptor)
+
+    def lower(self, descriptor, context):
+        from dataclasses import replace
+        from ..replacement.operations import SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION, StaticPreventionCounterSource
+
+        if context.source_identity is None:
+            raise SemanticNodeError("Static incarnation prevention requires its original battlefield source")
+        object_id, logical_object_id, _ = context.source_identity
+        counter_source = StaticPreventionCounterSource(
+            context.source_ref, object_id, logical_object_id, context.source_controller,
+        )
+        operation = PreventAmount(schema_version=SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION,
+                                  source_incarnation_counter=counter_source)
+        return tuple(replace(effect, operations=(operation,))
+                     for effect in AllDamagePreventionHandler.lower(self, descriptor, context))
+
+
+@dataclass(frozen=True, slots=True)
+class OtherCreatureCounterPreventionHandler(AllDamagePreventionHandler):
+    handler_id: str = OTHER_CREATURE_COUNTER_PREVENTION_HANDLER
+    family: str = "prevention.damage.other-controlled-creature-counters"
+    rule_references: tuple[str, ...] = ("120.4b", "120.4c", "122.6", "615.5", "615.12", "616.1")
+    capability_dependencies: tuple[str, ...] = OTHER_CREATURE_COUNTER_PREVENTION_DEPENDENCIES
+
+    def validate(self, descriptor):
+        if (type(descriptor.get("schema_version")) is not int
+                or dict(descriptor) != other_creature_counter_prevention_descriptor()):
+            raise SemanticNodeError("Other-controlled-creature prevention requires its closed counter result")
+        from ..damage_prevention_scope import other_controlled_creature_prevention_scope
+
+        return AllDamagePreventionNode(
+            scopes=(AllDamagePreventionScopeNode("any", False, other_controlled_creature_prevention_scope()),),
+            counters_on_recipient=True,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class OtherCreatureCounterPreventionHandler(AllDamagePreventionHandler):
+    handler_id: str = OTHER_CREATURE_COUNTER_PREVENTION_HANDLER
+    family: str = "prevention.damage.other-controlled-creature-counters"
+    rule_references: tuple[str, ...] = ("120.4b", "120.4c", "122.6", "615.5", "615.12", "616.1")
+    capability_dependencies: tuple[str, ...] = OTHER_CREATURE_COUNTER_PREVENTION_DEPENDENCIES
+
+    def validate(self, descriptor):
+        if (type(descriptor.get("schema_version")) is not int
+                or dict(descriptor) != other_creature_counter_prevention_descriptor()):
+            raise SemanticNodeError("Other-controlled-creature prevention requires its closed counter result")
+        from ..damage_prevention_scope import other_controlled_creature_prevention_scope
+
+        return AllDamagePreventionNode(
+            scopes=(AllDamagePreventionScopeNode("any", False, other_controlled_creature_prevention_scope()),),
+            counters_on_recipient=True,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class StaticSelfPreventionTriggerHandler(AllDamagePreventionHandler):
+    handler_id: str = STATIC_PREVENTION_TRIGGER_HANDLER
+    family: str = "prevention.damage.static-self-triggered-reflection"
+    rule_references: tuple[str, ...] = ("120.4b", "603.3b", "603.3d", "615.13", "616.1")
+    capability_dependencies: tuple[str, ...] = STATIC_PREVENTION_TRIGGER_DEPENDENCIES
+
+    def validate(self, descriptor):
+        if (type(descriptor.get("schema_version")) is not int
+                or dict(descriptor) != static_prevention_trigger_descriptor()):
+            raise SemanticNodeError("Static reflexive prevention requires its closed self scope")
+        return AllDamagePreventionHandler.validate(self, descriptor)
 
 
 @dataclass(frozen=True, slots=True)
@@ -883,6 +1002,20 @@ class FixedDamageRemainderHandler(AllDamagePreventionHandler):
             tuple(AllDamagePreventionScopeNode("any", False, target) for target in targets),
             damage_remaining=1,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class HalfDamagePreventionHandler(AllDamagePreventionHandler):
+    handler_id: str = HALF_DAMAGE_PREVENTION_HANDLER
+    family: str = "prevention.damage.fixed"
+    capability_dependencies: tuple[str, ...] = (HALF_DAMAGE_PREVENTION_CAPABILITY,)
+
+    def validate(self, descriptor: Mapping[str, Any]) -> AllDamagePreventionNode:
+        if (type(descriptor.get("schema_version")) is not int
+                or dict(descriptor) != half_damage_prevention_descriptor()):
+            raise SemanticNodeError("Half prevention requires the current controller and controlled permanent scope")
+        scope = DamagePreventionScope(target_controller_relation="source_controller", target_kinds=("permanent", "player"))
+        return AllDamagePreventionNode((AllDamagePreventionScopeNode("any", False, scope),), half_rounded_up=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -999,8 +1132,12 @@ def default_damage_replacement_registry() -> DamageReplacementRegistry:
             FixedDamagePreventionV2Handler(),
             FixedUntappedDamagePreventionHandler(),
             AllDamagePreventionHandler(),
+            OtherCreatureCounterPreventionHandler(),
+            StaticSelfPreventionTriggerHandler(),
+            StaticIncarnationPreventionHandler(),
             NoncombatPreventionLifeGainHandler(),
             FixedDamageRemainderHandler(),
+            HalfDamagePreventionHandler(),
             StaticDamageRedirectionHandler(),
             FixedCounterPreventionHandler(),
             StaticUnpreventableDamageHandler(),
@@ -1133,7 +1270,7 @@ def collect_damage_replacement_effects(
                             linked_player=linked_player,
                             source_identity=(source.object_id, source.logical_object_id,
                                 source.counters.get('+1/+1', 0))
-                                if descriptor.get('handler_id') == COUNTER_PREVENTION_HANDLER else None,
+                                if descriptor.get('handler_id') in {COUNTER_PREVENTION_HANDLER, STATIC_INCARNATION_PREVENTION_HANDLER} else None,
                         ),
                     )
                 )

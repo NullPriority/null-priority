@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from ..rules.linked_graveyard_play import EXILE_LINK_FIELD, PRIOR_CONTROL_FIELD, ZONE_LIFE_FIELD, checked_exile_marker
+
 from typing import Any, Iterable, Mapping, Sequence
 
 from .face_status_copy import ENTRY_COPY_HISTORY_FIELD, FACE_UP_COPY_EVENT, FACE_UP_COPY_RESULT
 from ..turn_skip_model import TURN_BOUNDARY_SKIP_EVENT
+from ..day_night_model import DAY_ENTRY_FIELD, DAY_ENTRY_HANDLER
 from ..self_graveyard_exile_model import SELF_GRAVEYARD_SHUFFLE_RESULT, RevealForOwnerLibraryShuffle
 
 from .applicability import canonical_effects, replacement_choice
@@ -20,7 +23,10 @@ from .model import (
     mapping_sequence,
     string_sequence,
 )
-from .counted_entry_counters import TransferEntryCounters, apply_counted_entry_counters, apply_transferred_entry_counters
+from .counted_entry_counters import (
+    ENTRY_COUNTER_TRANSFER_OPERATIONS, ChosenTransferEntryCounters, apply_counted_entry_counters,
+    apply_transferred_entry_counters,
+)
 from .operations import (
     AmplifyEntryOperation,
     OpenTributeEntryChoice,
@@ -38,16 +44,25 @@ from .operations import (
     ApplyEntryCounterReplacement,
     GrantAffectedObjectSubtype,
     CreateAdditionalToken,
+    MATCH_PENDING_TOKEN_QUANTITY,
     CreateResultDraws,
     CreateNestedEvent,
     DiscardInsteadOfDraw,
+    EXILE_TURN_PLAY_DRAW_RESULT,
+    WIN_INSTEAD_OF_EMPTY_DRAW,
+    WinInsteadOfEmptyDraw,
+    ExileTopForTurnPlayInsteadOfDraw,
     DredgeDraw,
     GrantAffectedObjectKeyword,
     MultiplyAmount,
     HalveCounterPlacementAmount,
     MultiplyTokenCreation,
+    ReplaceCreatureTokenDefinition,
+    ReplacePredefinedArtifactTokenSet,
     PreventAmount,
     PreventDraw,
+    ReplaceDrawWithScheduledResult,
+    ReplaceDrawWithLibraryChoice,
     PreventUsingShield,
     RedirectDamage,
     ReserveZoneChange,
@@ -56,12 +71,15 @@ from .operations import (
 )
 
 
+from ..rad_counter_model import ENTRY_RAD_CHOICE_FIELD, ENTRY_RAD_CHOICE_HANDLER
+
+
 _LIFE_LOSS_DIRECTION = "loss"
 
 
 _SET_FIELDS = {
     "damage": {"amount", "prevented", "prevented_by", "target"},
-    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_creature_type", "entry_chosen_opponent", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD},
+    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger",ENTRY_RAD_CHOICE_FIELD},
     "token.create": {"quantity", "created_types", "created_subtypes"},
     "counter.place": {"amount"},
     "counter.add": {"amount", "quantity"},
@@ -74,12 +92,14 @@ _SET_FIELDS = {
     FACE_UP_COPY_EVENT: {FACE_UP_COPY_RESULT},
 }
 _NUMERIC_FIELDS = {
+    "stack.copy.spell": {"count"},
     "damage": {"amount", "prevented"},
     "token.create": {"quantity"},
     "counter.place": {"amount"},
     "counter.add": {"amount", "quantity"},
     "life.change": {"amount"},
     "draw.instruction": {"count"},
+    "mill.amount": {"count"},
     "zone.change": {"entry_life_payment"},
 }
 _SEQUENCE_FIELDS = {
@@ -358,6 +378,10 @@ def _create_affected_object_counter_event(
     )
     if any(child.event_id == event_id for child in children):
         event_id = f"{event_id}:{effect_id}"
+    from .entry_counter_types import BATTLEFIELD_ENTRY_COUNTER_CHILD, BATTLEFIELD_ENTRY_COUNTER_SCOPE, EXILE_ENTRY_COUNTER_CHILD
+
+    if operation.exile_only and destination != "exile":
+        raise ReplacementEffectError("A marked exile counter requires the proposed exile destination")
     children.append(
         ReplaceableEvent(
             event_id=event_id,
@@ -386,6 +410,9 @@ def _create_affected_object_counter_event(
                 "source": operation.source_ref,
                 "effect_generated": True,
                 "follows_zone_destination": True,
+                **({EXILE_ENTRY_COUNTER_CHILD: True} if operation.exile_only else {}),
+                **({BATTLEFIELD_ENTRY_COUNTER_CHILD: True}
+                   if payload.get(BATTLEFIELD_ENTRY_COUNTER_SCOPE) is True and destination == "battlefield" else {}),
                 **({"prospective_subject": True,
                     "target_logical_object_id": payload.get("logical_object_id")}
                    if payload.get("prospective_subject") is True else {}),
@@ -483,6 +510,34 @@ def _shared_token_creation_status(tokens):
     return status
 
 
+def _additional_token_recipe(operation, quantity, status):
+    return {
+        **status,
+        "name": operation.name,
+        "quantity": quantity,
+        "characteristics": thaw_value(operation.characteristics),
+        "replacement_component": {
+            "handler_id": operation.handler_id,
+            "source": operation.source_ref,
+            "quantity": quantity,
+        },
+    }
+
+
+def _matching_additional_token_recipes(operation, tokens):
+    recipes = []
+    for token in tokens:
+        status = _shared_token_creation_status((token,))
+        quantity = token.get("quantity")
+        if type(quantity) is not int or quantity < 1:
+            raise ReplacementEffectError("Matching additional token count needs positive pending quantities")
+        attack = {field: token[field] for field in ("attacking", "_attacking_group") if token.get(field) is not None}
+        if len(attack) > 1 or any(type(value) is not str or not value for value in attack.values()):
+            raise ReplacementEffectError("Pending token attack assignments must be well formed")
+        recipes.append(_additional_token_recipe(operation, quantity, {**status, **attack}))
+    return recipes
+
+
 def _apply_additional_token(
     event: ReplaceableEvent,
     payload: dict[str, Any],
@@ -500,20 +555,12 @@ def _apply_additional_token(
             raise ReplacementEffectError(
                 f"Token creation {field_name} must be an array"
             )
-    payload["tokens"] = [
-        *list(payload.get("tokens", ())),
-        {
-            **_shared_token_creation_status(payload.get('tokens',())),
-            "name": operation.name,
-            "quantity": operation.quantity,
-            "characteristics": thaw_value(operation.characteristics),
-            "replacement_component": {
-                "handler_id": operation.handler_id,
-                "source": operation.source_ref,
-                "quantity": operation.quantity,
-            },
-        },
-    ]
+    tokens = list(payload.get("tokens", ()))
+    if operation.quantity == MATCH_PENDING_TOKEN_QUANTITY:
+        additions = _matching_additional_token_recipes(operation, tokens)
+    else:
+        additions = [_additional_token_recipe(operation, operation.quantity, _shared_token_creation_status(tokens))]
+    payload["tokens"] = [*tokens, *additions]
     payload["created_types"] = sorted(
         {
             *payload.get("created_types", ()),
@@ -552,13 +599,52 @@ def _apply_token_multiplier(
         "source": operation.source_ref,
         "multiplier": operation.factor,
     }
+    eligible = originals
+    if operation.creature_only:
+        from ..creature_token_definition_replacement import creation_member_is_creature
+
+        try:
+            eligible = [token for token in originals if creation_member_is_creature(token)]
+        except ValueError as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+        if not eligible:
+            raise ReplacementEffectError("Creature multiplication requires a current creature member")
     copies = []
     for _ in range(operation.factor - 1):
-        for token in originals:
+        for token in eligible:
             clone = thaw_value(token)
             clone["replacement_component"] = component
             copies.append(clone)
     payload["tokens"] = [*originals, *copies]
+
+
+def _apply_creature_token_definition(event, payload, operation):
+    from ..creature_token_definition_replacement import replace_creature_token_definitions
+
+    if event.kind != "token.create":
+        raise ReplacementEffectError("Token definition replacement requires a creation event")
+    try:
+        tokens, types, subtypes = replace_creature_token_definitions(
+            payload.get("tokens"), name=operation.name, characteristics=operation.characteristics,
+            handler_id=operation.handler_id, source_ref=operation.source_ref,
+        )
+    except (TypeError, ValueError) as exc:
+        raise ReplacementEffectError(str(exc)) from exc
+    payload.update(tokens=tokens, created_types=types, created_subtypes=subtypes)
+
+
+def _apply_predefined_artifact_token_set(event, payload, operation):
+    from ..creature_token_definition_replacement import replace_predefined_artifact_token_set
+
+    if event.kind != "token.create":
+        raise ReplacementEffectError("Predefined token substitution requires a creation event")
+    try:
+        tokens, types, subtypes = replace_predefined_artifact_token_set(
+            payload.get("tokens"), handler_id=operation.handler_id, source_ref=operation.source_ref,
+        )
+    except (TypeError, ValueError) as exc:
+        raise ReplacementEffectError(str(exc)) from exc
+    payload.update(tokens=tokens, created_types=types, created_subtypes=subtypes)
 
 
 def _apply_affected_object_keyword(
@@ -634,6 +720,129 @@ def _apply_sequence_operation(event, payload, operation):
     payload[operation.field] = values if isinstance(operation, AppendValues) else sorted(set(values), key=str)
 
 
+def _apply_draw_operation(event, payload, children, operation, *, effect_id) -> None:
+    """Apply the typed operations that replace one draw event."""
+
+    if isinstance(operation, WinInsteadOfEmptyDraw):
+        size = payload.get("library_size")
+        if event.kind != "draw" or payload.get("is_draw") is not True or type(size) is not int or size != 0:
+            raise ReplacementEffectError("Winning instead of drawing requires one unresolved empty-library draw")
+        payload.update(is_draw=False, result_kind=WIN_INSTEAD_OF_EMPTY_DRAW)
+        return
+    if isinstance(operation, ExileTopForTurnPlayInsteadOfDraw):
+        if event.kind != "draw" or payload.get("is_draw") is not True:
+            raise ReplacementEffectError("Exile play requires one unresolved draw")
+        payload.update(is_draw=False, result_kind=EXILE_TURN_PLAY_DRAW_RESULT)
+        return
+    if isinstance(operation, ReplaceDrawWithScheduledResult):
+        if event.kind != "draw" or payload.get("is_draw") is not True:
+            raise ReplacementEffectError("A scheduled result requires an unresolved draw")
+        payload.update(is_draw=False, result_kind="scheduled_result", scheduled_grant_id=operation.grant_id)
+        return
+    if isinstance(operation, ReplaceDrawWithLibraryChoice):
+        if event.kind != "draw" or payload.get("is_draw") is not True:
+            raise ReplacementEffectError("A library choice requires an unresolved draw")
+        payload.update(is_draw=False, result_kind="library_choice", library_choice_effect_id=effect_id)
+        return
+    if isinstance(operation, PreventDraw):
+        if event.kind != "draw" or payload.get("is_draw") is not True:
+            raise ReplacementEffectError(
+                "Draw prevention requires an unresolved draw event"
+            )
+        payload["is_draw"] = False
+        payload["result_kind"] = "prevented"
+        return
+    if isinstance(operation, DiscardInsteadOfDraw):
+        exclusions = _result_draw_exclusions(event, payload, effect_id)
+        payload.update(is_draw=False, result_kind="discard_or_mill", excluded_effect_ids=list(exclusions))
+        return
+    if isinstance(operation, CreateResultDraws):
+        _create_result_draw_instruction(
+            event,
+            payload,
+            children,
+            operation,
+            effect_id=effect_id,
+        )
+        return
+    if isinstance(operation, DredgeDraw):
+        if event.kind != "draw" or payload.get("is_draw") is not True:
+            raise ReplacementEffectError(
+                "Dredge requires an unresolved draw event"
+            )
+        library_size = payload.get("library_size")
+        if type(library_size) is not int or library_size < operation.mill_count:
+            raise ReplacementEffectError(
+                "Dredge requires enough cards in the affected library"
+            )
+        payload.update(
+            {
+                "is_draw": False,
+                "result_kind": _DREDGE_RESULT_KIND,
+                "dredge_source_ref": operation.source_ref,
+                "dredge_source_object_id": operation.source_object_id,
+                "dredge_source_zone_change_counter": (
+                    operation.source_zone_change_counter
+                ),
+                "dredge_mill_count": operation.mill_count,
+            }
+        )
+        return
+    raise ReplacementEffectError("Unknown typed draw replacement operation")
+
+
+def _validate_set_field(event, payload, operation, effect_id):
+    _require_field(event, operation.field, _SET_FIELDS, operation="set")
+    if operation.field == EXILE_LINK_FIELD:
+        from ..rules.linked_death_exile_life import death_exile_life_event_scope
+
+        if (event.payload.get("destination") != "graveyard" or payload.get("destination") != "exile"
+                or (PRIOR_CONTROL_FIELD not in event.payload and not death_exile_life_event_scope(event, effect_id))
+                or EXILE_LINK_FIELD in payload):
+            raise ReplacementEffectError("An exile link requires its original graveyard-to-exile replacement")
+        try:
+            checked_exile_marker(operation.value, effect_id)
+        except ValueError as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+    if operation.field == ZONE_LIFE_FIELD:
+        from ..rules.linked_death_exile_life import validate_death_exile_life_application
+
+        try:
+            validate_death_exile_life_application(event, payload, operation.value, effect_id)
+        except ValueError as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+    if operation.field == "zone_replacement_token_trigger":
+        from ..rules.zone_replacement_token_trigger import validate_replacement_token_application
+
+        try:
+            validate_replacement_token_application(event, payload, operation.value, effect_id)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ReplacementEffectError(str(exc)) from exc
+    if operation.field == "direction" and (
+        operation.value != _LIFE_LOSS_DIRECTION or payload.get("direction") != "gain"
+        or type(payload.get("amount")) is not int or payload["amount"] <= 0
+    ):
+        raise ReplacementEffectError("Life direction replacement can convert only positive gain to equal loss")
+    if event.kind == TURN_BOUNDARY_SKIP_EVENT and operation.value is not True:
+        raise ReplacementEffectError("A skipped boundary cannot be restored by a skip replacement")
+    if operation.field == DAY_ENTRY_FIELD and (
+        operation.value is not True or payload.get("destination") != "battlefield"
+        or payload.get("origin") == "battlefield" or payload.get(DAY_ENTRY_FIELD) is not None
+        or f"{DAY_ENTRY_HANDLER}:{payload.get('object_ref')}:" not in effect_id
+    ):
+        raise ReplacementEffectError("Initial day requires the original battlefield-entry replacement")
+
+
+def _validate_optional_entry_rad_choice(payload, accepted, effect_id):
+    entrant = payload.get("object_ref")
+    controller = payload.get("destination_controller")
+    if (type(accepted) is not bool or payload.get("destination") != "battlefield"
+            or payload.get("origin") == "battlefield" or payload.get(ENTRY_RAD_CHOICE_FIELD) is not None
+            or not effect_id.startswith(ENTRY_RAD_CHOICE_HANDLER + ":")
+            or not effect_id.endswith(f":{entrant}:{controller}:{int(accepted)}")):
+        raise ReplacementEffectError("The rad choice requires the original entering land and controller")
+
+
 def _apply_operation(
     event: ReplaceableEvent,
     payload: dict[str, Any],
@@ -644,19 +853,43 @@ def _apply_operation(
     effect_id: str,
 ) -> EntryReplacementScope | None:
     if isinstance(operation, SetField):
-        _require_field(event, operation.field, _SET_FIELDS, operation="set")
-        if operation.field == "direction" and (
-            operation.value != _LIFE_LOSS_DIRECTION or payload.get("direction") != "gain"
-            or type(payload.get("amount")) is not int or payload["amount"] <= 0
-        ):
-            raise ReplacementEffectError("Life direction replacement can convert only positive gain to equal loss")
-        if event.kind == TURN_BOUNDARY_SKIP_EVENT and operation.value is not True:
-            raise ReplacementEffectError("A skipped boundary cannot be restored by a skip replacement")
+        _validate_set_field(event, payload, operation, effect_id)
+        from .chosen_basic_land_entry import validate_basic_land_entry_field
+
+        validate_basic_land_entry_field(event, payload, operation, effect_id)
         if operation.field=='destination' and 'commander_components' in payload and payload.get('destination')!=operation.value:
             from ..composition_commander_replacement_model import payload_commander_components,EPOCH_FIELD
             try:payload_commander_components(payload)
             except ValueError as exc:raise ReplacementEffectError(str(exc)) from exc
             payload[EPOCH_FIELD]=payload.get(EPOCH_FIELD,0)+1
+        if operation.field == ENTRY_RAD_CHOICE_FIELD:
+            _validate_optional_entry_rad_choice(payload, operation.value, effect_id)
+        if operation.field in {"entry_chosen_faction", "entry_chosen_jeskai_temur_faction"}:
+            from ..entry_designations import ENTRY_DESIGNATION_HANDLER_ID, EntryDesignationKind, validate_designation
+
+            try:
+                kind = (EntryDesignationKind.FACTION if operation.field == "entry_chosen_faction"
+                        else EntryDesignationKind.JESKAI_TEMUR_FACTION)
+                faction = validate_designation(kind, operation.value)
+                component = f"{ENTRY_DESIGNATION_HANDLER_ID}:{payload['object_ref']}:"
+                if (payload.get("destination") != "battlefield" or payload.get("origin") == "battlefield"
+                        or payload.get(operation.field) is not None
+                        or not effect_id.startswith(component) or not effect_id.endswith(f":{faction}")):
+                    raise ValueError("The faction choice requires its original entering object")
+            except (KeyError, ValueError) as exc:
+                raise ReplacementEffectError(str(exc)) from exc
+        if operation.field == "entry_linked_card_type":
+            from ..linked_card_type import ENTRY_FIELD, LinkedCardTypeChoice
+
+            try:
+                card_type_choice = LinkedCardTypeChoice.from_dict(operation.value)
+                if (payload.get("destination") != "battlefield" or payload.get("origin") == "battlefield"
+                        or payload.get(ENTRY_FIELD) is not None
+                        or card_type_choice.origin_logical_id != payload.get("logical_object_id")
+                        or effect_id != card_type_choice.effect_id(payload["object_ref"])):
+                    raise ValueError("The card type requires its original entering subject and component")
+            except (KeyError, ValueError) as exc:
+                raise ReplacementEffectError(str(exc)) from exc
         if operation.field == "entry_chosen_opponent":
             from ..entry_designations import ENTRY_OPPONENT_FIELD, EntryOpponentChoice, entry_opponent_effect_id
             try:
@@ -684,8 +917,22 @@ def _apply_operation(
         available = int(payload.get("amount", 0))
         if available < 0:
             raise ReplacementEffectError("Damage amounts cannot be negative")
+        if operation.draw_for_combat_players:
+            from ..rules.combat_prevention_draw import record_prevention_draw
+
+            try:
+                record_prevention_draw(event, payload, available, effect_id)
+            except (TypeError, ValueError) as exc:
+                raise ReplacementEffectError(str(exc)) from exc
+        unpreventable = bool(payload.get("unpreventable"))
+        if operation.tracks_unpreventable_amount and unpreventable and available:
+            from .operations import UNPREVENTABLE_DAMAGE_ATTEMPTS
+
+            attempts = dict(payload.get(UNPREVENTABLE_DAMAGE_ATTEMPTS) or {})
+            attempts[effect_id] = available
+            payload[UNPREVENTABLE_DAMAGE_ATTEMPTS] = attempts
         requested = operation.requested_prevention(available)
-        prevented = 0 if bool(payload.get("unpreventable")) else min(available, requested)
+        prevented = 0 if unpreventable else min(available, requested)
         payload["amount"] = available - prevented
         payload["prevented"] = int(payload.get("prevented", 0)) + prevented
         return entry_scope
@@ -723,6 +970,12 @@ def _apply_operation(
     if isinstance(operation, MultiplyTokenCreation):
         _apply_token_multiplier(event, payload, operation)
         return entry_scope
+    if isinstance(operation, ReplaceCreatureTokenDefinition):
+        _apply_creature_token_definition(event, payload, operation)
+        return
+    if isinstance(operation, ReplacePredefinedArtifactTokenSet):
+        _apply_predefined_artifact_token_set(event, payload, operation)
+        return entry_scope
     if isinstance(operation, ReserveZoneChange):
         if event.kind != "zone.change" or entry_scope is None:
             raise ReplacementEffectError(
@@ -739,49 +992,10 @@ def _apply_operation(
     if isinstance(operation, CapResultLifeLoss):
         _apply_result_life_floor(event, payload, children, operation)
         return entry_scope
-    if isinstance(operation, PreventDraw):
-        if event.kind != "draw" or payload.get("is_draw") is not True:
-            raise ReplacementEffectError(
-                "Draw prevention requires an unresolved draw event"
-            )
-        payload["is_draw"] = False
-        payload["result_kind"] = "prevented"
-        return entry_scope
-    if isinstance(operation, DiscardInsteadOfDraw):
-        exclusions = _result_draw_exclusions(event, payload, effect_id)
-        payload.update(is_draw=False, result_kind="discard_or_mill", excluded_effect_ids=list(exclusions))
-        return entry_scope
-    if isinstance(operation, CreateResultDraws):
-        _create_result_draw_instruction(
-            event,
-            payload,
-            children,
-            operation,
-            effect_id=effect_id,
-        )
-        return entry_scope
-    if isinstance(operation, DredgeDraw):
-        if event.kind != "draw" or payload.get("is_draw") is not True:
-            raise ReplacementEffectError(
-                "Dredge requires an unresolved draw event"
-            )
-        library_size = payload.get("library_size")
-        if type(library_size) is not int or library_size < operation.mill_count:
-            raise ReplacementEffectError(
-                "Dredge requires enough cards in the affected library"
-            )
-        payload.update(
-            {
-                "is_draw": False,
-                "result_kind": _DREDGE_RESULT_KIND,
-                "dredge_source_ref": operation.source_ref,
-                "dredge_source_object_id": operation.source_object_id,
-                "dredge_source_zone_change_counter": (
-                    operation.source_zone_change_counter
-                ),
-                "dredge_mill_count": operation.mill_count,
-            }
-        )
+    if isinstance(operation, (ReplaceDrawWithScheduledResult, PreventDraw, DiscardInsteadOfDraw,
+                              ReplaceDrawWithLibraryChoice, CreateResultDraws,
+                              ExileTopForTurnPlayInsteadOfDraw, WinInsteadOfEmptyDraw, DredgeDraw)):
+        _apply_draw_operation(event, payload, children, operation, effect_id=effect_id)
         return entry_scope
     raise ReplacementEffectError("Unknown typed replacement operation")
 
@@ -802,7 +1016,7 @@ def canonical_replacement_selection(
     return selected_effect_id
 
 
-def _apply_zone_outcome_operation(event, payload, children, operations, operation, *, effect_id):
+def _apply_zone_outcome_operation(event, payload, children, operations, operation, *, effect_id, objects):
     if isinstance(operation, RevealForOwnerLibraryShuffle):
         if (operations != (SetField("destination", "library"), operation)
                 or event.kind != "zone.change" or event.affected_object is None
@@ -815,9 +1029,14 @@ def _apply_zone_outcome_operation(event, payload, children, operations, operatio
             raise ReplacementEffectError("Self-shuffle must replace the original object's graveyard arrival")
         payload[SELF_GRAVEYARD_SHUFFLE_RESULT] = operation.to_dict()
         return True
-    if isinstance(operation, TransferEntryCounters):
+    if isinstance(operation, ENTRY_COUNTER_TRANSFER_OPERATIONS):
         if len(operations) != 1:
             raise ReplacementEffectError("Counter transfer requires one closed entry instruction")
+        if isinstance(operation, ChosenTransferEntryCounters):
+            try:
+                operation = operation.select(event, objects)
+            except ValueError as exc:
+                raise ReplacementEffectError(str(exc)) from exc
         apply_transferred_entry_counters(event, payload, children, operation, effect_id=effect_id)
         return True
     return False
@@ -856,7 +1075,8 @@ def _apply_effect_operations(
     affected_player = event.affected_player
     affected_object = event.affected_object
     for operation in operations:
-        if _apply_zone_outcome_operation(event, payload, children, operations, operation, effect_id=effect.effect_id):
+        if _apply_zone_outcome_operation(event, payload, children, operations, operation,
+                                         effect_id=effect.effect_id, objects=objects):
             if isinstance(operation, RevealForOwnerLibraryShuffle) and operation.is_commander:
                 affected_object = AffectedObject(operation.object_id, operation.owner, operation.owner)
             continue
@@ -892,6 +1112,13 @@ def _apply_effect_operations(
                 raise ReplacementEffectError(
                     "Damage redirection can apply only to a damage event"
                 )
+            if operation.maximum_damage is not None:
+                from .damage_redirection import finite_damage_original_recipient_is_supported, same_damage_recipient
+
+                if not finite_damage_original_recipient_is_supported(effect, event) or (
+                    payload["amount"] > operation.maximum_damage and not same_damage_recipient(event, operation)
+                ):
+                    raise ReplacementEffectError("Finite redirection requires its bounded damage branch")
             payload.update(
                 {
                     "target": operation.target,

@@ -185,12 +185,16 @@ class GraveyardExileCopyTests(InheritedNativeFixture, unittest.TestCase):
         self._activate(game, source, target)
         self.assertIsNone(self.resolve(game))
         current = game.state.cards[source.object_id]
-        self.assertEqual("exile", game.state.cards[target.object_id].zone)
+        exiled = game.state.cards[target.object_id]
+        self.assertEqual(("exile", self.flip_normal), (exiled.zone, game.engine.display_name(exiled.object_id)))
+        self.assertNotIn(FLIPPED_STATUS, exiled.annotations)
         self.assertEqual(self.flip_normal, game.engine.display_name(current.object_id))
         copied = current.annotations["copy_overrides"][COPIED_FLIP_FACES]
-        for face, name in (("normal", self.flip_normal), ("alternative", self.flip_alternative)):
-            self.assertEqual((name, "{1}{G}", ["G"]), (
+        for face, name, stats in (("normal", self.flip_normal, ("2", "1")),
+                                  ("alternative", self.flip_alternative, ("3", "3"))):
+            self.assertEqual((name, "{1}{G}", ["G"], stats), (
                 copied[face]["name"], copied[face]["mana_cost"], copied[face]["colors"],
+                (copied[face]["power"], copied[face]["toughness"]),
             ))
         current.annotations[FLIPPED_STATUS] = True
         self.checkpoint(game)

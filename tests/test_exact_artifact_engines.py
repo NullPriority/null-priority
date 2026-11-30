@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
-from common import keep_all, load_assets, make_session
+from common import keep_all, load_assets, make_session, pass_current
 from quorune.preflight import card_semantic_status
+from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.turn_step_owner import TURN_STEPS
 
 
 class ExactArtifactEngineTests(unittest.TestCase):
@@ -176,6 +180,13 @@ class ExactArtifactEngineTests(unittest.TestCase):
         portal = self.card(engine, "A", "Portal to Phyrexia")
         victim_one = self.card(engine, "B", "Zimone and Dina")
         victim_two = self.card(engine, "B", "Deathrite Shaman")
+        # Stage the entry during B's end step. Portal's next applicable upkeep
+        # belongs to A and must be reached through normal priority passes.
+        state = engine.state
+        state.active_player = state.last_normal_turn_player = "B"
+        state.phase, state.step = "ending", "end_step"
+        state.phase_index = TURN_STEPS.index((state.phase, state.step))
+        state.priority_passes = []
         for victim in (victim_one, victim_two):
             engine.move_card(victim.object_id, "battlefield", controller="B")
         engine.move_card(
@@ -185,7 +196,16 @@ class ExactArtifactEngineTests(unittest.TestCase):
             semantic_events=True,
         )
         self.assertFalse(engine._stabilize())
-        self.resolve_top(engine)
+        engine._grant_priority("B")
+        engine.pump()
+        session.initial_checkpoint = checkpoint_envelope(state)
+        session.commands.clear()
+        session.decisions.clear()
+        for principal in ("pilot:B", "pilot:A"):
+            self.assertEqual([principal], session.pending_principals())
+            pass_current(session)
+        self.assertEqual("choice.apnap", state.pending_decision.kind)
+        self.assertEqual(["pilot:B"], session.pending_principals())
         result = session.act(
             "pilot:B",
             {
@@ -196,8 +216,15 @@ class ExactArtifactEngineTests(unittest.TestCase):
             },
         )
         self.assertTrue(result.ok, result.summary)
+        self.assertEqual("permanent.composition_order", engine.state.pending_decision.kind)
+        self.assertEqual(["pilot:B"], session.pending_principals())
+        self.assertEqual(("battlefield", "battlefield"), (victim_one.zone, victim_two.zone))
+        order = [victim_two.ref, victim_one.ref]
+        result = session.act("pilot:B", {"action_id": "order", "cards": order})
+        self.assertTrue(result.ok, result.summary)
         self.assertEqual("graveyard", victim_one.zone)
         self.assertEqual("graveyard", victim_two.zone)
+        self.assertEqual(order, [engine.state.cards[oid].ref for oid in engine.state.players["B"].zones["graveyard"][-2:]])
         self.assertEqual(
             "state.commander_zone", engine.state.pending_decision.kind
         )
@@ -206,9 +233,16 @@ class ExactArtifactEngineTests(unittest.TestCase):
             {"a": "choose", "choice": "remain"},
         )
         self.assertTrue(result.ok, result.summary)
-        self.assertEqual(
-            "semantic.target", engine.state.pending_decision.kind
-        )
+        self.assertEqual(("B", "ending", "end_step"), (state.active_player, state.phase, state.step))
+        for principal in ("pilot:B", "pilot:A"):
+            self.assertEqual("priority", state.pending_decision.kind)
+            self.assertEqual([principal], session.pending_principals())
+            pass_current(session)
+        self.assertEqual(("A", "beginning", "upkeep"), (state.active_player, state.phase, state.step))
+        self.assertEqual("semantic.target", state.pending_decision.kind)
+        self.assertEqual(["pilot:A"], session.pending_principals())
+        target = session.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]
+        self.assertIn(victim_one.ref, target["legal_refs"])
         result = session.act(
             "pilot:A",
             {
@@ -219,13 +253,23 @@ class ExactArtifactEngineTests(unittest.TestCase):
             },
         )
         self.assertTrue(result.ok, result.summary)
-        self.resolve_top(engine)
+        for principal in ("pilot:A", "pilot:B"):
+            self.assertEqual("priority", state.pending_decision.kind)
+            self.assertEqual([principal], session.pending_principals())
+            pass_current(session)
         self.assertEqual("battlefield", victim_one.zone)
         self.assertEqual("A", victim_one.controller)
         self.assertIn(
             "Phyrexian",
             engine._effective_card_data(victim_one)["type_line"],
         )
+        with TemporaryDirectory() as directory:
+            record = Path(directory) / "portal-apnap-upkeep"
+            session.save(record)
+            replay = replay_record(record, self.db, verify=True)
+            self.assertTrue(replay["ok"], replay)
+            self.assertEqual(len(session.commands), replay["commands"])
+            self.assertEqual(authoritative_state_hash(state), replay["final_state_hash"])
 
     def test_arcum_sacrifices_target_controller_artifact_and_searches(self):
         session = self.make_session(904)
@@ -457,7 +501,7 @@ class ExactArtifactEngineTests(unittest.TestCase):
             "A", treasure_ref, zones={"battlefield"}
         )
         copied = engine._effective_card_data(treasure)
-        self.assertEqual("Phyrexian Myr", copied["name"])
+        self.assertEqual("Phyrexian Myr Token", copied["name"])
         self.assertIn("Artifact Creature", copied["type_line"])
         self.assertEqual("2", copied["power"])
         self.assertIn("Haste", copied["keywords"])

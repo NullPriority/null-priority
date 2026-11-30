@@ -29,7 +29,7 @@ def _minimum_generic_help(requirements, caster_affordable):
 
 
 def select_assist_cost(
-    host, seat, option, response, *, hint, choice_schema, spend_context, exclude_sources,
+    host, seat, option, response, *, card, hint, choice_schema, spend_context, exclude_sources,
 ):
     requirements = option["requirements"]
     payer = response.get(ASSIST_HELPER_FIELD)
@@ -49,9 +49,12 @@ def select_assist_cost(
         return False
     if not hint and payer is None:
         return minimum == 0
+    from .resolving_assist import current_resolving_assist
+
     decision = read_host.state.pending_decision
-    if read_host.state.priority_player != seat or (
-        decision is not None and decision.kind not in {"priority", "cast.assist"}
+    if current_resolving_assist(host, seat, card) is None and (
+        read_host.state.priority_player != seat
+        or decision is not None and decision.kind not in {"priority", "cast.assist"}
     ):
         return minimum == 0 and payer is None
     others = [player for player in read_host.active_seats if player != seat]
@@ -61,6 +64,7 @@ def select_assist_cost(
         player for player in others
         if requirements["GENERIC"] and (minimum == 0 or cost_is_affordable(
             read_host, player, {"GENERIC": minimum}, spend_context=spend_context,
+            public_hand_mana_bound=True,
         ))
     ]
     if hint:

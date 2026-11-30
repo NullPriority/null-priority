@@ -23,6 +23,7 @@ from ..class_levels import (
 from ..replacement.immutable import FrozenMap
 from ..util import mana_cost_to_vector
 from .activated_costs import activated_ability_cost
+from .damage_templates import CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE
 from .dependency_gate import explicit_capabilities_gate
 from .generated_program_identity import generated_ability_id
 from .ir_model import OracleNode, OracleResidual, SourceSpan, append_residual
@@ -198,6 +199,35 @@ def _unsupported_dynamic_child(
                     "applicability boundary"
                 ),
                 blockers=("cycle-safe Class-level dynamic characteristic",),
+            ),
+        ),
+    )
+
+
+_SCOPED_CLASS_TEMPLATES = {
+    "class-controlled-countered-permanent-ward-v1": 0,
+    "class-controller-counter-doubling-v1": 1,
+    CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE: 1,
+}
+
+
+def _unsupported_class_scoped_child(node: OracleNode, residuals: list[OracleResidual]) -> OracleNode:
+    replacement = node.kind == "replacement_effect"
+    return replace(
+        node,
+        exact=False,
+        handlers=(),
+        runtime_coverage=(),
+        residual_ids=(
+            *node.residual_ids,
+            append_residual(
+                residuals,
+                kind="replacement_effect" if replacement else "static_ability",
+                text=node.text,
+                span=node.span,
+                reason="This Class ability requires its exact printed level scope",
+                blockers=(("replacement applicability", "affected-player ordering", "self-replacement and prevention ordering")
+                          if replacement else ("Class-level Ward",)),
             ),
         ),
     )
@@ -485,8 +515,12 @@ def apply_class_context(
     """Attach level membership and materialize one ordinary Class lifecycle."""
 
     if context is None:
-        return tuple(nodes)
+        return tuple(_unsupported_class_scoped_child(node,residuals)
+                     if node.template_id in _SCOPED_CLASS_TEMPLATES else node for node in nodes)
+    from .class_land_animation import lower_class_land_animation
+
     annotated: list[OracleNode] = []
+    granted_children: list[OracleNode] = []
     child_keys: list[list[str]] = [[], []]
     child_keywords: list[list[str]] = [[], []]
     for node in nodes:
@@ -498,6 +532,15 @@ def apply_class_context(
             ),
             None,
         )
+        if node.template_id in _SCOPED_CLASS_TEMPLATES and _SCOPED_CLASS_TEMPLATES[node.template_id] != level_index:
+            annotated.append(_unsupported_class_scoped_child(node, residuals))
+            continue
+        if level_index == 1:
+            pair = lower_class_land_animation(node, oracle_id=oracle_id, face_id=face_id,
+                registry=capability_registry, profile=capability_profile, residuals=residuals)
+            if pair is not None:
+                node, child = pair
+                granted_children.append(child)
         if level_index is not None and _uses_cycle_sensitive_fragment(node):
             annotated.append(_unsupported_dynamic_child(node, residuals))
             continue
@@ -568,7 +611,7 @@ def apply_class_context(
         )
     return tuple(
         sorted(
-            (*annotated, *structural),
+            (*annotated, *structural, *granted_children),
             key=lambda node: (node.span.line, node.node_id),
         )
     )

@@ -1,20 +1,30 @@
 from __future__ import annotations
 from .reconfigure_nodes import is_closed_reconfigure_program
-from .fixed_instruction_program_closure import is_closed_fixed_instruction_program
+from .ability_keyword_fragments import (
+    independently_exact_protection_handler as _independently_exact_protection_handler,
+)
+from .fixed_instruction_program_closure import (
+    is_closed_fixed_instruction_program,
+    is_closed_fixed_next_turn_draw_program,
+)
 from ..rules.control_capability_shapes import resolution_control_node_capabilities
 from ..rules.scheduled_player_shapes import is_closed_scheduled_player_program
 from ..rules.additional_beginning import is_closed_additional_beginning_program
+from ..rules.additional_end_step import is_closed_additional_end_step_program
 from ..rules.affected_player_discard_capability_shapes import is_closed_fixed_bound_discard_program,is_closed_fixed_affected_player_discard_program
 from ..rules.affected_player_discard_capability_shapes import is_closed_fixed_affected_player_hand_exile_program
 from ..rules.alternative_discard_shapes import is_closed_alternative_discard_program
 from ..rules.public_zone_move_capability_shapes import fixed_owner_zone_move_node_capabilities
+from ..rules.linked_death_exile_life import is_closed_death_exile_return_program
 from ..rules.target_characteristic_sets import is_closed_target_characteristic_set_program
 from ..rules.source_keyword_choice_shapes import is_closed_source_keyword_choice_program
 from ..rules.source_protection_choice_shapes import is_closed_source_protection_program
 from ..rules.event_spell_copy import is_closed_next_cast_copy_program
+from ..rules.delayed_draw_capability_shapes import is_closed_turn_creature_cast_draw_program
 from ..rules.temporary_cast_timing import is_closed_temporary_cast_timing_program
 
 from collections import Counter
+from copy import deepcopy
 from dataclasses import asdict
 from functools import partial
 import hashlib
@@ -54,9 +64,6 @@ from ..rules.counter_capability_shapes import (
 )
 from ..rules.creature_power_damage_capability_shapes import (
     fixed_creature_power_damage_node_capabilities,
-)
-from ..rules.delayed_draw_capability_shapes import (
-    fixed_next_turn_draw_node_capabilities,
 )
 from ..rules.public_zone_move_capability_shapes import (
     fixed_public_zone_move_set_node_capabilities,
@@ -114,9 +121,6 @@ from ..rules.library_search_capability_shapes import (
     fixed_library_search_node_capabilities,
     fixed_type_to_hand_search_node_capabilities,
 )
-from ..rules.library_selection_capability_shapes import (
-    fixed_library_selection_node_capabilities,
-)
 from ..rules.hand_inspection_capability_shapes import (
     fixed_hand_inspection_node_capabilities,
 )
@@ -133,8 +137,9 @@ from ..rules.fixed_effect_clause_shapes import is_closed_fixed_effect_clause_seq
 from ..rules.closed_effect_program_shapes import (
     closed_effect_program_node_capabilities,
 )
-from ..rules.echo_capability_shapes import fixed_mana_echo_node_capabilities
+from ..rules.echo_capability_shapes import discard_echo_node_capabilities, fixed_mana_echo_node_capabilities
 from ..rules.public_quantity_mana_shapes import is_closed_public_quantity_mana_program
+from ..rules.upkeep_game_win import is_closed_upkeep_game_win_program
 from ..rules.whole_hand_discard_shapes import is_closed_whole_hand_discard_program
 from ..transmute import is_closed_transmute_program
 from ..rules.fixed_effect_clause_shapes import is_closed_optional_composed_effect_program
@@ -149,6 +154,7 @@ from .activated_ability_catalog import (
     with_compiled_activated_ability_catalog,
 )
 from .generated_program_identity import (
+    preserve_face_transform_programs,
     generated_ability_id as _generated_ability_id,
     generated_coverage as _generated_coverage,
     runtime_handler_footprint,
@@ -276,39 +282,20 @@ def _validate_generated_program_trust(
     )
 
 
-def _independently_exact_protection_handler(node: Any) -> bool:
-    """Allow closed protection fragments on a partially known keyword line.
-
-    Printed comma-separated keyword lists are independent abilities.  A typed
-    protection fragment therefore remains exact even when a sibling keyword
-    on the same Oracle line lacks a capability contract.  No effect program or
-    arbitrary runtime-handler family receives this exception.
-    """
-
-    return bool(
-        node.kind == "keyword_ability"
-        and node.template_id == "printed-keyword-list-v1"
-        and not node.effects
-        and node.handlers
-        and all(
-            handler.get("handler_id") == "ability.static.protection.v1"
-            for handler in node.handlers
-        )
-        and tuple(node.capability_dependencies)
-        == ("protection.typed.debt",)
-    )
-
-
 def _generated_static_declaration(node: Any) -> bool:
     from ..commander_pairing import PRINTED_COMMANDER_ELIGIBILITY_TEMPLATE
-    from ..triggered_mana_model import CHOSEN_TRIGGERED_MANA_CAPABILITY, FIXED_TRIGGERED_MANA_CAPABILITY, FIXED_TRIGGERED_MANA_EVENT
+    from ..triggered_mana_model import (
+        CHOSEN_TRIGGERED_MANA_CAPABILITY, FIXED_TRIGGERED_MANA_CAPABILITY, FIXED_TRIGGERED_MANA_EVENT,
+        SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY,
+    )
 
     return bool(
         PERMANENT_ADDITIONAL_COST_COVERAGE in node.runtime_coverage
         or node.template_id == PRINTED_COMMANDER_ELIGIBILITY_TEMPLATE
         or node.handlers
         or (node.kind == "triggered_ability" and node.event == FIXED_TRIGGERED_MANA_EVENT
-            and tuple(node.capability_dependencies) in ((FIXED_TRIGGERED_MANA_CAPABILITY,), (CHOSEN_TRIGGERED_MANA_CAPABILITY,)))
+            and tuple(node.capability_dependencies) in ((FIXED_TRIGGERED_MANA_CAPABILITY,), (CHOSEN_TRIGGERED_MANA_CAPABILITY,),
+                                                        (SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY,)))
         or (
             node.kind == "keyword_ability"
             and node.capability_dependencies
@@ -327,6 +314,7 @@ def _generated_static_declaration(node: Any) -> bool:
 def _is_closed_fixed_damage_program(program: SemanticProgram) -> bool:
     """Recognize only the reviewed fixed-damage effect-program family."""
     from ..damage_death_exile_model import DAMAGE_DEATH_EXILE_MECHANIC
+    from ..excess_damage import EXCESS_TRAMPLE_MECHANIC
 
     template_id = str(program.provenance.get("template_id") or "")
     if not template_id.startswith("damage-"):
@@ -338,7 +326,9 @@ def _is_closed_fixed_damage_program(program: SemanticProgram) -> bool:
             mechanic_ids=(
                 value
                 for value in program.coverage
-                if value.startswith("cr-") or value in {DAMAGE_DEATH_EXILE_MECHANIC,'fixed-target-controller-damage'}
+                if value.startswith("cr-") or value in {
+                    DAMAGE_DEATH_EXILE_MECHANIC, EXCESS_TRAMPLE_MECHANIC, "fixed-target-controller-damage",
+                }
             ),
         )
     )
@@ -359,23 +349,6 @@ def _is_closed_fixed_draw_program(program: SemanticProgram) -> bool:
                 for value in program.coverage
                 if value.startswith("cr-")
             ),
-        )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
-    )
-
-
-def _is_closed_fixed_next_turn_draw_program(
-    program: SemanticProgram,
-) -> bool:
-    """Recognize only the canonical single-use delayed controller draw."""
-
-    required = set(
-        fixed_next_turn_draw_node_capabilities(
-            effects=program.effects,
-            target_schema=program.target_schema,
-            mechanic_ids=program.coverage,
         )
     )
     return bool(required) and required.issubset(
@@ -475,17 +448,6 @@ def _is_closed_fixed_creature_power_damage_program(
     )
 
 
-def _is_closed_fixed_library_selection_program(
-    program: SemanticProgram,
-) -> bool:
-    """Recognize one fixed controller library selection partition."""
-
-    return _node_capabilities_close_program(
-        program,
-        fixed_library_selection_node_capabilities,
-    )
-
-
 def _is_closed_fixed_hand_inspection_program(
     program: SemanticProgram,
 ) -> bool:
@@ -507,7 +469,12 @@ def _is_closed_fixed_surveil_program(program: SemanticProgram) -> bool:
 def _is_closed_fixed_token_creation_program(
     program: SemanticProgram,
 ) -> bool:
-    """Recognize one compiler-owned fixed token-definition instruction."""
+    """Recognize fixed token definitions and typed face-down entry."""
+    if 'cloak' in program.coverage:
+        from ..rules.cloak_shapes import cloak_node_capabilities
+        required = cloak_node_capabilities(effects=program.effects, target_schema=program.target_schema,
+                                           mechanics=set(program.coverage))
+        return bool(required) and set(required) <= set(program.capability_dependencies)
     if all(effect.get('op') == 'manifest_card' for effect in program.effects):
         from ..rules.manifest_shapes import manifest_node_capabilities
         return bool(manifest_node_capabilities(effects=program.effects, target_schema=program.target_schema,
@@ -625,7 +592,7 @@ def _is_closed_targeted_tap_state_program(
             mechanic_ids=(
                 value
                 for value in program.coverage
-                if value in {"tap-and-untap", "cr-115-targets", "cr-615-prevention-effects"}
+                if value in {"tap-and-untap", "cr-115-targets", "cr-615-prevention-effects", "fixed-resolution-control", "cr-611-continuous-effects"}
             ),
         )
     )
@@ -664,10 +631,11 @@ def _is_closed_fixed_counter_placement_program(
         keyword_counter_mechanic(program.effects[0].get('counter'))
         if len(program.effects) == 1 else None
     )
+    from ..rules.aggregated_arrival_counters import MATCHED_ARRIVAL_MECHANIC
     placement_mechanics = {
         'cr-122-counters', 'cr-115-targets', 'named-counter-doubling',
         'fixed-entry-event-object-counter', 'fixed-public-event-source-counter',
-        'fixed-public-event-target-counter', keyword,
+        'fixed-public-event-target-counter', MATCHED_ARRIVAL_MECHANIC, keyword,
     }
     required = set(
         fixed_counter_placement_node_capabilities(
@@ -973,13 +941,13 @@ def _is_closed_fixed_life_cumulative_upkeep_program(
     )
 
 
-def _is_closed_fixed_mana_echo_program(
+def _is_closed_fixed_echo_program(
     program: SemanticProgram,
 ) -> bool:
-    """Recognize exactly one ordinary fixed-mana Echo trigger."""
+    """Recognize one closed Echo payment and its shared upkeep condition."""
 
-    required = set(
-        fixed_mana_echo_node_capabilities(
+    for shape in (fixed_mana_echo_node_capabilities, discard_echo_node_capabilities):
+        required = shape(
             effects=program.effects,
             event_condition=program.event_condition,
             target_schema=program.target_schema,
@@ -987,10 +955,9 @@ def _is_closed_fixed_mana_echo_program(
                 value for value in program.coverage if value == "echo"
             ),
         )
-    )
-    return bool(required) and required.issubset(
-        program.capability_dependencies
-    )
+        if required:
+            return set(required).issubset(program.capability_dependencies)
+    return False
 
 
 def _is_closed_fixed_counter_placement_set_program(
@@ -1194,60 +1161,29 @@ def _is_closed_graveyard_copy_cast_program(program: SemanticProgram) -> bool:
 
 
 def _closed_effect_recognizers():
-    from ..preparation import is_closed_activated_preparation_program
-    from ..rules.chosen_color_target_shapes import is_closed_chosen_color_target_program
-    from ..rules.post_exchange_token import is_closed_post_exchange_token_program
-    from ..rules.chosen_type_target_shapes import is_closed_chosen_creature_type_target_program
-    from ..rules.temporary_self_copy import is_closed_temporary_creature_copy_set_program, is_closed_versioned_copy_program
-    from ..rules.temporary_copy_subject import is_closed_temporary_copy_subject_program
+    from ..rules.apnap_counter_attack_truce import is_closed_counter_attack_truce_program
     from ..rules.stack_counter_followup import is_closed_stack_counter_followup_program
-    from ..rules.target_player_sequences import is_closed_target_player_sequence_program
-    from ..rules.target_set_result_sequences import is_closed_target_set_result_sequence_program
-    from ..rules.reanimation_entry_counters import is_closed_reanimation_entry_counter_program
-    from ..rules.revealed_library_top import is_closed_reveal_top_program
-    from ..rules.token_mill_repeat import is_closed_token_mill_repeat_program
-    from ..rules.library_bottom_results import is_closed_library_bottom_result_program
-    from ..rules.per_player_target_sets import is_closed_per_player_target_program
-    from ..emblem_program_model import is_closed_compiled_emblem_program
-    from ..rules.untargeted_untap_shapes import is_closed_fixed_land_untap_choice_program
     from ..rules.library_order_shapes import is_closed_fixed_library_order_program
-    from ..rules.graveyard_card_targets import is_closed_opposing_graveyard_return_program
-    from ..rules.all_kind_counter_shapes import is_closed_all_kind_counter_program
-    from ..rules.counter_target_set_shapes import is_closed_quantified_counter_target_program
-    from ..rules.any_number_target_shapes import is_closed_any_number_target_program
-    from ..public_zone_moves import is_closed_stack_spell_exile_program
+    from ..rules.library_result_capability_shapes import is_closed_public_library_piles_program
     from ..rules.fuse_shapes import closed_fused_program
     from ..rules.library_search_rule_shapes import is_closed_library_search_prohibition_program
     from ..rules.next_cast_counter_protection import is_closed_next_cast_protection_program
     from ..rules.land_play_permissions import is_closed_turn_land_plays_program
+    from ..rules.chosen_attack_turn import is_closed_chosen_attack_turn_program
+    from .nonleaf_effect_closure import (
+        _is_closed_fixed_library_selection_program,
+        _is_closed_variable_library_selection_program,
+        source_and_selection_recognizers,
+    )
     return (
-        is_closed_activated_preparation_program,
-        is_closed_chosen_creature_type_target_program,
-        is_closed_post_exchange_token_program,
-        is_closed_chosen_color_target_program,
-        is_closed_versioned_copy_program,
-        is_closed_temporary_creature_copy_set_program,
-        is_closed_temporary_copy_subject_program,
-        is_closed_target_player_sequence_program,
-        is_closed_target_set_result_sequence_program,
-        is_closed_reanimation_entry_counter_program,
-        is_closed_reveal_top_program,
-        is_closed_token_mill_repeat_program,
-        is_closed_library_bottom_result_program,
-        is_closed_per_player_target_program,
-        is_closed_compiled_emblem_program,
-        is_closed_fixed_land_untap_choice_program,
-        is_closed_all_kind_counter_program,
-        is_closed_quantified_counter_target_program,
-        is_closed_any_number_target_program,
-        is_closed_stack_spell_exile_program,
-        is_closed_opposing_graveyard_return_program,
+        *source_and_selection_recognizers(),
         _is_closed_targeted_graveyard_cast_program,
         _is_closed_graveyard_copy_cast_program,
         closed_fused_program,
         is_closed_library_search_prohibition_program,
         is_closed_next_cast_protection_program,
         is_closed_next_cast_copy_program,
+        is_closed_turn_creature_cast_draw_program,
         is_closed_temporary_cast_timing_program,
         is_closed_turn_land_plays_program,
         is_closed_announced_target_set_program,
@@ -1261,15 +1197,17 @@ def _closed_effect_recognizers():
         is_closed_public_quantity_mana_program, is_closed_whole_hand_discard_program, _is_closed_fixed_control_program, is_closed_scheduled_player_program, is_closed_target_characteristic_set_program,
         is_closed_fixed_modal_program,
         is_closed_additional_beginning_program,
+        is_closed_additional_end_step_program,
         is_closed_fixed_effect_payment_program,
         is_closed_stack_controller_payment_program,
         is_closed_stack_counter_followup_program,
         _is_closed_declared_amount_program,
         _is_closed_public_query_amount_program,
         _is_closed_fixed_creature_power_damage_program,
-        _is_closed_fixed_damage_program, _is_closed_fixed_next_turn_draw_program,is_closed_source_transform_program,is_closed_enlist_reflexive_program,is_closed_fixed_resolution_mana_program,
+        _is_closed_fixed_damage_program, is_closed_fixed_next_turn_draw_program, is_closed_source_transform_program, is_closed_enlist_reflexive_program, is_closed_fixed_resolution_mana_program,
         _is_closed_fixed_draw_program,
         _is_closed_fixed_mill_program,is_closed_fixed_event_player_result_program,
+        is_closed_counter_attack_truce_program,
         is_closed_event_player_sacrifice_program,
         is_closed_champion_program,
         is_closed_fixed_impulse_access_program,
@@ -1277,9 +1215,11 @@ def _closed_effect_recognizers():
         _is_closed_fixed_type_to_hand_search_program,
         _is_closed_fixed_life_program,
         _is_closed_fixed_library_selection_program,
+        _is_closed_variable_library_selection_program,
         _is_closed_fixed_hand_inspection_program,
         _is_closed_fixed_scry_program,
         is_closed_fixed_library_order_program,
+        is_closed_public_library_piles_program,
         _is_closed_fixed_surveil_program,
         _is_closed_fixed_token_creation_program,
         is_closed_fixed_prevention_program,
@@ -1312,16 +1252,19 @@ def _closed_effect_recognizers():
         _is_closed_fixed_player_counter_placement_program,
         _is_closed_fixed_life_cumulative_upkeep_program,
         _is_closed_fixed_mana_cumulative_upkeep_program,
-        _is_closed_fixed_mana_echo_program,
+        _is_closed_fixed_echo_program,
         _is_closed_targeted_counter_program,
         _is_closed_targeted_destruction_program,
         _is_closed_self_regeneration_program,
         _is_closed_mass_destruction_program,
         _is_closed_targeted_exile_program,
         _is_closed_targeted_return_to_hand_program,
+        is_closed_chosen_attack_turn_program,
+        is_closed_upkeep_game_win_program,
         _is_closed_targeted_graveyard_return_program,
         _is_closed_public_graveyard_card_exile_program,
         _is_closed_fixed_public_zone_move_set_program,
+        is_closed_death_exile_return_program,
         _is_closed_targeted_tap_state_program,
     )
 
@@ -1350,18 +1293,22 @@ def _is_closed_public_query_amount_program(program: SemanticProgram) -> bool:
 
 def _is_closed_effect_program(program: SemanticProgram) -> bool:
     """Return whether a reviewed capability-shaped effect owns execution."""
-    from ..rules.named_searches import is_closed_named_zone_search_program
-    if is_closed_named_zone_search_program(program):
+    from .nonleaf_effect_closure import direct_effect_program_is_closed, effect_program_is_closed
+    from ..rules.artifact_search_exchange import artifact_search_exchange_program_dependencies
+
+    from ..rules.paired_token_creators import is_closed_paired_token_program
+
+    from ..rules.unpaid_creature_entry import is_closed_graveyard_copy_program
+
+    if is_closed_paired_token_program(program) or is_closed_graveyard_copy_program(program):
         return True
-    from .nonleaf_effect_closure import effect_program_is_closed
-    from ..rules.attachment_action_capability_shapes import (
-        is_closed_fixed_source_equipment_activation_program, is_closed_targeted_equipment_attachment_program,
-    )
-    from ..rules.cast_cascade_grants import is_closed_cast_cascade_program
-    from ..rules.next_spell_payment import is_closed_next_spell_payment_program
-    if (is_closed_next_spell_payment_program(program) or is_closed_cast_cascade_program(program)
-            or is_closed_fixed_source_equipment_activation_program(program)
-            or is_closed_targeted_equipment_attachment_program(program)):
+    try:
+        exchange_dependencies = artifact_search_exchange_program_dependencies(program)
+    except ValueError:
+        return False
+    if exchange_dependencies:
+        return set(exchange_dependencies) <= set(program.capability_dependencies)
+    if direct_effect_program_is_closed(program):
         return True
     return effect_program_is_closed(program,recognizers=_closed_effect_recognizers(),
         recursive_is_closed=_is_closed_effect_program,composed_is_closed=is_closed_composed_spell_effect_program)
@@ -1442,8 +1389,9 @@ def _generated_programs_from_ir(
     )
     return list(
         with_compiled_activated_ability_catalog(
-            record, programs, ir=ir, rulings_hash=rulings_hash,
+            record, preserve_face_transform_programs(programs), ir=ir, rulings_hash=rulings_hash,
             authored_by=ORACLE_COMPILER_VERSION,
+            capability_registry=capability_registry, capability_profile=capability_profile,
         )
     )
 
@@ -1549,6 +1497,25 @@ def _trusted_generated_programs(
     }
 
 
+def _augment_existing_activation_catalog(registry, record, existing_programs, provisional_programs):
+    augmented = with_activated_ability_catalog(record, existing_programs, reference_programs=provisional_programs)
+    for existing, candidate in zip(existing_programs, augmented, strict=True):
+        if existing.to_dict() != candidate.to_dict():
+            registry.put(candidate)
+
+
+def _generated_registration_roster(
+    db: CardDatabase,
+    records: Iterable[CardRecord],
+    named_records: list[CardRecord],
+) -> Iterable[CardRecord]:
+    """Visit meld-expanded inputs before pending named-copy records."""
+    from itertools import chain
+    from ..meld_model import related_meld_records
+
+    return chain(related_meld_records(db, records), named_records)
+
+
 def register_generated_programs(
     db: CardDatabase,
     registry: SemanticRegistry,
@@ -1562,8 +1529,10 @@ def register_generated_programs(
     promote_exact_trigger_programs: bool = False,
     promote_exact_effect_programs: bool = False,
     promote_exact_capability_declarations: bool = False,
+    compiled_oracle_irs: dict[str, tuple[CardRecord, OracleCardIR]] | None = None,
 ) -> dict[str, Any]:
     from ..oracle_ir import ORACLE_COMPILER_VERSION, compile_oracle_card
+    from ..rules.named_card_copy import catalog_records as named_copy_records, is_closed_named_copy_program
 
     generated = 0
     skipped_existing = 0
@@ -1576,13 +1545,17 @@ def register_generated_programs(
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
     cards_seen: set[str] = set()
-    for record in records:
+    named_records = []
+    for record in _generated_registration_roster(db, records, named_records):
         if record.oracle_id in cards_seen:
             continue
         cards_seen.add(record.oracle_id)
+        ir = None
         # Custom mechanic iterables retain their original consumption order.
         if type(trusted_mechanics) is tuple and not trusted_mechanics:
             ir = compile_oracle_card(record, **generation_parameters)
+            if compiled_oracle_irs is not None:
+                compiled_oracle_irs[record.oracle_id] = (record, deepcopy(ir))
             lower_programs = partial(
                 _generated_programs_from_ir, db, record, ir,
                 has_rules_derived_trust_carrier=False, **generation_parameters,
@@ -1593,18 +1566,15 @@ def register_generated_programs(
                 trusted_mechanics=trusted_mechanics, **generation_parameters,
             )
         provisional_programs = lower_programs(trust_level=trust_level)
+        if not named_records and any(is_closed_named_copy_program(program) for program in provisional_programs):
+            named_records.extend(named_copy_records(db))
         existing_programs = registry.programs_for_oracle(record.oracle_id)
-        for existing, augmented in zip(
-            existing_programs,
-            with_activated_ability_catalog(
-                record,
-                existing_programs,
-                reference_programs=provisional_programs,
-            ),
-            strict=True,
-        ):
-            if existing.to_dict() != augmented.to_dict():
-                registry.put(augmented)
+        if (not provisional_programs and not existing_programs and ir is not None
+                and capability_registry is not None and promote_exact_capability_declarations):
+            from ..card_programs.adapters import retain_rules_only_card_program
+
+            retain_rules_only_card_program(db, record, ir, registry, **generation_parameters)
+        _augment_existing_activation_catalog(registry, record, existing_programs, provisional_programs)
         program_key_counts = Counter(
             program.key for program in provisional_programs
         )
@@ -1612,8 +1582,8 @@ def register_generated_programs(
             program.key
             for program in provisional_programs
             if program_key_counts[program.key] == 1
-            and _is_closed_effect_program(program)
             and program.ability_id.startswith(("spell:", "ability:"))
+            and _is_closed_effect_program(program)
         }
         trusted_programs = _trusted_generated_programs(
             lower_programs,

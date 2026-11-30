@@ -1,5 +1,6 @@
 """Characteristic memoization is a pure read frame, never a state revision cache."""
 
+from copy import deepcopy
 import unittest
 import gc
 import weakref
@@ -10,6 +11,73 @@ from quorune.characteristic_read_frames import characteristic_read_frame, memoiz
 
 
 class CharacteristicReadFrameTests(unittest.TestCase):
+    def test_zone_replacement_subject_reads_current_data_only_without_a_supplied_snapshot(self):
+        from quorune.characteristic_evaluation import type_parts
+        from quorune.semantic_runtime.zone_replacement_inputs import zone_change_subject_characteristics
+
+        live = {"type_line": "Artifact", "colors": []}
+        supplied = {"type_line": "Creature", "colors": ["B"]}
+        card = SimpleNamespace(object_id="entrant", zone="hand", owner="A")
+        host = SimpleNamespace(_effective_card_data=lambda card: live, _type_parts=type_parts)
+        with patch.object(host, "_effective_card_data", wraps=host._effective_card_data) as read:
+            snapshot, _, card_types, _, _ = zone_change_subject_characteristics(
+                host, card, "graveyard", {card.object_id: supplied}, {},
+            )
+            self.assertEqual({"creature"}, card_types)
+            self.assertEqual(supplied, snapshot)
+            self.assertIsNot(supplied, snapshot)
+            empty, *_ = zone_change_subject_characteristics(
+                host, card, "graveyard", {card.object_id: {}}, {},
+            )
+            self.assertEqual({}, empty)
+            read.assert_not_called()
+
+            current, _, card_types, _, _ = zone_change_subject_characteristics(host, card, "graveyard", {}, {})
+            self.assertEqual({"artifact"}, card_types)
+            self.assertEqual(live, current)
+            read.assert_called_once_with(card)
+
+    def test_each_mana_step_shares_validation_reads_before_its_own_mutation(self):
+        from quorune.characteristic_evaluation import type_parts
+        from quorune.mana import ManaMode
+        from quorune.mana_activation import complete_mana_plan_activations
+
+        host = SimpleNamespace()
+        card = SimpleNamespace(zone="battlefield", ref="source", object_id="source", tapped=False)
+        host._resolve_object = lambda *args, **kwargs: card
+        host._type_parts = type_parts
+        source_types = ["Snow Land"]
+        reads = []
+        committed_snow_flags = []
+
+        def compute():
+            reads.append(source_types[0])
+            return {"type_line": source_types[0]}
+
+        def read_card(_card):
+            return memoized_characteristic_read(host, ("fixture-mana-source", card.object_id), compute)
+
+        def modes(*args):
+            self.assertEqual(source_types[0], read_card(card)["type_line"])
+            return ()
+
+        def commit(_host, _seat, _card, _mode, _bundle, _restriction, snow_source, **_kwargs):
+            committed_snow_flags.append(snow_source)
+            source_types[0] = "Land"
+
+        host._effective_card_data = read_card
+        mode = ManaMode(bundle={"C": 1})
+        with (
+            patch("quorune.mana_activation._mana_plan_modes", side_effect=modes),
+            patch("quorune.mana_activation._selected_plan_mode", return_value=(mode, None)),
+            patch("quorune.mana_activation._commit_plan_mode", side_effect=commit),
+        ):
+            step = {"source": card.ref, "bundle": {"C": 1}}
+            complete_mana_plan_activations(host, "A", [step, step])
+
+        self.assertEqual(["Snow Land", "Land"], reads)
+        self.assertEqual([True, False], committed_snow_flags)
+
     def test_priority_catalog_reuses_only_its_current_pure_read_and_ends_before_mutation(self):
         import quorune.rules.action_catalog as catalog
         host=SimpleNamespace(state=SimpleNamespace());value={'power':1};calls=[]
@@ -88,8 +156,12 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             path = Path(folder) / "cards.sqlite3"
             build_fixture_database([ROOT / "tests/fixtures/per-player-trigger-composition-cards.json"], path)
             with CardDatabase(path) as database:
-                def read():
-                    return database.by_oracle_id("00000000-0000-4000-8000-000000005414")
+                oracle_id = "00000000-0000-4000-8000-000000005414"
+                database.connection.execute(
+                    "UPDATE cards SET faces_json = ? WHERE oracle_id = ?",
+                    ('[{"name":"Fixture face","keywords":["Flying"]}]', oracle_id),
+                )
+                database.connection.commit()
 
                 queries = []
                 def trace(sql):
@@ -99,10 +171,18 @@ class CharacteristicReadFrameTests(unittest.TestCase):
                 database.connection.set_trace_callback(trace)
                 host = SimpleNamespace(card_db=database)
                 with characteristic_read_frame(host):
-                    first = read()
+                    with patch.object(database, "_row_to_card", wraps=database._row_to_card) as decode:
+                        database.require_oracle_id(oracle_id)
+                        database.require_oracle_id(oracle_id)
+                        decode.assert_not_called()
+                    self.assertEqual(1, len(queries))
+
+                    first = database.by_oracle_id(oracle_id)
                     first.raw["fixture_field"] = ["edited"]
                     first.legalities["fixture_format"] = "edited"
-                    second = read()
+                    first.faces[0]["keywords"].append("Haste")
+                    second = database.by_oracle_id(oracle_id)
+                    self.assertEqual(["Flying"], second.faces[0]["keywords"])
                     self.assertEqual(1, len(queries))
                     self.assertIsNot(first, second)
                     self.assertNotIn("fixture_field", second.raw)
@@ -111,23 +191,30 @@ class CharacteristicReadFrameTests(unittest.TestCase):
                         "UPDATE cards SET name = ? WHERE oracle_id = ?",
                         ("Temporary name", second.oracle_id),
                     )
-                    self.assertEqual("Temporary name", read().name)
+                    self.assertEqual("Temporary name", database.by_oracle_id(oracle_id).name)
                     database.connection.rollback()
-                    self.assertEqual(second.name, read().name)
+                    self.assertEqual(second.name, database.by_oracle_id(oracle_id).name)
+
+                    database.connection.execute("DELETE FROM cards WHERE oracle_id = ?", (oracle_id,))
+                    with self.assertRaisesRegex(KeyError, f"Unknown oracle_id: {oracle_id}"):
+                        database.require_oracle_id(oracle_id)
+                    database.connection.rollback()
+                    database.require_oracle_id(oracle_id)
+
                     database.connection.execute(
                         "UPDATE cards SET name = ? WHERE oracle_id = ?",
                         ("Current name", second.oracle_id),
                     )
                     database.connection.commit()
-                    self.assertEqual("Current name", read().name)
+                    self.assertEqual("Current name", database.by_oracle_id(oracle_id).name)
                     database.close()
                     database.connection.set_trace_callback(trace)
                     reads_before = len(queries)
-                    self.assertEqual("Current name", read().name)
+                    self.assertEqual("Current name", database.by_oracle_id(oracle_id).name)
                     self.assertEqual(reads_before + 1, len(queries))
                 reads_before = len(queries)
-                read()
-                read()
+                database.by_oracle_id(oracle_id)
+                database.by_oracle_id(oracle_id)
                 self.assertEqual(reads_before + 2, len(queries))
 
     def test_prospective_identity_cannot_be_reused_inside_a_frame_and_is_released_afterward(self):
@@ -156,6 +243,20 @@ class CharacteristicReadFrameTests(unittest.TestCase):
             second['keywords'].clear()
             self.assertEqual(['flying'],memoized_characteristic_read(host,('card',1),read)['keywords'])
         self.assertEqual(['read'],calls)
+
+    def test_only_reads_in_a_shared_frame_store_a_detached_result(self):
+        host = object()
+        value = {"keywords": ["flying"]}
+        with patch("quorune.characteristic_read_frames.deepcopy", wraps=deepcopy) as clone:
+            self.assertIs(value, memoized_characteristic_read(host, "root", lambda: value))
+            clone.assert_not_called()
+
+            with characteristic_read_frame(host):
+                self.assertIs(value, memoized_characteristic_read(host, "nested", lambda: value))
+                value["keywords"].append("haste")
+                result = memoized_characteristic_read(host, "nested", lambda: self.fail("cache lost"))
+                self.assertEqual({"keywords": ["flying"]}, result)
+            self.assertEqual(2, clone.call_count)
 
     def test_top_level_reads_recompute_after_mutation_and_hosts_never_share_frames(self):
         first=object();second=object();state={'power':1};calls=[]

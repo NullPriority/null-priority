@@ -5,6 +5,9 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from quorune.ability_fragments import StaticComponentSpec
+from quorune.characteristic_evaluation_host import CharacteristicEvaluationHostMixin
+from quorune.characteristic_read_frames import characteristic_read_frame
 from quorune.card_programs.runtime import (
     ContinuousEffectCollectionMetrics,
     collect_card_program_continuous_effects,
@@ -18,6 +21,7 @@ from quorune.continuous_effects import (
 )
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.model import CardInstance, PlayerState
+from quorune.static_component_scope import StaticComponentApplicabilitySpec, StaticComponentScopeSpec
 from scripts.benchmark_continuous_effects import _source_hash_bytes
 
 
@@ -82,6 +86,362 @@ def _fixture(*, players: int, permanents_per_player: int, descriptors: int = 1):
 
 
 class ContinuousEffectPerformanceTests(unittest.TestCase):
+    def test_ability_layer_preview_runs_only_for_potential_quantity_fragments(self):
+        from quorune.ability_fragments import ability_fragment_to_dict
+        from quorune.characteristic_evaluation import evaluate_card_characteristics
+        from quorune.characteristic_fragments import (
+            CharacteristicQuantityScope, CharacteristicQuantitySpec,
+            PowerToughnessCalculation, QueryCharacteristicModifierSpec,
+        )
+
+        state, _ = _fixture(players=1, permanents_per_player=1)
+        card = state.cards["A-0"]
+        base = {"name": card.printed_name, "type_line": "Creature", "power": "2", "toughness": "2"}
+        quantity = CharacteristicQuantitySpec(
+            CharacteristicQuantityScope.CONTROLLER_ZONE,
+            query=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)),
+        )
+        fragment = ability_fragment_to_dict(QueryCharacteristicModifierSpec(
+            quantity, PowerToughnessCalculation.FIXED_IF_THRESHOLD,
+            power=0, toughness=0, minimum_count=2, add_abilities=("Flying",),
+        ))
+        count = mock.Mock(return_value=3)
+
+        def effect(operation, layer, sublayer, *, timestamp=1):
+            return ContinuousEffect(
+                "quantity-fixture:" + operation.op, card.object_id, layer, sublayer, timestamp,
+                (operation,),
+            )
+
+        cases = (
+            (base, (effect(ContinuousOperation("add_ability", "Vigilance"), Layer.ABILITY, "6"),), False),
+            ({**base, "ability_fragments": [fragment]}, (), True),
+            (base, (effect(ContinuousOperation("copy_values", {"ability_fragments": [fragment]}), Layer.COPY, "1a"),), True),
+            (base, (effect(ContinuousOperation("face_down", {"ability_fragments": [fragment]}), Layer.COPY, "1b"),), True),
+            (base, (effect(ContinuousOperation("add_ability_fragment", fragment), Layer.ABILITY, "6"),), True),
+            ({**base, "ability_fragments": [fragment]},
+             (effect(ContinuousOperation("remove_all_abilities"), Layer.ABILITY, "6", timestamp=2),), False),
+        )
+        from quorune import characteristic_evaluation
+        with mock.patch.object(
+            characteristic_evaluation, "evaluate_continuous_effects",
+            wraps=evaluate_continuous_effects,
+        ) as evaluate:
+            for index, (characteristics, effects, flying) in enumerate(cases):
+                with self.subTest(case=index):
+                    evaluate.reset_mock()
+                    count.reset_mock()
+                    data = evaluate_card_characteristics(
+                        card, characteristics, runtime_effects=effects,
+                        maximum_layer=Layer.ABILITY, query_count_resolver=count,
+                    )
+                    self.assertEqual(flying, "flying" in {keyword.casefold() for keyword in data["keywords"]})
+                    self.assertEqual(int(flying), count.call_count)
+                    self.assertEqual(1 if index == 0 else 2, evaluate.call_count)
+
+    def test_render_keeps_the_canonical_layered_activation_snapshot(self):
+        from quorune.abilities import ActivatedAbility
+        from quorune.characteristic_evaluation import evaluate_card_characteristics
+
+        state, _ = _fixture(players=1, permanents_per_player=1)
+        card = state.cards["A-0"]
+        base = {"name": card.printed_name, "type_line": "Basic Land — Island"}
+        effect = ContinuousEffect(
+            "activation-fixture", card.object_id, Layer.ABILITY, "6", 1,
+            (ContinuousOperation("add_ability", "Vigilance"),),
+        )
+        with mock.patch.object(ActivatedAbility, "from_dict", wraps=ActivatedAbility.from_dict) as parse:
+            first = evaluate_card_characteristics(card, base, runtime_effects=(effect,))
+            ability = first["activated_abilities"][0]
+            self.assertEqual(1, ability["fixed_mana_outputs"][0]["bundle"]["U"])
+            unchanged = deepcopy(ability)
+            ability["fixed_mana_outputs"][0]["bundle"]["U"] = 2
+            second = evaluate_card_characteristics(card, base, runtime_effects=(effect,))
+            parse.assert_not_called()
+        self.assertEqual([unchanged], second["activated_abilities"])
+        self.assertEqual(unchanged, ActivatedAbility.from_dict(unchanged).to_dict())
+
+    def test_static_cast_rule_collection_is_scoped_to_the_active_read(self):
+        from quorune.semantic_runtime.static_cast_rules import active_static_cast_rules
+
+        state, _ = _fixture(players=2, permanents_per_player=1)
+        source = state.cards["A-0"]
+        host = SimpleNamespace(
+            _semantic_event_sources=mock.Mock(return_value=(source,)),
+            semantics=SimpleNamespace(runtime_handler_programs_for_oracle=mock.Mock(return_value=())),
+            card_db=SimpleNamespace(require_oracle_id=mock.Mock()),
+            card_record=mock.Mock(return_value=None),
+        )
+        with characteristic_read_frame(host):
+            self.assertEqual((), active_static_cast_rules(host))
+            self.assertEqual((), active_static_cast_rules(host))
+        host._semantic_event_sources.assert_called_once_with(zones={"battlefield"})
+        host.card_db.require_oracle_id.assert_called_once_with(source.oracle_id)
+        host.card_record.assert_not_called()
+
+        source.zone = "graveyard"
+        with characteristic_read_frame(host):
+            self.assertEqual((), active_static_cast_rules(host))
+        self.assertEqual(2, host._semantic_event_sources.call_count)
+        host.card_db.require_oracle_id.assert_called_once_with(source.oracle_id)
+
+        source.zone = "battlefield"
+        host.card_db.require_oracle_id.side_effect = KeyError("Unknown oracle_id: " + source.oracle_id)
+        with characteristic_read_frame(host), self.assertRaisesRegex(KeyError, "Unknown oracle_id"):
+            active_static_cast_rules(host)
+        host.card_record.assert_not_called()
+
+    def test_static_cast_rules_keep_current_copied_face_and_required_components(self):
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.compiler.static_cast_rule_templates import static_cast_rule_handler
+        from quorune.copiable_program_source import COPIABLE_ORACLE_FIELD
+        from quorune.entry_copy import COPIABLE_FACE_FIELD
+        from quorune.semantic_runtime.static_cast_rules import (
+            STATIC_CAST_RULE_EVENT, STATIC_CAST_TIMING_HANDLER_ID, StaticCastRuleKind, active_static_cast_rules,
+        )
+        from quorune.semantics import SemanticProgram, SemanticRegistry
+
+        state, _ = _fixture(players=2, permanents_per_player=1)
+        source = state.cards["A-0"]
+        current = SimpleNamespace(oracle_id="copy-identity", faces=({"name": "Front"}, {"name": "Back"}))
+        source.annotations["copy_overrides"] = {
+            COPIABLE_ORACLE_FIELD: current.oracle_id, COPIABLE_FACE_FIELD: "Front",
+        }
+        _, descriptor, _ = static_cast_rule_handler(
+            "Each opponent can cast spells only any time they could cast a sorcery.",
+            source_name="Teferi, Time Raveler",
+        )
+        program = SemanticProgram(
+            key="cast-timing-copy", label="Cast timing copy", oracle_id=current.oracle_id,
+            active_zone="battlefield", ability_id="static:back", event=STATIC_CAST_RULE_EVENT,
+            provenance={"face_id": "back"}, handlers=[descriptor], coverage=[CURRENT_ABILITY_FRAGMENT_COVERAGE],
+        )
+        semantics = SemanticRegistry(include_builtin_packs=False)
+        semantics.put(SemanticProgram(
+            key="printed-source", label="Printed source", oracle_id=source.oracle_id,
+            active_zone="battlefield", ability_id="static:printed", event=STATIC_CAST_RULE_EVENT,
+            handlers=[descriptor],
+        ))
+        host = SimpleNamespace(
+            state=state, semantics=semantics,
+            _semantic_event_sources=lambda **_options: (source,),
+            card_db=SimpleNamespace(require_oracle_id=mock.Mock()),
+            card_record=mock.Mock(return_value=current),
+            semantic_program_is_current_trusted=mock.Mock(return_value=True),
+            _effective_card_data=lambda card: {
+                "ability_fragments": () if card.face_down else (StaticComponentSpec(program.key),),
+            },
+        )
+        self.assertEqual((), active_static_cast_rules(host))
+        host.card_db.require_oracle_id.assert_called_once_with(current.oracle_id)
+        host.card_record.assert_not_called()
+
+        semantics.put(program)
+        self.assertEqual((), active_static_cast_rules(host))
+        host.card_record.assert_called_once_with(source)
+        source.annotations["copy_overrides"][COPIABLE_FACE_FIELD] = "Back"
+        result, = active_static_cast_rules(host, handler_id=descriptor["handler_id"])
+        self.assertEqual((StaticCastRuleKind.CAST_PROHIBITION, source.ref), (result.kind, result.source_ref))
+        self.assertEqual((), active_static_cast_rules(host, handler_id=STATIC_CAST_TIMING_HANDLER_ID))
+        source.face_down = True
+        self.assertEqual((), active_static_cast_rules(host))
+        source.face_down = False
+        host.semantic_program_is_current_trusted.return_value = False
+        self.assertEqual((), active_static_cast_rules(host))
+
+    def test_characteristic_collection_reuses_only_the_current_read_and_layer(self):
+        state, semantics = _fixture(players=2, permanents_per_player=1)
+
+        class Host(CharacteristicEvaluationHostMixin):
+            _commander_identity = mock.Mock()
+            _public_object_query_result = mock.Mock()
+            _static_component_keys_at_layer = mock.Mock()
+            _copied_static_source_fragments = mock.Mock(return_value=None)
+            semantic_program_is_current_trusted = mock.Mock()
+
+        host = Host()
+        host.state = state
+        host.semantics = semantics
+        source = state.cards["A-0"]
+        effect = ContinuousEffect(
+            "type-fixture", source.object_id, Layer.COPY, "1a", 1,
+            (ContinuousOperation("copy_values", {"card_types": ["Creature"]}),),
+        )
+
+        def collect(*_args, maximum_layer, **_kwargs):
+            return () if source.phased_out or maximum_layer is not None else (effect,)
+
+        def read(layer, enforce):
+            return host._battlefield_program_characteristic_effects(
+                maximum_layer=layer, enforce_static_components=enforce,
+                keys={} if enforce else None,
+            )
+
+        with mock.patch(
+            "quorune.characteristic_evaluation_host.collect_card_program_continuous_effects",
+            side_effect=collect,
+        ) as collector, mock.patch.object(
+            host, "_effective_static_component_fragment_map", return_value={},
+        ) as fragments:
+            with characteristic_read_frame(host):
+                plan = read(None, True)
+                self.assertEqual((effect,), plan)
+                self.assertIs(plan, read(None, True))
+                self.assertEqual((), read(Layer.TYPE, True))
+                alternate = read(None, False)
+                self.assertEqual(plan, alternate)
+                self.assertIsNot(plan, alternate)
+                self.assertEqual(3, collector.call_count)
+                self.assertEqual(2, fragments.call_count)
+
+                with self.assertRaises(TypeError):
+                    plan[0] = effect
+                terms = plan[0].operations[0].value
+                with self.assertRaises(TypeError):
+                    terms["card_types"][0] = "Artifact"
+                descriptor = plan[0].to_dict()
+                descriptor["operations"][0]["value"]["card_types"].append("Artifact")
+                self.assertEqual(("Creature",), read(None, True)[0].operations[0].value["card_types"])
+
+            with characteristic_read_frame(host):
+                next_frame = read(None, True)
+                self.assertEqual(plan, next_frame)
+                self.assertIsNot(plan, next_frame)
+            source.phased_out = True
+            with characteristic_read_frame(host):
+                self.assertEqual((), read(None, True))
+                self.assertEqual(5, collector.call_count)
+                self.assertEqual(4, fragments.call_count)
+
+    def test_static_component_keys_are_read_only_and_fresh_in_a_new_frame(self):
+        state, _ = _fixture(players=4, permanents_per_player=2)
+        host = CharacteristicEvaluationHostMixin()
+        host.state = state
+        fragments = {object_id: () for object_id in state.cards}
+        source = state.cards["A-0"]
+        fragments[source.object_id] = (
+            StaticComponentSpec("test:parent"),
+            StaticComponentSpec("test:child"),
+            StaticComponentScopeSpec(
+                parent_semantic_key="test:parent",
+                child_semantic_keys=("test:child",),
+                keywords=(),
+                applicability=StaticComponentApplicabilitySpec(
+                    kind="controller_speed_equals", designation="controller_speed", minimum=4,
+                ),
+            ),
+        )
+        with mock.patch.object(host, "_effective_static_component_fragment_map", return_value=fragments) as collect:
+            with characteristic_read_frame(host):
+                keys = host._effective_static_component_key_map()
+                self.assertEqual(("test:parent",), keys[source.object_id])
+                self.assertEqual((), keys["B-0"])
+                self.assertIs(keys, host._effective_static_component_key_map())
+                with self.assertRaises(TypeError):
+                    keys[source.object_id] = ()
+                collect.assert_called_once_with()
+
+            state.players[source.controller].stats["speed"] = 4
+            with characteristic_read_frame(host):
+                current = host._effective_static_component_key_map()
+                self.assertEqual(("test:child", "test:parent"), current[source.object_id])
+                self.assertEqual(("test:parent",), keys[source.object_id])
+
+            source.phased_out = True
+            del fragments[source.object_id]
+            with characteristic_read_frame(host):
+                self.assertNotIn(source.object_id, host._effective_static_component_key_map())
+            self.assertEqual(3, collect.call_count)
+
+    def test_static_component_read_projects_only_an_independent_typed_trigger_grant(self):
+        from dataclasses import replace
+
+        from quorune.ability_fragments import (
+            GrantedTriggeredAbilitySpec, ability_fragment_to_dict, canonical_ability_fragments, granted_triggered_specs,
+        )
+        from quorune.characteristic_evaluation import evaluate_card_characteristics
+        from quorune.continuous_effects import ContinuousEffectOrigin
+        from quorune.static_component_scope import GRANTED_STATIC_CHARACTERISTIC_EVENT
+
+        state, _ = _fixture(players=1, permanents_per_player=1)
+        state.continuous_effects = ()
+        source = state.cards["A-0"]
+        trigger = GrantedTriggeredAbilitySpec("trigger:granted", "fixture:trigger",
+            "permanent.enter.self", "Fixture granted trigger")
+        printed = StaticComponentSpec("fixture:printed")
+        copied = StaticComponentSpec("fixture:copied")
+        granted = StaticComponentSpec(
+            "fixture:granted", schema_version=3, event=GRANTED_STATIC_CHARACTERISTIC_EVENT,
+        )
+        base = {
+            "name": source.printed_name,
+            "type_line": "Creature",
+            "ability_fragments": [ability_fragment_to_dict(printed)],
+            "activated_abilities": [],
+        }
+
+        def add(fragment):
+            return ContinuousOperation("add_ability_fragment", ability_fragment_to_dict(fragment))
+
+        grant = ContinuousEffect(
+            "fixture:grant", source.object_id, Layer.ABILITY, "6", 1, (add(trigger),),
+            origin=ContinuousEffectOrigin.STATIC_ABILITY,
+            applies=ObjectQuerySpec(zones=("battlefield",)),
+        )
+        copy_values = ContinuousEffect(
+            "fixture:copy", source.object_id, Layer.COPY, "1a", 1,
+            (ContinuousOperation("copy_values", {"ability_fragments": [ability_fragment_to_dict(copied)]}),),
+        )
+        remove = ContinuousEffect(
+            "fixture:remove", source.object_id, Layer.ABILITY, "6", 2,
+            (ContinuousOperation("remove_all_abilities"),),
+        )
+
+        class Host(CharacteristicEvaluationHostMixin):
+            def __init__(self, effects, compatibility=False):
+                self.state = state
+                self.semantics = SimpleNamespace(
+                    runtime_handler_compatibility_enabled=compatibility,
+                    programs_for_oracle=lambda *_: (),
+                    runtime_handler_programs_for_oracle=lambda *_, **__: (),
+                )
+                self._static_component_candidate_effects = lambda: effects
+                self._attachment_public_state = lambda *_, **__: (False, False, False)
+                self._apply_layered_characteristic_annotations = mock.Mock(
+                    side_effect=lambda card, raw, runtime_effects, maximum_layer, **_: evaluate_card_characteristics(
+                        card, raw, runtime_effects=runtime_effects, maximum_layer=maximum_layer,
+                    )
+                )
+
+            def card_record(self, card):
+                return SimpleNamespace(faces=())
+
+            def _compiled_base_characteristics(self, *_, **__):
+                return base
+
+        full = evaluate_card_characteristics(source, base, runtime_effects=(grant,), maximum_layer=Layer.ABILITY)
+        self.assertEqual((trigger,), granted_triggered_specs(canonical_ability_fragments(full["ability_fragments"])))
+        host = Host((grant,))
+        self.assertEqual({source.object_id: (printed,)}, host._effective_static_component_fragment_map())
+        host._apply_layered_characteristic_annotations.assert_not_called()
+
+        cases = (
+            ("disabling", (grant, remove), (), (), False),
+            ("effects introduce a static occurrence", (replace(grant, operations=(add(trigger), add(granted))),),
+             (), ("fixture:granted", "fixture:printed"), False),
+            ("copy changes static identity", (grant, copy_values), (), ("fixture:copied",), False),
+            ("explicit order", (replace(grant, depends_on=("fixture:earlier",)),), (), ("fixture:printed",), False),
+            ("local resolution", (grant,), (remove,), (), False),
+            ("historical compatibility", (grant,), (), ("fixture:printed",), True),
+        )
+        for label, effects, active, keys, compatibility in cases:
+            with self.subTest(label=label), mock.patch(
+                "quorune.characteristic_evaluation_host.active_resolution_effects", return_value=active,
+            ):
+                host = Host(effects, compatibility)
+                self.assertEqual(keys, host._effective_static_component_key_map()[source.object_id])
+                host._apply_layered_characteristic_annotations.assert_called_once()
+
     def test_runtime_source_fingerprint_is_line_ending_stable(self):
         self.assertEqual(
             _source_hash_bytes(b"first\nsecond\n"),

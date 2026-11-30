@@ -10,6 +10,16 @@ _HANDLER_ID = "replacement.counter.quantity.v2"
 _COUNTER_NAME_ANY = "counters"
 _COUNTER_TARGET_GOBLIN = "goblin"
 _COUNTER_TARGET_VEHICLE = "vehicle"
+_SINGLE_SEAT_TEAM_PROFILES = frozenset(("traditional", "commander_duel", "commander_review"))
+_TEAM_PERMANENT = "a permanent your team controls"
+_TEAM_COUNTER_INCREMENT = (
+    "if one or more counters would be put on a permanent your team controls, "
+    "that many plus one of each of those kinds of counters are put on that permanent instead."
+)
+_CONTROLLER_COUNTER_DOUBLING_TEXT = (
+    "if you would put one or more counters on a permanent or player, "
+    "put twice that many of each of those kinds of counters on that permanent or player instead."
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +65,12 @@ _TARGETS = {
     ),
 }
 
+
+_MIXED_CONTROLLED_COUNTER_RECIPIENTS = re.compile(
+    r"If you would put one or more counters on a creature or planeswalker you control or on yourself, "
+    r"put that many plus one of each of those kinds of counters on that permanent or player instead\.",
+    re.I,
+)
 
 _OPPONENT_HALVES = re.compile(
     r"If an opponent would put one or more counters on a permanent or player, "
@@ -113,10 +129,36 @@ def _descriptor(
 
 
 def static_counter_quantity_replacement_handler(
-    text: str,
+    text: str, *, source_is_class: bool = False, capability_profile: str | None = None,
 ) -> tuple[str, Mapping[str, Any], str] | None:
     """Lower the closed ordinary counter-quantity replacement grammar."""
 
+    normalized = " ".join(text.casefold().split())
+    if source_is_class and normalized != _CONTROLLER_COUNTER_DOUBLING_TEXT:
+        return None
+    if normalized == (
+        "if you would get one or more counters, you get that many plus one "
+        "of each of those kinds of counters instead."
+    ):
+        return (
+            "static-controller-received-counter-plus-one-v2",
+            _descriptor(
+                effect_scope="any", placing_player_relation="any",
+                target=CounterReplacementTarget(("player",), "source_controller"),
+                counters="counters", quantity="that many plus one",
+            ),
+            _CAPABILITY,
+        )
+    if _MIXED_CONTROLLED_COUNTER_RECIPIENTS.fullmatch(text):
+        from ..semantic_runtime.counter_replacements import (
+            MIXED_CONTROLLED_COUNTER_RECIPIENT_CAPABILITY, MIXED_CONTROLLED_COUNTER_RECIPIENT_HANDLER_ID,
+        )
+
+        return (
+            "static-mixed-controlled-counter-recipients-plus-one-v1",
+            {"handler_id": MIXED_CONTROLLED_COUNTER_RECIPIENT_HANDLER_ID, "schema_version": 1, "event": "counter.place"},
+            MIXED_CONTROLLED_COUNTER_RECIPIENT_CAPABILITY,
+        )
     if _OPPONENT_HALVES.fullmatch(text):
         from ..semantic_runtime.counter_replacements import OPPONENT_COUNTER_HALVING_HANDLER_ID
 
@@ -132,7 +174,7 @@ def static_counter_quantity_replacement_handler(
         if target is None:
             return None
         return (
-            "static-counter-quantity-replacement-v2",
+            "class-controller-counter-doubling-v1" if source_is_class else "static-counter-quantity-replacement-v2",
             _descriptor(
                 effect_scope=("effect_only" if actor == "an effect" else "any"),
                 placing_player_relation=(
@@ -147,20 +189,24 @@ def static_counter_quantity_replacement_handler(
     match = _PASSIVE.fullmatch(text)
     if match is None:
         return None
-    target = _TARGETS.get(match.group("target").casefold())
+    target_text = match.group("target").casefold()
+    grouped = target_text == _TEAM_PERMANENT
+    if grouped:
+        if capability_profile not in _SINGLE_SEAT_TEAM_PROFILES or normalized != _TEAM_COUNTER_INCREMENT:
+            return None
+        target_text = "a permanent you control"
+    target = _TARGETS.get(target_text)
     if target is None:
         return None
-    return (
-        "static-counter-quantity-replacement-v2",
-        _descriptor(
-            effect_scope="any",
-            placing_player_relation="any",
-            target=target,
-            counters=match.group(_COUNTER_NAME_ANY),
-            quantity=match.group("quantity"),
-        ),
-        _CAPABILITY,
+    descriptor = _descriptor(
+        effect_scope="any", placing_player_relation="any", target=target,
+        counters=match.group(_COUNTER_NAME_ANY), quantity=match.group("quantity"),
     )
+    if grouped:
+        from ..replacement.model import COUNTER_INSTRUCTION_ORDER_FIELD
+
+        descriptor = {**descriptor, COUNTER_INSTRUCTION_ORDER_FIELD: 1}
+    return "static-counter-quantity-replacement-v2", descriptor, _CAPABILITY
 
 
 __all__ = ["static_counter_quantity_replacement_handler"]

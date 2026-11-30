@@ -6,6 +6,10 @@ from quorune.rules.capabilities import load_default_capability_registry
 from test_qualified_zone_event_queries import query_record
 
 CAPABILITY='resolution.effect.fixed_target_player_sequence'
+HALF_LIBRARY_DRAW = (
+    "Target player draws cards equal to half the number of cards in their library "
+    "and loses half their life. Round up each time."
+)
 
 
 class TargetPlayerSequenceCompilerTests(unittest.TestCase):
@@ -114,6 +118,57 @@ class TargetPlayerSequenceCompilerTests(unittest.TestCase):
 
 
 class TargetPlayerSequenceModelTests(unittest.TestCase):
+    def test_half_library_draw_rejects_changed_scope_and_missing_authority(self):
+        from unittest.mock import patch
+
+        from quorune.card_programs import compile_card_program
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.compiler import target_player_sequences as compiler
+        from quorune.fractional_quantity_model import HALF_LIBRARY_DRAW_CAPABILITY
+        from test_public_query_effect_amounts import _NoRulingsDatabase, query_amount_record
+
+        card = query_amount_record(HALF_LIBRARY_DRAW, suffix=365211718, type_line="Sorcery")
+        registry = load_default_capability_registry()
+        profile = "commander_review"
+        ir = compile_oracle_card(card, capability_registry=registry, capability_profile=profile)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node = ir.faces[0].nodes[0]
+        self.assertEqual(("draw", "lose_life"), tuple(effect["op"] for effect in node.effects))
+        self.assertIn(HALF_LIBRARY_DRAW_CAPABILITY, node.capability_dependencies)
+
+        ability, = compile_card_program(
+            _NoRulingsDatabase(), card, capability_registry=registry,
+            capability_profile=profile, trust_level="trusted",
+        ).abilities
+        self.assertTrue(bind_semantic_program_runtime(ability, capability_registry=registry, profile=profile)["strict"])
+        draw, loss = ability.effects
+        for effects in (
+            ({**draw, "private": False}, loss),
+            ({**draw, "player": "$controller"}, loss),
+            ({**draw, "count": {**draw["count"], "rounding": "down"}}, loss),
+            ({**draw, "count": {**draw["count"], "schema_version": True}}, loss),
+            (draw, {**loss, "player": "$target.1"}),
+            (loss, draw),
+        ):
+            with self.subTest(effects=effects):
+                binding = bind_semantic_program_runtime(
+                    replace(ability, effects=effects), capability_registry=registry, profile=profile,
+                )
+                self.assertFalse(binding["strict"], binding)
+
+        dependencies = tuple(value for value in ability.capability_dependencies if value != HALF_LIBRARY_DRAW_CAPABILITY)
+        withdrawn = replace(
+            ability, capability_dependencies=dependencies,
+            capability_closure=registry.closure(dependencies, profile=profile).to_dict(),
+        )
+        binding = bind_semantic_program_runtime(withdrawn, capability_registry=registry, profile=profile)
+        self.assertFalse(binding["strict"], binding)
+        self.assertIn("capability:undeclared_runtime_dependency:" + HALF_LIBRARY_DRAW_CAPABILITY, binding["blockers"])
+
+        with patch.object(compiler, "_half_library_draw_life_sequence", return_value=None):
+            omitted = compile_oracle_card(card, capability_registry=registry, capability_profile=profile)
+        self.assertNotEqual("exact", omitted.status)
+
     def test_closed_child_shapes_reject_changed_targets_and_unknown_siblings(self):
         from quorune.compiler.target_player_sequences import fixed_target_player_sequence_template
         from quorune.rules.target_player_sequences import target_player_sequence_node_capabilities
@@ -158,9 +213,66 @@ class TargetPlayerSequenceNativeTests(InheritedNativeFixture,unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'target-player-sequence.sqlite3'
-        build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/target-player-sequence-cards.json'],path)
+        build_fixture_database([
+            ROOT / "tests/fixtures/bound-effect-program-cards.json",
+            ROOT / "tests/fixtures/target-player-sequence-cards.json",
+            ROOT / "tests/fixtures/fractional-player-result-cards.json",
+            ROOT / "tests/fixtures/draw-player-source-damage-cards.json",
+        ], path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Shared target sequences',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',20)],['Isamaru, Hound of Konda'])
+
+    def test_peer_into_the_abyss_redirects_five_draws_and_loses_four_life(self):
+        session = self.session(608200218)
+        spell = self.add(session.engine, "Peer into the Abyss", zone="hand")
+        thief = self.add(session.engine, "Notion Thief")
+        self.assert_closed(session, spell)
+        self.assert_closed(session, thief)
+        self.prepare(session, mana={"B": 3, "C": 4})
+        seat = session.state.players["B"]
+        for object_id in tuple(seat.zones["library"])[9:]:
+            session.engine.move_card(object_id, "graveyard", log=False)
+        self.assertEqual(9, len(seat.zones["library"]))
+        seat.life = 7
+        self.checkpoint(session)
+        self.cast(session, "A", spell, ["B"])
+        session = self.replay(session, load=True)
+
+        before = {player: set(session.state.players[player].zones["hand"]) for player in "ABCD"}
+        self.assertIsNone(self.resolve(session))
+        drawn = set(session.state.players["A"].zones["hand"]) - before["A"]
+        self.assertEqual(5, len(drawn))
+        self.assertEqual(3, session.state.players["B"].life)
+        self.assertEqual(40, session.state.players["A"].life)
+        self.assertEqual(9, len(session.state.players["B"].zones["library"]))
+        for player in "BCD":
+            self.assertEqual(before[player], set(session.state.players[player].zones["hand"]))
+            projection = json.dumps(session.packet("pilot:" + player, full=True))
+            for object_id in drawn:
+                self.assertNotIn(session.state.cards[object_id].ref, projection)
+        self.replay(session, load=True)
+
+    def test_peer_into_the_abyss_departed_target_skips_both_results_and_replays(self):
+        session = self.session(608200219)
+        spell = self.add(session.engine, "Peer into the Abyss", zone="hand")
+        self.assert_closed(session, spell)
+        self.prepare(session, mana={"B": 3, "C": 4})
+        self.checkpoint(session)
+        self.cast(session, "A", spell, ["B"])
+        self.priority(session, "B")
+        self.assertTrue(session.act("pilot:B", {"action_id": "concede", "confirm_concede": True}).ok)
+        session = self.replay(session, load=True)
+
+        state = session.state
+        before = {player: (state.players[player].life, tuple(state.players[player].zones["hand"])) for player in "ABCD"}
+        self.assertIsNone(self.resolve(session))
+        state = session.state
+        self.assertFalse(state.players["B"].in_game)
+        self.assertEqual("graveyard", state.cards[spell.object_id].zone)
+        self.assertEqual(before, {
+            player: (state.players[player].life, tuple(state.players[player].zones["hand"])) for player in "ABCD"
+        })
+        self.replay(session, load=True)
 
     def test_actual_discard_continuation_precedes_mill_and_life_and_replays(self):
         s=self.session(608200201);spell=self.add(s.engine,'Mind Drain',zone='hand')
@@ -237,3 +349,186 @@ class TargetPlayerSequenceNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertEqual('graveyard',s.state.cards[source.object_id].zone)
         self.assertEqual((hand+2,library-4,38),(len(s.state.players['C'].zones['hand']),len(s.state.players['C'].zones['library']),s.state.players['C'].life))
         self.replay(s,load=True)
+
+
+
+class OrderedOpponentSacrificeDiscardTests(InheritedNativeFixture, unittest.TestCase):
+    name = "Archon of Cruelty"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "ordered-opponent-result.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/ordered-opponent-sacrifice-discard-life-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Ordered opponent choices", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def choose_card(self, game, seat, card):
+        reply = game.act("pilot:" + seat, {"action_id": "choose", "cards": [card.ref]})
+        self.assertTrue(reply.ok, reply.summary)
+
+    def assert_choice(self, game, seat):
+        decision = self.resolve(game)
+        self.assertEqual(("choice.apnap", [seat]), (decision.kind, decision.actors))
+        return game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
+
+    def reject_unchanged(self, game, seat, command):
+        from quorune.record import authoritative_state_hash
+
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:" + seat, command)
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_actual_archon_orders_sacrifice_and_private_discard_before_life_and_draw(self):
+        game = self.session(603_500)
+        source = self.add(game.engine, self.name, zone="hand")
+        victim = self.add(game.engine, "Doomed Dissenter", seat="B")
+        walker = self.add(game.engine, "The Wanderer", seat="B")
+        walker.counters["loyalty"] = 5
+        discarded = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="archon-private-discard")
+        unrelated = self.add(game.engine, "Plains", seat="C", zone="hand", ref="archon-other-hand")
+        drawn = self.add(game.engine, "Forest", zone="library", ref="archon-private-draw")
+        for card in (source, victim, walker):
+            self.assert_closed(game, card)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 6, "B": 2})
+        self.checkpoint(game)
+
+        self.cast(game, "A", source)
+        self.resolve_top(game)
+        self.target(game, "A", ["B"])
+        hand_before = len(game.state.players["A"].zones["hand"])
+        offer = self.assert_choice(game, "B")
+        self.assertEqual({victim.ref, walker.ref}, set(offer["options"]))
+        for wrong in (source, discarded):
+            self.reject_unchanged(game, "B", {"action_id": "choose", "cards": [wrong.ref]})
+        self.reject_unchanged(game, "A", {"action_id": "choose", "cards": [victim.ref]})
+        game = self.replay(game, load=True)
+        self.choose_card(game, "B", victim)
+
+        offer = self.assert_choice(game, "B")
+        self.assertIn(discarded.ref, offer["options"])
+        self.assertNotIn(unrelated.ref, offer["options"])
+        self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[walker.object_id].zone)
+        self.assertEqual(40, game.state.players["B"].life)
+        self.assertEqual(hand_before, len(game.state.players["A"].zones["hand"]))
+        self.assertFalse(any(item.source_object_id == victim.object_id for item in game.state.stack))
+        for principal in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+            projection = game.packet(principal, full=True)
+            self.assertNotIn(discarded.ref, json.dumps(projection))
+        self.reject_unchanged(game, "B", {"action_id": "choose", "cards": [unrelated.ref]})
+        game = self.replay(game, load=True)
+        history_offset = len(game.state.turn_history.events)
+        self.choose_card(game, "B", discarded)
+
+        self.assertEqual("graveyard", game.state.cards[discarded.object_id].zone)
+        self.assertEqual((43, 37), (game.state.players["A"].life, game.state.players["B"].life))
+        self.assertEqual(hand_before + 1, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual("hand", game.state.cards[drawn.object_id].zone)
+        observed = [(event.kind, event.target or event.actor) for event in game.state.turn_history.events[history_offset:]
+                    if event.kind in {"player_lost_life", "card_drawn", "player_gained_life"}]
+        self.assertEqual([("player_lost_life", "B"), ("card_drawn", "A"), ("player_gained_life", "A")], observed)
+        self.until(game, lambda current: any(item.source_object_id == victim.object_id for item in current.state.stack))
+        death, = game.state.stack
+        self.assertEqual(("B", victim.object_id), (death.controller, death.source_object_id))
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(any(card.is_token and card.controller == "B" and card.printed_name == "Zombie Token"
+                            for card in game.state.cards.values()))
+        self.assertNotIn(drawn.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.replay(game, load=True)
+
+    def test_actual_archon_attack_survives_source_bounce_and_skips_an_empty_discard(self):
+        game = self.session(603_501)
+        source = self.add(game.engine, self.name)
+        source.acquired_control_turn_count = -1
+        walker = self.add(game.engine, "The Wanderer", seat="C")
+        walker.counters["loyalty"] = 5
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Island", seat="B")
+        for object_id in tuple(game.state.players["C"].zones["hand"]):
+            game.engine.move_card(object_id, "library", log=False)
+        self.assert_closed(game, source)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+        self.target(game, "A", ["C"])
+        self.cast(game, "B", bounce, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        hand_before = len(game.state.players["A"].zones["hand"])
+        offer = self.assert_choice(game, "C")
+        self.assertEqual({walker.ref}, set(offer["options"]))
+        game = self.replay(game, load=True)
+        self.choose_card(game, "C", walker)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[walker.object_id].zone)
+        self.assertTrue(not game.state.players["C"].zones["hand"])
+        self.assertEqual((43, 37), (game.state.players["A"].life, game.state.players["C"].life))
+        self.assertEqual(hand_before + 1, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_actual_archon_cancels_all_five_results_for_an_opponent_with_new_hexproof(self):
+        game = self.session(603_502)
+        source = self.add(game.engine, self.name)
+        source.acquired_control_turn_count = -1
+        candidate = self.add(game.engine, "Grizzly Bears", seat="B")
+        veil = self.add(game.engine, "Veil of Summer", seat="B", zone="hand")
+        self.add(game.engine, "Forest", seat="B")
+        for card in (source, veil):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "C")])
+        self.target(game, "A", ["B"])
+        self.cast(game, "B", veil)
+        self.resolve_top(game)
+        before = {
+            seat: (game.state.players[seat].life, tuple(game.state.players[seat].zones["hand"]))
+            for seat in "ABCD"
+        }
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[candidate.object_id].zone)
+        self.assertEqual(before, {
+            seat: (game.state.players[seat].life, tuple(game.state.players[seat].zones["hand"]))
+            for seat in "ABCD"
+        })
+        self.replay(game, load=True)
+
+    def test_ordered_opponent_binder_requires_five_exact_steps_and_the_original_subscription(self):
+        from unittest.mock import patch
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.target_player_sequences import OPPONENT_SACRIFICE_DISCARD_CAPABILITY
+
+        game = self.session(603_503)
+        source = self.add(game.engine, self.name)
+        self.assert_closed(game, source)
+        record = self.db.by_oracle_id(source.oracle_id)
+        program, = (entry for entry in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if OPPONENT_SACRIFICE_DISCARD_CAPABILITY in entry.capability_dependencies)
+        profile = "commander_review"
+        def bound(candidate):
+            return bind_semantic_program_runtime(candidate, capability_registry=self.registry, profile=profile)
+        self.assertTrue(bound(program)["strict"])
+        deps = tuple(cap for cap in program.capability_dependencies if cap != OPPONENT_SACRIFICE_DISCARD_CAPABILITY)
+        stripped = replace(program, capability_dependencies=deps,
+                           capability_closure=self.registry.closure(deps, profile=profile).to_dict())
+        self.assertIn("capability:undeclared_runtime_dependency:" + OPPONENT_SACRIFICE_DISCARD_CAPABILITY,
+                      bound(stripped)["blockers"])
+        sacrifice, discard, loss, draw, gain = program.effects
+        for changed in (
+            replace(program, effects=(discard, sacrifice, loss, draw, gain)),
+            replace(program, effects=(sacrifice, {**discard, "hidden": False}, loss, draw, gain)),
+            replace(program, effects=(sacrifice, discard, loss, {**draw, "player": "$target.0"}, gain)),
+            replace(program, event_condition=None),
+        ):
+            self.assertFalse(bound(changed)["strict"])
+        with patch("quorune.compiler.target_player_sequences.opponent_sacrifice_discard_trigger_result", return_value=None):
+            self.assertTrue(compile_oracle_card(record, capability_registry=self.registry,
+                                                capability_profile=profile).material_residuals)

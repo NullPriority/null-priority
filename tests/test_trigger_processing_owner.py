@@ -664,6 +664,10 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
             if item.copy_provenance
         }
         self.assertEqual({first.object_id, second.object_id}, copy_sources)
+        self.assertFalse(engine._stabilize())
+        self.assertIsNone(engine.state.pending_decision)
+        self.assertFalse(engine.state.pending_trigger_batches)
+        self.assertEqual({item.ref for item in occurrences}, {item.ref for item in engine.state.stack})
 
     def test_chosen_type_multiplier_runs_in_four_player_apnap_batch(self):
         session = self.session(6032042, players=4)
@@ -698,6 +702,8 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
     def test_multiplier_occurrence_replays_exactly(self):
         session = self.session(603205, players=4)
         engine = session.engine
+        # Historical records can contain an explicit order for identical triggers.
+        engine.state.config.identical_trigger_order_version = None
         panharmonicon = self.card(engine, "A", "Panharmonicon")
         source = self.card(engine, "A", "Ichor Wellspring")
         engine.move_card(

@@ -11,6 +11,14 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
 
+HARNESS_CAPABILITY = "permanent.designation.harnessed"
+HARNESS_OPERATION = "harness"
+HARNESS_MECHANIC = "fixed-self-harness"
+INFINITY_UPKEEP_CAPABILITY = "trigger.ability.infinity_harnessed_upkeep_reanimation"
+INFINITY_UPKEEP_MECHANIC = "infinity-harnessed-upkeep-reanimation"
+INFINITY_SOURCE_FIELD = "infinity_source_harnessed"
+
+
 class PermanentDesignationError(ValueError):
     """A permanent designation request is malformed or stale."""
 
@@ -40,6 +48,44 @@ class PermanentDesignationHost(Protocol):
         context: Mapping[str, Any],
         **kwargs: Any,
     ) -> list[str]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class HarnessIntent:
+    actor: str
+    object_id: str
+    object_ref: str
+    logical_object_id: str
+    reason: str
+
+    def __post_init__(self) -> None:
+        if any(type(value) is not str or not value for value in (
+            self.actor, self.object_id, self.object_ref, self.logical_object_id, self.reason,
+        )):
+            raise PermanentDesignationError("Harness requires the original permanent and resolving actor")
+
+
+def harness_effect():
+    return {"op": HARNESS_OPERATION, "card": "$source.zone_object"}
+
+
+def current_harnessed(source) -> bool:
+    return source.zone == "battlefield" and not source.phased_out and source.harnessed
+
+
+def apply_harness_designation(host: PermanentDesignationHost, intent: HarnessIntent) -> bool:
+    """Apply CR 701.64 to the resolving ability's original permanent."""
+    if not isinstance(intent, HarnessIntent):
+        raise PermanentDesignationError("Harness requires a typed designation intent")
+    card = host.state.cards.get(intent.object_id)
+    if (card is None or card.ref != intent.object_ref or card.logical_object_id != intent.logical_object_id
+            or card.zone != "battlefield" or card.phased_out or card.harnessed):
+        return False
+    card.harnessed = True
+    host._log(intent.actor, "permanent.harnessed", f"{card.ref} became harnessed.", {
+        "object": card.ref, "logical_object_id": card.logical_object_id, "reason": intent.reason,
+    }, importance=2, changed_objects=[card.object_id])
+    return True
 
 
 @dataclass(frozen=True, slots=True)

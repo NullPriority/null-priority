@@ -10,14 +10,23 @@ from ..current_life_effect_amount_model import (
 
 
 _DEFINITION = re.compile(r', where X is (?:equal to )?your life total(?=\.|$)', re.I)
+_TARGETED_MILL = re.compile(r"Target player mills cards equal to your life total\.?", re.I)
 
 
 def current_life_effect_amount_template(text, *, source_name, compile_fixed):
     normalized = ' '.join(text.strip().split())
-    if len(_DEFINITION.findall(normalized)) != 1:
+    targeted_mill = _TARGETED_MILL.fullmatch(normalized)
+    if targeted_mill is None and len(_DEFINITION.findall(normalized)) != 1:
         return None
-    body = _DEFINITION.sub('', normalized)
     binding = 'life:' + hashlib.sha256(normalized.encode('utf-8')).hexdigest()[:24]
+    if targeted_mill is not None:
+        from .mill_templates import fixed_mill_effect_template
+
+        fixed = fixed_mill_effect_template("Target player mills a card.")
+        effect = {**fixed.effect, "count": CurrentLifeEffectAmountSpec(binding).to_dict()}
+        return ("target-player-current-life-mill-v1", (effect,), fixed.target_schema,
+                (*fixed.mechanic_ids, CURRENT_LIFE_AMOUNT_MECHANIC))
+    body = _DEFINITION.sub('', normalized)
     if re.fullmatch(r"This creature gets \+X/\+X until end of turn\.?", body, re.I):
         template, effects, schema, mechanics = compile_fixed(body.replace("+X", "+1").replace("+x", "+1"))
         if template is None or schema is not None or len(effects) != 1:

@@ -5,9 +5,15 @@ from ...target_source import spell_targeting_source
 import copy
 from collections.abc import Mapping
 from dataclasses import replace
-from .face_queries import prospective_cast_card,cast_resolution_is_trusted,cast_offer_id,selected_cast_program,selected_cast_card_view
+from .face_queries import (
+    prospective_cast_card, cast_resolution_is_trusted, cast_offer_id, selected_cast_program,
+    selected_cast_card_view, face_down_library_top_cast_permission,
+)
 from .aftermath import aftermath_cast_prohibition_reason
-from .disturb_costs import cast_view_zone_permission,disturb_back_cast_permission
+from .public_conditions import legendary_spell_cast_is_legal
+from .disturb_costs import (
+    cast_view_zone_permission, disturb_back_cast_permission, more_than_meets_the_eye_back_face,
+)
 from ..prototype import compiled_prototype_spec
 from .characteristic_methods import characteristic_cast_view,characteristic_program_key,characteristic_offer_fields
 from ..fuse import fuse_source_cast_is_complete
@@ -24,6 +30,7 @@ from ...compiled_cast_timing import compiled_cast_timing_permissions, compiled_s
 from ...compiled_cast_lifecycles import compiled_sneak_timing_permissions
 from ...compiled_morph import compiled_fixed_mana_face_down_method_spec
 from ...convoke import ConvokeError
+from ...errors import GameRuleError
 from ...morph import FACE_DOWN_CAST_METHODS, MORPH_CAST_METHOD
 from ...printed_mana_cost_model import (
     PHYREXIAN_MANA_COST_VERSION, PRINTED_MANA_COST_VERSION_FIELD, STRICT_ANNOUNCED_CAST_X_VERSION, cast_snow_mana_required,
@@ -41,7 +48,10 @@ from ..action_proposals import (
     thaw_json,
 )
 from ..casting_additional_costs import AdditionalCostError, announced_cost_x
-from ..modal_selection import canonical_modes
+from ..modal_selection import (
+    COMMANDER_CAST_MODE_LIMIT_FIELD, canonical_modes, commander_cast_mode_limit_matches,
+    controls_wizard, wizard_cast_mode_limit_matches,
+)
 from .costs import CastCostHost, revalidate_convoke_payment
 from .model import CastProposalError, CastProposalRequest, CastProposalResult
 
@@ -118,7 +128,7 @@ class CastProposalHost(CastCostHost, Protocol):
         alternative_base: Mapping[str, Any] | None = None,
         cast_type_line: str | None = None,
         suppress_source_costs: bool = False,
-        resolving_exile_authority: bool = False,
+        resolving_paid_zone: str | None = None,
         resolving_library_authority: bool = False,
         ignore_timing: bool = False,
     ) -> list[dict[str, Any]]: ...
@@ -142,15 +152,28 @@ def _zone_lifecycle_cast_timing_is_legal(
 
 
 def _resolve_cast_source(host: CastProposalHost, request: CastProposalRequest) -> Any:
+    if request.authorized_from_zone == "outside":
+        if (not request.during_resolution or not request.ignore_priority or not request.ignore_timing
+                or request.force_without_mana_cost or request.authorized_cost_option is not None
+                or request.zones != ("outside",)):
+            raise CastProposalError("An outside copy requires its ordinary resolving cast", reason="zone_permission")
+        from ..named_card_copy import require_outside_cast_copy
+
+        return require_outside_cast_copy(host, request.actor, request.card_ref)
     card = host._resolve_object(
         request.actor,
         request.card_ref,
         zones=set(request.zones),
         owned_only=False,
     )
+    if request.authorized_hand_incarnation is not None and (
+        card.zone != "hand" or card.logical_object_id != request.authorized_hand_incarnation
+    ):
+        raise CastProposalError("The selected hand card changed incarnation", reason="stale_source")
     resolving_hand_authority = (
         card.zone == "hand" and request.authorized_from_zone == "hand"
-        and request.authorized_cost_option is not None and request.during_resolution
+        and request.during_resolution
+        and (request.authorized_cost_option is not None or request.authorized_hand_incarnation is not None)
     )
     if card.zone in {"hand", "command"} and card.owner != request.actor and not resolving_hand_authority:
         raise CastProposalError(
@@ -169,6 +192,7 @@ def _resolve_cast_source(host: CastProposalHost, request: CastProposalRequest) -
     if (
         card.zone not in {"hand", "command"}
         and not internally_authorized
+        and not face_down_library_top_cast_permission(host, request.actor, card, request.cast_method)
         and not cast_view_zone_permission(host,request.actor,selected_cast_card_view(host,card,request.required_face or request.face,request.cast_method))
     ):
         raise CastProposalError(
@@ -176,6 +200,17 @@ def _resolve_cast_source(host: CastProposalHost, request: CastProposalRequest) -
             reason="zone_permission",
         )
     return card
+
+
+def _intrinsic_back_face_cast_allowed(host, request, card, face_name):
+    if disturb_back_cast_permission(host, request.actor, card, face_name):
+        return True
+    return (
+        request.cast_method is None
+        and not request.force_without_mana_cost
+        and request.authorized_cost_option is None
+        and more_than_meets_the_eye_back_face(host, card, face_name) is not None
+    )
 
 
 def _cast_face(
@@ -199,7 +234,7 @@ def _cast_face(
         and record.faces
         and str(face.get("name") or "").casefold()
         != str(record.faces[0].get("name") or "").casefold()
-        and not disturb_back_cast_permission(host,request.actor,card,str(face.get('name') or ''))
+        and not _intrinsic_back_face_cast_allowed(host, request, card, str(face.get('name') or ''))
     ):
         raise CastProposalError(
             "A transforming double-faced card's back face cannot be cast without a rules effect that specifically allows it",
@@ -422,10 +457,14 @@ def _combined_cast_timing_permissions(
     face: Mapping[str, Any] | None,
     face_name: str | None,
     face_down: bool,
+    face_down_method: str | None = None,
     include_classic: bool=True,
     include_surcharge: bool=True,
+    include_offering: bool=True,
 ) -> tuple[Any, ...]:
     from ...cast_timing import CLASSIC_FLASH_HANDLER,SURCHARGE_FLASH_HANDLER
+    from ...compiled_cast_timing import owned_off_battlefield_flash_permissions
+    from .offering_costs import offering_timing_permissions
     printed = (
         ()
         if face_down
@@ -440,11 +479,13 @@ def _combined_cast_timing_permissions(
     )
     return (
         *printed,
+        *owned_off_battlefield_flash_permissions(host, card, actor, face_down_method=face_down_method),
         *(
             ()
             if face_down
             else compiled_sneak_timing_permissions(host, card)
         ),
+        *(() if face_down or not include_offering else offering_timing_permissions(host, actor, card)),
         *static_cast_timing_permissions(host, actor, card, face=face),
         *temporary_cast_timing_permissions(host, actor, card, face=face),
     )
@@ -458,14 +499,17 @@ def _static_cast_rule_state(
     face: Mapping[str, Any] | None,
     face_name: str | None,
     face_down: bool,
+    face_down_method: str | None = None,
     x_value: int | None = None,
+    x_unannounced: bool = False,
 ) -> tuple[str | None, tuple[Any, ...]]:
     rule_face = _static_rule_face(face, face_down=face_down)
     return (
         aftermath_cast_prohibition_reason(host,card)
         or (None if face_down else compiled_self_cast_restriction_reason(
             host, actor, card, face_name=face_name))
-        or static_cast_prohibition_reason(host, actor, card, face=rule_face, x_value=x_value),
+        or static_cast_prohibition_reason(host, actor, card, face=rule_face, x_value=x_value,
+                                          x_unannounced=x_unannounced, face_down=face_down),
         _combined_cast_timing_permissions(
             host,
             actor,
@@ -473,6 +517,7 @@ def _static_cast_rule_state(
             face=rule_face,
             face_name=face_name,
             face_down=face_down,
+            face_down_method=face_down_method,
         ),
     )
 
@@ -541,6 +586,7 @@ def _cast_program_and_cost(
         face=face,
         face_name=face_name,
         face_down=method_spec is not None,
+        face_down_method=request.cast_method if method_spec is not None else None,
         x_value=response.get("x"),
     )
     if response.get("protector") is not None:
@@ -552,6 +598,11 @@ def _cast_program_and_cost(
         raise CastProposalError(
             "A land card cannot be cast as a spell",
             reason="land_not_spell",
+        )
+    if not legendary_spell_cast_is_legal(host, request.actor, type_line):
+        raise CastProposalError(
+            "Casting a legendary instant or sorcery requires a legendary creature or planeswalker you control",
+            reason="legendary_spell_cast_restriction",
         )
     if static_prohibition is not None:
         raise CastProposalError(
@@ -613,9 +664,9 @@ def _cast_program_and_cost(
     resolving_library=(request.during_resolution and request.authorized_from_zone=='library'
         and request.force_without_mana_cost and request.ignore_timing)
     if resolving_library:cost_query['resolving_library_authority']=True
-    if (request.during_resolution and request.authorized_from_zone == "exile"
+    if (request.during_resolution and request.authorized_from_zone in {"exile", "graveyard", "outside"}
             and request.authorized_cost_option is None and not request.force_without_mana_cost):
-        cost_query["resolving_exile_authority"] = True
+        cost_query["resolving_paid_zone"] = request.authorized_from_zone
     if request.cost_option_id is None:
         advertised = tuple(
             CastCostOption.from_dict(value)
@@ -646,6 +697,25 @@ def _cast_program_and_cost(
     program = select_text_variant_proposal_program(host, card, program, selected_cost)
     semantic_key = program.key if program is not None else semantic_key
     return type_line, mana_cost, commander_tax, semantic_key, program, selected
+
+
+def _cast_mode_selection_schema(host, seat, card, schema):
+    """Use the same live 601.2b bounds for offers and accepted commands."""
+    if not isinstance(schema, Mapping) or COMMANDER_CAST_MODE_LIMIT_FIELD not in schema:
+        return schema
+    if wizard_cast_mode_limit_matches(schema):
+        return {**schema, "max_modes": 2 if controls_wizard(host, seat) else 1}
+    if not commander_cast_mode_limit_matches(schema):
+        raise ValueError("Malformed cast mode condition")
+
+    from ...public_alternative_costs import (
+        FixedPublicAlternativeCondition, FixedPublicAlternativeConditionKind,
+        fixed_public_alternative_condition_met,
+    )
+
+    condition = FixedPublicAlternativeCondition(FixedPublicAlternativeConditionKind.CONTROLLED_COMMANDER, schema_version=2)
+    maximum = 2 if fixed_public_alternative_condition_met(host, seat, card, condition.to_dict()) else 1
+    return {**schema, "max_modes": maximum}
 
 
 def _cast_targets_and_tap_costs(
@@ -680,29 +750,29 @@ def _cast_targets_and_tap_costs(
         if aura_target_schema is not None
         else None
     )
+    from ...pawprint_modes import PAWPRINT_RESULT_MODES, REPEATABLE_MODE_RESULT
+    requested_modes = selected_dict.get(REPEATABLE_MODE_RESULT, selected_dict.get(PAWPRINT_RESULT_MODES, request.modes))
+    announced_schema = _cast_mode_selection_schema(
+        host, request.actor, card, target_schema if target_schema is not None else getattr(program, "target_schema", None),
+    )
     targets, target_groups = host._validate_semantic_targets(
         request.actor,
         program,
         host._normalize_target_submission(request.response().get("targets")),
-        modes=list(request.modes),
-        acting_source=spell_targeting_source(host,card), source_ref=card.ref,
-        target_schema=target_schema,
+        modes=list(requested_modes),
+        acting_source=spell_targeting_source(host, card, reserve_graveyard_departure=True), source_ref=card.ref,
+        target_schema=announced_schema,
         announcing_targets=True,
-    )
-    effective_target_schema = (
-        target_schema
-        if target_schema is not None
-        else getattr(program, "target_schema", None)
     )
     selected_modes = (
         list(
             canonical_modes(
-                effective_target_schema,
-                request.modes,
-                require_modes=bool(available_modes(effective_target_schema)),
+                announced_schema,
+                requested_modes,
+                require_modes=bool(available_modes(announced_schema)),
             )
         )
-        if effective_target_schema is not None
+        if announced_schema is not None
         else []
     )
     if "splice_modes" in selected_dict:
@@ -920,9 +990,10 @@ def _cast_offer_payload(
         public_schema = None
         if target_spec is not None:
             from ...announced_damage import preview_cast_allocation_schema
-            target_spec = preview_cast_allocation_schema(target_spec, raw)
+            announcement_spec = _cast_mode_selection_schema(host, seat, card, target_spec)
+            target_spec = preview_cast_allocation_schema(announcement_spec, raw)
             public_schema = host._public_target_schema(
-                seat, target_spec, acting_source=spell_targeting_source(host,card), source_ref=card.ref,
+                seat, target_spec, acting_source=spell_targeting_source(host, card, reserve_graveyard_departure=True), source_ref=card.ref,
                 announcing_targets=True,
             )
             if public_schema is None:
@@ -934,7 +1005,8 @@ def _cast_offer_payload(
         }
         from ..optional_life_cost_model import optional_life_cost_amount
         from ...printed_mana_cost_model import printed_phyrexian_life_payment
-        life_payment=optional_life_cost_amount(raw) + printed_phyrexian_life_payment(raw)
+        from .optional_life_costs import alternate_cast_life_amount
+        life_payment = optional_life_cost_amount(raw) + printed_phyrexian_life_payment(raw) + alternate_cast_life_amount(raw)
         if life_payment:
             projected['additional_life']=life_payment
         if public_schema is not None:
@@ -973,6 +1045,8 @@ def _cast_offer_payload(
 
 def _cast_offer_costs(host, seat, card, program, *, cast_method, face_down, type_line, declaration,
                       resolving_payment, resolving_origin):
+    if resolving_payment == "free" and not face_down and more_than_meets_the_eye_back_face(host, card) is not None:
+        return ()
     alternative = None
     if face_down:
         alternative = {
@@ -982,7 +1056,7 @@ def _cast_offer_costs(host, seat, card, program, *, cast_method, face_down, type
             "requirements": {"GENERIC": 3, **{color: 0 for color in "WUBRGC"}},
         }
     authority = {"force_without_mana_cost": True} if resolving_payment == "free" else (
-        {"resolving_exile_authority": True} if resolving_payment == "paid" else {})
+        {"resolving_paid_zone": resolving_origin} if resolving_payment == "paid" else {})
     if resolving_payment is not None:authority['ignore_timing']=True
     if resolving_payment=='free' and resolving_origin=='library':authority['resolving_library_authority']=True
     return tuple(
@@ -994,6 +1068,27 @@ def _cast_offer_costs(host, seat, card, program, *, cast_method, face_down, type
     )
 
 
+def _cast_offer_window_rejection(host, seat, card, resolving_payment, resolving_origin) -> CastProposalResult | None:
+    """Check the resolving window and outside-copy authority before catalog lookup."""
+    if resolving_payment is not None and (
+        card.zone != resolving_origin
+        or resolving_payment not in ("free", "paid")
+        or resolving_origin not in {"exile", "graveyard", "hand", "library", "outside"}
+        or resolving_payment == "paid" and resolving_origin not in {"exile", "graveyard", "outside"}
+    ):
+        return CastProposalResult("unavailable", "zone_permission")
+    if card.zone == "outside":
+        if resolving_payment != "paid":
+            return CastProposalResult("unavailable", "zone_permission")
+        from ..named_card_copy import require_outside_cast_copy
+
+        try:
+            require_outside_cast_copy(host, seat, card.ref)
+        except GameRuleError:
+            return CastProposalResult("unavailable", "zone_permission")
+    return None
+
+
 def build_cast_offer(
     host: CastProposalHost,
     seat: str,
@@ -1003,17 +1098,13 @@ def build_cast_offer(
     face_name: str | None = None,
     splice_declaration: Mapping[str, Any] | None = None,
     resolving_payment: Literal["free", "paid"] | None = None,
-    resolving_origin: Literal["exile", "graveyard", "hand", "library"] = "exile",
+    resolving_origin: Literal["exile", "graveyard", "hand", "library", "outside"] = "exile",
 ) -> CastProposalResult:
     """Use the casting proposal queries to advertise one executable action."""
 
-    if resolving_payment is not None and (
-        card.zone != resolving_origin
-        or resolving_payment not in ("free", "paid")
-        or resolving_origin not in {"exile", "graveyard", "hand", "library"}
-        or resolving_payment == "paid" and resolving_origin != "exile"
-    ):
-        return CastProposalResult("unavailable", "zone_permission")
+    rejection = _cast_offer_window_rejection(host, seat, card, resolving_payment, resolving_origin)
+    if rejection is not None:
+        return rejection
     record = host.card_record(card)
     if not record:
         return CastProposalResult("unavailable", "custom_token")
@@ -1034,7 +1125,9 @@ def build_cast_offer(
     card=prospective_cast_card(host,card,face_name)
     from ..cross_zone_characteristics import prospective_cross_zone_spell_type_line
 
-    if resolving_payment is None and card.zone not in {'hand','command'} and not cast_view_zone_permission(host,seat,card):
+    if (resolving_payment is None and card.zone not in {'hand', 'command'}
+            and not face_down_library_top_cast_permission(host, seat, card, cast_method)
+            and not cast_view_zone_permission(host, seat, card)):
         return CastProposalResult('unavailable','zone_permission')
     type_line = (
         "Creature"
@@ -1056,7 +1149,11 @@ def build_cast_offer(
         face=front,
         face_name=face_name,
         face_down=method_spec is not None,
+        face_down_method=cast_method if method_spec is not None else None,
+        x_unannounced=True,
     )
+    if not legendary_spell_cast_is_legal(host, seat, type_line):
+        return CastProposalResult("unavailable", "legendary_spell_cast_restriction")
     if static_prohibition is not None:
         return CastProposalResult("unavailable", static_prohibition)
     if resolving_payment is None and not cast_timing_is_legal(

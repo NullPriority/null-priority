@@ -9,7 +9,10 @@ from .creature_subtypes import canonical_creature_subtype_surface
 from .qualified_zone_event_bindings import qualified_public_zone_event_binding_spec
 
 AGGREGATED_ZONE_VARIANT = 'one_or_more_qualified_public_zone_query'
-_PATTERN = re.compile(r'(?:When|Whenever) one or more (?P<subject>.+?) (?P<verb>enter|die|leave the battlefield), (?P<body>.+)',re.I)
+_PATTERN = re.compile(
+    r'(?:When|Whenever) one or more (?P<subject>.+?) (?P<verb>enter|die|leave the battlefield)'
+    r'(?P<nondeath> without dying)?, (?P<body>.+)', re.I,
+)
 _TYPES = {'artifacts':'artifact','creatures':'creature','enchantments':'enchantment','lands':'land','permanents':'permanent','tokens':'token'}
 
 
@@ -17,6 +20,11 @@ def aggregated_public_zone_event_binding_spec(text: str, *, card_name: str | Non
     match=_PATTERN.fullmatch(text)
     if match is None:return None
     if re.search(r'\b(?:them|they|those|that (?:creature|artifact|permanent|card))\b',match['body'],re.I):return None
+    if match['nondeath'] is not None and (
+        match['subject'].casefold() != 'other creatures you control'
+        or match['verb'].casefold() != 'leave the battlefield' or match['body'].casefold() != 'draw a card.'
+    ):
+        return None
     subject=match['subject']
     subject=re.sub(r'\b(artifacts|creatures|enchantments|lands|permanents|tokens)\b',lambda m:_TYPES[m[0].casefold()],subject,flags=re.I)
     head,*tail=subject.split(' ',1)
@@ -30,4 +38,23 @@ def aggregated_public_zone_event_binding_spec(text: str, *, card_name: str | Non
     article='another ' if another else 'an ' if singular.startswith(('artifact','enchantment')) else 'a '
     verb={'enter':'enters','die':'dies','leave the battlefield':'leaves the battlefield'}[match['verb'].casefold()]
     compiled=qualified_public_zone_event_binding_spec(f"Whenever {article}{subject} {verb}, {match['body']}",card_name=card_name)
+    if compiled is not None and match['nondeath'] is not None:
+        from ..rules.event_subscriptions import (
+            NONDEATH_DEPARTURE_CAPABILITY, NONDEATH_DEPARTURE_TEMPLATE, grouped_nondeath_departure_condition,
+        )
+
+        compiled = replace(
+            compiled, template_id=NONDEATH_DEPARTURE_TEMPLATE, condition=grouped_nondeath_departure_condition(),
+            capabilities=(*compiled.capabilities, NONDEATH_DEPARTURE_CAPABILITY),
+        )
     return replace(compiled,variant=AGGREGATED_ZONE_VARIANT) if compiled else None
+
+def artifact_arrival_damage_result(binding, body):
+    from ..replacement.immutable import FrozenMap
+    from ..rules.aggregated_arrival_damage import ARTIFACT_ARRIVAL_CONDITION, artifact_arrival_damage_effect
+
+    if (binding.variant != AGGREGATED_ZONE_VARIANT or binding.event.value != "permanent.enter"
+            or FrozenMap(binding.event_condition or {}) != ARTIFACT_ARRIVAL_CONDITION
+            or " ".join(body.casefold().split()) != "this creature deals that much damage to each opponent."):
+        return None
+    return "matched-artifact-arrival-damage-v1", (artifact_arrival_damage_effect(),), None, ("cr-120-damage",)

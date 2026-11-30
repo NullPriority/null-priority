@@ -3,6 +3,48 @@
   "http_routes": [
     {
       "method": "GET",
+      "operation_id": "complete_discord_sign_in_api_v1_auth_discord_callback_get",
+      "path": "/api/v1/auth/discord/callback",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Complete Discord Sign In"
+    },
+    {
+      "method": "POST",
+      "operation_id": "begin_discord_sign_in_api_v1_auth_discord_start_post",
+      "path": "/api/v1/auth/discord/start",
+      "request_schema": "#/components/schemas/DiscordStartRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Begin Discord Sign In"
+    },
+    {
+      "method": "POST",
+      "operation_id": "sign_out_api_v1_auth_logout_post",
+      "path": "/api/v1/auth/logout",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Sign Out"
+    },
+    {
+      "method": "GET",
+      "operation_id": "authentication_providers_api_v1_auth_providers_get",
+      "path": "/api/v1/auth/providers",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Authentication Providers"
+    },
+    {
+      "method": "GET",
       "operation_id": "card_image_api_v1_cards__oracle_prefix__image_get",
       "path": "/api/v1/cards/{oracle_prefix}/image",
       "request_schema": null,
@@ -22,6 +64,61 @@
         "422"
       ],
       "summary": "Inspect Game"
+    },
+    {
+      "method": "GET",
+      "operation_id": "image_api_v1_games__game_id__artwork_image_get",
+      "path": "/api/v1/games/{game_id}/artwork/image",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Image"
+    },
+    {
+      "method": "GET",
+      "operation_id": "mine_api_v1_games__game_id__artwork_mine_get",
+      "path": "/api/v1/games/{game_id}/artwork/mine",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Mine"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "select_api_v1_games__game_id__artwork_selection_put",
+      "path": "/api/v1/games/{game_id}/artwork/selection",
+      "request_schema": "#/components/schemas/ArtworkChoice",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Select"
+    },
+    {
+      "method": "GET",
+      "operation_id": "status_api_v1_games__game_id__artwork_status_get",
+      "path": "/api/v1/games/{game_id}/artwork/status",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Status"
+    },
+    {
+      "method": "PATCH",
+      "operation_id": "game_speed_api_v1_games__game_id__codex_seats__seat__speed_patch",
+      "path": "/api/v1/games/{game_id}/codex-seats/{seat}/speed",
+      "request_schema": "#/components/schemas/_SpeedRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Game Speed"
     },
     {
       "method": "POST",
@@ -46,6 +143,17 @@
       "summary": "Public Game Events"
     },
     {
+      "method": "PUT",
+      "operation_id": "update_priority_holds_api_v1_games__game_id__priority_holds_put",
+      "path": "/api/v1/games/{game_id}/priority-holds",
+      "request_schema": "#/components/schemas/PriorityWindowRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Update Priority Holds"
+    },
+    {
       "method": "GET",
       "operation_id": "game_progress_api_v1_games__game_id__progress_get",
       "path": "/api/v1/games/{game_id}/progress",
@@ -55,6 +163,28 @@
         "422"
       ],
       "summary": "Game Progress"
+    },
+    {
+      "method": "POST",
+      "operation_id": "rematch_api_v1_games__game_id__rematch_post",
+      "path": "/api/v1/games/{game_id}/rematch",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Rematch"
+    },
+    {
+      "method": "POST",
+      "operation_id": "make_replay_clip_api_v1_games__game_id__replay_clips_post",
+      "path": "/api/v1/games/{game_id}/replay-clips",
+      "request_schema": "#/components/schemas/ReplayClipRequest",
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Make Replay Clip"
     },
     {
       "method": "POST",
@@ -122,6 +252,505 @@
     },
     {
       "method": "POST",
+      "operation_id": "check_list_api_v1_me_deck_editor_check_post",
+      "path": "/api/v1/me/deck-editor/check",
+      "request_schema": "#/components/schemas/WorkspaceDraft",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Check List"
+    },
+    {
+      "method": "POST",
+      "operation_id": "import_list_api_v1_me_deck_editor_import_post",
+      "path": "/api/v1/me/deck-editor/import",
+      "request_schema": "#/components/schemas/WorkspaceImport",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Import List"
+    },
+    {
+      "method": "GET",
+      "operation_id": "deck_editor_printings_api_v1_me_deck_editor_printings_get",
+      "path": "/api/v1/me/deck-editor/printings",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Deck Editor Printings"
+    },
+    {
+      "method": "GET",
+      "operation_id": "search_cards_api_v1_me_deck_editor_search_get",
+      "path": "/api/v1/me/deck-editor/search",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Search Cards"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "revoke_share_api_v1_me_deck_editor_share__deck_id__delete",
+      "path": "/api/v1/me/deck-editor/share/{deck_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Revoke Share"
+    },
+    {
+      "method": "GET",
+      "operation_id": "share_status_api_v1_me_deck_editor_share__deck_id__get",
+      "path": "/api/v1/me/deck-editor/share/{deck_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Share Status"
+    },
+    {
+      "method": "POST",
+      "operation_id": "create_share_api_v1_me_deck_editor_share__deck_id__post",
+      "path": "/api/v1/me/deck-editor/share/{deck_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Create Share"
+    },
+    {
+      "method": "GET",
+      "operation_id": "saved_decks_api_v1_me_decks_get",
+      "path": "/api/v1/me/decks",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Saved Decks"
+    },
+    {
+      "method": "POST",
+      "operation_id": "save_draft_api_v1_me_decks_draft_post",
+      "path": "/api/v1/me/decks/draft",
+      "request_schema": "#/components/schemas/WorkspaceSave",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Save Draft"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "delete_saved_deck_api_v1_me_decks__deck_id__delete",
+      "path": "/api/v1/me/decks/{deck_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Delete Saved Deck"
+    },
+    {
+      "method": "GET",
+      "operation_id": "saved_deck_api_v1_me_decks__deck_id__get",
+      "path": "/api/v1/me/decks/{deck_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Saved Deck"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_api_v1_me_decks__deck_id__artwork_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read"
+    },
+    {
+      "method": "POST",
+      "operation_id": "generate_candidate_api_v1_me_decks__deck_id__artwork_candidates_generate_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/generate",
+      "request_schema": "#/components/schemas/GenerateRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Generate Candidate"
+    },
+    {
+      "method": "POST",
+      "operation_id": "upload_api_v1_me_decks__deck_id__artwork_candidates_import_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/import",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Upload"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "remove_api_v1_me_decks__deck_id__artwork_candidates__candidate__delete",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Remove"
+    },
+    {
+      "method": "GET",
+      "operation_id": "candidate_image_api_v1_me_decks__deck_id__artwork_candidates__candidate__image_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/image",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Candidate Image"
+    },
+    {
+      "method": "POST",
+      "operation_id": "retry_api_v1_me_decks__deck_id__artwork_candidates__candidate__retry_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/retry",
+      "request_schema": "#/components/schemas/RevisionCheck",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Retry"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "review_api_v1_me_decks__deck_id__artwork_candidates__candidate__review_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/review",
+      "request_schema": "#/components/schemas/ReviewRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Review"
+    },
+    {
+      "method": "GET",
+      "operation_id": "generation_status_api_v1_me_decks__deck_id__artwork_candidates__candidate__status_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/status",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Generation Status"
+    },
+    {
+      "method": "POST",
+      "operation_id": "authorize_codex_api_v1_me_decks__deck_id__artwork_codex_authorize_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/codex/authorize",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Authorize Codex"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_face_api_v1_me_decks__deck_id__artwork_faces__oracle___face__get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/faces/{oracle}/{face}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Face"
+    },
+    {
+      "method": "POST",
+      "operation_id": "create_revision_api_v1_me_decks__deck_id__artwork_revisions_post",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/revisions",
+      "request_schema": "#/components/schemas/CreateRevisionRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Create Revision"
+    },
+    {
+      "method": "GET",
+      "operation_id": "revision_image_api_v1_me_decks__deck_id__artwork_revisions__revision__faces__oracle___face__image_get",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/revisions/{revision}/faces/{oracle}/{face}/image",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Revision Image"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "select_revision_api_v1_me_decks__deck_id__artwork_selection_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/selection",
+      "request_schema": "#/components/schemas/SelectRevisionRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Select Revision"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "save_theme_api_v1_me_decks__deck_id__artwork_theme_put",
+      "path": "/api/v1/me/decks/{deck_id}/artwork/theme",
+      "request_schema": "#/components/schemas/ThemeRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Save Theme"
+    },
+    {
+      "method": "GET",
+      "operation_id": "recent_games_api_v1_me_games_get",
+      "path": "/api/v1/me/games",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Recent Games"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "dismiss_invite_api_v1_me_invites__invite_id__delete",
+      "path": "/api/v1/me/invites/{invite_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Dismiss Invite"
+    },
+    {
+      "method": "POST",
+      "operation_id": "accept_invite_api_v1_me_invites__invite_id__accept_post",
+      "path": "/api/v1/me/invites/{invite_id}/accept",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Accept Invite"
+    },
+    {
+      "method": "POST",
+      "operation_id": "presence_api_v1_me_presence_post",
+      "path": "/api/v1/me/presence",
+      "request_schema": "#/components/schemas/_Presence",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Presence"
+    },
+    {
+      "method": "GET",
+      "operation_id": "player_profile_api_v1_me_profile_get",
+      "path": "/api/v1/me/profile",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Player Profile"
+    },
+    {
+      "method": "GET",
+      "operation_id": "community_api_v1_me_profile_community_get",
+      "path": "/api/v1/me/profile/community",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Community"
+    },
+    {
+      "method": "PATCH",
+      "operation_id": "visibility_api_v1_me_profile_visibility_patch",
+      "path": "/api/v1/me/profile/visibility",
+      "request_schema": "#/components/schemas/_Visibility",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Visibility"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_player_table_settings_api_v1_me_table_preferences_get",
+      "path": "/api/v1/me/table-preferences",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Read Player Table Settings"
+    },
+    {
+      "method": "PATCH",
+      "operation_id": "update_player_table_settings_api_v1_me_table_preferences_patch",
+      "path": "/api/v1/me/table-preferences",
+      "request_schema": "#/components/schemas/TableSettingsPatch",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Update Player Table Settings"
+    },
+    {
+      "method": "GET",
+      "operation_id": "profiles_api_v1_profiles_get",
+      "path": "/api/v1/profiles",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Profiles"
+    },
+    {
+      "method": "GET",
+      "operation_id": "detail_api_v1_profiles__profile_id__get",
+      "path": "/api/v1/profiles/{profile_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Detail"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "unfollow_api_v1_profiles__profile_id__follow_delete",
+      "path": "/api/v1/profiles/{profile_id}/follow",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Unfollow"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "follow_api_v1_profiles__profile_id__follow_put",
+      "path": "/api/v1/profiles/{profile_id}/follow",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Follow"
+    },
+    {
+      "method": "GET",
+      "operation_id": "browse_public_games_api_v1_public_games_get",
+      "path": "/api/v1/public/games",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Browse Public Games"
+    },
+    {
+      "method": "GET",
+      "operation_id": "view_public_game_api_v1_public_games__game_id__get",
+      "path": "/api/v1/public/games/{game_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "View Public Game"
+    },
+    {
+      "method": "POST",
+      "operation_id": "watch_public_game_api_v1_public_games__game_id__watch_post",
+      "path": "/api/v1/public/games/{game_id}/watch",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Watch Public Game"
+    },
+    {
+      "method": "GET",
+      "operation_id": "public_rooms_api_v1_public_rooms_get",
+      "path": "/api/v1/public/rooms",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Public Rooms"
+    },
+    {
+      "method": "POST",
+      "operation_id": "join_public_api_v1_public_rooms__room_id__join_post",
+      "path": "/api/v1/public/rooms/{room_id}/join",
+      "request_schema": "#/components/schemas/_Join",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Join Public"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_replay_clip_api_v1_replay_clips__clip_id__get",
+      "path": "/api/v1/replay-clips/{clip_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Replay Clip"
+    },
+    {
+      "method": "POST",
+      "operation_id": "consent_replay_clip_api_v1_replay_clips__clip_id__consent_post",
+      "path": "/api/v1/replay-clips/{clip_id}/consent",
+      "request_schema": "#/components/schemas/ReplayClipConsent",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Consent Replay Clip"
+    },
+    {
+      "method": "POST",
+      "operation_id": "dry_run_replay_delivery_api_v1_replay_clips__clip_id__dry_delivery_post",
+      "path": "/api/v1/replay-clips/{clip_id}/dry-delivery",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Dry Run Replay Delivery"
+    },
+    {
+      "method": "POST",
       "operation_id": "create_room_api_v1_rooms_post",
       "path": "/api/v1/rooms",
       "request_schema": "#/components/schemas/RoomRequest",
@@ -163,6 +792,50 @@
         "422"
       ],
       "summary": "Get Room"
+    },
+    {
+      "method": "GET",
+      "operation_id": "options_api_v1_rooms__room_id__codex_seats_get",
+      "path": "/api/v1/rooms/{room_id}/codex-seats",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Options"
+    },
+    {
+      "method": "POST",
+      "operation_id": "authorize_api_v1_rooms__room_id__codex_seats_authorize_post",
+      "path": "/api/v1/rooms/{room_id}/codex-seats/authorize",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Authorize"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "assign_api_v1_rooms__room_id__codex_seats__seat__put",
+      "path": "/api/v1/rooms/{room_id}/codex-seats/{seat}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Assign"
+    },
+    {
+      "method": "PATCH",
+      "operation_id": "room_speed_api_v1_rooms__room_id__codex_seats__seat__speed_patch",
+      "path": "/api/v1/rooms/{room_id}/codex-seats/{seat}/speed",
+      "request_schema": "#/components/schemas/_SpeedRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Room Speed"
     },
     {
       "method": "DELETE",
@@ -209,6 +882,28 @@
       "summary": "Leave Room"
     },
     {
+      "method": "GET",
+      "operation_id": "online_players_api_v1_rooms__room_id__online_players_get",
+      "path": "/api/v1/rooms/{room_id}/online-players",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Online Players"
+    },
+    {
+      "method": "POST",
+      "operation_id": "invite_player_api_v1_rooms__room_id__player_invites_post",
+      "path": "/api/v1/rooms/{room_id}/player-invites",
+      "request_schema": "#/components/schemas/_Invite",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Invite Player"
+    },
+    {
       "method": "POST",
       "operation_id": "replace_room_api_v1_rooms__room_id__replace_post",
       "path": "/api/v1/rooms/{room_id}/replace",
@@ -234,7 +929,7 @@
       "method": "POST",
       "operation_id": "start_game_api_v1_rooms__room_id__start_post",
       "path": "/api/v1/rooms/{room_id}/start",
-      "request_schema": null,
+      "request_schema": "#/components/schemas/RoomStartRequest",
       "response_statuses": [
         "200",
         "422"
@@ -260,10 +955,21 @@
         "202"
       ],
       "summary": "Refresh System"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_share_shared_deck__token__get",
+      "path": "/shared-deck/{token}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Share"
     }
   ],
   "protocol": {
-    "title": "Quorune Server",
+    "title": "Null Priority Server",
     "version": "0.9.0"
   },
   "schema_version": 1,
@@ -405,6 +1111,7 @@
         "normalized_payload",
         "payload",
         "principal",
+        "priority_window_holds",
         "rng",
         "selected_costs",
         "selected_object_refs",
@@ -898,7 +1605,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "b7564c251423aa90674ac88b930900bde6dade056b2787e717986b62d69fceff",
+  "source_fingerprint": "c5e9e17ece7eaa3638f0d13e4a21c422daa2342ef59d57279652743f4274df7d",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

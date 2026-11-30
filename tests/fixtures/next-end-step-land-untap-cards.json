@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "cards": [
+    {
+      "oracle_id": "f2f165b6-ef0a-42ad-9352-ba68be8248b0",
+      "name": "Teferi, Hero of Dominaria",
+      "mana_cost": "{3}{W}{U}",
+      "cmc": 5.0,
+      "type_line": "Legendary Planeswalker — Teferi",
+      "oracle_text": "+1: Draw a card. At the beginning of the next end step, untap up to two lands.\n−3: Put target nonland permanent into its owner's library third from the top.\n−8: You get an emblem with \"Whenever you draw a card, exile target permanent an opponent controls.\"",
+      "power": null,
+      "toughness": null,
+      "loyalty": "4",
+      "defense": null,
+      "colors": [
+        "U",
+        "W"
+      ],
+      "color_identity": [
+        "U",
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2018-04-27",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "f2f165b6-ef0a-42ad-9352-ba68be8248b0",
+      "published_at": "2018-04-27",
+      "source": "wotc",
+      "comment": "You don't decide which two lands to untap until the next end step."
+    },
+    {
+      "oracle_id": "f2f165b6-ef0a-42ad-9352-ba68be8248b0",
+      "published_at": "2018-04-27",
+      "source": "wotc",
+      "comment": "You choose the target for the triggered ability of Teferi's emblem after you've seen the card you drew."
+    }
+  ]
+}

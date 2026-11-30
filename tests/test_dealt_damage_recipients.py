@@ -153,3 +153,70 @@ class DealtDamageRecipientTests(unittest.TestCase):
         with patch.object(owner,'capture_damaged_permanent',side_effect=swapped):
             result=unittest.TestResult();DealtDamageRecipientTests('test_recipient_capture_uses_the_damaged_creature_and_rejects_bad_public_facts').run(result)
         self.assertFalse(result.errors,result.errors);self.assertTrue(result.failures)
+
+
+class DamagedCreatureExileCompilerTests(unittest.TestCase):
+    def test_damaged_creature_exile_requires_anchored_combat_and_one_immediate_instruction(self):
+        from quorune.rules.damage_permanent_recipients import (
+            DAMAGED_CREATURE_EXILE_CAPABILITY, damaged_creature_exile_effect,
+            damage_permanent_runtime_dependencies,
+        )
+
+        text = 'Whenever this creature deals combat damage to a creature, exile that creature.'
+        registry = load_default_capability_registry()
+
+        def compile_text(material):
+            return compile_oracle_card(record(material, 'Creature — Snake'), capability_registry=registry)
+
+        ir = compile_text(text)
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual((damaged_creature_exile_effect(),), node.effects)
+        self.assertIsNone(node.target_schema)
+        self.assertIn(DAMAGED_CREATURE_EXILE_CAPABILITY, node.capability_dependencies)
+        program = dict(event=node.event, active_zone=node.active_zone, target_schema=None,
+                       effects=node.effects, coverage=node.mechanics, event_condition=node.event_condition,
+                       cost_schema=None, handlers=())
+        self.assertIn(DAMAGED_CREATURE_EXILE_CAPABILITY,
+                      damage_permanent_runtime_dependencies(SimpleNamespace(**program)))
+
+        without_combat = {'all': [pred for pred in node.event_condition['all'] if pred.get('field') != 'combat']}
+        with self.assertRaisesRegex(ValueError, "source's own combat damage"):
+            damage_permanent_runtime_dependencies(SimpleNamespace(**{**program, 'event_condition': without_combat}))
+        for material in (
+            text.replace('combat damage', 'damage'),
+            text.replace('this creature', 'a creature you control'),
+            text.replace('to a creature', 'to a player'),
+            text.replace('that creature', 'target creature'),
+            text.replace('that creature.', 'that creature until end of turn.'),
+            text + ' Draw a card.',
+        ):
+            with self.subTest(material=material):
+                compiled = compile_text(material)
+                self.assertFalse(any(
+                    DAMAGED_CREATURE_EXILE_CAPABILITY in candidate.capability_dependencies
+                    for face in compiled.faces for candidate in face.nodes
+                ))
+
+    def test_damaged_creature_exile_capability_withdrawal_and_omitted_combat_mutation(self):
+        from copy import deepcopy
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.damage_permanent_recipients import DAMAGED_CREATURE_EXILE_CAPABILITY
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import build_index, discover_tests
+
+        text = 'Whenever this creature deals combat damage to a creature, exile that creature.'
+        original = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = deepcopy(original)
+        next(row for row in raw['capabilities'] if row['id'] == DAMAGED_CREATURE_EXILE_CAPABILITY).update(
+            status='blocked', blockers=['damaged creature exile authority withdrawn'],
+        )
+        registry = CapabilityRegistry(raw)
+        index = build_index(registry_value=raw, declaration_source=read_evidence_document(
+            ROOT / 'platform/capability-evidence-declarations.json'), discovered_test_ids=set(discover_tests(ROOT).values()))
+        registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+        self.assertNotEqual('exact', compile_oracle_card(record(text, 'Creature — Snake'), capability_registry=registry).status)
+        omitted_combat = 'quorune.rules.damage_permanent_recipients.is_source_combat_damage_to_creature'
+        with patch(omitted_combat, return_value=True), self.assertRaises(AssertionError):
+            self.test_damaged_creature_exile_requires_anchored_combat_and_one_immediate_instruction()

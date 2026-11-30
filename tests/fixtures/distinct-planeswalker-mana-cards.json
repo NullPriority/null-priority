@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "cards": [
+    {
+      "oracle_id": "073169f2-da3a-4a93-8c01-b3fd8558d225",
+      "name": "Interplanar Beacon",
+      "mana_cost": "",
+      "cmc": 0.0,
+      "type_line": "Land",
+      "oracle_text": "Whenever you cast a planeswalker spell, you gain 1 life.\n{T}: Add {C}.\n{1}, {T}: Add two mana of different colors. Spend this mana only to cast planeswalker spells.",
+      "power": null,
+      "toughness": null,
+      "loyalty": null,
+      "defense": null,
+      "colors": [],
+      "color_identity": [],
+      "keywords": [],
+      "produced_mana": [
+        "B",
+        "C",
+        "G",
+        "R",
+        "U",
+        "W"
+      ],
+      "layout": "normal",
+      "released_at": "2023-08-04",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "073169f2-da3a-4a93-8c01-b3fd8558d225",
+      "published_at": "2019-05-03",
+      "source": "wotc",
+      "comment": "Both mana produced by Interplanar Beacon’s last ability may be spent on the same planeswalker spell, or each may be spent on different planeswalker spells."
+    },
+    {
+      "oracle_id": "073169f2-da3a-4a93-8c01-b3fd8558d225",
+      "published_at": "2019-05-03",
+      "source": "wotc",
+      "comment": "Interplanar Beacon’s first ability resolves before the spell that caused it to trigger. It resolves even if that spell is countered."
+    }
+  ]
+}

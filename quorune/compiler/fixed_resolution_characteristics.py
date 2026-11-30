@@ -10,15 +10,23 @@ from ..attachment_references import AttachmentReferenceKind, AttachmentReference
 from ..continuous_effect_model import ContinuousEffectDuration
 from ..creature_subtypes import canonical_creature_subtype
 from ..object_predicate import ObjectQuerySpec
+from ..next_turn_effect import NEXT_TURN_EFFECT_FIELD
 from ..resolution_characteristic_model import (
+    CountedTargetLandAnimationSpec,
     ChosenCreatureTypeModifier, ChosenCreatureTypeResult,
     CHARACTERISTIC_OPERATION, CHOSEN_SUBTYPE_CHOICE_VERSION, PERMANENT_CHARACTERISTIC_MECHANIC,
     DERIVED_CHARACTERISTIC_INSTRUCTION_VERSION, RECIPIENT_MANA_VALUE,
     SUBTYPE_GRANT_INSTRUCTION_VERSION, DerivedResolutionCharacteristicsSpec,
     FixedResolutionCharacteristicsSpec, FixedResolutionSubtypeGrantSpec, IndefiniteSourceAnimationSpec,
+    controlled_subtype_creature_query,
     INDEFINITE_SOURCE_ANIMATION_VERSION, INDEFINITE_SOURCE_ANIMATION_MECHANIC,
     INDEFINITE_ENCHANTMENT_FORM_VERSION, INDEFINITE_ENCHANTMENT_FORM_MECHANIC,
     FixedResolutionCardTypeAdditionSpec, TARGET_CARD_TYPE_ADDITION_VERSION, TARGET_CARD_TYPE_ADDITION_MECHANIC,
+    TargetPlayerCreatureOverwriteSpec, TARGET_PLAYER_CREATURE_OVERWRITE_VERSION,
+    target_player_creature_overwrite_query, target_player_creature_overwrite_schema,
+    TargetCreatureAbilityLossSpec, TARGET_CREATURE_ABILITY_LOSS_VERSION, target_creature_ability_loss_schema,
+    NEXT_TURN_TARGET_LAND_ANIMATION_MECHANICS, next_turn_target_land_animation_effects,
+    next_turn_target_land_animation_schema,
 )
 from ..rules.source_references import SourceReferenceSpec
 from .direct_target import direct_permanent_target_spec
@@ -62,9 +70,18 @@ def _chosen_creature_type_result_template(text: str):
     if normalized == "choose a creature type. draw a card for each permanent you control of that type.":
         result = ChosenCreatureTypeResult.CONTROLLED_PERMANENT_DRAW
         mechanics = ("cr-121-drawing-a-card",)
+    elif normalized == (
+        "choose a creature type. reveal cards from the top of your library until you reveal a creature card of that type. "
+        "put that card onto the battlefield and shuffle the rest into your library."
+    ):
+        result = ChosenCreatureTypeResult.REVEAL_UNTIL_ENTRY
+        mechanics = ()
     elif normalized == "choose a creature type. creatures that aren't of the chosen type get -3/-3 until end of turn.":
         result = ChosenCreatureTypeResult.NONMATCHING_CREATURE_STATS
         mechanics = ("cr-611-continuous-effects",)
+    elif normalized == "choose a creature type. return all creatures that aren't of the chosen type to their owners' hands.":
+        result = ChosenCreatureTypeResult.NONMATCHING_CREATURE_RETURN
+        mechanics = ("fixed-public-zone-move",)
     else:
         return None
     return f"chosen-creature-type-{result.value}-v1", (result.choice_effect(),), None, mechanics
@@ -105,30 +122,41 @@ def _chosen_subtype_template(text, *, source_is_permanent, source_attachment_rel
 
 
 def fixed_attached_stat_effect_template(text: str, *, source_attachment_relation: AttachmentReferenceKind | None):
-    if source_attachment_relation is not AttachmentReferenceKind.ENCHANTED:
+    subject = {
+        AttachmentReferenceKind.ENCHANTED: "enchanted creature",
+        AttachmentReferenceKind.EQUIPPED: "equipped creature",
+    }.get(source_attachment_relation)
+    if subject is None:
         return None
     match = re.fullmatch(
-        r"Enchanted creature gets ([+-]\d+)/([+-]\d+) until end of turn\.", text.strip(), re.I,
+        rf"{subject} gets ([+-]\d+)/([+-]\d+) until end of turn\.", text.strip(), re.I,
     )
     if match is None:
         return None
     power, toughness = map(int, match.groups())
     if not (power or toughness):
         return None
-    # The last enchanted object can remain on the battlefield as a noncreature.
-    reference = AttachmentReferenceSpec(AttachmentReferenceKind.ENCHANTED, "permanent", schema_version=2)
+    # A last-known attachment can identify a permanent that has since changed type.
+    reference = AttachmentReferenceSpec(source_attachment_relation, "permanent", schema_version=2)
     effect = {"op": "modify_stats_until_end_of_turn", "card": reference.to_dict(), "power": power, "toughness": toughness}
     return "fixed-attached-stats-until-end-of-turn-v1", (effect,), None, ("cr-611-continuous-effects",)
 
 
 def fixed_attached_keyword_effect_template(text: str, *, source_attachment_relation: AttachmentReferenceKind | None):
-    if source_attachment_relation is not AttachmentReferenceKind.ENCHANTED:
+    material = text.strip()
+    if source_attachment_relation is AttachmentReferenceKind.EQUIPPED:
+        if material.casefold() != "equipped creature gains hexproof until end of turn.":
+            return None
+        source_kind, keywords = "artifact", ("Hexproof",)
+    elif source_attachment_relation is AttachmentReferenceKind.ENCHANTED:
+        match = re.fullmatch(r"Enchanted creature gains (.+?) until end of turn\.", material, re.I)
+        if match is None or (keywords := _keyword_list(match[1])) is None:
+            return None
+        source_kind = "enchantment"
+    else:
         return None
-    match = re.fullmatch(r"Enchanted creature gains (.+?) until end of turn\.", text.strip(), re.I)
-    if match is None or (keywords := _keyword_list(match[1])) is None:
-        return None
-    template = FixedSourceCharacteristicsTemplate(source_kind="enchantment", keywords=keywords)
-    reference = AttachmentReferenceSpec(AttachmentReferenceKind.ENCHANTED, "permanent", schema_version=2)
+    template = FixedSourceCharacteristicsTemplate(source_kind=source_kind, keywords=keywords)
+    reference = AttachmentReferenceSpec(source_attachment_relation, "permanent", schema_version=2)
     effect = {**template.effects[0], "card": reference.to_dict()}
     mechanics = ("cr-611-continuous-effects", *(keyword.casefold() for keyword in keywords))
     return "fixed-attached-keywords-until-end-of-turn-v1", (effect,), None, mechanics
@@ -145,6 +173,13 @@ def _subject(text: str, *, source_name: str, source_is_permanent: bool | None,
         if source_is_permanent is not True:return None
         if source is not None and source['kind'].casefold() != 'permanent' and source['kind'].casefold() not in source_card_types:return None
         return {"card":"$source.zone_object"},None
+    if normalized.casefold() == "all lands you control":
+        normalized = normalized[len("all "):]
+    if normalized.casefold() == "each noncreature artifact you control":
+        query = ObjectQuerySpec(
+            zones=("battlefield",), controller="$controller", types_all=("artifact",), excluded_types=("creature",),
+        )
+        return {"predicate": query.to_dict()}, None
     if normalized.casefold() == "creatures target player controls":
         return {"predicate":ObjectQuerySpec(zones=("battlefield",),controller="$target.0",types_all=("creature",)).to_dict()},dict(_PLAYER_SET_SCHEMA)
     parsed = fixed_characteristic_battlefield_query_subject(normalized)
@@ -247,6 +282,66 @@ def _indefinite_enchantment_form(text, *, source_name, source_is_permanent, sour
         ("cr-611-continuous-effects", INDEFINITE_ENCHANTMENT_FORM_MECHANIC))
 
 
+_TARGET_PLAYER_CREATURE_FORMS = {
+    "until end of turn, each creature target player controls loses all abilities and becomes a blue frog "
+    "with base power and toughness 1/1.": "blue_frog",
+    "until end of turn, creatures target player controls lose all abilities and have base power and toughness 0/2.": "zero_two",
+}
+
+
+def _target_player_creature_overwrite_template(text):
+    form = _TARGET_PLAYER_CREATURE_FORMS.get(" ".join(text.casefold().split()))
+    if form is None:
+        return None
+    effect = {
+        "op": CHARACTERISTIC_OPERATION,
+        "schema_version": TARGET_PLAYER_CREATURE_OVERWRITE_VERSION,
+        "predicate": target_player_creature_overwrite_query().to_dict(),
+        "characteristics": TargetPlayerCreatureOverwriteSpec(form).to_dict(),
+    }
+    return ("fixed-target-player-creature-overwrite-v1", (effect,), target_player_creature_overwrite_schema(),
+            ("cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC, "cr-115-targets"))
+
+
+def _targeted_tap_then_ability_loss_template(text):
+    normalized = " ".join(text.casefold().split())
+    if normalized != "tap target creature an opponent controls. it loses all abilities until end of turn.":
+        return None
+    effects = (
+        {"op": "tap", "card": "$target.0"},
+        {"op": CHARACTERISTIC_OPERATION, "schema_version": TARGET_CREATURE_ABILITY_LOSS_VERSION,
+         "card": "$target.0", "characteristics": TargetCreatureAbilityLossSpec().to_dict()},
+    )
+    return ("targeted-tap-then-ability-loss-v1", effects, target_creature_ability_loss_schema(),
+            ("tap-and-untap", "cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC, "cr-115-targets"))
+
+
+def _optional_artifact_animation_template(text):
+    match = re.fullmatch(r"Until your next turn, up to one (?P<body>target .+)\.",
+                         " ".join(text.split()), re.I)
+    if match is None or not _MANA_VALUE_ANIMATION.fullmatch(match["body"]):
+        return None
+    from ..rules.resolution_characteristic_shapes import next_turn_artifact_animation_schema
+
+    _, (effect,), _, mechanics = _derived_target_animation(match["body"], cast_x_available=False)
+    return ("optional-artifact-mana-value-animation-next-turn-v1",
+            ({**effect, NEXT_TURN_EFFECT_FIELD: True},), next_turn_artifact_animation_schema(), mechanics)
+
+
+def _untap_then_animate_land_template(text):
+    normalized = " ".join(text.casefold().replace("’", "'").split())
+    if normalized != (
+        "untap target land you control. until your next turn, "
+        "it becomes a 5/5 elemental creature with haste. it's still a land."
+    ):
+        return None
+    return (
+        "untap-retaining-land-animation-next-turn-v1", next_turn_target_land_animation_effects(),
+        next_turn_target_land_animation_schema(),
+        NEXT_TURN_TARGET_LAND_ANIMATION_MECHANICS,
+    )
+
+
 def fixed_resolution_characteristics_effect_template(
     text: str, *, source_name: str, source_is_permanent: bool | None,
     source_card_types: tuple[str, ...],
@@ -254,6 +349,20 @@ def fixed_resolution_characteristics_effect_template(
     cast_x_available: bool = False,
 ) -> tuple[str, tuple[Mapping[str, Any], ...], Mapping[str, Any] | None, tuple[str, ...]] | None:
     """Consume one complete fixed end-of-turn instruction, never an open tail."""
+    if source_is_permanent is True and " ".join(text.split()).casefold() == (
+        "target land you control becomes an x/x elemental creature with trample and haste until end of turn, "
+        "where x is the number of enchantments you control. it's still a land."
+    ):
+        target = direct_permanent_target_spec("target land you control")
+        return ("counted-controlled-land-animation-v1", (CountedTargetLandAnimationSpec().effect(),),
+                target.to_target_schema(), ("cr-611-continuous-effects", PERMANENT_CHARACTERISTIC_MECHANIC,
+                                            "cr-115-targets", "trample", "haste"))
+    from ..rules.loyalty_land_animation import loyalty_land_animation_template
+
+    if fixed_form := (_target_player_creature_overwrite_template(text) or _targeted_tap_then_ability_loss_template(text)
+                      or loyalty_land_animation_template(text)
+                      or _untap_then_animate_land_template(text) or _optional_artifact_animation_template(text)):
+        return fixed_form
     other = re.fullmatch(
         r"All other creatures get (?P<p>[+-][0-9]+)/(?P<t>[+-][0-9]+) until end of turn\.?",
         text.strip(), re.I,
@@ -364,8 +473,8 @@ def fixed_resolution_characteristics_effect_template(
             if keywords is None:return None
             description=description[:keyword_tail.start()]
         is_creature=bool(re.search(r"(?:^| )creatures?$",description,re.I))
-        artifact=bool(re.search(r"(?:^| )artifact creature$",description,re.I))
-        description=re.sub(r"(?:^| )artifact creature$",'',description,flags=re.I)
+        artifact = bool(re.search(r"(?:^| )artifact creatures?$", description, re.I))
+        description = re.sub(r"(?:^| )artifact creatures?$", "", description, flags=re.I)
         description=re.sub(r"(?:^| )creatures?$",'',description,flags=re.I)
         parsed=_animation_description(description)
         if parsed is None:return None
@@ -422,9 +531,30 @@ _ADDITIVE_SUBTYPE = re.compile(
 )
 
 
-def _additive_subtype_result(body: str):
-    from ..creature_subtypes import canonical_creature_subtype
+_BASE_AND_ADDITIVE_SUBTYPE = re.compile(
+    r"each (?P<required>.+?) creature you control has base power and toughness (?P<p>[0-9]+)/(?P<t>[0-9]+)"
+    r" and becomes an? (?P<added>.+?) in addition to its other creature types",
+    re.IGNORECASE,
+)
 
+
+def _base_and_additive_subtype_result(match):
+    required = canonical_creature_subtype(match["required"])
+    added = canonical_creature_subtype(match["added"])
+    if required is None or added is None:
+        return None
+    spec = FixedResolutionSubtypeGrantSpec(
+        added.title(), base_power_toughness=(int(match["p"]), int(match["t"])),
+    )
+    effect = {"op": CHARACTERISTIC_OPERATION, "schema_version": SUBTYPE_GRANT_INSTRUCTION_VERSION,
+              "predicate": controlled_subtype_creature_query(required).to_dict(), "characteristics": spec.to_dict()}
+    return ("fixed-base-and-additive-subtype-v1", (effect,), None,
+            (PERMANENT_CHARACTERISTIC_MECHANIC, "cr-611-continuous-effects"))
+
+
+def _additive_subtype_result(body: str):
+    if match := _BASE_AND_ADDITIVE_SUBTYPE.fullmatch(body):
+        return _base_and_additive_subtype_result(match)
     match = _ADDITIVE_SUBTYPE.fullmatch(body)
     if match is None or (match["before"] is not None and match["after"] is not None):
         return None

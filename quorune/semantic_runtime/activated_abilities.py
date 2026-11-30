@@ -21,6 +21,40 @@ from .context import SemanticNodeError
 ACTIVATED_ABILITY_CATALOG_HANDLER_ID = "activation.catalog.pinned.v1"
 
 
+def hybrid_announced_x_program_dependencies(program):
+    """Require the catalog price and its retained-X search to bind together."""
+    from ..activation_mana_cost import ActivationManaCostOption
+    from ..activation_x import ANNOUNCED_ACTIVATION_X_CAPABILITY
+    from ..library_search_model import FixedCountedLibrarySearchTemplate
+    from ..query_effect_amount_model import CastXAmountSpec
+    from ..replacement.immutable import FrozenMap
+
+    if is_structural_activated_ability_catalog_program(program):
+        return ()
+    cost = program.cost_schema or {}
+    catalogs = tuple(handler["ability"] for handler in program.handlers
+                     if handler.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID)
+    if not any(row.get("announced_x_symbols") is not None and row.get("mana_cost_options")
+               for row in (cost, *catalogs)):
+        return ()
+    if len(catalogs) != 1 or (program.event, program.active_zone) != ("activate", "battlefield"):
+        raise ValueError("An announced hybrid activation requires its original battlefield catalog")
+    ability = ActivatedAbility.from_dict(thaw_value(catalogs[0]))
+    if (type(cost.get("announced_x_symbols")) is not int or cost["announced_x_symbols"] != 1
+            or ability.announced_x_symbols != 1 or not ability.mana_cost_options
+            or cost.get("text") != ability.cost_text or cost.get("tap_source") is not True
+            or tuple(map(ActivationManaCostOption.from_dict, cost.get("mana_cost_options", ()))) != ability.mana_cost_options
+            or thaw_value(cost.get("choices")) != [choice.compact() for choice in ability.choices]):
+        raise ValueError("The announced hybrid activation cost must match its exact catalog price")
+    search = FixedCountedLibrarySearchTemplate(
+        1, False, FrozenMap({"types": ["creature"]}), "battlefield", False,
+    ).effect()
+    search["selector"]["mana_value"] = {"maximum": CastXAmountSpec().to_dict()}
+    if program.target_schema is not None or thaw_value(program.effects) != [search]:
+        raise ValueError("The announced hybrid activation requires its source-bound creature search")
+    return ANNOUNCED_ACTIVATION_X_CAPABILITY, "activation.selected_zone_change.fixed"
+
+
 def ability_local_mana_reduction_runtime_dependencies(program: Any) -> tuple[str, ...]:
     cost = getattr(program, 'cost_schema', None) or {}
     catalogs = [descriptor['ability'] for descriptor in program.handlers
@@ -45,22 +79,208 @@ def ability_local_mana_reduction_runtime_dependencies(program: Any) -> tuple[str
 def fixed_mana_spend_rule_runtime_dependencies(program: Any) -> tuple[str, ...]:
     from ..fixed_mana_abilities import FIXED_MANA_SPEND_RULE_HANDLER_ID, FixedActivatedManaAbilitySpec
     from ..mana_spend_rules import decode_mana_spend_rule, is_typed_mana_spend_rule
+    from ..chosen_color_mana_abilities import ChosenColorActivatedManaAbilitySpec
+    from ..chosen_color_mana_model import CHOSEN_COLOR_MANA_HANDLER_ID
+    from ..rules.exert_mana import EXERT_MANA_HANDLER_ID
 
     catalogs = [descriptor["ability"] for descriptor in program.handlers
                 if descriptor.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID
                 and is_typed_mana_spend_rule(descriptor["ability"].get("mana_spend_restriction"))]
     specs = [FixedActivatedManaAbilitySpec.from_dict(descriptor["ability"])
-             for descriptor in program.handlers if descriptor.get("handler_id") == FIXED_MANA_SPEND_RULE_HANDLER_ID]
-    if catalogs and (program.event != "activate" or len(catalogs) != 1 or len(specs) != 1
-            or ActivatedAbility.from_dict(catalogs[0]) != replace(specs[0].to_activated_ability(), builtin_semantic_key=program.key)):
+             for descriptor in program.handlers
+             if descriptor.get("handler_id") in (FIXED_MANA_SPEND_RULE_HANDLER_ID, EXERT_MANA_HANDLER_ID)]
+    expected = [(spec.to_activated_ability(), spec.spend_restriction) for spec in specs]
+    for descriptor in program.handlers:
+        if descriptor.get("handler_id") == CHOSEN_COLOR_MANA_HANDLER_ID:
+            spec = ChosenColorActivatedManaAbilitySpec.from_dict(descriptor["ability"])
+            if is_typed_mana_spend_rule(spec.output.restriction):
+                expected.append((spec.to_activated_ability(), spec.output.restriction))
+    if catalogs and (program.event != "activate" or len(catalogs) != 1 or len(expected) != 1
+            or ActivatedAbility.from_dict(catalogs[0]) != replace(expected[0][0], builtin_semantic_key=program.key)):
         raise ValueError("Typed mana catalog requires its matching fixed-output handler")
-    return tuple(sorted({capability for spec in specs
-        for capability in decode_mana_spend_rule(spec.spend_restriction).capability_dependencies}))
+    from ..rules.chosen_color_draw_price import chosen_color_draw_runtime_dependencies
+
+    return tuple(sorted({
+        *chosen_color_draw_runtime_dependencies(program),
+        *(capability for _ability, restriction in expected
+          for capability in decode_mana_spend_rule(restriction).capability_dependencies),
+    }))
+
+
+def mill_library_cost_runtime_dependencies(program):
+    field = "mill_library_cost"
+    price = getattr(program, "cost_schema", None) or {}
+    catalogs = [handler["ability"] for handler in program.handlers
+                if handler.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID]
+    if field not in price and not any(field in ability for ability in catalogs):
+        return ()
+    if (program.event != "activate" or program.active_zone != "battlefield" or len(catalogs) != 1
+            or type(price.get(field)) is not int or price[field] != 1
+            or ActivatedAbility.from_dict(thaw_value(catalogs[0])).mill_library_cost != 1
+            or not program.effects):
+        raise ValueError("A Mill activation requires its catalog and resolving effect to preserve the exact price")
+    from ..rules.activation.mill_library_cost import MILL_LIBRARY_ACTIVATION_COST_CAPABILITY
+
+    return (MILL_LIBRARY_ACTIVATION_COST_CAPABILITY,)
+
+
+def source_library_bottom_runtime_dependencies(program):
+    from ..activated_ability_descriptor import SOURCE_LIBRARY_BOTTOM_CAPABILITY, SOURCE_LIBRARY_BOTTOM_FIELD
+    from ..compiler.activated_costs import activated_ability_cost
+
+    field = SOURCE_LIBRARY_BOTTOM_FIELD
+    price = getattr(program, "cost_schema", None) or {}
+    catalogs = [handler["ability"] for handler in program.handlers
+                if handler.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID]
+    if field not in price and not any(field in ability for ability in catalogs):
+        return ()
+    if (program.event, program.active_zone) != ("activate", "battlefield") or len(catalogs) != 1 or not program.effects:
+        raise ValueError("Owner-library-bottom requires a cataloged battlefield activation and resolving effect")
+    ability, = activated_abilities_from_descriptors(program.handlers)
+    if (not ability.source_library_bottom or price.get(field) is not True
+            or thaw_value(price) != activated_ability_cost(ability)):
+        raise ValueError("Owner-library-bottom requires the exact compiled source price")
+    return (SOURCE_LIBRARY_BOTTOM_CAPABILITY,)
+
+
+def source_counter_placement_runtime_dependencies(program):
+    from ..activated_ability_descriptor import (
+        SOURCE_COUNTER_PLACEMENT_CAPABILITY, SOURCE_COUNTER_PLACEMENT_FIELD,
+        decode_source_counter_placement_cost,
+    )
+
+    field = SOURCE_COUNTER_PLACEMENT_FIELD
+    cost = getattr(program, "cost_schema", None) or {}
+    catalogs = [handler["ability"] for handler in program.handlers
+                if handler.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID]
+    if field not in cost and not any(field in ability for ability in catalogs):
+        return ()
+    required = {"text", "mana", "complex_symbols", "tap_source", "untap_source",
+                "discard_source", "sacrifice_source", "exile_source", "life_payment",
+                "energy_payment", "loyalty_delta", "source_counter_removal_cost",
+                "choices", "uncompiled_costs", field}
+    if (
+        program.event != "activate" or program.active_zone != "battlefield"
+        or program.target_schema is not None or program.event_condition is not None
+        or len(catalogs) != 1 or len(program.handlers) != 1
+        or tuple(program.effects) != ({"op": "untap", "card": "$source.zone_object"},)
+        or set(cost) != required
+        or cost["loyalty_delta"] is not None
+        or not isinstance(cost["mana"], Mapping)
+        or cost["mana"] != catalogs[0]["mana"] or any(cost["mana"].values())
+        or cost["text"] != catalogs[0]["cost_text"]
+        or any(cost[name] for name in required - {"text", "mana", "loyalty_delta", field})
+        or decode_source_counter_placement_cost(cost[field])
+            != ActivatedAbility.from_dict(thaw_value(catalogs[0])).source_counter_placement_cost
+    ):
+        raise ValueError("The source counter activation must retain its exact price and untap result")
+    return (SOURCE_COUNTER_PLACEMENT_CAPABILITY,)
+
+
+def land_potential_runtime_dependencies(program):
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..land_mana_potential import (
+        LAND_MANA_POTENTIAL_HANDLER_ID,
+        LAND_MANA_POTENTIAL_KIND, LandPotentialActivatedManaSpec,
+    )
+    catalogs = tuple(handler["ability"] for handler in program.handlers
+                     if handler.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID)
+    producers = tuple(handler["ability"] for handler in program.handlers
+                      if handler.get("handler_id") == LAND_MANA_POTENTIAL_HANDLER_ID)
+    has_output = any(isinstance(output := ability.get("dynamic_mana_output"), Mapping)
+                     and output.get("kind") == LAND_MANA_POTENTIAL_KIND for ability in catalogs)
+    if not producers and not has_output:
+        return ()
+    if (len(producers) != 1 or len(catalogs) != 1 or len(program.handlers) != 2
+            or program.event != "activate" or program.active_zone != "battlefield"
+            or program.event_condition is not None or program.target_schema is not None or program.effects):
+        raise ValueError("Land mana potential requires its paired output and activation catalog")
+    spec = LandPotentialActivatedManaSpec.from_dict(producers[0])
+    expected = replace(spec.to_activated_ability(), builtin_semantic_key=program.key)
+    if (ActivatedAbility.from_dict(thaw_value(catalogs[0])) != expected
+            or thaw_value(program.cost_schema) != activated_ability_cost(expected)):
+        raise ValueError("Land mana potential changed its declared output or tap cost")
+    return spec.output.capabilities
+
+
+def land_play_mana_runtime_dependencies(program):
+    from ..land_play_mana_model import (
+        LAND_PLAY_MANA_CAPABILITY, LAND_PLAY_MANA_HANDLER_ID, LAND_PLAY_MANA_KIND, LandPlayActivatedManaSpec,
+    )
+
+    catalogs = [handler["ability"] for handler in program.handlers
+                if handler.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID]
+    specs = [LandPlayActivatedManaSpec.from_dict(handler["ability"])
+             for handler in program.handlers if handler.get("handler_id") == LAND_PLAY_MANA_HANDLER_ID]
+    typed_catalog = any(isinstance(catalog.get("dynamic_mana_output"), Mapping)
+                        and catalog["dynamic_mana_output"].get("kind") == LAND_PLAY_MANA_KIND
+                        for catalog in catalogs)
+    if not specs and not typed_catalog:
+        return ()
+    if (len(specs) != 1 or program.event != "activate" or program.active_zone != "battlefield"
+            or program.target_schema is not None or program.event_condition is not None or program.effects):
+        raise ValueError("Land-play mana must preserve one closed activated output handler")
+    ability = specs[0].to_activated_ability()
+    if catalogs and (len(catalogs) != 1 or ActivatedAbility.from_dict(thaw_value(catalogs[0]))
+                     != replace(ability, builtin_semantic_key=program.key)):
+        raise ValueError("Land-play mana catalog differs from the authoritative output")
+    expected = {
+        "text": ability.cost_text, "mana": dict(ability.mana), "tap_source": True,
+        "untap_source": False, "sacrifice_source": False, "discard_source": False, "exile_source": False,
+        "life_payment": 0, "energy_payment": 0, "loyalty_delta": None, "source_counter_removal_cost": None,
+        "complex_symbols": [], "choices": [], "uncompiled_costs": [],
+    }
+    if thaw_value(program.cost_schema) != expected:
+        raise ValueError("Land-play mana must preserve the exact compiled tap cost")
+    return (LAND_PLAY_MANA_CAPABILITY,)
+
+
+def paid_distinct_planeswalker_mana_runtime_dependencies(program):
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..fixed_mana_abilities import (
+        FIXED_MANA_HANDLER_ID, PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY, FixedActivatedManaAbilitySpec,
+        distinct_color_pair_modes, supports_paid_distinct_planeswalker_mana,
+    )
+
+    paid_outputs = [
+        spec for handler in program.handlers
+        if handler.get("handler_id") == FIXED_MANA_HANDLER_ID
+        if (spec := FixedActivatedManaAbilitySpec.from_dict(handler["ability"])).modes == distinct_color_pair_modes()
+    ]
+    if not paid_outputs and PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY not in program.capability_dependencies:
+        return ()
+    catalogs = tuple(handler["ability"] for handler in program.handlers
+                     if handler.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID)
+    if (len(paid_outputs) != 1 or len(catalogs) != 1 or len(program.handlers) != 2
+            or (program.event, program.active_zone) != ("activate", "battlefield")
+            or program.target_schema is not None or program.event_condition is not None or program.effects):
+        raise ValueError("Distinct planeswalker mana requires its paired output and activation catalog")
+    ability = replace(paid_outputs[0].to_activated_ability(), builtin_semantic_key=program.key)
+    if (not supports_paid_distinct_planeswalker_mana(ability)
+            or ActivatedAbility.from_dict(thaw_value(catalogs[0])) != ability
+            or thaw_value(program.cost_schema) != activated_ability_cost(ability)):
+        raise ValueError("Distinct planeswalker mana lost its one-generic tap price or restriction")
+    return (PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY,)
 
 
 def activated_catalog_runtime_dependencies(program):
-    return (*ability_local_mana_reduction_runtime_dependencies(program),
-            *fixed_mana_spend_rule_runtime_dependencies(program))
+    from ..rules.activation.commander_identity_life import commander_identity_life_draw_runtime_dependencies
+    from ..rules.forage import forage_activation_runtime_dependencies
+    from ..rules.noted_mana import noted_mana_program_dependencies
+    from ..rules.owned_commander_battlefield_return import paid_commander_target_runtime_dependencies
+    from ..rules.controller_top_exile_activation import (
+        controller_top_exile_runtime_dependencies, paid_top_exile_runtime_dependencies,
+    )
+
+    return (*forage_activation_runtime_dependencies(program), *ability_local_mana_reduction_runtime_dependencies(program),
+            *fixed_mana_spend_rule_runtime_dependencies(program), *mill_library_cost_runtime_dependencies(program),
+            *paid_distinct_planeswalker_mana_runtime_dependencies(program),
+            *source_counter_placement_runtime_dependencies(program), *source_library_bottom_runtime_dependencies(program),
+            *land_play_mana_runtime_dependencies(program),
+            *land_potential_runtime_dependencies(program), *noted_mana_program_dependencies(program),
+            *paid_commander_target_runtime_dependencies(program), *controller_top_exile_runtime_dependencies(program),
+            *paid_top_exile_runtime_dependencies(program),
+            *commander_identity_life_draw_runtime_dependencies(program))
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,14 +329,30 @@ class ActivatedAbilityCatalogHandler:
             )
         try:
             compiled = ActivatedAbility.from_dict(ability)
+            from ..rules.forage import has_forage_cost, validate_forage_activation
+            if has_forage_cost(compiled):
+                if not required:
+                    raise ValueError("Forage requires complete-card admission")
+                validate_forage_activation(compiled)
+            from ..paid_activation_card_types import has_bounded_sacrifice
+            from ..rules.activation.bounded_type_sacrifice import validate_paid_type_ability
+            if has_bounded_sacrifice(compiled):
+                if not required:
+                    raise ValueError("Bounded sacrifice requires complete-card admission")
+                validate_paid_type_ability(compiled)
             if compiled.chooses_activation_x and not required:
                 raise ValueError('Announced activation X requires complete-card admission')
             if compiled.ability_local_mana_reduction is not None and not required:
                 raise ValueError('Ability-local mana reduction requires complete-card admission')
+            if compiled.source_library_bottom and not required:
+                raise ValueError('Owner-library-bottom costs require complete-card admission')
             if compiled.reconfigure and not required:
                 raise ValueError('Reconfigure requires complete-card admission')
             if compiled.saddle_threshold is not None and not required:
                 raise ValueError("Saddle requires complete-card admission")
+            from ..granted_activation_model import has_source_equipment_unattach
+            if has_source_equipment_unattach(compiled) and not required:
+                raise ValueError("Unattaching the source Equipment requires complete-card admission")
             return compiled
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
@@ -148,9 +384,13 @@ def activated_ability_catalog_descriptor(
     ability: ActivatedAbility,
     *, requires_complete_card_program: bool = False,
 ) -> dict[str, Any]:
-    requires_complete_card_program = (requires_complete_card_program or ability.chooses_activation_x
-        or ability.ability_local_mana_reduction is not None
-        or ability.reconfigure or ability.saddle_threshold is not None)
+    from ..rules.forage import has_forage_cost
+    from ..paid_activation_card_types import has_bounded_sacrifice
+    from ..granted_activation_model import has_source_equipment_unattach
+
+    requires_complete_card_program = (requires_complete_card_program or has_forage_cost(ability) or ability.chooses_activation_x
+        or has_bounded_sacrifice(ability) or ability.ability_local_mana_reduction is not None
+        or ability.source_library_bottom or ability.reconfigure or ability.saddle_threshold is not None or has_source_equipment_unattach(ability))
     return {
         "handler_id": ACTIVATED_ABILITY_CATALOG_HANDLER_ID,
         "schema_version": 1,

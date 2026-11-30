@@ -1,0 +1,15 @@
+.codex-room-speed {
+  margin: 0 0 1rem;
+  padding: .7rem .9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.codex-room-speed > summary { cursor: pointer; font-weight: 650; }
+.codex-room-speed > section { margin-top: .6rem; }
+.codex-speed-controls { display: grid; justify-items: start; gap: .4rem; padding: .45rem 0; }
+.codex-speed-controls small, .codex-seat-wait { color: var(--muted); font-size: .76rem; }
+.codex-speed-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; }
+.codex-speed-row button { padding: .35rem .6rem; }
+.codex-speed-controls p { margin: 0; }
+.codex-seat-wait { white-space: nowrap; }

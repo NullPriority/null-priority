@@ -177,7 +177,10 @@ class OptionalSacrificeStatIntegrationTests(unittest.TestCase):
         from quorune.oracle_ir import _effect_template
         condition = {'all': [{'field': 'player', 'op': 'eq', 'value': '$source.controller'},
             {'field': 'step', 'op': 'eq', 'value': 'end_step'}]}
-        base = dict(event=Row(value='step.begin'), active_zone='battlefield', event_condition=condition, body=TEXT, variant='your end step')
+        base = dict(
+            event=Row(value='step.begin'), active_zone='battlefield', event_condition=condition,
+            body=TEXT, variant='your end step', public_state_condition=None,
+        )
         from quorune.compiler.optional_sacrifice_stat_results import optional_sacrifice_stat_binding_result
         good = binding_effect_template(Row(**base), TEXT, card_name='Optional Stat Source', effect_template=_effect_template)
         self.assertEqual(compiled(), good[0]); self.assertFalse(good[1])

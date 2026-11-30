@@ -14,7 +14,7 @@ from quorune.compiler.public_state_queries import fixed_public_state_condition
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.model import CardInstance, CombatState, GameConfig
+from quorune.model import CardInstance, CombatState, GameConfig, GameState
 from quorune.session import CommanderSession
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from common import ROOT, keep_all, set_fixture_turn
@@ -182,8 +182,12 @@ class PublicHistoryConditionRuntimeContractTests(unittest.TestCase):
         for invalid in (True, 0, 2, "1"):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 TurnHistory(departure_history_version=invalid)
-        state = SimpleNamespace(turn_history=history, commander_damage_identity_version=2,
-                                control_history_version=1, tap_state_event_version=None)
+        state = GameState(
+            game_id="departure-history", config=GameConfig(), players={}, cards={}, deck_names={},
+            commander_oracle_ids={}, turn_order=[], current_turn=None, last_normal_turn_player=None,
+            turn_history=history, commander_damage_identity_version=2, control_history_version=1,
+            tap_state_event_version=None,
+        )
         versions = format_state_versions(state)
         self.assertEqual(1, versions["departure_history_version"])
         validate_state_versions({"format":versions},state)

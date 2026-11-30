@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Sequence
+from .characteristic_read_frames import characteristic_read_frame
 from .as_unblocked import can_assign_as_unblocked
 from .as_unblocked_rule import active_as_unblocked_rule
 from .toughness_assignment import current_toughness_assignment,current_toughness_rule_sources
 
+from .combat_damage_projection import project_combat_damage_assignment
 from .combat_damage_snapshot import (
     CombatDamageParticipant,
     CombatDamageRecipient,
@@ -12,6 +14,7 @@ from .combat_damage_snapshot import (
 )
 
 if TYPE_CHECKING:
+    from .combat_damage_assignment import CombatDamageAssignmentProposal
     from .engine import CommanderEngine
 
 
@@ -157,4 +160,13 @@ class EngineCombatDamageQuery:
         return attacker_object_id in self._engine.state.combat.blockers
 
 
-__all__ = ["EngineCombatDamageQuery"]
+def current_combat_damage_proposal(
+    engine: CommanderEngine,
+    seat: str,
+) -> CombatDamageAssignmentProposal:
+    """Build one immutable assignment proposal within a read-only frame."""
+    with characteristic_read_frame(engine):
+        return project_combat_damage_assignment(EngineCombatDamageQuery(engine), seat)
+
+
+__all__ = ["EngineCombatDamageQuery", "current_combat_damage_proposal"]

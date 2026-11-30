@@ -360,13 +360,23 @@ class ClosedContinuousGrammarTests(unittest.TestCase):
                 "Constructed Nonlegendary Attack-History Boundary": (
                     "Nonlegendary creatures you control that attacked this turn get +1/+1."
                 ),
-                "Secret Plans": (
-                    "Face-down creatures you control get +0/+1."
-                ),
                 "Constructed Commander Cast-Origin Boundary": (
                     "Commander creatures you control that were cast from the command zone get +2/+2."
                 ),
             }
+            secret_plans = replace(
+                base,
+                oracle_id="fixture-face-down-anthem",
+                name="Secret Plans",
+                type_line="Enchantment",
+                oracle_text="Face-down creatures you control get +0/+1.",
+            )
+            supported = compile_oracle_card(
+                secret_plans,
+                capability_registry=capabilities,
+                capability_profile="commander_review",
+            )
+            self.assertEqual("exact", supported.status, supported.material_residuals)
             for index, (name, unsupported_line) in enumerate(cases.items()):
                 with self.subTest(name=name):
                     record = replace(

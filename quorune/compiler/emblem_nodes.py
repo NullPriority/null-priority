@@ -6,6 +6,7 @@ from dataclasses import replace
 from . import regex_working_set as re
 
 from ..emblem_program_model import CompiledEmblemSpec, EmblemAbilityProgram, EMBLEM_CHILD_COVERAGE, EMBLEM_PROGRAM_CAPABILITY
+from ..emblem_program_model import EMBLEM_THEN_LAND_SEARCH_MECHANIC
 from ..received_damage_model import is_command_fixed_damage_remainder
 from .dependency_gate import explicit_capabilities_gate, dependency_gate
 from .generated_program_identity import generated_ability_id
@@ -13,6 +14,7 @@ from .runtime_templates import StaticRuntimeTemplate, static_runtime_template
 from .turn_cast_grants import command_graveyard_cast_grant_handler
 from .static_runtime_nodes import runtime_handler_node
 from .fixed_counter_trigger_nodes import fixed_typed_event_effect_trigger_node
+from .ir_model import OracleNode
 
 
 def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_mechanics):
@@ -35,7 +37,10 @@ def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_me
             dependency_reason=template.dependency_reason, capability_registry=registry,
             capability_profile=profile, residuals=residuals)
     else:
-        child = fixed_typed_event_effect_trigger_node(node_id=node_id, line=body, material_line=body,
+        child = _cast_target_control_emblem_child(body, node_id=node_id, span=span, registry=registry, profile=profile)
+        child = child or _artifact_graveyard_emblem_child(body, node_id=node_id, span=span, registry=registry, profile=profile)
+        child = child or _artifact_animation_emblem_child(body, node_id=node_id, span=span, registry=registry, profile=profile)
+        child = child or fixed_typed_event_effect_trigger_node(node_id=node_id, line=body, material_line=body,
             span=span, card_name='Emblem', effect_template=effects, trusted_mechanics=trusted_mechanics,
             capability_registry=registry, capability_profile=profile, residuals=residuals)
         if child is not None:
@@ -60,14 +65,93 @@ def _emblem_child(body, *, node_id, span, registry, profile, effects, trusted_me
         capability_fingerprint=gate.closure.fingerprint)
 
 
+def _cast_target_control_emblem_child(body, *, node_id, span, registry, profile):
+    from ..rules.emblem_cast_target_control import (
+        DEPENDENCIES, emblem_cast_target_control_condition, emblem_cast_target_control_effect,
+    )
+
+    if " ".join(body.split()).casefold() != (
+        "whenever you cast a spell that targets one or more permanents, gain control of those permanents."
+    ):
+        return None
+    gate = explicit_capabilities_gate(DEPENDENCIES, capability_registry=registry, capability_profile=profile)
+    if gate.blockers or gate.closure is None:
+        return None
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=body, span=span, active_zone="command",
+        event="spell.cast", event_condition=emblem_cast_target_control_condition(), lowerable=True, exact=True,
+        template_id="emblem-original-cast-permanent-control-v1", effects=(emblem_cast_target_control_effect(),),
+        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
+        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+    )
+
+
+def _artifact_graveyard_emblem_child(body, *, node_id, span, registry, profile):
+    from ..delayed_object_model import (
+        ARTIFACT_GRAVEYARD_RETURN_DEPENDENCIES, ARTIFACT_GRAVEYARD_RETURN_EVENT, DELAYED_OBJECT_MECHANIC,
+        artifact_graveyard_return_condition, artifact_graveyard_return_effect,
+    )
+
+    if " ".join(body.split()).casefold() != (
+        "whenever an artifact is put into your graveyard from the battlefield, "
+        "return that card to the battlefield at the beginning of the next end step."
+    ):
+        return None
+    gate = explicit_capabilities_gate(ARTIFACT_GRAVEYARD_RETURN_DEPENDENCIES,
+        capability_registry=registry, capability_profile=profile)
+    if gate.blockers or gate.closure is None:
+        return None
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=body, span=span, active_zone="command",
+        event=ARTIFACT_GRAVEYARD_RETURN_EVENT, event_condition=artifact_graveyard_return_condition(),
+        lowerable=True, exact=True, template_id="emblem-original-artifact-delayed-return-v1",
+        effects=(artifact_graveyard_return_effect(),), mechanics=(DELAYED_OBJECT_MECHANIC,),
+        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
+        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+    )
+
+
+def _artifact_animation_emblem_child(body, *, node_id, span, registry, profile):
+    from ..rules.conditional_artifact_results import COMBAT_CAPABILITIES, COMBAT_MECHANICS, combat_artifact_animation_result
+    from .fixed_counter_trigger_nodes import fixed_counter_trigger_binding
+
+    binding = fixed_counter_trigger_binding(body, card_name="Emblem")
+    if binding is None or (binding.event.value, binding.variant) != ("step.begin", "combat on your turn"):
+        return None
+    result = combat_artifact_animation_result(binding.body)
+    if result is None:
+        return None
+    effects, target_schema = result
+    gate = explicit_capabilities_gate((*COMBAT_CAPABILITIES, *binding.explicit_capabilities),
+                                      capability_registry=registry, capability_profile=profile)
+    if gate.blockers or gate.closure is None:
+        return None
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=body, span=span, active_zone="command",
+        event=binding.event.value, event_condition=binding.event_condition, lowerable=True, exact=True,
+        template_id="emblem-combat-counters-then-artifact-animation-v1", effects=effects, target_schema=target_schema,
+        mechanics=("cr-603-handling-triggered-abilities", *binding.event_mechanics, *COMBAT_MECHANICS),
+        capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
+        capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
+    )
+
+
 def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span, source_name,
                          effect_template, keywords, printed_card_types, source_attachment_relation,
                          trusted_mechanics, capability_registry, capability_profile,
                          compile_inner, trigger_node, grant_effect_templates):
-    match = re.search(r'You get an emblem with (?P<quote>"[^\"]+"(?: and "[^\"]+")?)\.?$', material_line)
+    match = re.search(r'You get an emblem with (?P<quote>"[^"]+"(?: and "[^"]+")?)'
+                      r'(?:\.?(?: (?P<following>Search .+))?)$', material_line)
     if match is None or capability_registry is None:
         return None
     instruction = match.group(0)
+    following = match["following"]
+    if following is not None:
+        from .library_search_templates import any_number_tapped_land_type_search_template
+
+        continuation = any_number_tapped_land_type_search_template(following)
+        if continuation is None:
+            return None
     bodies = re.findall(r'"([^\"]+)"', match['quote'])
     source_effects, _ = grant_effect_templates(False, (), None)
     def emblem_atomic_effect(text, **kwargs):
@@ -101,10 +185,17 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
     spec = CompiledEmblemSpec(record.oracle_id, references)
     compiled = ('create-compiled-emblem-v1', ({'op': 'create_compiled_emblem', 'controller': '$controller',
         'emblem': spec.to_dict()},), None, ())
+    if following is not None:
+        compiled = ("emblem-then-tapped-land-type-search-v1", (*compiled[1], *continuation[1]), None,
+                    (EMBLEM_THEN_LAND_SEARCH_MECHANIC, *continuation[3]))
+    quoted_instruction = " ".join(instruction.split()).rstrip(". ")
+    bare_instruction = " ".join(instruction.replace(match["quote"], "").split()).rstrip(". ")
     def outer_effect(original):
         def compile_body(text, **kwargs):
-            normalized = text.strip().rstrip('.')
-            return compiled if normalized in {instruction.rstrip('.'), 'You get an emblem with'} else original(text, **kwargs)
+            normalized = " ".join(text.split()).rstrip(". ")
+            if normalized in {quoted_instruction, bare_instruction}:
+                return compiled
+            return original(text, **kwargs)
         return compile_body
     def outer_templates(*args):
         first, second = grant_effect_templates(*args)
@@ -120,6 +211,10 @@ def compiled_emblem_nodes(*, record, face_id, node_id, line, material_line, span
         return None
     closed = []
     for parent in parents:
+        if following is not None:
+            cost = (parent.cost or {}).get("loyalty_delta")
+            if parent.event != "activate" or type(cost) is not int or cost >= 0:
+                return None
         gate = dependency_gate(mechanics=parent.mechanics, effects=parent.effects,
             target_schema=parent.target_schema, cost_schema=parent.cost,
             trusted_mechanics=trusted_mechanics, capability_registry=capability_registry,

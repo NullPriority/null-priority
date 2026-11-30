@@ -1,11 +1,10 @@
-import { type CSSProperties, DragEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { type CSSProperties, FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   ApiError,
   beginGuestSession,
   type GameLifecycle,
   type Guest,
-  type LegalityConfirmationRequired,
   type PublicGameEvent,
   type Room,
   type SystemStatus,
@@ -13,38 +12,80 @@ import {
   streamProtocols,
 } from "./api";
 import { ChoiceFormView } from "./ChoiceForm";
+import { ExileCastChoice } from "./ExileCastChoice";
+import { createPortal } from "react-dom";
+import { useCompanionWindow } from "./useCompanionWindow";
+import { inviteStorageKey, RoomView } from "./RoomView";
+import { clearTriggerResponses, ContextualDecision, contextualDecisionAction } from "./ContextualDecision";
+import { BattlefieldAttackControls, useBattlefieldAttacks } from "./BattlefieldAttacks";
+import { projectedChoiceCards, projectedLabels } from "./CardChoiceGrid";
 import {
+  castsWithNoTargets,
+  choiceCompatibilityErrors,
   executableChoices,
   initialChoices,
-  validateChoices,
-  type ChoiceValues,
 } from "./choices";
-import type { CommandEnvelope, DecisionPacket, JsonValue, LegalAction } from "./generated/protocol";
+import type { DecisionPacket, JsonValue, LegalAction } from "./generated/protocol";
 import { asList, asRecord, cardName, CardInspector, CardTile } from "./CardSurface";
-import { ingestPacket, type ProjectedView } from "./protocol";
-import { findSafeAutoPass } from "./tableAutomation";
-import { choiceSubmitLabel, visibleActionLabel } from "./tablePresentation";
-import { AutomationControls, CommanderDamage, ManaHelp } from "./TableStatus";
-import { TableSettings } from "./TableSettings";
+import { canFollowProjection, ingestPacket, type ProjectedView } from "./protocol";
+import { PRIORITY_STOPS, type PriorityStop } from "./tableAutomation";
+import { actionTitle, activationCostLabel, canMinimizeChoice, cardActionCost, choiceSubmitLabel, decisionDetail, decisionHeading, isRoutineCast, needsActivationConfirmation, orderedTableSeats, phyrexianCastCostLabels, publicEventSummary, visibleActionLabel } from "./tablePresentation";
+import { AutomationControls, ManaHelp, ManaPoolStatus } from "./TableStatus";
+import { CardSizeSlider, TableSettings } from "./TableSettings";
+import { type OpenTableZone, ZoneBrowser, ZonePiles } from "./TableZones";
 import { TurnStatus } from "./TurnStatus";
+import { PriorityControls } from "./PriorityControls";
+import { useTablePriorityLoop } from "./useTablePriority";
+import { attachedBattlefieldCards, PlayerBoard } from "./PlayerBoard";
+import { StackPanel } from "./StackPanel";
+import { projectedCardSeat, SeatLabel, tableSeat } from "./SeatLabel";
+import { GameMenu } from "./GameMenu";
+import { MatchArtworkMenu, MatchArtworkProvider } from "./MatchArtwork";
+import { SetupScreen } from "./SetupScreen";
+import { RecentActivity } from "./RecentActivity";
+import { PinnedTableViewer, TableCardViewer, usePinnedTableViewer } from "./TableCardViewer";
+import { projectedPublicEvents, TableMotion } from "./TableMotion";
+import { Lobby, Welcome } from "./Lobby";
+import type { SavedDeckSelection } from "./PlayLibrary";
+import { handZoneOffers, type HandZoneOffer } from "./handZoneOffers";
+import { HandRail } from "./HandRail";
+import { ManaText } from "./ManaText";
+import { useDecisionInteraction } from "./useDecisionInteraction";
+import type { ObservedTableAction } from "./useTableLoop";
+import { LoopControls } from "./LoopControls";
+import { PublicActionDraft, publicObjectSteps, stageTableObject, usesModeTargetDraft, type TableObjectSelection } from "./PublicActionDraft";
+import { TargetArrowLayer, targetZones } from "./TargetArrowLayer";
+import { combatLinks, isEliminatedSeat } from "./combatPresentation";
 import {
   DEFAULT_TABLE_PREFERENCES,
-  loadTablePreferences,
-  saveTablePreferences,
+  MAX_HAND_PANEL_HEIGHT,
+  MIN_HAND_PANEL_HEIGHT,
+  tableColorStyle,
+  tablePreferenceStyle,
+  type OpponentView,
   type RightRailPanel,
   type TablePreferences,
 } from "./tablePreferences";
 import { useTableDockClearance } from "./useTableDockClearance";
+import { ReplayClipPanel } from "./ReplayClipPanel";
+import { useAccountTableSettings } from "./useAccountTableSettings";
+import { CodexSpeedControls } from "./CodexSpeedControls";
+import { RoomSocialScope } from "./RoomSocial";
+import { RoomPlayerInvites } from "./RoomSocialViews";
+
+import { clearLobbyRoute, parseLobbyRoute, restoreLobbyRouteAfterDiscord } from "./lobbyRoutes";
 
 type Screen = "loading" | "setup" | "welcome" | "lobby" | "room" | "game";
+type AccountTableSettings = ReturnType<typeof useAccountTableSettings>;
+const noStackTargets: string[] = [];
 
-function readable(value: JsonValue | undefined, fallback = "Unknown"): string {
-  const text = String(value ?? "").replaceAll("_", " ").trim();
-  return text ? text.replace(/\b\w/g, (letter) => letter.toUpperCase()) : fallback;
-}
-
-function inviteStorageKey(roomId: string): string {
-  return `commander-invite:${roomId}`;
+function AccountTableScope({ guestId, roomScope, roomEntryGeneration, children }: {
+  guestId: string;
+  roomScope: string;
+  roomEntryGeneration: number;
+  children: (settings: AccountTableSettings) => ReactNode;
+}) {
+  return children(useAccountTableSettings(guestId, roomScope, roomEntryGeneration));
 }
 
 function actionTone(action: LegalAction): string {
@@ -54,752 +95,56 @@ function actionTone(action: LegalAction): string {
   return "primary";
 }
 
-function projectedLabels(view: ProjectedView): Map<string, string> {
-  const labels = new Map<string, string>();
-  function walk(value: JsonValue | undefined) {
-    if (Array.isArray(value)) {
-      value.forEach(walk);
-      return;
-    }
-    if (!value || typeof value !== "object") return;
-    const row = value as Record<string, JsonValue>;
-    const id = row.id;
-    if (typeof id === "string") {
-      const label = row.label ?? row.n ?? row.name;
-      if (typeof label === "string") labels.set(id, label);
-    }
-    Object.values(row).forEach(walk);
-  }
-  walk(view.state);
-  walk(view.decision?.ctx);
-  for (const seat of ["A", "B", "C", "D"]) labels.set(seat, `Seat ${seat}`);
-  return labels;
-}
-
-function Welcome({ onReady }: { onReady: (guest: Guest) => void }) {
-  const [name, setName] = useState("");
-  const [error, setError] = useState("");
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    try {
-      setError("");
-      beginGuestSession();
-      const result = await api.guest(name.trim());
-      onReady(result.guest);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    }
-  }
-  return (
-    <main className="welcome-shell">
-      <section className="hero-card">
-        <div className="hero-copy">
-          <div className="brand-mark" aria-hidden="true">Q</div>
-          <div className="eyebrow">QUORUNE · SERVER-AUTHORITATIVE PLAY</div>
-          <h1>Authoritative rules.<br />Private state. Exact replay.</h1>
-          <p>
-            Play multiplayer card games through a deterministic rules engine.
-            Your hand stays private, every accepted move is replayable, and each
-            player sees only their own projected table.
-          </p>
-          <ul className="trust-list" aria-label="Platform guarantees">
-            <li>Seat-private game views</li>
-            <li>Server-validated actions</li>
-            <li>Durable match recovery</li>
-          </ul>
-        </div>
-        <form onSubmit={submit} className="stack-form entry-form">
-          <div>
-            <span className="step-kicker">01 · PLAYER IDENTITY</span>
-            <h2>Enter Quorune</h2>
-            <p>Choose the name your pod will see. No account is required.</p>
-          </div>
-          <label>
-            Display name
-            <input
-              data-testid="display-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              maxLength={40}
-              autoComplete="nickname"
-              autoFocus
-              required
-            />
-          </label>
-          <button data-testid="create-guest" type="submit">Continue to tables <span aria-hidden="true">→</span></button>
-          {error && <div className="error-banner" role="alert">{error}</div>}
-        </form>
-      </section>
-    </main>
-  );
-}
-
-function Lobby({ guest, system, onRoom }: { guest: Guest; system: SystemStatus | null; onRoom: (room: Room, invite?: string) => void }) {
-  const [invite, setInvite] = useState("");
-  const [seat, setSeat] = useState("B");
-  const [playerCount, setPlayerCount] = useState<2 | 4>(4);
-  const [error, setError] = useState("");
-  async function create() {
-    try {
-      setError("");
-      const result = await api.createRoom(playerCount);
-      onRoom(result.room, result.invite_code);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    }
-  }
-  async function join(event: FormEvent) {
-    event.preventDefault();
-    try {
-      setError("");
-      const result = await api.joinRoom(invite.trim(), seat);
-      onRoom(result.room);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    }
-  }
-  async function watch() {
-    try {
-      setError("");
-      const result = await api.watchRoom(invite.trim());
-      onRoom(result.room);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught));
-    }
-  }
-  return (
-    <main className="page-shell narrow">
-      <header className="page-header">
-        <div className="session-line">
-          <span className="status-dot" /> Session ready · {guest.display_name}
-          {system?.card_data.database && <> · {system.card_data.database.cards.toLocaleString()} local cards</>}
-        </div>
-        <div className="eyebrow">QUORUNE</div>
-        <h1>Find your table</h1>
-        <p className="page-lede">Host a private duel or four-player table using the current Commander profile, join a seat, or watch with an invite code.</p>
-      </header>
-      <div className="lobby-grid">
-        <section className="panel">
-          <div className="panel-number">01</div>
-          <h2>Host a pod</h2>
-          <p>Create an invite-only 1v1 duel or four-player Commander room.</p>
-          <label>
-            Table size
-            <select
-              data-testid="room-size"
-              value={playerCount}
-              onChange={(event) => setPlayerCount(Number(event.target.value) as 2 | 4)}
-            >
-              <option value={4}>Four-player Commander</option>
-              <option value={2}>1v1 Commander duel</option>
-            </select>
-          </label>
-          <button data-testid="create-room" onClick={create}>Create room</button>
-        </section>
-        <section className="panel">
-          <div className="panel-number">02</div>
-          <h2>Join a pod</h2>
-          <form onSubmit={join} className="stack-form">
-            <label>
-              Invite code
-              <input data-testid="invite-code" value={invite} onChange={(event) => setInvite(event.target.value)} required />
-            </label>
-            <label>
-              Seat
-              <select data-testid="seat-select" value={seat} onChange={(event) => setSeat(event.target.value)}>
-                {"ABCD".split("").map((value) => <option key={value}>{value}</option>)}
-              </select>
-            </label>
-            <button data-testid="join-room" type="submit">Take seat</button>
-            <button data-testid="watch-room" className="quiet-button" type="button" disabled={!invite.trim()} onClick={watch}>Watch only</button>
-          </form>
-        </section>
-      </div>
-      {error && <div className="error-banner" role="alert">{error}</div>}
-    </main>
-  );
-}
-
-function RoomView({
-  guest,
-  initial,
-  invite,
-  onGame,
-  onRoom,
-  onLeave,
-}: {
-  guest: Guest;
-  initial: Room;
-  invite: string;
-  onGame: (gameId: string) => void;
+function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
+  gameId: string; guest: Guest; system: SystemStatus | null; onExit: () => void;
+  accountTable: AccountTableSettings;
   onRoom: (room: Room, invite?: string) => void;
-  onLeave: () => void;
 }) {
-  const [room, setRoom] = useState(initial);
-  const [currentInvite, setCurrentInvite] = useState(invite);
-  const [name, setName] = useState("My Commander deck");
-  const [commander, setCommander] = useState("");
-  const [decklist, setDecklist] = useState("");
-  const [sourceUrl, setSourceUrl] = useState("");
-  const [message, setMessage] = useState("");
-  const [messageKind, setMessageKind] = useState<"success" | "warning" | "error">("success");
-  const [busy, setBusy] = useState(false);
-  const [legalityReview, setLegalityReview] = useState<LegalityConfirmationRequired | null>(null);
-  const [nextPlayerCount, setNextPlayerCount] = useState<2 | 4>(initial.seat_count);
-  const mine = room.seats.find((seat) => seat.mine);
-  const owner = room.owner_guest_id === guest.guest_id;
-  const readyCount = room.seats.filter((seat) => seat.ready).length;
-
-  async function copyInvite() {
-    try {
-      await navigator.clipboard.writeText(currentInvite);
-      setMessageKind("success");
-      setMessage("Invite code copied to clipboard.");
-    } catch {
-      setMessageKind("error");
-      setMessage("Could not copy automatically. Select the invite code and copy it manually.");
-    }
-  }
-
-  async function replaceInvite() {
-    setBusy(true);
-    try {
-      const result = await api.rotateInvite(room.room_id);
-      setCurrentInvite(result.invite_code);
-      sessionStorage.setItem(inviteStorageKey(room.room_id), result.invite_code);
-      setMessageKind("success");
-      setMessage("A new invite code was created. The previous code no longer works.");
-    } catch (caught) {
-      setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  useEffect(() => {
-    let stopped = false;
-    let timer = 0;
-    let delay = 750;
-    let startupWaiting = false;
-    async function pollRoom() {
-      if (stopped) return;
-      let continuePolling = true;
-      try {
-        const result = await api.room(room.room_id);
-        delay = 750;
-        if (startupWaiting) {
-          startupWaiting = false;
-          setMessage("");
-        }
-        if (result.room.status === "closed") {
-          continuePolling = false;
-          if (!stopped) onLeave();
-        } else if (!stopped) {
-          setRoom(result.room);
-          if (result.room.game_id) onGame(result.room.game_id);
-        }
-      } catch (caught) {
-        if (caught instanceof ApiError && (caught.status === 403 || caught.status === 404)) {
-          continuePolling = false;
-          if (!stopped) onLeave();
-        } else if (!stopped && caught instanceof ApiError && caught.status === 503) {
-          startupWaiting = true;
-          delay = Math.min(delay * 2, 5000);
-          setMessageKind("warning");
-          setMessage("The server is finishing its card-data startup check. Room updates will resume automatically.");
-        } else if (!stopped) {
-          delay = Math.min(delay * 2, 5000);
-          setMessageKind("error");
-          setMessage(caught instanceof Error ? caught.message : String(caught));
-        }
-      }
-      if (!stopped && continuePolling) timer = window.setTimeout(pollRoom, delay);
-    }
-    timer = window.setTimeout(pollRoom, delay);
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-    };
-  }, [room.room_id, onGame, onLeave]);
-
-  async function makeNewRoom() {
-    setBusy(true);
-    try {
-      const oldRoomId = room.room_id;
-      const result = await api.replaceRoom(oldRoomId, nextPlayerCount);
-      sessionStorage.removeItem(inviteStorageKey(oldRoomId));
-      onRoom(result.room, result.invite_code);
-    } catch (caught) {
-      setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function leaveRoom() {
-    setBusy(true);
-    try {
-      await api.leaveRoom(room.room_id);
-      onLeave();
-    } catch (caught) {
-      setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function removeSeat(seat: string) {
-    setBusy(true);
-    try {
-      const result = await api.removeSeat(room.room_id, seat);
-      setRoom(result.room);
-      setMessageKind("success");
-      setMessage(`Seat ${seat} was removed and is open again.`);
-    } catch (caught) {
-      setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function submitDeck(legalityConfirmation?: string) {
-    setBusy(true);
-    if (!legalityConfirmation) setLegalityReview(null);
-    try {
-      const result = await api.deck(
-        room.room_id,
-        name,
-        commander,
-        sourceUrl.trim() ? "" : decklist,
-        sourceUrl.trim() || undefined,
-        legalityConfirmation,
-      );
-      setLegalityReview(null);
-      const preview = result.format_legality.status === "preview_override_confirmed";
-      if (!result.preflight.trusted_only_ready) {
-        setMessage("Deck accepted with semantic fidelity warnings. Unsupported card behavior will still fail closed during play.");
-        setMessageKind("warning");
-      } else if (preview) {
-        setMessage("Preview-card legality warning confirmed. The exact override is recorded with this list.");
-        setMessageKind("warning");
-      } else {
-        setMessage("Deck validated: trusted-only semantic gate passes.");
-        setMessageKind("success");
-      }
-      setRoom((await api.room(room.room_id)).room);
-    } catch (caught) {
-      const detail = caught instanceof ApiError ? caught.detail : null;
-      if (
-        detail
-        && typeof detail === "object"
-        && "code" in detail
-        && detail.code === "legality_confirmation_required"
-      ) {
-        setLegalityReview(detail as LegalityConfirmationRequired);
-        setMessageKind("warning");
-        setMessage("Review and confirm the preview-card legality warning to continue.");
-        return;
-      }
-      setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function upload(event: FormEvent) {
-    event.preventDefault();
-    await submitDeck();
-  }
-
-  async function unready() {
-    setBusy(true);
-    try {
-      const result = await api.clearDeck(room.room_id);
-      setRoom(result.room);
-      setLegalityReview(null);
-      setMessageKind("success");
-      setMessage("You are unready. Update or replace your deck, then validate it again.");
-    } catch (caught) {
-      setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function start() {
-    setBusy(true);
-    try {
-      const result = await api.start(room.room_id);
-      onGame(result.game_id);
-    } catch (caught) {
-      setMessageKind("error");
-      setMessage(caught instanceof Error ? caught.message : String(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <main className="page-shell">
-      <header className="room-header">
-        <div>
-          <div className="eyebrow">{room.seat_count === 2 ? "COMMANDER DUEL" : "COMMANDER MULTIPLAYER"} · 40 LIFE</div>
-          <h1>Room {room.room_id.slice(0, 8)}</h1>
-        </div>
-        <div className="room-header-actions">
-          {owner && currentInvite && (
-            <div className="invite-chip">
-              <div><span>Invite code</span><strong data-testid="room-invite">{currentInvite}</strong></div>
-              <div className="invite-actions">
-                <button type="button" className="icon-button" aria-label="Copy invite code" onClick={copyInvite}>Copy</button>
-                <button type="button" className="quiet-button" data-testid="replace-invite" disabled={busy} onClick={replaceInvite}>Replace</button>
-              </div>
-            </div>
-          )}
-          {owner && !currentInvite && (
-            <button type="button" data-testid="replace-invite" disabled={busy} onClick={replaceInvite}>Generate new invite</button>
-          )}
-          {owner ? (
-            <div className="new-room-control">
-              <select
-                aria-label="New room size"
-                data-testid="new-room-size"
-                value={nextPlayerCount}
-                onChange={(event) => setNextPlayerCount(Number(event.target.value) as 2 | 4)}
-              >
-                <option value={4}>4 players</option>
-                <option value={2}>1v1 duel</option>
-              </select>
-              <button type="button" className="quiet-button" data-testid="new-room" disabled={busy} onClick={makeNewRoom}>New room</button>
-            </div>
-          ) : (
-            <button type="button" className="quiet-button" data-testid="leave-room" disabled={busy} onClick={leaveRoom}>Leave room</button>
-          )}
-        </div>
-      </header>
-      <section className={`seat-row seats-${room.seat_count}`}>
-        {room.seats.map((seat) => (
-          <article key={seat.seat} className={`seat-card ${seat.mine ? "mine" : ""}`} data-testid={`seat-${seat.seat}`}>
-            <div className="seat-letter">{seat.seat}</div>
-            <div>
-              <strong>{seat.display_name ?? "Open seat"}</strong>
-              <small>{seat.deck?.name ?? "No deck submitted"}</small>
-            </div>
-            <span className={`seat-state ${seat.ready ? "ready" : "waiting"}`}><i aria-hidden="true" />{seat.ready ? "READY" : "WAITING"}</span>
-            {owner && seat.guest_id && !seat.mine && (
-              <button type="button" className="seat-remove" data-testid={`remove-seat-${seat.seat}`} disabled={busy} onClick={() => void removeSeat(seat.seat)}>Remove</button>
-            )}
-          </article>
-        ))}
-      </section>
-      {room.spectator && (
-        <section className="watch-room-card" data-testid="watch-mode">
-          <div>
-            <div className="eyebrow">READ-ONLY TABLE ACCESS</div>
-            <h2>You are watching this table</h2>
-            <p>Public zones and the public game log are available. Hands, private choices, and player capabilities stay hidden.</p>
-          </div>
-          <button type="button" className="quiet-button" data-testid="leave-watch-room" disabled={busy} onClick={leaveRoom}>Leave table</button>
-        </section>
-      )}
-      {!room.spectator && mine?.ready && mine.deck && (
-        <section className="deck-ready-card" data-testid="deck-ready-summary">
-          <div className="deck-ready-icon" aria-hidden="true">✓</div>
-          <div>
-            <div className="eyebrow">YOUR DECK · SEAT {mine.seat}</div>
-            <h2>{mine.deck.name}</h2>
-            {mine.deck.format_legality.status === "preview_override_confirmed" ? (
-              <p><span className="preview-chip">PREVIEW OVERRIDE</span> {mine.deck.format_legality.issue_count} not-yet-legal card{mine.deck.format_legality.issue_count === 1 ? "" : "s"} explicitly confirmed. Images are cached locally.</p>
-            ) : (
-              <p>Validated, fingerprinted, and ready. Card images are cached locally in the background.</p>
-            )}
-          </div>
-          <div className="deck-ready-actions">
-            <code title="Exact deck-list fingerprint">{mine.deck.deck_list_fingerprint.slice(0, 12)}</code>
-            <button type="button" className="quiet-button" data-testid="unready-deck" disabled={busy} onClick={unready}>Change deck / Unready</button>
-          </div>
-        </section>
-      )}
-      {!room.spectator && !mine?.ready && (
-        <section className="panel deck-panel">
-          <div>
-            <div className="eyebrow">SEAT {mine?.seat}</div>
-            <h2>Validate your deck</h2>
-            <p>The server resolves names against the pinned card database, checks Commander legality, and runs semantic preflight before marking you ready.</p>
-          </div>
-          <form onSubmit={upload} className="deck-form">
-            <label>Deck name<input data-testid="deck-name" value={name} onChange={(event) => setName(event.target.value)} required /></label>
-            <label>Commander (required for pasted text)<input data-testid="commander-name" value={commander} onChange={(event) => setCommander(event.target.value)} required={!sourceUrl.trim()} /></label>
-            <label className="wide">Public Moxfield URL<input data-testid="deck-source-url" value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} placeholder="https://moxfield.com/decks/…" /></label>
-            <div className="import-divider wide"><span>or paste a list</span></div>
-            <label className="wide">Deck list<textarea data-testid="deck-list" value={decklist} onChange={(event) => setDecklist(event.target.value)} rows={12} required={!sourceUrl.trim()} /></label>
-            <button data-testid="submit-deck" disabled={busy} type="submit">{busy ? "Validating…" : "Validate and ready"}</button>
-          </form>
-        </section>
-      )}
-      {!room.spectator && !mine?.ready && legalityReview && (
-        <section className="preview-review" role="alert" data-testid="legality-confirmation">
-          <div>
-            <div className="eyebrow">PREVIEW CARD WARNING</div>
-            <h2>These cards are not Commander-legal yet.</h2>
-            <p>They exist in the current Scryfall snapshot but have future release dates. Confirming records an override for this exact deck fingerprint; it does not waive rules-semantic failures.</p>
-          </div>
-          <ul>
-            {legalityReview.issues.map((issue) => (
-              <li key={`${issue.card}:${issue.board}`}>
-                <strong>{issue.card}</strong>
-                <span>{readable(issue.legality)} · releases {issue.released_at ?? "unknown"}</span>
-              </li>
-            ))}
-          </ul>
-          <button
-            type="button"
-            data-testid="confirm-preview-legality"
-            disabled={busy}
-            onClick={() => void submitDeck(legalityReview.confirmation)}
-          >
-            {busy ? "Confirming…" : "I understand — use this preview list"}
-          </button>
-        </section>
-      )}
-      {owner && (
-        <div className="start-bar">
-          <div className="readiness-copy">
-            <strong>{readyCount}/{room.seat_count} decks ready</strong>
-            <span>{readyCount === room.seat_count ? "Your table is ready to begin." : "Waiting for every seat to validate a deck."}</span>
-          </div>
-          <div className="readiness-meter" aria-label={`${readyCount} of ${room.seat_count} decks ready`}><span style={{ width: `${readyCount / room.seat_count * 100}%` }} /></div>
-          <button data-testid="start-game" disabled={busy || !room.seats.every((seat) => seat.ready)} onClick={start}>{room.seat_count === 2 ? "Start duel" : "Start game"}</button>
-        </div>
-      )}
-      {message && <div className={`${messageKind}-banner`} role={messageKind === "error" ? "alert" : "status"}>{message}</div>}
-    </main>
-  );
-}
-
-function PlayerBoard({
-  seat,
-  player,
-  active,
-  priority,
-  mine,
-  view,
-  manualMana,
-  cardActions,
-  onCardIntent,
-  onManaIntent,
-  onInspectCard,
-  selectedCardRef,
-  onOpenZone,
-  dropEnabled,
-  onCardDrop,
-  onCardDrag,
-  getDraggedCard,
-  dragRelease,
-}: {
-  seat: string;
-  player: Record<string, JsonValue>;
-  active: boolean;
-  priority: boolean;
-  mine: boolean;
-  view: ProjectedView;
-  manualMana: boolean;
-  cardActions: LegalAction[];
-  onCardIntent: (actions: LegalAction[], card: JsonValue) => void;
-  onManaIntent: (actions: LegalAction[], card: JsonValue) => void;
-  onInspectCard: (card: JsonValue) => void;
-  selectedCardRef: string;
-  onOpenZone: (seat: string, zone: "gy" | "ex") => void;
-  dropEnabled: boolean;
-  onCardDrop: (cardRef: string) => void;
-  onCardDrag: (cardRef: string | null) => void;
-  getDraggedCard: () => string;
-  dragRelease: number;
-}) {
-  const [dragActive, setDragActive] = useState(false);
-  useEffect(() => setDragActive(false), [dragRelease]);
-  const battlefield = asList(player.bf);
-  const command = asList(player.cmd);
-  const graveyard = asList(player.gy);
-  const exile = asList(player.ex);
-  const mana = asRecord(player.mana);
-  return (
-    <article className={`player-board${active ? " active-player" : ""}${priority ? " has-priority" : ""}${mine ? " own-board" : ""}`} data-testid={`player-${seat}`}>
-      <header>
-        <span className="seat-letter small">{seat}</span>
-        <div>
-          <div className="player-name"><strong>Seat {seat}</strong>{mine && <span className="you-chip">You</span>}</div>
-          <small>{String(player.hand_n ?? 0)} hand · {String(player.lib_n ?? 0)} library</small>
-        </div>
-        <div className="life" aria-label={`${String(player.life ?? 0)} life`}><span>{String(player.life ?? 0)}</span><small>LIFE</small></div>
-      </header>
-      {(active || priority) && <div className="turn-flags" aria-label={`Seat ${seat} turn status`}>{active && <span className="active-flag"><span aria-hidden="true">▶</span> Active turn</span>}{priority && <span className="priority-flag"><span aria-hidden="true">◎</span> Priority</span>}</div>}
-      <CommanderDamage seat={seat} value={player.cmd_dmg ?? []} />
-      <div className="zone-label">COMMAND</div>
-      <div className="card-strip command-zone">{command.length ? command.map((card, index) => {
-        const ref = String(asRecord(card).id ?? "");
-        const actions = mine
-          ? cardActions.filter((action) => String(action.card ?? action.source ?? "") === ref)
-          : [];
-        return <CardTile key={ref || index} value={card} view={view} compact actions={actions} onIntent={onCardIntent} onInspect={onInspectCard} onDragCard={onCardDrag} onDropCard={onCardDrop} selected={selectedCardRef === ref} explainUnavailable={mine} />;
-      }) : <em>Empty</em>}</div>
-      <div className="zone-label">BATTLEFIELD</div>
-      <div
-        className={`card-strip battlefield${mine && dropEnabled ? " drop-target" : ""}${dragActive ? " drag-active" : ""}`}
-        data-testid={mine ? "own-battlefield" : undefined}
-        data-own-battlefield={mine ? "true" : undefined}
-        onDragOver={(event) => {
-          if (!mine || !dropEnabled) return;
-          event.preventDefault();
-          event.dataTransfer.dropEffect = "move";
-        }}
-        onDragEnter={(event) => {
-          if (!mine || !dropEnabled) return;
-          event.preventDefault();
-          setDragActive(true);
-        }}
-        onDragLeave={(event) => {
-          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-          setDragActive(false);
-        }}
-        onDrop={(event: DragEvent<HTMLDivElement>) => {
-          if (!mine || !dropEnabled) return;
-          event.preventDefault();
-          setDragActive(false);
-          const ref = event.dataTransfer.getData("application/x-commander-card") || event.dataTransfer.getData("text/plain") || getDraggedCard();
-          if (ref) onCardDrop(ref);
-        }}
-        onPointerUp={(event) => {
-          if (!mine || !dropEnabled || event.button !== 0) return;
-          const ref = getDraggedCard();
-          if (ref) onCardDrop(ref);
-        }}
-      >
-        {battlefield.length ? battlefield.map((card, index) => {
-          const ref = String(asRecord(card).id ?? "");
-          const actions = mine
-            ? cardActions.filter((action) =>
-                String(action.card ?? action.source ?? "") === ref
-                && (action.mana_ability !== true || manualMana),
-              )
-            : [];
-          const manaOnly = actions.length > 0 && actions.every((action) =>
-            action.mana_ability === true || action.action === "undo_mana",
-          );
-          return (
-            <div className="battlefield-card-slot" key={ref || index}>
-              <CardTile value={card} view={view} table actions={actions} onIntent={manaOnly ? onManaIntent : onCardIntent} onInspect={onInspectCard} manualMana={manaOnly} selected={selectedCardRef === ref} />
-            </div>
-          );
-        }) : <em>{mine && dropEnabled ? "Drop a playable card here" : "Empty battlefield"}</em>}
-      </div>
-      <footer className="zone-summary">
-        <button type="button" data-testid={`zone-${seat}-graveyard`} disabled={!graveyard.length} onClick={() => onOpenZone(seat, "gy")}>GY <strong>{graveyard.length}</strong></button>
-        <button type="button" data-testid={`zone-${seat}-exile`} disabled={!exile.length} onClick={() => onOpenZone(seat, "ex")}>EXILE <strong>{exile.length}</strong></button>
-        <span>LAND <strong>{String(player.lands ?? 0)}</strong></span>
-        <span>MANA <strong>{Object.entries(mana).map(([color, amount]) => `${color}${amount}`).join(" ") || "—"}</strong></span>
-      </footer>
-    </article>
-  );
-}
-
-function SetupScreen({ initial, onReady }: { initial: SystemStatus; onReady: () => void }) {
-  const [status, setStatus] = useState(initial);
-  const [retrying, setRetrying] = useState(false);
-
-  useEffect(() => {
-    let stopped = false;
-    const poll = async () => {
-      try {
-        const next = await api.system();
-        if (stopped) return;
-        setStatus(next);
-        if (next.card_data.ready) onReady();
-      } catch {
-        // Keep the last actionable setup status visible while the server restarts.
-      }
-    };
-    const timer = window.setInterval(poll, 1000);
-    return () => {
-      stopped = true;
-      window.clearInterval(timer);
-    };
-  }, [onReady]);
-
-  async function retry() {
-    setRetrying(true);
-    try {
-      await api.refreshSystem();
-      setStatus(await api.system());
-    } catch {
-      // Polling keeps the last server-provided failure visible.
-    } finally {
-      setRetrying(false);
-    }
-  }
-
-  const data = status.card_data;
-  const progress = data.phase === "building" ? 72 : data.phase === "downloading" ? 38 : data.phase === "checking" ? 18 : 8;
-  return (
-    <main className="setup-shell" data-testid="setup-screen">
-      <section className="setup-card" aria-live="polite">
-        <div className="brand-mark" aria-hidden="true">Q</div>
-        <div>
-          <div className="eyebrow">QUORUNE · FIRST-RUN SETUP</div>
-          <h1>Preparing your card library.</h1>
-          <p>{data.detail}</p>
-        </div>
-        <div className="setup-progress" role="progressbar" aria-label="Card library setup" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
-          <span style={{ width: `${progress}%` }} />
-        </div>
-        <dl className="setup-facts">
-          <div><dt>Server</dt><dd><span className="status-dot" /> Running</dd></div>
-          <div><dt>Card data</dt><dd>{readable(data.phase)}</dd></div>
-          <div><dt>Images</dt><dd>Local cache · {status.images.downloaded}</dd></div>
-        </dl>
-        {data.last_error && <div className="error-banner" role="alert">{data.last_error}</div>}
-        {data.phase === "error" && data.automatic_updates && (
-          <button type="button" onClick={retry} disabled={retrying}>{retrying ? "Retrying…" : "Retry setup"}</button>
-        )}
-        <small>Initial setup downloads compressed Scryfall bulk data once. Future checks run every 24 hours.</small>
-      </section>
-    </main>
-  );
-}
-
-function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
   const [view, setView] = useState<ProjectedView | null>(null);
+  const visibleCards = useMemo(() => view ? projectedChoiceCards(view) : new Map<string, JsonValue>(), [view]);
+  const labels = useMemo(() => view ? projectedLabels(view) : new Map<string, string>(), [view]);
+  const boardAttachments = useMemo(() => attachedBattlefieldCards(asRecord(view?.state.players)), [view?.state.players]);
   const viewRef = useRef<ProjectedView | null>(null);
   const ingestChain = useRef(Promise.resolve());
   const [connection, setConnection] = useState("CONNECTING");
   const [reconnectNonce, setReconnectNonce] = useState(0);
   const [reconnectAttempts, setReconnectAttempts] = useState(0);
   const [notice, setNotice] = useState("");
-  const [selectedAction, setSelectedAction] = useState<LegalAction | null>(null);
   const [actionChoices, setActionChoices] = useState<LegalAction[]>([]);
-  const [tablePreferences, setTablePreferences] = useState<TablePreferences>(loadTablePreferences);
+  const choosingLoyaltyAbility = actionChoices.every((action) =>
+    action.action === "activate" && typeof asRecord(action.cost_summary as JsonValue | undefined).loyalty === "number",
+  );
+  const [minimizedChoice, setMinimizedChoice] = useState<string | null>(null);
+  const { preferences: tablePreferences, updatePreferences: setTablePreferences,
+    colors: tableColors, updateColors: setTableColors } = accountTable;
+  const [compactBoards, setCompactBoards] = useState(() =>
+    window.matchMedia("(max-height: 520px), (max-width: 650px)").matches);
+  const [compactOwnBoard, setCompactOwnBoard] = useState(true);
   const [handManuallyCollapsed, setHandManuallyCollapsed] = useState(false);
+  const [blockDraft, setBlockDraft] = useState<{ decision: string; blocks: JsonValue | undefined }>();
+  const [activityCollapsed, setActivityCollapsed] = useState(false);
+  const [detachedSeats, setDetachedSeats] = useState<string[]>([]);
+  const [detachedStackFocus, setDetachedStackFocus] = useState("");
+  const [detachedInspectionRef, setDetachedInspectionRef] = useState("");
+  const boardsWindow = useCompanionWindow("Null Priority opponent boards", "width=1200,height=850");
   const [inspectedCard, setInspectedCard] = useState<JsonValue | null>(null);
+  const { pinned: keyboardPinnedCard, close: closeKeyboardPinnedCard } = usePinnedTableViewer(view, visibleCards, inspectedCard);
+  const [focusedStackId, setFocusedStackId] = useState("");
+  const [stackMinimized, setStackMinimized] = useState(false);
+  const [railOpen, setRailOpen] = useState(false);
   const [cardContext, setCardContext] = useState<JsonValue | null>(null);
-  const [zoneBrowser, setZoneBrowser] = useState<{ seat: string; zone: "gy" | "ex" } | null>(null);
-  const [expandedInspector, setExpandedInspector] = useState(false);
-  const [choiceValues, setChoiceValues] = useState<ChoiceValues>({});
-  const [choiceErrors, setChoiceErrors] = useState<string[]>([]);
-  const [submitting, setSubmitting] = useState(false);
+  const [publicStage, setPublicStage] = useState("");
+  const [zoneBrowser, setZoneBrowser] = useState<OpenTableZone | null>(null);
+  const [pinnedCardRef, setPinnedCardRef] = useState<string | null>(null);
   const [lifecycle, setLifecycle] = useState<GameLifecycle | null>(null);
   const [stopReason, setStopReason] = useState("Pause for a table break");
   const [showInspection, setShowInspection] = useState(false);
   const [showPublicLog, setShowPublicLog] = useState(false);
+  const publicLogOpen = useRef(false);
   const [publicEvents, setPublicEvents] = useState<PublicGameEvent[]>([]);
   const [publicLogLoading, setPublicLogLoading] = useState(false);
   const [controlling, setControlling] = useState(false);
-  const [pendingRetry, setPendingRetry] = useState<{ envelope: CommandEnvelope; label: string } | null>(null);
+  const [preparingRematch, setPreparingRematch] = useState(false);
   const [dragRelease, setDragRelease] = useState(0);
   const [bottomDockRef, shellStyle] = useTableDockClearance();
   const choiceDialogRef = useRef<HTMLFormElement | null>(null);
@@ -807,46 +152,89 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
   const zoneDialogRef = useRef<HTMLElement | null>(null);
   const previewDialogRef = useRef<HTMLElement | null>(null);
   const publicLogDialogRef = useRef<HTMLElement | null>(null);
-  const handPanelRef = useRef<HTMLElement | null>(null);
+  const stackToggleRef = useRef<HTMLButtonElement | null>(null);
   const publicEventCursor = useRef(0);
-  const publicLogChain = useRef(Promise.resolve());
+  const publicLogCall = useRef<Promise<void> | null>(null);
+  const queuedLogRefresh = useRef<boolean | null>(null);
   const draggedCardRef = useRef("");
   const dragOverOwnBattlefieldRef = useRef(false);
   const lastDroppedCardRef = useRef("");
   const cardDropHandlerRef = useRef<(cardRef: string) => void>(() => undefined);
-  const autoPassDecisionRef = useRef("");
+  const loopObserver = useRef<((result: ObservedTableAction) => void) | null>(null);
   const manualMana = !tablePreferences.autoMana;
-
+  const liveDecision = connection === "LIVE" && lifecycle?.status === "active";
+  const {
+    draft, openDraft, closeDraft, stageChoices, submitDraft, act, retry, lastMove,
+    pendingRetry, submitting, awaitingProjection, parkedAction, parkDraft, resumeDraft,
+    canResumeDraft, dismissParkedDraft,
+  } = useDecisionInteraction({ view, gameId, enabled: liveDecision, onNotice: setNotice, actionObserver: loopObserver });
+  const selectedAction = draft?.action ?? null;
+  const busyDeciding = submitting || Boolean(pendingRetry || selectedAction || parkedAction || actionChoices.length);
+  const { loop, priorityAutomation } = useTablePriorityLoop({
+    gameId, view, active: lifecycle?.status === "active", online: connection === "LIVE",
+    preferences: accountTable.ready ? tablePreferences : { ...tablePreferences, autoPass: false },
+    busy: busyDeciding || !accountTable.ready, observer: loopObserver, act,
+  });
+  const battlefieldAttacks = useBattlefieldAttacks(lifecycle?.spectator ? null : view,
+    liveDecision && !busyDeciding && !priorityAutomation.openingHoldsPending && loop.loop.kind !== "running", act);
+  const choiceMinimized = Boolean(selectedAction && minimizedChoice === view?.decision?.id);
+  const minimizeInsteadOfCancel = canMinimizeChoice(view?.decision);
+  const currentChoiceDetail = view?.decision ? decisionDetail(view.decision) : "";
+  const choiceValues = draft?.values ?? {};
+  const stack = asList(view?.state.stack);
+  const hasStack = stack.length > 0;
+  const stackPositions = new Map(stack.map((item, index) => [String(asRecord(item).id), index + 1]));
+  const publicSteps = view ? publicObjectSteps(selectedAction, view, choiceValues) : [];
+  const currentStep = publicSteps.find((step) => step.id === publicStage) ?? publicSteps[0];
+  const stackTargetStep = currentStep?.refs.some((ref) => stackPositions.has(ref)) ? currentStep.id : null;
+  const compatibilityErrors = choiceCompatibilityErrors(selectedAction?.form, choiceValues);
+  const commitBlocked = compatibilityErrors.length > 0;
+  const choiceErrors = commitBlocked ? compatibilityErrors : draft?.errors ?? [];
   function refreshPublicLog(reset = false): Promise<void> {
-    publicLogChain.current = publicLogChain.current
-      .then(async () => {
-        setPublicLogLoading(true);
-        let after = reset ? 0 : publicEventCursor.current;
-        const collected: PublicGameEvent[] = [];
-        while (true) {
-          const page = await api.events(gameId, after, 200);
-          collected.push(...page.events);
-          if (page.next_after <= after && page.has_more) {
-            throw new Error("Public event log pagination did not advance");
+    queuedLogRefresh.current = reset || queuedLogRefresh.current === true;
+    if (publicLogCall.current) return publicLogCall.current;
+    publicLogCall.current = (async () => {
+      setPublicLogLoading(true);
+      try {
+        while (queuedLogRefresh.current !== null) {
+          const reload = queuedLogRefresh.current;
+          queuedLogRefresh.current = null;
+          let after = reload ? 0 : publicEventCursor.current;
+          const collected: PublicGameEvent[] = [];
+          while (true) {
+            const page = await api.events(gameId, after, 200);
+            collected.push(...page.events);
+            if (page.next_after <= after && page.has_more) {
+              throw new Error("Public event log pagination did not advance");
+            }
+            after = page.next_after;
+            if (!page.has_more) break;
           }
-          after = page.next_after;
-          if (!page.has_more) break;
+          publicEventCursor.current = after;
+          setPublicEvents((current) => [...new Map(
+            (reload ? collected : [...current, ...collected]).map((event) => [event.id, event]),
+          ).values()].sort((left, right) => left.id - right.id));
         }
-        publicEventCursor.current = after;
-        setPublicEvents((current) => {
-          const rows = reset ? collected : [...current, ...collected];
-          return [...new Map(rows.map((event) => [event.id, event])).values()]
-            .sort((left, right) => left.id - right.id);
-        });
-      })
-      .catch((caught) => {
+      } catch (caught) {
         setNotice(caught instanceof Error ? caught.message : String(caught));
-      })
-      .finally(() => setPublicLogLoading(false));
-    return publicLogChain.current;
+      } finally {
+        setPublicLogLoading(false);
+        publicLogCall.current = null;
+      }
+    })();
+    return publicLogCall.current;
   }
 
-  useEffect(() => saveTablePreferences(tablePreferences), [tablePreferences]);
+  useEffect(() => {
+    publicLogOpen.current = showPublicLog;
+    if (showPublicLog) void refreshPublicLog(false);
+  }, [gameId, showPublicLog]);
+  useEffect(() => {
+    const query = window.matchMedia("(max-height: 520px), (max-width: 650px)");
+    const update = () => setCompactBoards(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     const overOwnBattlefield = (target: EventTarget | null) =>
@@ -911,42 +299,68 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
     function connect() {
       if (stopped) return;
       setConnection("CONNECTING");
-      socket = new WebSocket(streamUrl(gameId), streamProtocols());
-      socket.onopen = () => {
-        retry = 250;
-        setReconnectAttempts(0);
-        setConnection("LIVE");
-      };
-      socket.onmessage = (event) => {
-        const message = JSON.parse(String(event.data)) as {
+      const stream = new WebSocket(streamUrl(gameId), streamProtocols());
+      let streamView: ProjectedView | null = null;
+      socket = stream;
+      stream.onopen = () => { if (!stopped && socket === stream) setConnection("SYNCING"); };
+      stream.onmessage = (event) => {
+        if (stopped || socket !== stream) return;
+        let message: {
           type: string;
           packet?: DecisionPacket;
           game?: GameLifecycle;
           message?: string;
         };
+        try {
+          message = JSON.parse(String(event.data));
+          if (!message || typeof message.type !== "string") throw new Error("Invalid stream message");
+        } catch {
+          setNotice("The table stream was interrupted. Reconnecting…");
+          stream.close();
+          return;
+        }
         if (message.type === "terminal") {
           terminal = true;
           setConnection("STOPPED");
           setNotice(message.message ?? "This game connection is no longer available.");
-          socket?.close();
+          stream.close();
           return;
         }
         if (message.game) setLifecycle(message.game);
         if (message.type !== "projection" || !message.packet) return;
         ingestChain.current = ingestChain.current
           .then(async () => {
-            const next = await ingestPacket(viewRef.current, message.packet!);
+            if (stopped || socket !== stream || stream.readyState !== WebSocket.OPEN) return;
+            const next = await ingestPacket(streamView, message.packet!);
+            if (stopped || socket !== stream || stream.readyState !== WebSocket.OPEN) return;
+            if (!canFollowProjection(viewRef.current, next)) {
+              throw new Error("The reconnected projection belongs to another player.");
+            }
+            if (viewRef.current && viewRef.current.principal !== next.principal) {
+              setInspectedCard(null);
+              setPinnedCardRef(null);
+              setZoneBrowser(null);
+              setCardContext(null);
+            }
+            const refreshEvents = !streamView || next.state.event !== streamView.state.event;
+            if (!streamView) {
+              retry = 250;
+              setReconnectAttempts(0);
+            }
+            streamView = next;
             viewRef.current = next;
             setView(next);
-            void refreshPublicLog(false);
+            setConnection("LIVE");
+            if (refreshEvents && publicLogOpen.current) void refreshPublicLog(false);
           })
           .catch((error) => {
+            if (stopped || socket !== stream) return;
             setNotice(error instanceof Error ? error.message : String(error));
-            socket?.close();
+            stream.close();
           });
       };
-      socket.onclose = () => {
-        if (stopped || terminal) return;
+      stream.onclose = () => {
+        if (stopped || terminal || socket !== stream) return;
         setConnection("RECONNECTING");
         setReconnectAttempts((value) => value + 1);
         timer = window.setTimeout(connect, retry);
@@ -956,7 +370,7 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
     api.game(gameId)
       .then((result) => {
         setLifecycle(result.game);
-        void refreshPublicLog(true);
+        if (publicLogOpen.current) void refreshPublicLog(true);
       })
       .catch((caught) => setNotice(caught instanceof Error ? caught.message : String(caught)));
     connect();
@@ -970,61 +384,16 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
   }, [gameId, reconnectNonce]);
 
   useEffect(() => {
-    setSelectedAction(null);
     setActionChoices([]);
     setCardContext(null);
-    setChoiceValues({});
-    setChoiceErrors([]);
   }, [view?.decision?.id]);
+  useEffect(() => setFocusedStackId(""), [view?.viewRevision]);
+  useEffect(() => {
+    if (!hasStack || stackTargetStep) setStackMinimized(false);
+  }, [hasStack, selectedAction?.id, stackTargetStep]);
 
   useEffect(() => {
-    if (pendingRetry && view?.decision?.id !== pendingRetry.envelope.decision_id) {
-      setPendingRetry(null);
-    }
-  }, [pendingRetry, view?.decision?.id]);
-
-  useEffect(() => {
-    const decision = view?.decision;
-    if (
-      !tablePreferences.autoPass
-      || !decision
-      || decision.kind !== "priority"
-      || lifecycle?.status !== "active"
-      || connection !== "LIVE"
-      || submitting
-      || pendingRetry
-      || selectedAction
-      || actionChoices.length > 0
-      || autoPassDecisionRef.current === decision.id
-    ) return;
-    const projectedState = asRecord(view?.state);
-    const projectedTurn = asRecord(projectedState.turn);
-    const principalSeat = view?.principal === "spectator"
-      ? ""
-      : view?.principal.split(":").at(-1) ?? "";
-    const pass = findSafeAutoPass(decision.legal_actions, {
-      activePlayer: String(projectedTurn.active ?? ""),
-      phase: String(projectedTurn.phase ?? ""),
-      principalSeat,
-      stackDepth: asList(projectedState.stack).length,
-    });
-    if (!pass) return;
-    autoPassDecisionRef.current = decision.id;
-    void act(pass);
-  }, [
-    connection,
-    lifecycle?.status,
-    pendingRetry,
-    selectedAction,
-    actionChoices.length,
-    submitting,
-    tablePreferences.autoPass,
-    view?.decision?.id,
-    view?.viewRevision,
-  ]);
-
-  useEffect(() => {
-    if (!selectedAction && actionChoices.length === 0 && !zoneBrowser && !expandedInspector && !showPublicLog) return;
+    if ((!selectedAction || choiceMinimized) && actionChoices.length === 0 && !zoneBrowser && !pinnedCardRef && !showPublicLog) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const oldOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -1035,10 +404,16 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
     function keydown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         event.preventDefault();
-        setSelectedAction(null);
+        if (pinnedCardRef) {
+          setPinnedCardRef(null);
+          return;
+        }
+        if (zoneBrowser) {
+          setZoneBrowser(null);
+          return;
+        }
+        dismissChoice();
         setActionChoices([]);
-        setZoneBrowser(null);
-        setExpandedInspector(false);
         setShowPublicLog(false);
         return;
       }
@@ -1062,49 +437,7 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
       document.body.style.overflow = oldOverflow;
       previous?.focus();
     };
-  }, [selectedAction, actionChoices, zoneBrowser, expandedInspector, showPublicLog]);
-
-  async function submitEnvelope(envelope: CommandEnvelope, label: string) {
-    setSubmitting(true);
-    try {
-      const result = await api.command(gameId, envelope);
-      setPendingRetry(null);
-      setNotice(result.receipt.summary);
-      if (!result.receipt.ok) {
-        setNotice(
-          ["stale_decision", "stale_view", "stale_action"].includes(result.receipt.code)
-            ? "That action expired because the authoritative decision window changed. Review the refreshed legal actions and try again."
-            : `${result.receipt.code}: ${result.receipt.summary}`,
-        );
-      } else {
-        setSelectedAction(null);
-        setChoiceValues({});
-        setChoiceErrors([]);
-      }
-    } catch (caught) {
-      setPendingRetry({ envelope, label });
-      setNotice(`Delivery uncertain: ${caught instanceof Error ? caught.message : String(caught)}`);
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function act(action: LegalAction, choices: ChoiceValues = {}) {
-    if (!view?.decision || lifecycle?.status !== "active" || pendingRetry) return;
-    await submitEnvelope(
-      {
-        protocol_version: "3.0",
-        game_id: gameId,
-        command_id: `web-${crypto.randomUUID()}`,
-        decision_id: view.decision.id,
-        action_id: action.id,
-        capability: view.decision.cap,
-        expected_view_revision: view.viewRevision,
-        choices,
-      },
-      action.label ?? action.action,
-    );
-  }
+  }, [selectedAction, actionChoices, choiceMinimized, minimizeInsteadOfCancel, view?.decision?.id, zoneBrowser, pinnedCardRef, showPublicLog]);
 
   async function stopMatch() {
     setControlling(true);
@@ -1132,16 +465,35 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
     }
   }
 
+  async function playAgain() {
+    setPreparingRematch(true);
+    try {
+      const result = await api.rematch(gameId);
+      onRoom(result.room, result.invite_code);
+    } catch (caught) {
+      setNotice(caught instanceof Error ? caught.message : "Couldn't open the next table.");
+    } finally {
+      setPreparingRematch(false);
+    }
+  }
+
   function chooseAction(action: LegalAction) {
     setActionChoices([]);
+    setMinimizedChoice(null);
     setCardContext(null);
-    if (!action.form && action.action !== "cast") {
-      void act(action);
+    setPublicStage("");
+    if (action.action === "pass" || isRoutineCast(action) || (!action.form && !needsActivationConfirmation(action))) {
+      const choices = action.action === "cast" && action.form
+        ? executableChoices(action.form, initialChoices(action.form)) : {};
+      if (act(action, choices) && action.action === "pass") priorityAutomation.acknowledgeManualPass();
       return;
     }
-    setSelectedAction(action);
-    setChoiceValues(action.form ? initialChoices(action.form) : {});
-    setChoiceErrors([]);
+    openDraft(action);
+  }
+
+  function dismissChoice() {
+    if (selectedAction && minimizeInsteadOfCancel && view?.decision) setMinimizedChoice(view.decision.id);
+    else closeDraft();
   }
 
   function chooseCardAction(actions: LegalAction[], card?: JsonValue) {
@@ -1153,10 +505,23 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
     }
   }
 
-  function selectCardActions(_actions: LegalAction[], card: JsonValue) {
+  function selectCardActions(actions: LegalAction[], card: JsonValue) {
+    const [action] = actions;
+    if (actions.length === 1 && action?.action === "play_land" && !action.form) {
+      chooseAction(action);
+      return;
+    }
     setInspectedCard(card);
     setCardContext(card);
     setActionChoices([]);
+  }
+
+  function selectPermanentActions(actions: LegalAction[], card: JsonValue) {
+    if (actions.length > 0 && actions.every((action) => action.action === "activate")) {
+      chooseCardAction(actions, card);
+    } else {
+      selectCardActions(actions, card);
+    }
   }
 
   function projectedUnavailableMessage(ref: string): string {
@@ -1189,12 +554,19 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
     key: K,
     value: TablePreferences[K],
   ) {
-    if (key === "autoPass" && value) autoPassDecisionRef.current = "";
+    if (key === "autoPass") priorityAutomation.resetYield();
     setTablePreferences((current) => ({ ...current, [key]: value }));
   }
 
+  function togglePriorityStop(stop: PriorityStop) {
+    const selected = new Set(tablePreferences.priorityStops);
+    if (selected.has(stop)) selected.delete(stop);
+    else selected.add(stop);
+    setTablePreference("priorityStops", PRIORITY_STOPS.filter(({ id }) => selected.has(id)).map(({ id }) => id));
+  }
+
   function resetTablePreferences() {
-    autoPassDecisionRef.current = "";
+    priorityAutomation.resetYield();
     setHandManuallyCollapsed(false);
     setTablePreferences({
       ...DEFAULT_TABLE_PREFERENCES,
@@ -1204,24 +576,36 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
 
   function submitChoice(event: FormEvent) {
     event.preventDefault();
-    if (!selectedAction) return;
-    const errors = selectedAction.form
-      ? validateChoices(selectedAction.form, choiceValues)
-      : [];
-    setChoiceErrors(errors);
-    if (errors.length) return;
-    void act(
-      selectedAction,
-      selectedAction.form
-        ? executableChoices(selectedAction.form, choiceValues)
-        : {},
-    );
+    submitDraft();
   }
 
+  function startManualPayment() {
+    if (!parkDraft()) return;
+    setTablePreference("autoMana", false);
+    setNotice("Add mana from your sources, then resume your cast.");
+  }
+
+  if (!view && connection === "STOPPED") return <main className="loading-screen">
+    <div className="error-banner" role="alert">{notice || "This match is unavailable."}</div>
+    <button type="button" onClick={onExit}>Return to lobby</button>
+  </main>;
   if (!view) return <main className="loading-screen"><div className="spinner" /><p>Opening your projected table…</p>{notice && <div className="error-banner">{notice}</div>}</main>;
   const currentView = view;
   const state = view.state;
   const game = asRecord(state.game);
+  const codexSpeeds = lifecycle?.owner ? lifecycle.codex_seats ?? [] : [];
+  const waitingCodexSeats = lifecycle?.status === "active"
+    ? codexSpeeds.filter(({ seat }) => lifecycle.pending_principals.includes("pilot:" + seat))
+    : [];
+  async function changeCodexSpeed(seat: string, ultrafast: boolean) {
+    const changed = await api.changeCodexSeatSpeed("games", gameId, seat, ultrafast);
+    setLifecycle((current) => current?.codex_seats ? {
+      ...current,
+      codex_seats: current.codex_seats.map((row) => row.seat === changed.seat ? { ...row, ultrafast: changed.ultrafast } : row),
+    } : current);
+  }
+  const statusLabel = lifecycle?.status === "complete" ? "Complete" : lifecycle?.status === "paused" ? "Paused"
+    : lifecycle?.status === "aborted" ? "Ended" : lifecycle?.status === "active" ? "In progress" : "Loading";
   const turn = asRecord(state.turn);
   const combat = asRecord(state.combat);
   const players = asRecord(state.players);
@@ -1230,11 +614,44 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
   const ownPlayer = asRecord(players[ownSeat]);
   const hand = asList(ownPlayer.hand);
   const ownCommand = asList(ownPlayer.cmd);
-  const inspectionTarget = inspectedCard ?? hand[0] ?? null;
-  const stack = asList(state.stack);
-  const labels = projectedLabels(view);
-  const labelFor = (value: string) => labels.get(value) ?? value;
-  const legalActions = view.decision?.legal_actions ?? [];
+  const zoneOffers = !isSpectator && connection === "LIVE" && lifecycle?.status === "active"
+    ? handZoneOffers(view) : new Map<string, HandZoneOffer>();
+  const inspectionRef = asRecord(inspectedCard ?? undefined).id;
+  const activityInspection = asRecord(inspectedCard ?? undefined).activity === true ? inspectedCard : null;
+  const inspectionTarget = activityInspection ?? (typeof inspectionRef === "string"
+    ? stack.find((item) => asRecord(item).id === inspectionRef) ?? visibleCards.get(inspectionRef)
+    : undefined) ?? hand[0] ?? null;
+  const pinnedCard = pinnedCardRef
+    ? stack.find((item) => asRecord(item).id === pinnedCardRef) ?? visibleCards.get(pinnedCardRef)
+      ?? (pinnedCardRef === inspectionRef ? activityInspection : null)
+    : null;
+  const inspectionSeat = pinnedCard ? projectedCardSeat(view, pinnedCard) : undefined;
+  const pinInspector = (value: JsonValue | null) => {
+    const ref = asRecord(value).id;
+    if (typeof ref === "string" && ref) setPinnedCardRef(ref);
+  };
+  const decisionSeat = tableSeat(view.decision?.actor) ?? tableSeat(ownSeat);
+  const compactInspector = inspectionTarget && <button type="button" className="mobile-inspector-trigger link-button"
+    aria-label={`View ${cardName(inspectionTarget)}`} onClick={() => pinInspector(inspectionTarget)}>Inspect</button>;
+  const showRail = Boolean(stackTargetStep) || (hasStack ? !stackMinimized : railOpen);
+  const focusedStackItem = showRail ? stack.find((item) => asRecord(item).id === focusedStackId) : undefined;
+  const defaultStackSource = stack.find((item) => asList(asRecord(item).targets).length > 0);
+  const tracedStackItem = asRecord(showRail ? focusedStackItem ?? defaultStackSource : undefined);
+  const stackSource = String(tracedStackItem.id ?? "");
+  const stackTargets = tracedStackItem.targets
+    ? asList(tracedStackItem.targets).map(String) : noStackTargets;
+  const stackCountLabel = `${stack.length} ${stack.length === 1 ? "item" : "items"}`;
+  const labelFor = (ref: string) => {
+    const name = labels.get(ref) ?? "Unavailable object";
+    const position = stackPositions.get(ref);
+    return position && stack.length > 1 ? `${name} · Stack #${position}` : name;
+  };
+  const describeEvent = (event: PublicGameEvent) => publicEventSummary(event, (ref) => labels.get(ref));
+  const legalActions = (view.decision?.legal_actions ?? []).map((action) => {
+    if (action.action !== "undo_mana" || typeof action.source !== "string") return action;
+    const source = labels.get(action.source);
+    return { ...action, label: source ? `Undo mana from ${source}` : "Undo mana" };
+  });
   const cardActions = legalActions.filter((action) =>
     typeof (action.card ?? action.source) === "string",
   );
@@ -1244,37 +661,112 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
   const manaUndoActions = legalActions.filter((action) =>
     action.action === "undo_mana",
   );
+  const handActionIds = new Set(handManuallyCollapsed ? [] : Array.from(zoneOffers.values())
+    .filter((offer) => offer.zone !== "cmd").flatMap((offer) => offer.actions.map((action) => action.id)));
   const displayActions = legalActions.filter((action) =>
-    action.mana_ability !== true || manualMana,
+    action.action !== "concede" && !handActionIds.has(action.id) && (action.mana_ability !== true || manualMana),
   );
-  const actionsForCard = (ref: string) => cardActions.filter((action) =>
+  const concedeAction = legalActions.find((action) => action.action === "concede");
+  const optionalActivations = legalActions.filter((action) => action.action === "activate" && action.mana_ability !== true);
+  const contextualAction = contextualDecisionAction(view);
+  const actionDisabled = submitting || Boolean(pendingRetry) || priorityAutomation.openingHoldsPending || loop.loop.kind === "running"
+    || connection !== "LIVE" || lifecycle?.status !== "active";
+  const showPublicDraft = Boolean(currentStep) || usesModeTargetDraft(selectedAction, choiceValues);
+  const draftSource = showPublicDraft && selectedAction ? String(selectedAction.card ?? selectedAction.source ?? "") : "";
+  const draftTargets = publicSteps.flatMap((step) => step.group ? step.selected : []);
+  const targetLimitReached = currentStep?.maximum === 0 || (currentStep?.maximumFromX
+    && currentStep.maximum > 1 && currentStep.selected.length >= currentStep.maximum);
+  const publicSelection: TableObjectSelection | null = currentStep ? {
+    refs: targetLimitReached ? currentStep.selected : currentStep.refs,
+    selected: currentStep.selected,
+    select(ref) {
+      if (actionDisabled) return;
+      stageChoices(stageTableObject(currentStep, ref, choiceValues));
+      if (currentStep.maximum === 1 && !currentStep.selected.includes(ref)) {
+        const next = publicSteps[publicSteps.indexOf(currentStep) + 1];
+        if (next && next.selected.length < next.minimum) setPublicStage(next.id);
+      }
+    },
+  } : null;
+  const actionsForCard = (ref: string) => zoneOffers.get(ref)?.actions ?? cardActions.filter((action) =>
     String(action.card ?? action.source ?? "") === ref
     && (action.mana_ability !== true || manualMana),
   );
-  const dropEnabled = !isSpectator && [...hand, ...ownCommand].some((card) =>
+  const dropEnabled = !showPublicDraft && !isSpectator && [...hand, ...ownCommand, ...Array.from(zoneOffers.values(), (offer) => offer.card)].some((card) =>
     actionsForCard(String(asRecord(card).id ?? "")).some((action) => ["play_land", "cast"].includes(action.action)),
   );
   const activeSeat = String(turn.active ?? "");
   const prioritySeat = String(turn.priority ?? "");
   const actionWindow = { activeSeat, ownSeat, phase: String(turn.phase ?? ""), stackDepth: stack.length };
-  const selectedCardRef = String(asRecord(cardContext ?? undefined).id ?? "");
+  const selectedCardRef = draftSource || String(asRecord(cardContext ?? undefined).id ?? "");
   const contextualActions = selectedCardRef ? actionsForCard(selectedCardRef) : [];
   const actionExplanations = asRecord(state.action_explanations);
   const selectedExplanation = asRecord(actionExplanations[selectedCardRef]);
-  const zonePlayer = zoneBrowser ? asRecord(players[zoneBrowser.seat]) : {};
-  const zoneCards = zoneBrowser ? asList(zonePlayer[zoneBrowser.zone]) : [];
-  const zoneName = zoneBrowser?.zone === "gy" ? "Graveyard" : "Exile";
   const handCollapsed = handManuallyCollapsed || (
-    tablePreferences.handAutoCollapse && hand.length === 0
+    tablePreferences.handAutoCollapse && hand.length === 0 && zoneOffers.size === 0
   );
-  const tableStyle = {
-    ...(shellStyle ?? {}),
-    "--hand-panel-height": `${tablePreferences.handPanelHeight}px`,
-    "--card-scale": String(tablePreferences.cardScale),
-    "--right-rail-width": `${tablePreferences.rightRailWidth}px`,
-  } as CSSProperties;
+  const orderedPlayers = orderedTableSeats(Object.keys(players), ownSeat)
+    .map((seat) => [seat, players[seat]] as const);
+  const activeBoards = orderedPlayers.filter(([, player]) => !isEliminatedSeat(player));
+  const opponents = activeBoards.filter(([seat]) => seat !== ownSeat);
+  const ownEliminated = Boolean(ownSeat && isEliminatedSeat(players[ownSeat]));
+  const combatSeat = turn.phase === "combat" ? activeSeat : "";
+  const opponentView = opponents.some(([seat]) => seat === tablePreferences.opponentView)
+    ? tablePreferences.opponentView : "all";
+  const showOwnOnly = !isSpectator && compactBoards && compactOwnBoard && !ownEliminated;
+  const showOpponentsOnly = !isSpectator && compactBoards && (!compactOwnBoard || ownEliminated);
+  const detached = new Set(boardsWindow.host ? detachedSeats : []);
+  const mainOpponents = opponents.filter(([seat]) => !detached.has(seat));
+  const showOpponentControls = !isSpectator && (opponents.length > 1 || compactBoards || mainOpponents.length > 0);
+  const visibleOpponents = mainOpponents.filter(([seat]) => opponentView === "all" || opponentView === seat);
+  const mainOpponentWidths = (visibleOpponents.length ? visibleOpponents : mainOpponents).map(([seat]) =>
+    `minmax(0, ${(tablePreferences.opponentWidths[tableSeat(seat)!] ?? 100) * (seat === combatSeat ? 1.45 : 1)}fr)`);
+  const opponentStyle = mainOpponentWidths.length ? { "--opponent-columns": mainOpponentWidths.join(" ") } as CSSProperties : undefined;
+  const tableSizeControl = <CardSizeSlider label="Table card size" value={tablePreferences.cardScale}
+    onChange={(next) => setTablePreference("cardScale", next)} />;
+  const singleOpponent = !isSpectator && (mainOpponents.length <= 1 || visibleOpponents.length === 1);
+  const isBoardHidden = (seat: string) => !isSpectator && (seat === ownSeat
+    ? showOpponentsOnly && mainOpponents.length > 0
+    : detached.has(seat) || showOwnOnly || (visibleOpponents.length > 0 && !visibleOpponents.some(([id]) => id === seat)));
+  function selectOpponent(next: OpponentView) {
+    setTablePreference("opponentView", next);
+    setCompactOwnBoard(false);
+  }
+  function opponentTargets(seat: string, player: JsonValue) {
+    if (!publicSelection) return 0;
+    const board = asRecord(player);
+    const refs = [seat, ...["bf", "cmd", "gy", "ex", "known_top"].flatMap((zone) =>
+      asList(board[zone]).map((card) => String(asRecord(card).id ?? "")))];
+    return refs.filter((ref) => publicSelection.refs.includes(ref)).length;
+  }
+  const arrowSeats = new Map<string, string>();
+  for (const [seat, player] of orderedPlayers) {
+    arrowSeats.set(seat, seat);
+    for (const card of asList(asRecord(player).bf)) arrowSeats.set(String(asRecord(card).id), seat);
+  }
+  const stagedBlocks = !isSpectator && view.decision?.kind === "combat.blockers" && blockDraft?.decision === view.decision.id
+    ? blockDraft.blocks : undefined;
+  const combatArrows = combatLinks(combat, battlefieldAttacks?.staged, stagedBlocks);
+  const attackAim = battlefieldAttacks?.enabled && battlefieldAttacks.source ? {
+    source: battlefieldAttacks.source,
+    destinations: battlefieldAttacks.targets.filter(battlefieldAttacks.canChooseTarget),
+  } : undefined;
+  const combatPriorityRefs = new Set(combatArrows.flatMap(({ from, to }) => [from, to]));
+  if (attackAim) combatPriorityRefs.add(attackAim.source);
+  const zones = targetZones(view);
+  const detachedStack = asRecord(stack.find((item) => asRecord(item).id === detachedStackFocus) ?? defaultStackSource);
+  const detachedTargets = asList(detachedStack.targets).map(String);
+  const detachedCards = opponents.filter(([seat]) => detached.has(seat)).flatMap(([, player]) => {
+    const projected = asRecord(player);
+    return [...asList(projected.bf), ...asList(projected.cmd)];
+  });
+  const detachedInspection = [...detachedCards, ...stack].find((card) => asRecord(card).id === detachedInspectionRef) ?? null;
+  const inspectDetached = (card: JsonValue) => setDetachedInspectionRef(String(asRecord(card).id ?? ""));
+  const colorStyle = tableColorStyle(tableColors);
+  const tableStyle = { ...shellStyle, ...tablePreferenceStyle(tablePreferences), ...colorStyle };
   const turnPresentation = {
     turnSequence: Number(turn.seq ?? 0),
+    personalTurn: Number(turn.number ?? 0),
     activeSeat,
     prioritySeat,
     phase: String(turn.phase ?? ""),
@@ -1284,43 +776,121 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
     lifecycleStatus: lifecycle?.status ?? "loading",
   };
 
+  function toggleStackRail() {
+    if (hasStack) setStackMinimized((minimized) => !minimized);
+    else setRailOpen((open) => !open);
+    setFocusedStackId("");
+  }
+
   function railPanel(panel: RightRailPanel) {
     if (panel === "stack") {
-      return (
-        <section className="stack-panel" key={panel} data-testid="stack-panel">
-          <header><div className="zone-label">STACK</div><strong>{stack.length}</strong></header>
-          <div className="stack-items">
-            {stack.length ? stack.map((item, index) => <CardTile key={String(asRecord(item).id ?? index)} value={item} view={currentView} compact targetLabel={labelFor} onInspect={setInspectedCard} />) : <em>The stack is empty</em>}
-          </div>
-        </section>
-      );
+      return <StackPanel key={panel} stack={stack} view={currentView} labelFor={labelFor}
+        positions={stackPositions} targets={draftSource ? [] : stackTargets}
+        onFocusItem={setFocusedStackId} onMinimize={() => {
+          toggleStackRail();
+          stackToggleRef.current?.focus();
+        }}
+        onInspect={setInspectedCard} selection={publicSelection}
+        onOpenInspector={pinInspector} />;
     }
     if (panel === "activity") {
-      if (!tablePreferences.activityVisible) return null;
-      return (
-        <section className="activity-panel" key={panel} data-testid="activity-panel">
-          <header><div className="zone-label">RECENT ACTIVITY</div><button type="button" className="link-button" onClick={() => setShowPublicLog(true)}>Full log</button></header>
-          <ol>
-            {publicEvents.slice(-5).reverse().map((event) => <li key={event.id}><span>{event.actor ? `Seat ${event.actor}` : "Game"}</span>{event.summary || readable(event.code)}</li>)}
-            {!publicEvents.length && <li className="empty-activity">Game events will appear here.</li>}
-          </ol>
-        </section>
-      );
+      return tablePreferences.activityVisible ? <RecentActivity key={panel} events={projectedPublicEvents(currentView)}
+        cards={visibleCards} describeEvent={describeEvent} seatTurns={players} latestTurn={Number(turn.seq)}
+        onInspect={(card, wasPublic) => setInspectedCard(wasPublic ? { ...asRecord(card), activity: true } : card)}
+        collapsed={activityCollapsed}
+        onToggle={() => setActivityCollapsed((value) => !value)}
+        onOpenLog={() => setShowPublicLog(true)} /> : null;
     }
-    if (tablePreferences.inspectorCollapsed) {
-      return (
-        <section className="inspector-collapsed" key={panel} data-testid="card-inspector-collapsed">
-          <span>Card viewer collapsed</span>
-          <button type="button" className="link-button" onClick={() => setTablePreference("inspectorCollapsed", false)}>Open</button>
-        </section>
-      );
-    }
-    return <CardInspector key={panel} value={inspectionTarget} view={currentView} onExpand={() => setExpandedInspector(true)} />;
+    return <TableCardViewer key={panel} value={inspectionTarget} view={currentView} collapsed={tablePreferences.inspectorCollapsed}
+      onToggle={() => setTablePreference("inspectorCollapsed", !tablePreferences.inspectorCollapsed)}
+      onPopOut={() => setActivityCollapsed(true)} onExpand={() => pinInspector(inspectionTarget)} />;
   }
+  const toolbar = (
+    <div className="table-header-tools">
+      <div className="connection-group">
+        <span className={`connection ${connection.toLowerCase()}`} />
+        <span className="connection-label" data-testid="connection-label">{connection === "LIVE" ? "Connected"
+          : connection === "SYNCING" ? "Syncing table" : connection === "RECONNECTING" ? "Reconnecting"
+            : connection === "STOPPED" ? "Connection ended" : "Connecting"}</span>
+        {connection !== "LIVE" && connection !== "STOPPED" && <button type="button" className="link-button" onClick={() => setReconnectNonce((value) => value + 1)}>Retry now</button>}
+        {connection === "STOPPED" && <button type="button" className="link-button" onClick={onExit}>Return to lobby</button>}
+      </div>
+      <div className="game-status-line">
+        {!isSpectator && lifecycle?.status !== "complete" && <div className="routine-table-actions" aria-label="Priority and mana">
+          <AutomationControls autoPass={tablePreferences.autoPass} autoMana={tablePreferences.autoMana}
+            onAutoPass={() => setTablePreference("autoPass", !tablePreferences.autoPass)}
+            onAutoMana={() => setTablePreference("autoMana", !tablePreferences.autoMana)} />
+        </div>}
+        <span data-testid="game-status" className={`game-status ${lifecycle?.status ?? "loading"}`}>
+          {statusLabel}
+        </span>
+        {connection === "LIVE" && waitingCodexSeats.length > 0 && <span className="codex-seat-wait" role="status">
+          Waiting for Codex {waitingCodexSeats.length === 1 ? "seat" : "seats"} {waitingCodexSeats.map(({ seat }) => seat).join(", ")}
+        </span>}
+        <GameMenu system={system} lifecycle={lifecycle} decision={view.decision?.kind} move={lastMove}
+          disabled={actionDisabled} onConcede={concedeAction ? () => chooseAction(concedeAction) : undefined}>
+          <button type="button" className="secondary-button" onClick={onExit}>Decks and games</button>
+          {!isSpectator && <MatchArtworkMenu />}
+          {!isSpectator && lifecycle?.seat &&
+            (lifecycle.status === "active" || lifecycle.status === "paused") &&
+            <RoomPlayerInvites roomId={lifecycle.room_id} watchOnly />}
+          {codexSpeeds.length > 0 && (lifecycle?.status === "active" || lifecycle?.status === "paused") &&
+            <CodexSpeedControls seats={codexSpeeds} disabled={connection !== "LIVE"} onChange={changeCodexSpeed} />}
+          <button
+            type="button"
+            className="secondary-button"
+            data-testid="inspect-game"
+            aria-expanded={showInspection}
+            onClick={() => setShowInspection((value) => !value)}
+          >Inspect match</button>
+          <button type="button" className="secondary-button" data-testid="open-public-log" onClick={() => setShowPublicLog(true)}>Public log</button>
+          {lifecycle?.status === "complete" && <ReplayClipPanel gameId={gameId} spectator={isSpectator}
+            publicTable={lifecycle.visibility === "public"} />}
+          <button type="button" className="secondary-button" onClick={() => {
+            clearTriggerResponses(gameId);
+            setNotice("Remembered trigger responses cleared.");
+          }}>Clear trigger responses</button>
+          {accountTable.problem && <button type="button" className="link-button" onClick={accountTable.retry}>
+            Retry syncing table settings
+          </button>}
+          <TableSettings ownerName={guest.display_name} value={tablePreferences} colors={tableColors} onChange={setTablePreference}
+            onColors={setTableColors} onReset={resetTablePreferences}
+            opponentSeats={opponents.flatMap(([seat]) => tableSeat(seat) ?? [])} />
+          {lifecycle?.owner && lifecycle.can_stop && (
+            <label className="stop-control">
+              Stop reason
+              <input
+                data-testid="stop-reason"
+                value={stopReason}
+                maxLength={500}
+                onChange={(event) => setStopReason(event.target.value)}
+              />
+              <button
+                type="button"
+                data-testid="stop-game"
+                disabled={controlling || !stopReason.trim()}
+                onClick={stopMatch}
+              >Stop match</button>
+            </label>
+          )}
+          {lifecycle?.owner && lifecycle.can_resume && (
+            <button
+              type="button"
+              data-testid="resume-game"
+              disabled={controlling}
+              onClick={resumeMatch}
+            >Resume match</button>
+          )}
+        </GameMenu>
+      </div>
+    </div>
+  );
   return (
-    <main
+    <MatchArtworkProvider gameId={gameId} view={view}>
+      <main
       className={`game-shell${isSpectator ? " spectator-table" : ""} density-${tablePreferences.boardDensity}`}
       data-game-id={String(game.id ?? gameId)}
+      data-custom-colors={colorStyle ? "true" : undefined}
       data-view-revision={view.viewRevision}
       data-state-revision={lifecycle?.state_revision ?? -1}
       data-command-count={lifecycle?.commands ?? 0}
@@ -1339,76 +909,23 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
       {isSpectator && <div className="watch-mode-banner" data-testid="watch-mode"><strong>WATCH MODE</strong><span>Public table and game log · no player controls</span></div>}
       {lifecycle?.status !== "complete" && <a className="skip-link" href="#decision-tray">Skip to current actions</a>}
       <header className="game-topbar">
-        <div className="connection-group">
-          <span className={`connection ${connection.toLowerCase()}`} />
-          <span>{connection}</span>
-          {connection !== "LIVE" && connection !== "STOPPED" && <button type="button" className="link-button" onClick={() => setReconnectNonce((value) => value + 1)}>Retry now</button>}
-          {connection === "STOPPED" && <button type="button" className="link-button" onClick={onExit}>Return to lobby</button>}
-        </div>
-        <div className="game-identity"><small>{lifecycle?.format_profile === "commander_duel" ? "COMMANDER DUEL" : "COMMANDER POD"}</small><strong>{String(game.id ?? gameId).slice(0, 8)}</strong></div>
-        <div className="game-status-line">
-          <span data-testid="game-status" className={`game-status ${lifecycle?.status ?? "loading"}`}>
-            {(lifecycle?.status ?? "loading").toUpperCase()}
-          </span>
-        </div>
+        {lifecycle?.status === "complete" ? toolbar : <TurnStatus value={turnPresentation} compact={tablePreferences.compactPhaseRail}
+          priorityStops={tablePreferences.priorityStops} onPriorityStop={isSpectator ? undefined : togglePriorityStop} holding={priorityAutomation.held}
+          onAdvanceToFirstMain={!isSpectator && lifecycle?.status === "active" && priorityAutomation.canAdvanceToFirstMain
+            ? priorityAutomation.advanceToFirstMain : undefined} toolbar={toolbar} />}
       </header>
-      <TurnStatus value={turnPresentation} compact={tablePreferences.compactPhaseRail} />
       {connection !== "LIVE" && (
         <div className="connection-banner" role="status">
-          <div><strong>{connection === "STOPPED" ? "This game tab is stale" : "Restoring your seat projection"}</strong><span>{connection === "STOPPED" ? "Return to the lobby instead of repeatedly reconnecting to an inaccessible game." : "No actions are sent while the live table connection is unavailable."}</span></div>
+          <div><strong>{connection === "STOPPED" ? "Connection closed" : "Restoring your table"}</strong><span>{connection === "STOPPED" ? "Open the game again from Decks and games." : "Wait for the table to sync before sending a move."}</span></div>
           <span>Attempt {Math.max(1, reconnectAttempts)}</span>
         </div>
       )}
-      <section className="operations-panel" aria-label="Match operations">
-        <div className="operations-heading"><span className="eyebrow">{isSpectator ? "TABLE VIEW" : "TABLE CONTROLS"}</span><strong>{isSpectator ? "Spectator" : `Seat ${ownSeat}`}</strong></div>
-        {!isSpectator && lifecycle?.status !== "complete" && (
-          <AutomationControls
-            autoPass={tablePreferences.autoPass}
-            autoMana={tablePreferences.autoMana}
-            onAutoPass={() => setTablePreference("autoPass", !tablePreferences.autoPass)}
-            onAutoMana={() => setTablePreference("autoMana", !tablePreferences.autoMana)}
-          />
-        )}
-        <button
-          type="button"
-          className="secondary-button"
-          data-testid="inspect-game"
-          aria-expanded={showInspection}
-          onClick={() => setShowInspection((value) => !value)}
-        >Inspect match</button>
-        <button type="button" className="secondary-button" data-testid="open-public-log" onClick={() => setShowPublicLog(true)}>Public log</button>
-        <TableSettings value={tablePreferences} onChange={setTablePreference} onReset={resetTablePreferences} />
-        {lifecycle?.owner && lifecycle.can_stop && (
-          <label className="stop-control">
-            Stop reason
-            <input
-              data-testid="stop-reason"
-              value={stopReason}
-              maxLength={500}
-              onChange={(event) => setStopReason(event.target.value)}
-            />
-            <button
-              type="button"
-              data-testid="stop-game"
-              disabled={controlling || !stopReason.trim()}
-              onClick={stopMatch}
-            >Stop match</button>
-          </label>
-        )}
-        {lifecycle?.owner && lifecycle.can_resume && (
-          <button
-            type="button"
-            data-testid="resume-game"
-            disabled={controlling}
-            onClick={resumeMatch}
-          >Resume match</button>
-        )}
-      </section>
+
       {showInspection && lifecycle && (
         <section className="inspection-panel" data-testid="game-inspection">
           <h2>Match record</h2>
           <dl>
-            <div><dt>Status</dt><dd>{lifecycle.status}</dd></div>
+            <div><dt>Status</dt><dd>{statusLabel}</dd></div>
             <div><dt>Revision</dt><dd>{lifecycle.state_revision}</dd></div>
             <div><dt>Commands</dt><dd>{lifecycle.commands}</dd></div>
             <div><dt>Decisions</dt><dd>{lifecycle.decisions}</dd></div>
@@ -1419,7 +936,8 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
       )}
       {lifecycle?.status === "paused" && (
         <div className="paused-banner" role="status" data-testid="paused-banner">
-          <strong>{lifecycle.pause_reason?.kind === "administrative_stop" ? "Match stopped" : "Rules boundary reached"}</strong>
+          <strong>{lifecycle.pause_reason?.kind === "codex_call_budget" ? "Codex call limit reached"
+            : lifecycle.pause_reason?.kind === "administrative_stop" ? "Match stopped" : "Rules boundary reached"}</strong>
           <span>{lifecycle.pause_reason?.label ?? "Waiting for the room owner to resume."}</span>
         </div>
       )}
@@ -1431,13 +949,65 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
               ? "The game ended in a draw."
               : lifecycle.winner
                 ? `Seat ${lifecycle.winner} wins.`
-                : "The authoritative game record is complete."}
+                : "This match has ended."}
           </span>
+          <div className="game-over-actions">
+            {lifecycle.seat !== null && <button type="button" disabled={preparingRematch} onClick={() => void playAgain()}>
+              {preparingRematch ? "Opening the next table…" : lifecycle.owner ? "Play again with these decks" : "Join the next table"}
+            </button>}
+            <button type="button" className="secondary-button" onClick={onExit}>Decks and games</button>
+          </div>
         </div>
       )}
-      <div className="table-workspace">
-        <section className="boards-grid" aria-label="Commander battlefield">
-          {Object.entries(players).map(([seat, player]) => (
+      <TableMotion key={gameId} view={view} ownSeat={ownSeat} />
+      <div className={`table-workspace main-table-workspace has-stack-rail${hasStack && showRail ? " has-active-stack" : ""}`}>
+        <div className="board-view-bar">
+          {showOpponentControls && <>
+            <div className="opponent-views" role="group" aria-label="Battlefield views">
+              {compactBoards && <button type="button" className="link-button" data-seat={ownSeat} data-seat-anchor={ownSeat}
+                aria-pressed={showOwnOnly} onClick={() => setCompactOwnBoard(true)}>Your board</button>}
+              {opponents.length > 1 && <button type="button" className="link-button"
+                aria-pressed={!showOwnOnly && opponentView === "all"} onClick={() => selectOpponent("all")}>All opponents</button>}
+              {opponents.map(([seat, player]) => {
+                const targetCount = opponentTargets(seat, player);
+                return <button key={seat} type="button" className="link-button" data-seat={seat} data-seat-anchor={seat}
+                  aria-pressed={!detached.has(seat) && !showOwnOnly && (opponentView === seat || opponents.length === 1)}
+                  onClick={() => {
+                    if (detached.has(seat)) { boardsWindow.open(); return; }
+                    const next = tableSeat(seat);
+                    if (next) selectOpponent(next);
+                  }}>
+                  Seat {seat}{detached.has(seat) && " ↗"}{targetCount > 0 && <span className="opponent-target-count"> · {targetCount} {targetCount === 1 ? "target" : "targets"}</span>}
+                </button>;
+              })}
+            </div>
+            <details className="board-detach">
+              <summary>Detach boards</summary>
+              <div className="board-detach-options">
+                {opponents.map(([seat]) => <label key={seat} data-seat={seat}>
+                  <input type="checkbox" checked={detachedSeats.includes(seat)} onChange={(event) =>
+                    setDetachedSeats((seats) => event.target.checked ? [...seats, seat] : seats.filter((id) => id !== seat))} />
+                  Seat {seat}
+                </label>)}
+                <button type="button" disabled={!detachedSeats.length} onClick={() => {
+                  if (boardsWindow.open()) {
+                    (document.activeElement as HTMLElement | null)?.closest("details")?.removeAttribute("open");
+                  } else setNotice("Allow pop-ups to open the opponent boards.");
+                }}>Open detached boards</button>
+              </div>
+            </details>
+          </>}
+          {tableSizeControl}
+          <button ref={stackToggleRef} type="button" className="table-control-toggle stack-toggle" aria-expanded={showRail} data-testid="stack-toggle"
+            aria-controls={showRail ? "match-stack" : undefined}
+            aria-label={hasStack ? `${showRail ? "Minimize" : "Expand"} stack (${stackCountLabel})` : undefined}
+            onClick={toggleStackRail}>{showRail ? "Hide stack" : hasStack ? `Show stack (${stack.length})` : "Show stack"}</button>
+        </div>
+        <section className={`boards-grid${isSpectator ? " watching" : ""}${singleOpponent || showOwnOnly ? " one-opponent" : ""}${showOwnOnly || showOpponentsOnly ? " compact-board-row" : ""}`}
+          aria-label="Commander battlefield" data-opponent-view={opponentView} style={opponentStyle}
+          data-no-opponents={!mainOpponents.length || undefined} data-own-eliminated={ownEliminated || undefined}
+          data-combat-own-attack={Boolean(combatSeat && combatSeat === ownSeat) || undefined}>
+          {activeBoards.map(([seat, player]) => (
             <PlayerBoard
               key={seat}
               seat={seat}
@@ -1445,18 +1015,21 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
               active={activeSeat === seat}
               priority={prioritySeat === seat}
               mine={ownSeat === seat}
+              hidden={isBoardHidden(seat)}
               view={view}
-              manualMana={manualMana}
+              labelFor={labelFor}
               cardActions={cardActions}
-              onCardIntent={selectCardActions}
+              attachments={boardAttachments}
+              onCardIntent={selectPermanentActions}
               onManaIntent={chooseCardAction}
               onInspectCard={setInspectedCard}
+              onOpenInspector={pinInspector}
+              highlightedTargets={stackTargets}
+              combatPriorityRefs={combatPriorityRefs}
+              selection={publicSelection}
+              attack={battlefieldAttacks}
               selectedCardRef={selectedCardRef}
-              onOpenZone={(nextSeat, zone) => {
-                const nextCards = asList(asRecord(players[nextSeat])[zone]);
-                setInspectedCard(nextCards[0] ?? null);
-                setZoneBrowser({ seat: nextSeat, zone });
-              }}
+              onOpenZone={(seat, zone) => setZoneBrowser({ seat, zone })}
               dropEnabled={dropEnabled}
               onCardDrop={handleCardDrop}
               onCardDrag={(ref) => { draggedCardRef.current = ref ?? ""; }}
@@ -1465,52 +1038,61 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
             />
           ))}
         </section>
-        <aside className="table-sidebar" aria-label="Stack and recent game activity">
-          {tablePreferences.rightRailOrder.map(railPanel)}
+        <aside className="table-sidebar" aria-label="Stack, card viewer and game activity">
+          {tablePreferences.rightRailOrder.filter((panel) => panel !== "stack" || showRail).map(railPanel)}
         </aside>
       </div>
       <div ref={bottomDockRef} className={`table-bottom-dock${isSpectator ? " spectator" : ""}`} data-testid="table-bottom-dock">
+      {!isSpectator && <div className="hand-and-zones">
       {!isSpectator && handCollapsed && (
         <section className="hand-panel-collapsed" data-testid="hand-panel-collapsed">
           <span>Your hand · {hand.length} cards</span>
-          <button type="button" className="link-button" onClick={() => setHandManuallyCollapsed(false)}>Show hand</button>
+          {handManuallyCollapsed && <button type="button" className="link-button" onClick={() => setHandManuallyCollapsed(false)}>Show hand</button>}
+          {compactInspector}
         </section>
       )}
-      {!isSpectator && !handCollapsed && <section ref={handPanelRef} className="hand-panel" data-testid="hand-panel" data-resizable="true" onPointerUp={() => {
-        const height = handPanelRef.current?.getBoundingClientRect().height;
-        if (height) setTablePreference("handPanelHeight", Math.round(height));
-      }}>
-        <header><div><span className="eyebrow">YOUR PRIVATE ZONE · SEAT {ownSeat}</span><h2>Your hand</h2></div><div className="hand-panel-controls"><span className="zone-count">{hand.length} cards</span><button type="button" className="link-button" onClick={() => setHandManuallyCollapsed(true)}>Collapse</button></div></header>
+      {!isSpectator && !handCollapsed && <section className="hand-panel" data-testid="hand-panel" data-resizable="true">
+        <header><h2>Your hand</h2><div className="hand-panel-controls">
+          <span className="zone-count">{hand.length} cards</span>{!cardContext && compactInspector}
+          <button type="button" className="link-button" onClick={() => setHandManuallyCollapsed(true)}>Collapse</button>
+        </div></header>
         {cardContext && (
           <div className="selected-card-actions" data-testid="selected-card-actions">
             <div>
-              <span className="eyebrow">SELECTED CARD</span>
               <strong>{cardName(cardContext)}</strong>
-              <small>{contextualActions.length ? "Choose a legal action, or drag the card to your battlefield for the fast path." : typeof selectedExplanation.message === "string" ? selectedExplanation.message : "No server-authorized action is available for this card in the current decision window."}</small>
+              {contextualActions.length === 0 && <small>{typeof selectedExplanation.message === "string" ? selectedExplanation.message : "No action is available for this card right now."}</small>}
             </div>
             <div className="selected-card-action-buttons">
               {contextualActions.map((action) => (
                 <button type="button" key={action.id} disabled={submitting || Boolean(pendingRetry) || connection !== "LIVE" || lifecycle?.status !== "active"} onClick={() => chooseAction(action)}>
-                  {action.action === "cast" && !manualMana ? `Auto-mana · ${action.label ?? "Cast"}` : action.label ?? action.action}
+                  <ManaText text={actionTitle(action)} />
                 </button>
               ))}
-              <button type="button" className="secondary-button" onClick={() => setCardContext(null)}>Cancel</button>
+              <button type="button" className="secondary-button" onClick={() => pinInspector(cardContext)}>Inspect</button>
+              <button type="button" className="secondary-button" onClick={() => setCardContext(null)}>Close</button>
             </div>
           </div>
         )}
-        <div className="hand-cards" data-testid="own-hand">
-          {hand.map((card, index) => {
-            const ref = String(asRecord(card).id ?? "");
-            return <CardTile key={ref || index} value={card} view={view} actions={actionsForCard(ref)} onIntent={selectCardActions} onInspect={setInspectedCard} onDragCard={(nextRef) => { draggedCardRef.current = nextRef ?? ""; }} onDropCard={handleCardDrop} selected={selectedCardRef === ref} explainUnavailable />;
-          })}
-        </div>
+        <HandRail cards={hand} artFocused={tablePreferences.handArtFocused} zoneOffers={zoneOffers} view={view} selection={publicSelection}
+          selectedRef={selectedCardRef} actionsForCard={actionsForCard} onIntent={selectCardActions}
+          onResize={(height) => setTablePreference("handPanelHeight", Math.max(MIN_HAND_PANEL_HEIGHT, Math.min(MAX_HAND_PANEL_HEIGHT, height)))}
+          onInspect={setInspectedCard} onDrag={(ref) => { draggedCardRef.current = ref ?? ""; }} onDrop={handleCardDrop} />
       </section>}
+      </div>}
+      {!isSpectator && <ZonePiles localDock seat={ownSeat} player={ownPlayer} hidden={false} selection={publicSelection}
+        highlightedTargets={stackTargets} onOpen={(seat, zone) => setZoneBrowser({ seat, zone })} />}
       {pendingRetry && (
         <section className="retry-panel" role="alert" data-testid="command-retry">
-          <div><strong>Command delivery is uncertain</strong><span>Retrying “{pendingRetry.label}” will reuse command {pendingRetry.envelope.command_id} exactly.</span></div>
-          <button type="button" disabled={submitting} onClick={() => void submitEnvelope(pendingRetry.envelope, pendingRetry.label)}>{submitting ? "Checking…" : "Retry exact command"}</button>
+          <div><strong>Command delivery is uncertain</strong><span>Retry “{pendingRetry.label}” to recover its result.</span></div>
+          <button type="button" disabled={submitting || connection !== "LIVE"} onClick={retry}>{submitting ? "Checking…" : "Retry exact command"}</button>
         </section>
       )}
+      {parkedAction && <aside className="manual-cast-draft">
+        <strong>{parkedAction.label ?? "Spell to cast"}</strong>
+        <button type="button" disabled={!canResumeDraft} onClick={resumeDraft}>Resume cast</button>
+        <button type="button" className="secondary-button" onClick={dismissParkedDraft}>Discard draft</button>
+      </aside>}
+      {manualMana && !isSpectator && <ManaPoolStatus pool={ownPlayer.mana} />}
       {manualMana && (manaActions.length > 0 || manaUndoActions.length > 0) && (
         <ManaHelp
           actions={manaUndoActions}
@@ -1521,17 +1103,35 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
       {lifecycle?.status !== "complete" && <section
         id="decision-tray"
         className="decision-panel"
+        data-seat={view.decision ? decisionSeat : undefined}
         data-testid="decision-panel"
         data-decision-id={view.decision?.id ?? ""}
+        data-decision-kind={view.decision?.kind ?? ""}
         aria-live="polite"
       >
         {lifecycle?.status === "paused" ? (
           <div className="waiting-decision" data-testid="paused-decision"><span className="status-dot muted" /><div><strong>Match paused</strong><p>No player action or priority pass is pending while this boundary is reviewed.</p></div></div>
         ) : isSpectator ? (
           <div className="waiting-decision"><span className="status-dot muted" /><div><strong>Watching the table</strong><p>Player decisions and private information remain seat-scoped.</p></div></div>
+        ) : selectedAction && showPublicDraft ? (
+          <PublicActionDraft action={selectedAction} values={choiceValues} steps={publicSteps} activeStep={currentStep?.id ?? ""} view={view}
+            onStage={setPublicStage} onValues={stageChoices} onCancel={closeDraft} onSubmit={submitDraft}
+            onPayManually={selectedAction.action === "cast" && !manualMana ? startManualPayment : undefined}
+            labelFor={labelFor} errors={choiceErrors} disabled={actionDisabled} commitBlocked={commitBlocked} />
+        ) : battlefieldAttacks ? (
+          <BattlefieldAttackControls attack={battlefieldAttacks} view={view} labelFor={labelFor}
+            detached={detached} onInspect={setInspectedCard} />
+        ) : contextualAction ? (
+          <ContextualDecision key={view.decision?.id} action={contextualAction} view={view}
+            disabled={actionDisabled} submitting={submitting} labelFor={labelFor} onInspect={setInspectedCard}
+            onBlockDraft={(decision, blocks) => setBlockDraft({ decision, blocks })} onSubmit={(action, choices) => { void act(action, choices); }} />
         ) : view.decision ? (
           <>
-            <div className="decision-copy"><span className="eyebrow">YOUR DECISION · {view.decision.id}</span><h2>{readable(view.decision.kind)}</h2><small>{displayActions.length} shown · {view.decision.legal_actions.length} legal</small></div>
+            <div className="decision-copy">
+              <h2>{awaitingProjection ? "Updating the table…" : submitting ? "Sending move…" : decisionHeading(view.decision)}</h2>
+              {currentChoiceDetail && <p>{currentChoiceDetail}</p>}
+            </div>
+            {choiceMinimized ? <button type="button" onClick={() => setMinimizedChoice(null)}>Show choice</button> :
             <div className="action-tools">
               {manaActions.length > 0 && (
                 <button
@@ -1544,21 +1144,26 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
                   {manualMana ? "Manual mana on" : "Manual mana"}
                 </button>
               )}
-              <div className="action-row">
+              {view.decision.kind === "selection.exile_cast" && displayActions.length === 2
+                && displayActions.some(({ id }) => id === "cast") && displayActions.some(({ id }) => id === "decline")
+                ? <ExileCastChoice view={view} disabled={actionDisabled} onInspect={setInspectedCard}
+                  onAnswer={(action, choices) => { if (choices) act(action, choices); else chooseAction(action); }} />
+                : <div className="action-row">
                 {displayActions.map((action) => (
-                  <button className={`action-button ${actionTone(action)}`} key={action.id} data-testid={`action-${action.id}`} disabled={submitting || Boolean(pendingRetry) || connection !== "LIVE" || lifecycle?.status !== "active"} onClick={() => chooseAction(action)}>{action.action === "cast" && !manualMana ? `Auto-mana · ${action.label ?? "Cast"}` : visibleActionLabel(action, actionWindow)}</button>
+                  <button className={`action-button ${action.action === "pass" ? "primary" : actionTone(action)}`} key={action.id}
+                    data-testid={`action-${action.id}`} disabled={actionDisabled}
+                    title={visibleActionLabel(action, actionWindow)}
+                    onClick={() => chooseAction(action)}>{visibleActionLabel(action, actionWindow)}</button>
                 ))}
-              </div>
-            </div>
+              </div>}
+            </div>}
           </>
         ) : <div className="waiting-decision"><span className="status-dot muted" /><div><strong>Waiting for the table</strong><p>Waiting for another player’s decision.</p></div></div>}
       </section>}
+      {!isSpectator && lifecycle?.status === "active" && <PriorityControls priority={priorityAutomation}
+        preferences={tablePreferences} activations={optionalActivations} onToggleStop={togglePriorityStop}
+        onChange={setTablePreference} loopControls={<LoopControls controller={loop} />} opponentSeats={opponents.map(([seat]) => seat)} />}
       </div>
-      {inspectionTarget && (
-        <button type="button" className="mobile-inspector-trigger" onClick={() => setExpandedInspector(true)}>
-          View {cardName(inspectionTarget)}
-        </button>
-      )}
       {showPublicLog && (
         <div className="choice-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowPublicLog(false); }}>
           <section ref={publicLogDialogRef} className="choice-dialog public-log-dialog" role="dialog" aria-modal="true" aria-labelledby="public-log-title" data-testid="public-game-log">
@@ -1573,7 +1178,7 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
               {publicEvents.map((event) => (
                 <li key={event.id} data-testid="public-log-entry">
                   <span>#{event.id}</span>
-                  <div><strong>{event.actor ? `Seat ${event.actor}` : "Game"}</strong><p>{event.summary || readable(event.code)}</p><small>{readable(event.code)}</small></div>
+                  <div>{tableSeat(event.actor) ? <SeatLabel seat={event.actor} /> : <strong>Game</strong>}<p>{describeEvent(event)}</p></div>
                 </li>
               ))}
               {!publicEvents.length && <li className="empty-activity">{publicLogLoading ? "Loading public events…" : "No public events have been recorded."}</li>}
@@ -1581,109 +1186,128 @@ function GameView({ gameId, onExit }: { gameId: string; onExit: () => void }) {
           </section>
         </div>
       )}
-      {zoneBrowser && (
-        <div className="choice-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setZoneBrowser(null); }}>
-          <section ref={zoneDialogRef} className="choice-dialog zone-browser" role="dialog" aria-modal="true" aria-labelledby="zone-browser-title" data-testid="zone-browser">
-            <header>
-              <div><span className="eyebrow">PUBLIC ZONE · SEAT {zoneBrowser.seat}</span><h2 id="zone-browser-title">{zoneName} · {zoneCards.length}</h2></div>
-              <button type="button" className="secondary-button" onClick={() => setZoneBrowser(null)}>Close</button>
-            </header>
-            <div className="zone-browser-layout">
-              <div className="zone-card-grid">
-                {zoneCards.map((card, index) => {
-                  const ref = String(asRecord(card).id ?? "");
-                  const actions = zoneBrowser.seat === ownSeat ? actionsForCard(ref) : [];
-                  return (
-                    <CardTile
-                      key={ref || index}
-                      value={card}
-                      view={view}
-                      actions={actions}
-                      onInspect={setInspectedCard}
-                      onIntent={(nextActions, selectedCard) => {
-                        setZoneBrowser(null);
-                        selectCardActions(nextActions, selectedCard);
-                      }}
-                      selected={selectedCardRef === ref}
-                    />
-                  );
-                })}
-              </div>
-              <CardInspector value={inspectedCard ?? zoneCards[0] ?? null} view={view} expanded />
-            </div>
-          </section>
-        </div>
-      )}
-      {expandedInspector && (
-        <div className="choice-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setExpandedInspector(false); }}>
-          <section ref={previewDialogRef} className="choice-dialog card-preview-dialog" role="dialog" aria-modal="true" aria-label={`Card viewer: ${inspectionTarget ? cardName(inspectionTarget) : "No card selected"}`}>
-            <header><div><span className="eyebrow">CARD VIEWER</span><h2>{inspectionTarget ? cardName(inspectionTarget) : "No card selected"}</h2></div><button type="button" className="secondary-button" onClick={() => setExpandedInspector(false)}>Close</button></header>
-            <CardInspector value={inspectionTarget} view={view} expanded />
+      {zoneBrowser && <ZoneBrowser key={`${zoneBrowser.seat}-${zoneBrowser.zone}`} opened={zoneBrowser}
+        player={asRecord(players[zoneBrowser.seat])} dialogRef={zoneDialogRef} view={view}
+        selection={publicSelection} selectedCardRef={selectedCardRef} actionsForCard={actionsForCard}
+        actionDisabled={actionDisabled} onClose={() => setZoneBrowser(null)}
+        onIntent={(actions, card) => { setZoneBrowser(null); selectCardActions(actions, card); }} />}
+      {keyboardPinnedCard && <PinnedTableViewer value={keyboardPinnedCard} view={view} onClose={closeKeyboardPinnedCard} />}
+      {pinnedCardRef && (
+        <div className="choice-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setPinnedCardRef(null); }}>
+          <section ref={previewDialogRef} className="choice-dialog card-preview-dialog" data-seat={inspectionSeat} role="dialog" aria-modal="true" aria-label={`Card viewer: ${pinnedCard ? cardName(pinnedCard) : "Card no longer visible"}`}>
+            <header><div><SeatLabel seat={inspectionSeat} /><h2>{pinnedCard ? cardName(pinnedCard) : "Card no longer visible"}</h2></div><button type="button" className="secondary-button" onClick={() => setPinnedCardRef(null)}>Close</button></header>
+            {pinnedCard && <CardInspector value={pinnedCard} view={view} expanded />}
           </section>
         </div>
       )}
       {actionChoices.length > 0 && (
         <div className="choice-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setActionChoices([]); }}>
-          <section ref={actionPickerRef} className="choice-dialog action-picker" role="dialog" aria-modal="true" aria-labelledby="action-picker-title">
+          <section ref={actionPickerRef} className="choice-dialog action-picker" data-seat={decisionSeat} role="dialog" aria-modal="true" aria-labelledby="action-picker-title">
             <header>
-              <div><span className="eyebrow">CHOOSE CARD ACTION</span><h2 id="action-picker-title">How should this card be used?</h2></div>
+              <div>
+                <SeatLabel seat={decisionSeat} />
+                <h2 id="action-picker-title">{choosingLoyaltyAbility ? "Choose a loyalty ability" : "How should this card be used?"}</h2>
+              </div>
               <button type="button" className="secondary-button" onClick={() => setActionChoices([])}>Cancel</button>
             </header>
             <div className="action-picker-options">
               {actionChoices.map((action) => (
                 <button type="button" key={action.id} onClick={() => chooseAction(action)}>
-                  {action.action === "cast" && !manualMana ? `Auto-mana · ${action.label ?? "Cast"}` : action.label ?? action.action}
+                  {action.action === "cast" && !manualMana ? `Auto-mana · ${actionTitle(action)}` : actionTitle(action)}
+                  {action.action === "activate" && <small>{activationCostLabel(action)}</small>}
                 </button>
               ))}
             </div>
           </section>
         </div>
       )}
-      {selectedAction && (selectedAction.form || selectedAction.action === "cast") && (
-        <div className="choice-overlay" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedAction(null); }}>
-          <form ref={choiceDialogRef} className="choice-dialog" role="dialog" aria-modal="true" aria-labelledby="choice-dialog-title" aria-describedby="choice-dialog-description" data-testid="choice-dialog" onSubmit={submitChoice}>
+      {selectedAction && !choiceMinimized && !showPublicDraft && (
+        selectedAction.form || selectedAction.action === "cast" || needsActivationConfirmation(selectedAction)
+      ) && (
+        <div className="choice-overlay" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) dismissChoice();
+        }}>
+          <form ref={choiceDialogRef} className="choice-dialog" data-seat={decisionSeat} role="dialog" aria-modal="true" aria-labelledby="choice-dialog-title" aria-describedby="choice-dialog-description" data-testid="choice-dialog" onSubmit={submitChoice}>
             <header>
               <div>
-                <span className="eyebrow">SERVER-ISSUED CHOICES</span>
-                <h2 id="choice-dialog-title">{selectedAction.label ?? selectedAction.action}</h2>
-                <p id="choice-dialog-description">{selectedAction.action === "cast" ? manualMana ? "Float mana before casting. Choose an exact pool payment when the form offers it." : "Use Auto-mana for a routine payment, or cancel and enable Manual mana to activate sources first." : "Choose from the legal values supplied for your seat. The server validates the final action."}</p>
+                <SeatLabel seat={decisionSeat} />
+                <h2 id="choice-dialog-title">{minimizeInsteadOfCancel && view.decision ? decisionHeading(view.decision) : actionTitle(selectedAction)}</h2>
+                <p id="choice-dialog-description">{selectedAction.action === "activate" ? <ManaText text={activationCostLabel(selectedAction)} />
+                  : selectedAction.action === "concede" ? "Leave as a player and stay to watch the table."
+                    : selectedAction.action === "cast" ? <ManaText text={cardActionCost([selectedAction]) || "Review the spell’s choices."} />
+                      : currentChoiceDetail || String(view.decision?.ctx.prompt ?? "")}</p>
               </div>
               <button
                 type="button"
                 className="secondary-button"
                 data-testid="cancel-choice"
-                onClick={() => setSelectedAction(null)}
-              >Cancel</button>
+                onClick={dismissChoice}
+              >{minimizeInsteadOfCancel ? "Minimize choice" : "Cancel"}</button>
             </header>
-            {selectedAction.form && (
+            {selectedAction.form && selectedAction.action !== "concede" && (
               <ChoiceFormView
                 form={selectedAction.form}
                 values={choiceValues}
-                onChange={(values) => {
-                  setChoiceValues(values);
-                  setChoiceErrors([]);
-                }}
+                onChange={stageChoices}
                 labelFor={labelFor}
+                view={view}
+                onInspect={setInspectedCard}
+                costLabels={phyrexianCastCostLabels(selectedAction)}
               />
             )}
             {choiceErrors.length > 0 && (
-              <ul className="choice-errors" data-testid="choice-errors">
+              <ul className="choice-errors" data-testid="choice-errors" role="alert">
                 {choiceErrors.map((error) => <li key={error}>{error}</li>)}
               </ul>
             )}
             <div className="choice-submit-row">
               {selectedAction.action === "cast" && !manualMana && (
-                <button type="button" className="secondary-button" onClick={() => { setTablePreference("autoMana", false); setSelectedAction(null); setNotice("Manual mana enabled. Click highlighted mana sources, then choose the spell again."); }}>Use manual mana</button>
+                <button type="button" className="secondary-button" onClick={startManualPayment}>Use manual mana</button>
               )}
-              <button type="submit" data-testid="submit-choice" disabled={submitting || connection !== "LIVE"}>
-                {choiceSubmitLabel(selectedAction, manualMana, submitting, choiceValues.mana_pool_payment)}
+              <button type="submit" data-testid="submit-choice" disabled={submitting || connection !== "LIVE" || commitBlocked}>
+                {!submitting && selectedAction.action === "cast" && selectedAction.form
+                  && castsWithNoTargets(selectedAction.form, choiceValues)
+                  ? "Cast with no targets"
+                  : choiceSubmitLabel(selectedAction, manualMana, submitting, choiceValues.mana_pool_payment)}
               </button>
             </div>
           </form>
         </div>
       )}
+      <TargetArrowLayer sourceRef={draftSource || stackSource}
+        targets={draftSource ? draftTargets : stackTargets} candidates={currentStep?.group ? publicSelection?.refs ?? [] : []}
+        zones={zones} stackPositions={stackPositions} combatLinks={combatArrows} combatAim={attackAim} seats={arrowSeats} />
+      {boardsWindow.host && createPortal(
+        <main className="game-shell detached-table" data-custom-colors={colorStyle ? "true" : undefined} style={tableStyle}>
+          <header className="detached-header">
+            <strong>Opponent boards</strong>
+            <span>Inspect cards and select targets here. Confirm actions on the main table.</span>
+            <div className="detached-seat-links" aria-label="Seats on the main table">
+              {orderedPlayers.filter(([seat]) => !detached.has(seat)).map(([seat]) =>
+                <span key={seat} data-seat-anchor={seat}><SeatLabel seat={seat} /></span>)}
+            </div>
+          </header>
+          <div className="table-workspace has-stack-rail has-active-stack">
+            <div className="detached-boards" aria-label="Detached opponent battlefields">
+              {opponents.filter(([seat]) => detached.has(seat)).map(([seat, player]) =>
+                <PlayerBoard key={seat} seat={seat} player={asRecord(player)} active={activeSeat === seat} priority={prioritySeat === seat}
+                  mine={false} hidden={false} view={view} labelFor={labelFor} cardActions={[]} attachments={boardAttachments}
+                  onInspectCard={inspectDetached} highlightedTargets={detachedTargets} combatPriorityRefs={combatPriorityRefs}
+                  selection={publicSelection} selectedCardRef={selectedCardRef} dropEnabled={false} getDraggedCard={() => ""} dragRelease={0} />)}
+            </div>
+            <aside className="table-sidebar" aria-label="Stack and card viewer">
+              <StackPanel stack={stack} view={view} labelFor={labelFor} positions={stackPositions} targets={detachedTargets}
+                onFocusItem={setDetachedStackFocus} onInspect={inspectDetached} selection={publicSelection} />
+              <CardInspector value={detachedInspection} view={view} />
+            </aside>
+          </div>
+          <TargetArrowLayer sourceRef={String(detachedStack.id ?? "")} targets={detachedTargets} candidates={[]}
+            zones={zones} stackPositions={stackPositions} combatLinks={combatArrows} combatAim={attackAim} seats={arrowSeats} host={boardsWindow.host} />
+        </main>, boardsWindow.host
+      )}
       {notice && <div className="toast" role="status" aria-live="polite">{notice}</div>}
-    </main>
+      </main>
+    </MatchArtworkProvider>
   );
 }
 
@@ -1693,8 +1317,11 @@ export default function App() {
   const [bootNonce, setBootNonce] = useState(0);
   const [guest, setGuest] = useState<Guest | null>(null);
   const [room, setRoom] = useState<Room | null>(null);
+  const [roomEntryGeneration, setRoomEntryGeneration] = useState(0);
   const [invite, setInvite] = useState("");
   const [gameId, setGameId] = useState("");
+  const [preferredDeck, setPreferredDeck] = useState<SavedDeckSelection>();
+  const [bootProblem, setBootProblem] = useState("");
 
   useEffect(() => {
     let stopped = false;
@@ -1707,6 +1334,7 @@ export default function App() {
           setScreen("setup");
           return;
         }
+        restoreLobbyRouteAfterDiscord();
         try {
           const result = await api.me();
           if (stopped) return;
@@ -1714,6 +1342,10 @@ export default function App() {
           // Room restoration is tab-scoped for the same reason authentication
           // is: localStorage is shared by incognito windows.
           localStorage.removeItem("commander-room");
+          if (parseLobbyRoute(window.location.hash).kind !== "lobby") {
+            setScreen("lobby");
+            return;
+          }
           const roomId = sessionStorage.getItem("commander-room");
           if (!roomId) {
             setScreen("lobby");
@@ -1730,15 +1362,21 @@ export default function App() {
             } else {
               setScreen("room");
             }
-          } catch {
+          } catch (caught) {
+            if (!(caught instanceof ApiError) || ![403, 404].includes(caught.status)) throw caught;
+            if (stopped) return;
             sessionStorage.removeItem("commander-room");
             sessionStorage.removeItem(inviteStorageKey(roomId));
             setScreen("lobby");
           }
-        } catch {
+        } catch (caught) {
+          if (!(caught instanceof ApiError) || ![401, 403].includes(caught.status)) throw caught;
+          if (stopped) return;
           setScreen("welcome");
         }
-      } catch {
+      } catch (caught) {
+        if (stopped) return;
+        setBootProblem(caught instanceof Error ? caught.message : "The server did not respond.");
         setScreen("loading");
       }
     }
@@ -1746,15 +1384,22 @@ export default function App() {
     return () => { stopped = true; };
   }, [bootNonce]);
 
-  function enterRoom(next: Room, code = "") {
+  function enterRoom(next: Room, code = "", selection?: SavedDeckSelection) {
+    clearLobbyRoute();
+    setRoomEntryGeneration((value) => value + 1);
     setRoom(next);
     setInvite(code);
+    setPreferredDeck(selection);
+    setGameId(next.game_id ?? "");
     sessionStorage.setItem("commander-room", next.room_id);
     if (code) sessionStorage.setItem(inviteStorageKey(next.room_id), code);
-    setScreen("room");
+    setScreen(next.game_id ? "game" : "room");
   }
 
-  function enterGame(id: string) {
+  function enterGame(id: string, roomId?: string) {
+    clearLobbyRoute();
+    if (!room) setRoomEntryGeneration((value) => value + 1);
+    if (roomId) sessionStorage.setItem("commander-room", roomId);
     setGameId(id);
     setScreen("game");
   }
@@ -1764,21 +1409,40 @@ export default function App() {
     sessionStorage.removeItem("commander-room");
     setRoom(null);
     setInvite("");
+    setPreferredDeck(undefined);
+    setGameId("");
     setScreen("lobby");
   }
 
-  if (screen === "loading") return <main className="loading-screen"><div className="spinner" /></main>;
+  function finishSignOut() {
+    leaveRoomScreen();
+    clearLobbyRoute();
+    beginGuestSession();
+    setGuest(null);
+    setScreen("welcome");
+  }
+
+  if (screen === "loading") return <main className="loading-screen">
+    {bootProblem ? <section className="setup-card">
+      <h1>Couldn’t open Null Priority</h1>
+      <p>Check that the server is running, then try again.</p>
+      <button type="button" onClick={() => { setBootProblem(""); setBootNonce((value) => value + 1); }}>Retry connection</button>
+      <details><summary>Connection details</summary><p>{bootProblem}</p></details>
+    </section> : <div role="status"><div className="spinner" /><p>Opening Null Priority…</p></div>}
+  </main>;
   if (screen === "setup" && system) return <SetupScreen initial={system} onReady={() => { setScreen("loading"); setBootNonce((value) => value + 1); }} />;
   if (screen === "welcome") return <Welcome onReady={(value) => { setGuest(value); setScreen("lobby"); }} />;
   if (!guest) return null;
-  if (screen === "lobby") return <Lobby guest={guest} system={system} onRoom={enterRoom} />;
-  if (screen === "room" && room) return <RoomView key={room.room_id} guest={guest} initial={room} invite={invite} onGame={enterGame} onRoom={enterRoom} onLeave={leaveRoomScreen} />;
-  if (screen === "game" && gameId) return <GameView key={gameId} gameId={gameId} onExit={() => {
-    sessionStorage.removeItem("commander-room");
-    setRoom(null);
-    setGameId("");
-    setScreen("loading");
-    setBootNonce((value) => value + 1);
-  }} />;
-  return null;
+  const tableSettingsScope = room?.room_id ?? (screen === "game" ? gameId : "");
+  return <RoomSocialScope key={guest.guest_id} guestId={guest.guest_id} onRoom={enterRoom}>
+    <AccountTableScope guestId={guest.guest_id} roomScope={tableSettingsScope}
+      roomEntryGeneration={roomEntryGeneration}>{(accountTable) => {
+      if (screen === "lobby") return <Lobby guest={guest} system={system} onRoom={enterRoom} onGame={enterGame} onSignOut={finishSignOut} />;
+      if (screen === "room" && room) return <RoomView key={room.room_id} guest={guest} initial={room} invite={invite}
+        onGame={enterGame} onRoom={enterRoom} onLeave={leaveRoomScreen} initialSavedDeck={preferredDeck} />;
+      if (screen === "game" && gameId) return <GameView key={gameId} gameId={gameId} accountTable={accountTable}
+        guest={guest} system={system} onExit={leaveRoomScreen} onRoom={enterRoom} />;
+      return null;
+    }}</AccountTableScope>
+  </RoomSocialScope>;
 }

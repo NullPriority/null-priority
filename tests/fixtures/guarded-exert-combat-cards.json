@@ -1,0 +1,220 @@
+{
+  "schema_version": 1,
+  "source": "Pinned Scryfall Oracle and rulings subset for offline tests",
+  "cards": [
+    {
+      "oracle_id": "0f5a3a09-2f07-4774-9e0f-e99d9a444166",
+      "name": "Aurelia, the Warleader",
+      "mana_cost": "{2}{R}{R}{W}{W}",
+      "type_line": "Legendary Creature — Angel",
+      "oracle_text": "Flying, vigilance, haste\nWhenever Aurelia attacks for the first time each turn, untap all creatures you control. After this phase, there is an additional combat phase.",
+      "colors": [
+        "R",
+        "W"
+      ],
+      "color_identity": [
+        "R",
+        "W"
+      ],
+      "produced_mana": [],
+      "keywords": [
+        "Flying",
+        "Vigilance",
+        "Haste"
+      ],
+      "layout": "normal",
+      "released_at": "2024-11-15",
+      "power": "3",
+      "toughness": "4",
+      "cmc": 6.0,
+      "legalities": {
+        "commander": "legal"
+      }
+    },
+    {
+      "name": "Combat Celebrant",
+      "oracle_id": "5e15ff93-99a0-4000-918e-4bd2c257188d",
+      "mana_cost": "{2}{R}",
+      "cmc": 3.0,
+      "type_line": "Creature — Human Warrior",
+      "oracle_text": "If this creature hasn't been exerted this turn, you may exert it as it attacks. When you do, untap all other creatures you control and after this phase, there is an additional combat phase. (An exerted creature won't untap during your next untap step.)",
+      "power": "4",
+      "toughness": "1",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [
+        "Exert"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2017-04-28",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      }
+    },
+    {
+      "oracle_id": "06496a05-7f1a-402c-9594-304cd82bfefd",
+      "name": "Scourge of the Throne",
+      "mana_cost": "{4}{R}{R}",
+      "type_line": "Creature — Dragon",
+      "oracle_text": "Flying\nDethrone (Whenever this creature attacks the player with the most life or tied for most life, put a +1/+1 counter on it.)\nWhenever this creature attacks for the first time each turn, if it's attacking the player with the most life or tied for most life, untap all attacking creatures. After this phase, there is an additional combat phase.",
+      "power": "5",
+      "toughness": "5",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "R"
+      ],
+      "color_identity": [
+        "R"
+      ],
+      "keywords": [
+        "Flying",
+        "Dethrone"
+      ],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2025-04-11",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "not_legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "cmc": 6.0
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "5e15ff93-99a0-4000-918e-4bd2c257188d",
+      "published_at": "2017-04-18",
+      "source": "wotc",
+      "comment": "All cards in the Amonkhet set that let you exert a creature let you do so as you declare it as an attacking creature, as do some of the cards in the Hour of Devastation set. You can't do so later in combat, and creatures put onto the battlefield attacking can't be exerted. Any abilities that trigger on exerting an attacking creature will resolve before blockers are declared."
+    },
+    {
+      "oracle_id": "5e15ff93-99a0-4000-918e-4bd2c257188d",
+      "published_at": "2017-04-18",
+      "source": "wotc",
+      "comment": "Combat Celebrant's ability untaps all of your creatures, not just the ones that are attacking."
+    },
+    {
+      "oracle_id": "5e15ff93-99a0-4000-918e-4bd2c257188d",
+      "published_at": "2017-04-18",
+      "source": "wotc",
+      "comment": "If an exerted creature is already untapped during your next untap step (most likely because it had vigilance or an effect untapped it), exert's effect preventing it from untapping expires without having done anything."
+    },
+    {
+      "oracle_id": "5e15ff93-99a0-4000-918e-4bd2c257188d",
+      "published_at": "2017-04-18",
+      "source": "wotc",
+      "comment": "If you exert Combat Celebrant, you get an additional combat phase even if Combat Celebrant doesn't survive the first combat phase."
+    },
+    {
+      "oracle_id": "5e15ff93-99a0-4000-918e-4bd2c257188d",
+      "published_at": "2017-04-18",
+      "source": "wotc",
+      "comment": "If you exert multiple Combat Celebrants in one combat phase, you'll have that many additional combat phases, but all of your creatures are untapped only during the current combat phase. You'll need to exert the Combat Celebrants one at a time, in multiple combat phases, to untap your attacking creatures and attack with them in each combat step."
+    },
+    {
+      "oracle_id": "5e15ff93-99a0-4000-918e-4bd2c257188d",
+      "published_at": "2017-04-18",
+      "source": "wotc",
+      "comment": "If you gain control of another player's creature until end of turn and exert it, it will untap during that player's untap step."
+    },
+    {
+      "oracle_id": "5e15ff93-99a0-4000-918e-4bd2c257188d",
+      "published_at": "2017-04-18",
+      "source": "wotc",
+      "comment": "There's no main phase between your combat phases, so you'll have no opportunity to cast spells or activate abilities that could only be cast any time you could cast a sorcery. For example, you won't be able to cast another creature or equip Equipment between combats."
+    },
+    {
+      "oracle_id": "5e15ff93-99a0-4000-918e-4bd2c257188d",
+      "published_at": "2017-04-18",
+      "source": "wotc",
+      "comment": "Untapping an attacking creature doesn't remove it from combat."
+    },
+    {
+      "oracle_id": "5e15ff93-99a0-4000-918e-4bd2c257188d",
+      "published_at": "2017-04-18",
+      "source": "wotc",
+      "comment": "You can't exert a creature unless an effect allows you to do so. Similar effects that \"tap and freeze\" a creature (such as that of Decision Paralysis) don't exert that creature."
+    },
+    {
+      "oracle_id": "06496a05-7f1a-402c-9594-304cd82bfefd",
+      "published_at": "2014-05-29",
+      "source": "wotc",
+      "comment": "The +1/+1 counter is put on the creature before blockers are declared."
+    },
+    {
+      "oracle_id": "06496a05-7f1a-402c-9594-304cd82bfefd",
+      "published_at": "2014-05-29",
+      "source": "wotc",
+      "comment": "Once dethrone triggers, it doesn't matter what happens to the players' life totals before the ability resolves. You'll put a +1/+1 counter on the creature even if the defending player doesn't have the most life as the ability resolves."
+    },
+    {
+      "oracle_id": "06496a05-7f1a-402c-9594-304cd82bfefd",
+      "published_at": "2014-05-29",
+      "source": "wotc",
+      "comment": "Scourge of the Throne's ability has an intervening \"if\" clause. It must be attacking the player with the most life or tied with the most life both when it's declared as an attacker and as it starts to resolve for it to have any effect. If, at either time, the player isn't the one with the most life or tied for the most life, the ability will have no effect. Notably, this is different than how dethrone works. (Dethrone checks only once to see if the ability triggers.)"
+    },
+    {
+      "oracle_id": "06496a05-7f1a-402c-9594-304cd82bfefd",
+      "published_at": "2014-05-29",
+      "source": "wotc",
+      "comment": "In a Two-Headed Giant game, dethrone will trigger if the creature attacks either player on the team with the most life or tied for the most life."
+    },
+    {
+      "oracle_id": "06496a05-7f1a-402c-9594-304cd82bfefd",
+      "published_at": "2023-07-28",
+      "source": "wotc",
+      "comment": "Dethrone doesn't trigger if the creature attacks a planeswalker, even if its controller has the most life. The same is true if the creature attacks a battle, even if its protector has the most life."
+    }
+  ]
+}

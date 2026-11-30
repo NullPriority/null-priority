@@ -1,0 +1,38 @@
+.activity-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .35rem .5rem;
+  margin-top: .5rem;
+}
+
+.activity-filters label {
+  display: grid;
+  gap: .15rem;
+  min-width: 0;
+  font-size: .68rem;
+}
+
+.activity-filters label:last-child {
+  grid-column: 1 / -1;
+}
+
+.activity-filters select {
+  width: 100%;
+  min-width: 0;
+  padding: .25rem .35rem;
+  font-size: .73rem;
+}
+
+@media (min-width: 900px) {
+  .game-shell .table-sidebar .activity-panel > ol {
+    max-height: clamp(68px, 17dvh, 150px);
+  }
+
+  .game-shell .table-sidebar .activity-panel-expanded > ol {
+    max-height: clamp(170px, 40dvh, 400px);
+  }
+
+  .game-shell .has-active-stack .table-sidebar > .activity-panel-expanded {
+    max-height: clamp(140px, 34dvh, 340px);
+  }
+}

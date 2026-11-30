@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.fixed_effect_payment import FixedEffectPaymentSpec
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult
@@ -520,3 +521,202 @@ class SourceMaintenanceActionTests(unittest.TestCase):
         self.assertEqual('graveyard', session.state.cards[recipient.object_id].zone)
         self.assertEqual('graveyard', session.state.cards[grant.object_id].zone)
         self.replay(session)
+
+
+class RequiredCreatureSourceFallbackTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import ROOT
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "mandatory-creature-fallback.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/mandatory-creature-source-fallback-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Required creature sacrifice", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def monument(self, game, *, seat="A"):
+        card = self.add(game.engine, "Eldrazi Monument", seat=seat)
+        self.assert_closed(game, card)
+        return card
+
+    def upkeep(self, game, active="A"):
+        from quorune.engine import TURN_STEPS
+
+        engine = game.engine
+        engine.state.config.semantic_policy = "trusted_only"
+        engine.state.started = True
+        engine.state.active_player = active
+        engine.state.phase_index = TURN_STEPS.index(("beginning", "upkeep"))
+        engine._enter_step()
+        engine.pump()
+        self.checkpoint(game)
+
+    def choose_sacrifice(self, game, expected):
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        decision = game.packet("pilot:A", full=True)["decision"]
+        action, = decision["legal_actions"]
+        choice = action["choice_schema"]
+        self.assertEqual(("cards", 1, 1, False), (choice["field"], choice.get("minimum", 1), choice.get("maximum", 1), choice.get("optional", False)))
+        self.assertEqual(set(expected), set(choice["legal_refs"]))
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+
+    def command(self, game, response, *, seat="A", accepted=True):
+        from quorune.record import authoritative_state_hash
+
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:" + seat, {"action_id": "choose", **response})
+        self.assertEqual(accepted, result.ok, result.summary)
+        if not accepted:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_monument_requires_a_current_controlled_creature_including_an_indestructible_borrowed_one(self):
+        game = self.session(108408101)
+        source = self.monument(game)
+        borrowed = self.add(game.engine, "Grizzly Bears", seat="B", ref="monument-borrowed")
+        game.engine.change_control(borrowed.object_id, "A", reason="Initial borrowed-creature position")
+        second = self.add(game.engine, "Ornithopter", ref="monument-artifact-creature")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="C", ref="monument-opposing-creature")
+        land = self.add(game.engine, "Plains", ref="monument-land")
+        self.assertEqual((3, 3), tuple(game.engine._numeric_stat(borrowed.object_id, stat) for stat in ("power", "toughness")))
+        self.assertTrue({"flying", "indestructible"} <= set(game.engine._combat_keywords(borrowed)))
+        self.assertFalse({"flying", "indestructible"} & set(game.engine._combat_keywords(foreign)))
+        self.upkeep(game)
+        trigger, = game.state.stack
+        self.assertEqual((source.object_id, "A", []), (trigger.source_object_id, trigger.controller, trigger.targets))
+        self.choose_sacrifice(game, (borrowed.ref, second.ref))
+        for response in (
+            {"cards": []}, {"pay": False}, {"cards": [source.ref]},
+            {"cards": [foreign.ref]}, {"cards": [land.ref]}, {"cards": ["invented"]},
+            {"cards": [borrowed.ref, second.ref]}, {"cards": [borrowed.ref], "pay": False},
+        ):
+            self.command(game, response, accepted=False)
+        self.command(game, {"cards": [borrowed.ref]}, seat="B", accepted=False)
+        game = self.replay(game, load=True)
+        self.command(game, {"cards": [borrowed.ref]})
+        self.assertIn(borrowed.object_id, game.state.players["B"].zones["graveyard"])
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[second.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_monument_no_current_eligible_creature_sacrifices_only_its_original_source(self):
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.sacrifice_prohibition_model import ResolvedSacrificeProhibition
+
+        game = self.session(108408102)
+        source = self.monument(game)
+        blocked = self.add(game.engine, "Grizzly Bears", ref="monument-prohibited")
+        phased = self.add(game.engine, "Ornithopter", ref="monument-phased-out")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="monument-other-player")
+        phased.phased_out = True
+        game.state.continuous_effects.append(ResolvedSacrificeProhibition(
+            "initial-prohibited-creature", game.engine._next_zone_timestamp(),
+            ContinuousObjectIdentity(blocked.object_id, blocked.logical_object_id),
+        ))
+        self.upkeep(game)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(["battlefield"] * 3, [game.state.cards[card.object_id].zone for card in (blocked, phased, foreign)])
+        self.replay(game, load=True)
+
+    def test_monument_live_creature_source_can_satisfy_the_first_instruction_with_a_destination_replacement(self):
+        from quorune.attachments import attach_objects
+
+        game = self.session(108408103)
+        source = self.monument(game)
+        animation = self.add(game.engine, "Ensoul Artifact")
+        redirect = self.add(game.engine, "Rest in Peace", seat="B")
+        for card in (animation, redirect):
+            self.assert_closed(game, card)
+        attach_objects(game.state.cards, animation, source, source_timestamp=game.engine._next_zone_timestamp())
+        self.upkeep(game)
+        self.choose_sacrifice(game, (source.ref,))
+        game = self.replay(game, load=True)
+        self.command(game, {"cards": [source.ref]})
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_monument_blinked_or_stolen_source_cannot_take_the_fallback(self):
+        for index, mode in enumerate(("blink", "steal")):
+            with self.subTest(mode=mode):
+                game = self.session(108408104 + index)
+                source = self.monument(game)
+                actor = "A" if mode == "blink" else "B"
+                response = self.add(game.engine, "Flicker" if mode == "blink" else "Steal Artifact", zone="hand", seat=actor)
+                flash = self.add(game.engine, "Vedalken Orrery", seat=actor)
+                land = "Plains" if mode == "blink" else "Island"
+                for i in range(2 if mode == "blink" else 4):
+                    self.add(game.engine, land, seat=actor, ref=f"monument-{mode}-mana-{i}")
+                for card in (response, flash):
+                    self.assert_closed(game, card)
+                original = source.logical_object_id
+                self.upkeep(game)
+                self.cast(game, actor, response, [source.ref])
+                self.resolve_top(game)
+                current = game.state.cards[source.object_id]
+                self.assertEqual("battlefield", current.zone)
+                if mode == "blink":
+                    self.assertNotEqual(original, current.logical_object_id)
+                else:
+                    self.assertEqual((original, "B"), (current.logical_object_id, current.controller))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_monument_required_choice_survives_departure_and_only_its_controllers_upkeep_triggers(self):
+        opposing_upkeep = self.session(108408108)
+        self.monument(opposing_upkeep)
+        self.upkeep(opposing_upkeep, active="B")
+        self.assertFalse(opposing_upkeep.state.stack)
+
+        game = self.session(108408106)
+        source = self.monument(game)
+        required = self.add(game.engine, "Grizzly Bears", ref="monument-required-creature")
+        removal = self.add(game.engine, "Shatter", zone="hand", seat="B")
+        self.add(game.engine, "Mountain", seat="B", ref="monument-shatter-red")
+        self.add(game.engine, "Mountain", seat="B", ref="monument-shatter-generic")
+        self.assert_closed(game, removal)
+        self.upkeep(game)
+        self.cast(game, "B", removal, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.choose_sacrifice(game, (required.ref,))
+        game = self.replay(game, load=True)
+        self.command(game, {"cards": [required.ref]})
+        self.assertEqual("graveyard", game.state.cards[required.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_monument_fallback_contract_rejects_ordinary_decline_and_cross_scope_binding(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.fixed_effect_payment import MANDATORY_CREATURE_SOURCE_FALLBACK_CAPABILITY
+
+        game = self.session(108408107)
+        source = self.monument(game)
+        program, = (row for row in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if MANDATORY_CREATURE_SOURCE_FALLBACK_CAPABILITY in row.capability_dependencies)
+        effect, = program.effects
+        deps = [cap for cap in program.capability_dependencies if cap != MANDATORY_CREATURE_SOURCE_FALLBACK_CAPABILITY]
+        for changed in (
+            replace(program, capability_dependencies=deps,
+                    capability_closure=self.registry.closure(deps, profile="commander_review").to_dict()),
+            replace(program, effects=[{**effect, "payment": {**effect["payment"], "schema_version": 2}}]),
+            replace(program, event_condition={"field": "step", "op": "eq", "value": "upkeep"}),
+        ):
+            with self.subTest(mutation=changed):
+                self.assertFalse(bind_semantic_program_runtime(
+                    changed, capability_registry=self.registry, profile="commander_review",
+                )["strict"])
+        record = self.db.lookup(source.printed_name)
+        for wording in ("sacrifice another creature", "you may sacrifice a creature"):
+            with self.subTest(wording=wording):
+                changed = replace(record, oracle_text=record.oracle_text.replace("sacrifice a creature", wording))
+                self.assertTrue(compile_oracle_card(changed, capability_registry=self.registry).material_residuals)

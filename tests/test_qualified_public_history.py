@@ -19,6 +19,7 @@ from quorune.compiler.public_state_queries import fixed_public_state_condition
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.turn_history_model import DRAWN_HAND_CARD_EVENT
 from scripts.build_test_database import build_fixture_database
 
 PERMANENTS=('artifact','battle','creature','enchantment','land','planeswalker')
@@ -209,8 +210,19 @@ class QualifiedPublicHistoryNativeTests(unittest.TestCase):
         spell=self.add(session.engine,'Twiddle',seat=responding,zone='hand');self.add(session.engine,'Island',seat=responding,ref='response-island')
         self.assert_closed(session,source);self.prepare(session,active='D',mana={'C':3,'W':1,'U':1});self.checkpoint(session)
         self.cast(session,'A',source);self.assertIsNone(self.resolve(session))
+        draw_id = session.state.players['A'].zones['library'][-1]
         self.until(session,lambda s:s.state.active_player=='A' and s.state.phase=='precombat_main' and s.state.step=='main')
-        self.assertEqual([],list(session.state.turn_history.events));self.end_step(session)
+        drawn = session.state.cards[draw_id]
+        self.assertEqual(('A', 'hand'), (drawn.owner, drawn.zone))
+        history = session.state.turn_history
+        self.assertEqual(1, history.draw_identity_history_version)
+        self.assertEqual([TurnHistoryEvent(DRAWN_HAND_CARD_EVENT, actor='A', object_incarnation=drawn.logical_object_id)],
+                         list(history.events))
+        private_ref = json.dumps(drawn.ref)
+        self.assertIn(private_ref, json.dumps(session.packet('pilot:A', full=True)))
+        for principal in ('pilot:B', 'pilot:C', 'pilot:D', 'spectator'):
+            self.assertNotIn(private_ref, json.dumps(session.packet(principal, full=True)))
+        self.end_step(session)
         self.assertTrue(any(i.source_object_id==source.object_id for i in session.state.stack))
         return session,source,spell
 

@@ -5,7 +5,10 @@ from __future__ import annotations
 from copy import deepcopy
 from typing import Any, Mapping, Sequence
 
-from .token_copy_recipes import TokenCopyBatchSpec, TokenCopyRecipeError, TokenCopyRecipeSpec, apply_copy_exception
+from .token_copy_recipes import (
+    TokenCopyBatchKind, TokenCopyBatchSpec, TokenCopyExceptionSpec, TokenCopyRecipeError,
+    TokenCopyRecipeSpec, apply_copy_exception,
+)
 from .token_copy_recipient_model import has_occurrence_copy_recipient
 from .token_copy_references import copy_reference_snapshot
 
@@ -13,13 +16,23 @@ from .token_copy_references import copy_reference_snapshot
 COPY_AFTERCARE = "token_copy_aftercare_v1"
 
 
-def apply_copy_recipe(host: Any, effect: Mapping[str, Any], *, actor: str, reason: str) -> list[str]:
+def apply_copy_recipe(host: Any, effect: Mapping[str, Any], *, actor: str, reason: str, bound_reference=None) -> list[str]:
+    from .rules.paid_entrant_artifact_copy import FIELD
+
+    if FIELD in effect:
+        return _apply_paid_entrant_artifact_copy(host, effect, actor=actor, reason=reason)
     recipe = TokenCopyRecipeSpec.from_dict(effect["copy_spec"])
     source = effect.get("_runtime_source")
     stack_ref = source.get("stack_ref") if isinstance(source, Mapping) else None
     item = next((item for item in host.state.stack if item.ref == stack_ref), None)
     if item is None or item.controller != actor:
         raise TokenCopyRecipeError("Copy recipe requires its authoritative resolving stack item")
+    from .rules.unpaid_creature_entry import GRAVEYARD_COPY_COMMIT, selected_graveyard_copy_reference
+
+    if GRAVEYARD_COPY_COMMIT in effect:
+        if bound_reference is not None or recipe != TokenCopyRecipeSpec("event_object"):
+            raise TokenCopyRecipeError("Grouped entry copying requires its original single copy recipe")
+        bound_reference = selected_graveyard_copy_reference(host, item, effect, actor)
     recipient = actor
     occurrence_copy = has_occurrence_copy_recipient(effect)
     if occurrence_copy:
@@ -27,6 +40,12 @@ def apply_copy_recipe(host: Any, effect: Mapping[str, Any], *, actor: str, reaso
 
         recipient = resolved_occurrence_copy_recipient(host, effect, item)
         if recipient not in host.active_seats:
+            return []
+    elif "cast_entry_source_copy_recipient" in effect:
+        from .rules.named_artifact_echo import resolved_entry_copy_recipient
+
+        recipient = resolved_entry_copy_recipient(host, item, effect)
+        if recipient is None:
             return []
     elif 'copy_recipient_binding' in effect:
         from .rules.token_copy_recipients import resolved_copy_recipient
@@ -39,8 +58,18 @@ def apply_copy_recipe(host: Any, effect: Mapping[str, Any], *, actor: str, reaso
             or recipe.origin!='target' or type(target['index']) is not int or not 0<=target['index']<len(item.targets)):
         raise TokenCopyRecipeError('Modal copy target lost its bound announcement slot')
     if target is not None and item.targets[target['index']] is None:return []
-    reference = copy_reference_snapshot(host, item, recipe, target_index=None if target is None else target['index'],
-                                        use_phased_lki=occurrence_copy)
+    from .rules.attached_copy_payment import FALLBACK_FIELD
+
+    from .rules.trigger_limits import uses_enchantment_entry_copy_limit
+
+    reference = bound_reference
+    if reference is None:
+        program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
+        phased_lki = occurrence_copy or (program is not None and uses_enchantment_entry_copy_limit(program))
+        reference = copy_reference_snapshot(
+            host, item, recipe, target_index=None if target is None else target['index'],
+            use_phased_lki=phased_lki, paid_attachment=FALLBACK_FIELD in effect,
+        )
     if reference is None:
         return []
     snapshot = deepcopy(dict(reference["snapshot"]))
@@ -50,7 +79,31 @@ def apply_copy_recipe(host: Any, effect: Mapping[str, Any], *, actor: str, reaso
     if recipe.creation_origin=='embalm':
         from .conditional_copy_model import EMBALMED_DESIGNATION
         snapshot['annotations'][EMBALMED_DESIGNATION]=True
-    if recipe.cleanup != "none" or recipe.temporary_keywords:
+    cleanup_plan = None
+    haste_source = None
+    if recipe.post_entry_grant is not None or recipe.source_bound_cleanup:
+        from .continuous_effect_state import ResolutionEffectSource
+        from .created_token_cleanup import CreatedTokenCleanupPlan
+        from .created_token_cleanup_model import CreatedTokenCleanupSpec
+        from .semantic_runtime.context import SemanticSourceContext
+
+        grant = recipe.post_entry_grant
+        if item.context.get("currently_resolving") is not True:
+            detail = ("Post-entry copy grants require their current resolving stack item" if grant is not None
+                      else "Source-bound copy aftercare requires its current resolving stack item")
+            raise TokenCopyRecipeError(detail)
+        if grant is not None:
+            parent = host.semantics.get(item.semantic_key)
+            child = host.semantics.get(grant.semantic_key)
+            if (parent is None or child is None or not parent.oracle_id or child.oracle_id != parent.oracle_id
+                    or child.ability_id != grant.ability_id or child.event != grant.event
+                    or not host.semantic_program_is_current_trusted(child)):
+                raise TokenCopyRecipeError("Post-entry copy requires its original trusted token death trigger")
+        cleanup_plan = CreatedTokenCleanupPlan(
+            CreatedTokenCleanupSpec("sacrifice", "next_end_step"), SemanticSourceContext(**dict(source)),
+        )
+        haste_source = ResolutionEffectSource(**dict(source))
+    elif recipe.cleanup != "none" or recipe.temporary_keywords:
         snapshot["annotations"][COPY_AFTERCARE] = {"cleanup": recipe.cleanup, "controller": actor,
             "binding": f"{item.stack_id}:token-copy", "keywords": list(recipe.temporary_keywords),
             "keyword_duration": recipe.keyword_duration, "source": dict(source)}
@@ -60,9 +113,91 @@ def apply_copy_recipe(host: Any, effect: Mapping[str, Any], *, actor: str, reaso
         copy_of=reference["ref"], copy_snapshot=snapshot, copy_source_zone=reference["zone"],
         tapped=effect.get("tapped", False),
         reason=reason, replacement_selections=tuple(effect.get("_replacement_selections") or ()),
-        copied_aura_selections=copied_aura_token_selections(item))
+        copied_aura_selections=copied_aura_token_selections(item), token_cleanup=cleanup_plan,
+        post_entry_haste_source=haste_source, post_entry_triggered_grant=recipe.post_entry_grant)
     clear_copied_aura_token_selections(item)
     return created
+
+
+def _apply_paid_entrant_artifact_copy(host, effect, *, actor, reason):
+    from .continuous_effect_state import (
+        ResolutionContinuousComponent, create_resolution_continuous_effect_components,
+        resolution_effect_source,
+    )
+    from .continuous_effects import ContinuousEffectDuration
+    from .replacement.immutable import FrozenMap
+    from .resolution_characteristic_model import FixedResolutionCharacteristicsSpec
+    from .rules.paid_entrant_artifact_copy import (
+        FIELD, copy_effect, is_closed_paid_entrant_artifact_copy_program,
+    )
+    from .token_copy_references import COPY_REFERENCE_CONTEXT
+
+    fields = {key: value for key, value in effect.items()
+              if key not in {"_runtime_source", "_replacement_selections"}}
+    if (fields.get("controller") != actor or type(fields.get(FIELD)) is not int
+            or type(fields.get("quantity")) is not int
+            or FrozenMap(fields) != FrozenMap({**copy_effect(), "controller": actor})):
+        raise TokenCopyRecipeError("Artifact copy animation requires its exact paid instruction")
+    source = resolution_effect_source(host, effect)
+    item = host.state.stack[-1] if host.state.stack else None
+    program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
+    if (item is None or item.ref != source.stack_ref or item.controller != actor
+            or item.context.get("currently_resolving") is not True or program is None
+            or not is_closed_paid_entrant_artifact_copy_program(program)
+            or not host.semantic_program_is_current_trusted(program)):
+        raise TokenCopyRecipeError("Artifact copy animation requires its trusted resolving trigger")
+    event = item.context.get("event_context", item.context)
+    receipt = item.context.get(COPY_REFERENCE_CONTEXT, {}).get("event_object", {})
+    if (item.context.get("event") != "artifact.enter" or not receipt
+            or receipt.get("logical_object_id") != event.get("card_object_identity")
+            or receipt.get("ref") != event.get("card")):
+        raise TokenCopyRecipeError("Artifact copy animation lost the original entering incarnation")
+
+    recipe = TokenCopyRecipeSpec.from_dict(effect["copy_spec"])
+    reference = copy_reference_snapshot(host, item, recipe, use_phased_lki=True)
+    created = apply_copy_recipe(host, {key: val for key, val in effect.items() if key != FIELD},
+                                actor=actor, reason=reason, bound_reference=reference)
+    tokens = [host._resolve_object(actor, ref, zones={"battlefield"}) for ref in created]
+    targets = tuple(token for token in tokens if "creature" not in host._type_parts(
+        host._effective_card_data(token)["type_line"],
+    )[0])
+    if targets:
+        settings = FixedResolutionCharacteristicsSpec(
+            card_types=("Creature",), creature_subtypes=("Robot", "Villain"), retain_types=True,
+            retain_creature_subtypes=True, base_power=2, base_toughness=2,
+        )
+        create_resolution_continuous_effect_components(
+            host, source=source, targets=targets, duration=ContinuousEffectDuration.ZONE_OBJECT,
+            components=tuple(ResolutionContinuousComponent(*row) for row in settings.layer_operations()),
+        )
+    return created
+
+
+def enchantment_copy_available(host, item, actor, effect):
+    """An Aura that cannot enter attached is not a legal optional creation."""
+    from .aura import AuraEntryChoiceRequired, is_aura_type_line
+    from .replacement import ReplacementChoiceRequired
+    from .token_creation import (
+        _preflight_aura_token_specs, _resolved_token_specs, _token_replacement_effects, _token_specification_inputs,
+    )
+
+    recipe = TokenCopyRecipeSpec.from_dict(effect["copy_spec"])
+    reference = copy_reference_snapshot(host, item, recipe, use_phased_lki=True)
+    snapshot = deepcopy(dict(reference["snapshot"]))
+    if not is_aura_type_line(snapshot["characteristics"]["type_line"]):
+        return True
+    specs, types, subtypes, sources = _token_specification_inputs(
+        host, actor, name="", quantity=1, tapped=False, attacking=None, attacking_groups=(),
+        battle_protector=None, copy_of=reference["ref"], copy_source_zone=reference["zone"],
+        copy_snapshot=snapshot, characteristics=None, temporary_keywords=(), aura_target_ref=None,
+    )
+    replacements = _token_replacement_effects(host, actor, types, subtypes, sources)
+    try:
+        result = _resolved_token_specs(host, actor, quantity=1, token_specs=specs,
+            created_types=types, created_subtypes=subtypes, replacement_effects=replacements, replacement_selections=())
+        return bool(_preflight_aura_token_specs(host, actor, result.specs, copied_aura_selections=()))
+    except (AuraEntryChoiceRequired, ReplacementChoiceRequired):
+        return True
 
 
 def apply_copy_batch(host: Any, effect: Mapping[str, Any], *, actor: str, reason: str) -> list[str]:
@@ -90,15 +225,37 @@ def apply_copy_batch(host: Any, effect: Mapping[str, Any], *, actor: str, reason
             if item.targets:
                 raise TokenCopyRecipeError("Controller's model set requires an untargeted instruction")
             player = actor
-        models = matching_battlefield_objects(host, spec.model_query(player))
+        chosen = None
+        if spec.uses_chosen_entry_models:
+            from .designation_prevention import source_entry_designation_value
+            from .entry_designations import EntryDesignationKind
+            from .rules.token_creation_capability_shapes import chosen_entry_token_copy_program_dependencies
+
+            program = host.semantics.get(item.semantic_key)
+            if (program is None or not host.semantic_program_is_current_trusted(program)
+                    or not chosen_entry_token_copy_program_dependencies(program)
+                    or item.kind != "triggered_ability"):
+                raise TokenCopyRecipeError("Chosen-type copy batch requires its original end-step trigger")
+            chosen = source_entry_designation_value(item, EntryDesignationKind.CREATURE_TYPE)
+            if chosen is None:
+                return []
+        models = matching_battlefield_objects(host, spec.model_query(player, chosen_type=chosen))
     if not models:
         return []
+    cleanup = None
+    if spec.kind is TokenCopyBatchKind.ANNOUNCED_HASTY_COPIES:
+        from .created_token_cleanup import CreatedTokenCleanupPlan
+        from .created_token_cleanup_model import CreatedTokenCleanupSpec
+        from .semantic_runtime.context import SemanticSourceContext
+
+        cleanup = CreatedTokenCleanupPlan(CreatedTokenCleanupSpec("exile", "next_end_step"),
+                                          SemanticSourceContext(**dict(source)))
     tokens, card_types, subtypes, sources = _prepare_copy_batch(host, actor, models, spec.exception)
     created = _create_token_specs(
         host, actor, token_specs=tokens, created_types=card_types, created_subtypes=subtypes,
         replacement_sources=sources, base_name="", base_quantity=len(tokens), reason=reason,
         replacement_selections=tuple(effect.get("_replacement_selections") or ()),
-        copied_aura_selections=copied_aura_token_selections(item),
+        copied_aura_selections=copied_aura_token_selections(item), token_cleanup=cleanup,
     )
     clear_copied_aura_token_selections(item)
     return created
@@ -113,7 +270,7 @@ def _prepare_copy_batch(host, actor, models, exception):
     sources: dict[str, Any] = {}
     for model in models:
         snapshot = token_copy_snapshot(host, model)
-        if exception.remove_legendary:
+        if exception != TokenCopyExceptionSpec():
             values = apply_copy_exception(snapshot["characteristics"], exception)
             snapshot["characteristics"] = values
             snapshot["annotations"]["copy_overrides"] = values

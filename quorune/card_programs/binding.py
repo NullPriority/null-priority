@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+from copy import deepcopy
+from dataclasses import dataclass
 import hashlib
 from typing import Any, Mapping
 
@@ -17,20 +21,92 @@ from ..semantic_runtime.activated_abilities import (
 )
 
 
+@dataclass(slots=True)
+class _DeckComponentInventory:
+    handlers: dict[str, dict[str, Any]] | None = None
+    fingerprint: str | None = None
+
+
+_DECK_COMPONENT_INVENTORY: ContextVar[_DeckComponentInventory | None] = ContextVar(
+    "deck_component_inventory", default=None,
+)
+
+
+@contextmanager
+def deck_component_binding_snapshot():
+    """Reuse the default runtime component inventory within one deck review."""
+
+    token = _DECK_COMPONENT_INVENTORY.set(_DeckComponentInventory())
+    try:
+        yield
+    finally:
+        _DECK_COMPONENT_INVENTORY.reset(token)
+
+
+def _binding_component_handlers(snapshot):
+    if snapshot is not None and snapshot.handlers is not None:
+        return snapshot.handlers
+    handlers = {row["handler_id"]: row for row in runtime_component_inventory()}
+    if snapshot is not None:
+        snapshot.handlers = handlers
+    return handlers
+
+
+def _binding_component_fingerprint(snapshot):
+    if snapshot is not None and snapshot.fingerprint is not None:
+        return snapshot.fingerprint
+    fingerprint = runtime_component_registry_fingerprint()
+    if snapshot is not None:
+        snapshot.fingerprint = fingerprint
+    return fingerprint
+
+
 def _hash(value: Any) -> str:
     return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
 
 
 def _semantic_program_requirements(program):
     from ..rules.announced_mana_value_target import (
-        announced_mana_value_capability, has_announced_mana_value_limit, project_announced_target_program,
+        DISTINCT_GRAVEYARD_MANA_VALUE_CAPABILITY, announced_mana_value_capability,
+        has_announced_mana_value_limit, has_distinct_own_graveyard_mana_value_limit,
+        has_energy_reanimation_target, project_announced_target_program, uses_distinct_graveyard_reanimation,
     )
+    from ..rules.effect_shape_walkers import nested_effects
+
+    if (
+        any(uses_distinct_graveyard_reanimation(effect) for effect in nested_effects((program.effects, program.handlers, program.target_schema)))
+        and not has_distinct_own_graveyard_mana_value_limit(program.target_schema or {})
+    ):
+        return {DISTINCT_GRAVEYARD_MANA_VALUE_CAPABILITY}, {"runtime_distinct_reanimation:missing_announced_target_group"}
 
     from ..rules.entry_x_graveyard_target import (
         ENTRY_X_GRAVEYARD_REQUIREMENTS, has_entry_x_target_limit, project_entry_x_graveyard_target_program,
     )
 
-    if has_entry_x_target_limit(program.target_schema):
+    from ..rules.kicked_artifact_entry import (
+        KICKED_ARTIFACT_ENTRY_REQUIREMENTS, has_kicked_artifact_entry_limit, project_kicked_artifact_entry_program,
+    )
+
+    from ..rules.entry_x_support import (
+        ENTRY_X_SUPPORT_REQUIREMENTS, has_entry_x_support, project_entry_x_support_program,
+    )
+
+    from ..rules.announced_energy_reanimation import CAPABILITY as ENERGY_REANIMATION_CAPABILITY, has_energy_reanimation_price
+
+    if has_energy_reanimation_price(program.cost_schema) and not has_energy_reanimation_target(program.target_schema):
+        return {ENERGY_REANIMATION_CAPABILITY}, {"runtime_announced_energy_reanimation:invalid:missing exact target"}
+    if has_kicked_artifact_entry_limit(program.target_schema):
+        try:
+            projected, capabilities = project_kicked_artifact_entry_program(program)
+        except (TypeError, ValueError, KeyError) as exc:
+            return set(KICKED_ARTIFACT_ENTRY_REQUIREMENTS), {f"runtime_kicked_artifact_entry:invalid:{exc}"}
+        required, blockers = program_dynamic_runtime_requirements(projected)
+        return required.union(capabilities), blockers
+    if has_entry_x_support(program.target_schema):
+        capabilities = ENTRY_X_SUPPORT_REQUIREMENTS
+        project = project_entry_x_support_program
+        label = "entry_x_support_target"
+    elif has_entry_x_target_limit(program.target_schema):
         capabilities = ENTRY_X_GRAVEYARD_REQUIREMENTS
         project = project_entry_x_graveyard_target_program
         label = "entry_x_mana_value_target"
@@ -49,6 +125,35 @@ def _semantic_program_requirements(program):
     return required, blockers
 
 
+def _add_program_specific_dependencies(program, required, blockers):
+    from ..activation_x import source_discard_activation_x_program_dependencies
+    try:required.update(source_discard_activation_x_program_dependencies(program))
+    except (TypeError,ValueError) as exc:blockers.add(f'runtime_hand_activation_x:invalid:{exc}')
+    from ..semantic_runtime.activated_abilities import hybrid_announced_x_program_dependencies
+
+    try:
+        required.update(hybrid_announced_x_program_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_hybrid_activation_x:invalid:{exc}")
+    from ..colored_hand_reveal_model import variable_colored_reveal_program_dependencies
+    try:
+        required.update(variable_colored_reveal_program_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_variable_colored_reveal:invalid:{exc}")
+    from ..rules.cast_x_zone_searches import cast_x_zone_search_program_dependencies
+    try:
+        required.update(cast_x_zone_search_program_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_cast_x_zone_search:invalid:{exc}")
+    if getattr(program, "trigger_limit", None) is not None:
+        from ..rules.trigger_limits import validate_program_trigger_limit,trigger_limit_capabilities
+        try:
+            required.update(trigger_limit_capabilities(program.trigger_limit))
+            validate_program_trigger_limit(program)
+        except (TypeError, ValueError) as exc:
+            blockers.add(f"runtime_trigger_limit:invalid:{exc}")
+
+
 def bind_semantic_program_runtime(
     program: Any,
     *,
@@ -58,28 +163,13 @@ def bind_semantic_program_runtime(
     """Bind one ability to exact registered handlers and capability closure."""
 
     semantic_handlers = default_semantic_handler_registry()
-    component_handlers = {
-        row["handler_id"]: row for row in runtime_component_inventory()
-    }
+    snapshot = _DECK_COMPONENT_INVENTORY.get()
+    component_handlers = _binding_component_handlers(snapshot)
     semantic_identities: list[dict[str, Any]] = []
     component_identities: list[dict[str, Any]] = []
-    required,blockers=_semantic_program_requirements(program)
-    from ..activation_x import source_discard_activation_x_program_dependencies
-    try:required.update(source_discard_activation_x_program_dependencies(program))
-    except (TypeError,ValueError) as exc:blockers.add(f'runtime_hand_activation_x:invalid:{exc}')
-    from ..colored_hand_reveal_model import variable_colored_reveal_program_dependencies
-    try:
-        required.update(variable_colored_reveal_program_dependencies(program))
-    except (TypeError, ValueError) as exc:
-        blockers.add(f"runtime_variable_colored_reveal:invalid:{exc}")
+    required, blockers = _semantic_program_requirements(program)
+    _add_program_specific_dependencies(program, required, blockers)
     unregistered_operations: set[str] = set()
-    if getattr(program, "trigger_limit", None) is not None:
-        from ..rules.trigger_limits import validate_program_trigger_limit,trigger_limit_capabilities
-        try:
-            required.update(trigger_limit_capabilities(program.trigger_limit))
-            validate_program_trigger_limit(program)
-        except (TypeError, ValueError) as exc:
-            blockers.add(f"runtime_trigger_limit:invalid:{exc}")
     for effect in program.effects:
         operation = str(effect.get("op") or "")
         if operation == 'inspect_target_library':
@@ -118,7 +208,7 @@ def bind_semantic_program_runtime(
             # fail-closed blocker for callers binding untrusted objects.
             blockers.add(f"runtime_handler:unregistered:{handler_id}")
             continue
-        component_identities.append(registered)
+        component_identities.append(deepcopy(registered) if snapshot is not None else registered)
         from ..rules.keyword_runtime_requirements import registered_component_capabilities
         try:required.update(registered_component_capabilities(descriptor,registered))
         except (ValueError,TypeError) as exc:blockers.add(f'runtime_handler:invalid:{handler_id}:{exc}')
@@ -126,11 +216,22 @@ def bind_semantic_program_runtime(
             from ..power_up_model import POWER_UP_CAPABILITY
             required.add(POWER_UP_CAPABILITY)
         if handler_id == 'activation.catalog.pinned.v1' and not is_structural_activated_ability_catalog_program(program) and descriptor.get('ability',{}).get('announced_x_symbols') is not None:
-            from ..activation_x import activation_x_capabilities
-            ability = descriptor['ability']
-            required.update(activation_x_capabilities(symbols=ability['announced_x_symbols'],
-                sacrifice_source=ability.get('sacrifice_source', False), discard_cards=bool(ability.get('choices')),
-                discard_source=ability.get('discard_source', False)))
+            from ..activation_x import CONTROLLED_LAND_RETURN_X_COST, activation_x_capabilities
+            from ..rules.cycling_activation_x import variable_cycling_payment_program_dependencies
+
+            ability = descriptor["ability"]
+            try:
+                scoped = variable_cycling_payment_program_dependencies(program)
+            except (ValueError, TypeError, KeyError) as exc:
+                blockers.add(f"runtime_variable_cycling:invalid:{exc}")
+                scoped = ()
+            required.update(scoped or activation_x_capabilities(
+                symbols=ability["announced_x_symbols"],
+                sacrifice_source=ability.get("sacrifice_source", False),
+                discard_cards=bool(ability.get("choices")) and not ability.get("mana_cost_options")
+                and ability.get("cost_text") != CONTROLLED_LAND_RETURN_X_COST,
+                discard_source=ability.get("discard_source", False),
+            ))
         if descriptor.get("schema_version") != registered["schema_version"]:
             blockers.add(f"runtime_handler:schema_mismatch:{handler_id}")
         if descriptor.get("event") != registered["event"]:
@@ -175,7 +276,7 @@ def bind_semantic_program_runtime(
         ),
         "semantic_handler_registry_fingerprint": semantic_handlers.fingerprint,
         "runtime_component_registry_fingerprint": (
-            runtime_component_registry_fingerprint()
+            _binding_component_fingerprint(snapshot)
         ),
         "declared_capabilities": sorted(declared),
         "required_registered_capabilities": sorted(required),
@@ -205,6 +306,17 @@ def bind_card_program_runtime(
     capability_registry: Any,
     profile: str,
 ) -> dict[str, Any]:
+    from ..rules.temporary_ability_grant import (
+        validate_life_loss_self_death_grant_child, validate_temporary_combat_draw_unblockable_child,
+        validate_power_bounded_combat_draw_child,
+    )
+    from ..rules.equipped_planeswalker import validate_equipped_planeswalker_child
+    from ..rules.token_creation_reflexive import validate_empower_jace_children
+    from ..rules.untap_tap_damage_grant import validate_untap_tap_damage_child
+    from ..rules.granted_death_treasure import validate_granted_death_treasure_child
+    from ..rules.grantor_damage_redirection import validate_grantor_redirect_grant_child
+    from ..rules.target_graveyard_flashback import validate_attached_flashback_trigger
+
     ability_bindings = [
         bind_semantic_program_runtime(
             ability,
@@ -218,6 +330,82 @@ def bind_card_program_runtime(
         for binding in ability_bindings
         for blocker in binding["blockers"]
     }
+    from ..rules.nonhuman_undying_anthem import nonhuman_undying_anthem_linkage_blockers
+    blockers.update(nonhuman_undying_anthem_linkage_blockers(card_program.abilities))
+    abilities_by_key = {ability.key: ability for ability in card_program.abilities}
+    for ability in card_program.abilities:
+        try:
+            validate_empower_jace_children(ability, abilities_by_key.get)
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"ability:{ability.ability_id}:runtime_empower_jace_children:invalid:{exc}")
+        try:
+            validate_attached_flashback_trigger(ability, abilities_by_key.get)
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"ability:{ability.ability_id}:runtime_attached_flashback_trigger:invalid:{exc}")
+        try:
+            validate_grantor_redirect_grant_child(ability, abilities_by_key.get)
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"ability:{ability.ability_id}:runtime_grantor_redirect_child:invalid:{exc}")
+        try:
+            validate_temporary_combat_draw_unblockable_child(ability, abilities_by_key.get)
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"ability:{ability.ability_id}:runtime_temporary_combat_draw_child:invalid:{exc}")
+        try:
+            validate_power_bounded_combat_draw_child(ability, abilities_by_key.get)
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"ability:{ability.ability_id}:runtime_power_bounded_combat_draw_child:invalid:{exc}")
+        try:
+            validate_untap_tap_damage_child(ability, abilities_by_key.get)
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"ability:{ability.ability_id}:runtime_untap_tap_damage_child:invalid:{exc}")
+        try:
+            validate_life_loss_self_death_grant_child(ability, abilities_by_key.get)
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"ability:{ability.ability_id}:runtime_temporary_self_death_child:invalid:{exc}")
+        try:
+            validate_granted_death_treasure_child(ability, abilities_by_key.get)
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"ability:{ability.ability_id}:runtime_granted_death_treasure_child:invalid:{exc}")
+        try:
+            validate_equipped_planeswalker_child(ability, abilities_by_key.get)
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"ability:{ability.ability_id}:runtime_equipped_planeswalker_child:invalid:{exc}")
+    from ..rules.linked_color_cast_exile import validate_linked_color_cast_card_group
+    from ..rules.hideaway_play import validate_hideaway_card_pair
+
+    try:
+        validate_hideaway_card_pair(card_program.abilities)
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_hideaway_card_pair:invalid:{exc}")
+
+    try:
+        validate_linked_color_cast_card_group(card_program.abilities)
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_linked_color_cast_group:invalid:{exc}")
+    from ..rules.linked_hand_copy_cast import validate_linked_hand_copy_group
+    from ..rules.linked_hand_mana import validate_linked_hand_mana_group
+
+    try:
+        validate_linked_hand_copy_group(card_program.abilities)
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_linked_hand_copy_group:invalid:{exc}")
+
+    try:
+        validate_linked_hand_mana_group(card_program.abilities)
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_linked_hand_mana_group:invalid:{exc}")
+    from ..rules.linked_graveyard_mana import validate_linked_graveyard_mana_group
+
+    try:
+        validate_linked_graveyard_mana_group(card_program.abilities)
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_linked_graveyard_mana_group:invalid:{exc}")
+    from ..rules.behold_additional_cost import validate_linked_behold_card_group
+
+    try:
+        validate_linked_behold_card_group(card_program.abilities)
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_linked_behold_group:invalid:{exc}")
     basis = str(card_program.trust_closure.get("trust_basis") or "unresolved")
     if basis in {"provisional", "unresolved"}:
         blockers.add(f"trust_basis:{basis}")
@@ -249,6 +437,9 @@ def bind_card_program_runtime(
             }
             and not any(
                 blocker.startswith("trust_basis:")
+                or blocker.startswith("runtime_linked_color_cast_group:")
+                or blocker.startswith(("runtime_linked_hand_mana_group:", "runtime_linked_hand_copy_group:"))
+                or blocker.startswith("runtime_linked_graveyard_mana_group:")
                 or blocker == "compatibility_provenance:missing"
                 for blocker in blockers
             )

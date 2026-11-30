@@ -9,12 +9,16 @@ from ...ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ...activation_usage import cast_grant_usage_available, commit_cast_grant_usage
 from ...card_program_faces import program_matches_face
 from ...card_programs.admission import program_has_complete_card_program_admission
+from ...cast_lifecycles import retrace_land_discard_cost_descriptor
 from ...object_query import object_matches_query, object_query_result
 from ...util import stable_json
 from ..turn_cast_grant_model import (
     COMMAND_GRAVEYARD_CAST_HANDLER, TURN_CAST_GRANT_EVENT, TURN_CAST_GRANT_FIELD,
-    TURN_CAST_GRANT_HANDLERS, TurnCastGrantScope, TurnCastGrantSpec, validate_turn_cast_grant_use,
+    GRAVEYARD_SPELL_PERMANENT_TYPES, TURN_CAST_GRANT_HANDLERS, TURN_CAST_RETRACE_HANDLER,
+    TurnCastGrantScope, TurnCastGrantSpec,
+    cast_grant_usage_key, validate_turn_cast_grant_use,
 )
+from .face_queries import current_printed_cast_mana_cost
 
 
 def _battlefield_turn_cast_sources(host, seat):
@@ -30,13 +34,15 @@ def _battlefield_turn_cast_sources(host, seat):
         for program in host.semantics.runtime_handler_programs_for_oracle(
             record.oracle_id, active_zone='battlefield', event=TURN_CAST_GRANT_EVENT,
         ):
-            if not any(d.get('handler_id') in TURN_CAST_GRANT_HANDLERS for d in program.handlers):
+            handlers = {d.get('handler_id') for d in program.handlers}
+            if not handlers & TURN_CAST_GRANT_HANDLERS:
                 continue
             if (
                 host.semantic_program_is_current_trusted(program)
                 and program_has_complete_card_program_admission(program)
                 and program_matches_face(record, program, source)
-                and cast_grant_usage_available(source, ability_id=program.key, turn_sequence=host.state.turn_sequence)
+                and (TURN_CAST_RETRACE_HANDLER in handlers or cast_grant_usage_available(
+                    source, ability_id=program.key, turn_sequence=host.state.turn_sequence))
             ):
                 candidates.append((source, program))
     return tuple(candidates)
@@ -68,12 +74,52 @@ def _command_graveyard_cast_sources(host, seat):
     return tuple(candidates)
 
 
+def _available_grant_uses(host, source, program, spec, *, row, for_land):
+    base = {
+        "source": source.object_id, "logical": source.logical_object_id, "program": program.key,
+        "source_ref": source.ref, "source_label": source.printed_name, "turn": host.state.turn_sequence,
+        "grant": spec.to_dict(), "original_cost_id": "normal",
+    }
+    if not spec.per_permanent_type:
+        return (base,)
+    types = ("land",) if for_land else tuple(kind for kind in GRAVEYARD_SPELL_PERMANENT_TYPES if kind in row.types)
+    return tuple({**base, "permanent_type": kind} for kind in types
+                 if cast_grant_usage_available(source, ability_id=cast_grant_usage_key(program.key, kind),
+                                               turn_sequence=host.state.turn_sequence))
+
+
+def _retrace_use_fields(host, seat, card, spec, *, selected_types):
+    physical = host.state.cards.get(card.object_id)
+    if (physical is None or physical.zone != 'graveyard' or card.zone != 'graveyard'
+            or physical.owner != seat or physical.object_kind != 'card'
+            or physical.logical_object_id != card.logical_object_id
+            or physical.face_down or card.face_down or 'land' in selected_types):
+        return None
+    effective = host._effective_card_data(physical)
+    physical_row = object_query_result(physical, effective,
+        type_parts=host._type_parts(str(effective.get('type_line') or '')),
+        known_to_actor=True, attached_to_ref=None)
+    if not object_matches_query(physical_row, spec.predicates_any[0]):
+        return None
+    record = host.card_record(physical)
+    if record is None:
+        return None
+    face = card.active_face
+    if face is None and record.faces:
+        face = str(record.faces[0]['name'])
+    return {'controller': seat, 'graveyard_logical_object_id': physical.logical_object_id,
+            'cast_face': face, 'printed_mana_cost': current_printed_cast_mana_cost(host, card, record)}
+
+
 def current_turn_cast_grants(host, seat, card, *, cast_type_line=None, for_land=False):
     if card.owner != seat or card.object_kind != 'card':
         return ()
     battlefield = _battlefield_turn_cast_sources(host, seat)
     command = _command_graveyard_cast_sources(host, seat) if card.zone == 'graveyard' and not for_land else ()
-    if not battlefield and not command:
+    from ..resolved_graveyard_creature_cast import creature_cast_use, current_creature_cast_receipts
+
+    resolved = current_creature_cast_receipts(host, seat) if card.zone == "graveyard" and not for_land else ()
+    if not battlefield and not command and not resolved:
         return ()
     from ...semantic_runtime.cast_costs import default_cast_cost_component_registry
 
@@ -97,6 +143,13 @@ def current_turn_cast_grants(host, seat, card, *, cast_type_line=None, for_land=
             if handler not in TURN_CAST_GRANT_HANDLERS or (handler == COMMAND_GRAVEYARD_CAST_HANDLER) != emblem:
                 continue
             for spec in registry.lower(descriptor, None):
+                if spec.grants_retrace:
+                    if not for_land:
+                        quote = _retrace_use_fields(host, seat, card, spec, selected_types=row.types)
+                        if quote is not None:
+                            use, = _available_grant_uses(host, source, program, spec, row=row, for_land=False)
+                            result.append({**use, **quote})
+                    continue
                 from ...turn_history import current_graveyard_incarnation_qualifies
 
                 if (for_land and not spec.allow_land_play) or not current_graveyard_incarnation_qualifies(
@@ -109,16 +162,31 @@ def current_turn_cast_grants(host, seat, card, *, cast_type_line=None, for_land=
                 else:
                     eligible_origin = card.zone in spec.origins
                 if eligible_origin and (for_land or any(object_matches_query(row, predicate) for predicate in spec.predicates_any)):
-                    result.append({
-                        'source': source.object_id, 'logical': source.logical_object_id, 'program': program.key,
-                        'source_ref': source.ref, 'source_label': source.printed_name, 'turn': host.state.turn_sequence,
-                        'grant': spec.to_dict(), 'original_cost_id': 'normal',
-                    })
-    return tuple(sorted(result, key=lambda r: (r['source'], r['program'])))
+                    result.extend(_available_grant_uses(host, source, program, spec, row=row, for_land=for_land))
+    if resolved and "creature" in row.types:
+        result.extend(creature_cast_use(receipt, label) for receipt, label in resolved)
+    return tuple(sorted(result, key=lambda r: (r['source'], r['program'], r.get("grant_id", ""))))
+
+
+def _per_type_use(use):
+    return "permanent_type" in use
+
+
+def _bestow_graveyard_grant_permission(host, seat, card):
+    if card.zone != "graveyard":
+        return False
+    from ...compiled_bestow import compiled_fixed_mana_bestow_spec
+
+    bestow = compiled_fixed_mana_bestow_spec(host, card)
+    return bestow is not None and any(_per_type_use(use) for use in current_turn_cast_grants(
+        host, seat, card, cast_type_line=bestow.cast_cost_option()["cast_type_line"],
+    ))
 
 
 def normal_turn_grant_permission(host, seat, card):
-    return any(not TurnCastGrantSpec.from_dict(use['grant']).without_mana_cost for use in current_turn_cast_grants(host, seat, card))
+    return (any(not TurnCastGrantSpec.from_dict(use['grant']).without_mana_cost
+                for use in current_turn_cast_grants(host, seat, card))
+            or _bestow_graveyard_grant_permission(host, seat, card))
 
 
 def free_turn_grant_base_options(host, seat, card, *, cast_type_line, enabled, has_mana_x, x_value, commander_tax):
@@ -133,22 +201,85 @@ def free_turn_grant_base_options(host, seat, card, *, cast_type_line, enabled, h
     return result
 
 
-def with_turn_cast_grant_choices(host, seat, card, options, *, cast_type_line, force_without_mana_cost=False):
+def _uses_proposed_spell_type(use):
+    return _per_type_use(use) or "grant_id" in use
+
+
+def _prospective_type_option_providers(host, seat, card, options):
+    if card.zone != "graveyard":
+        return {}
+    from ..cross_zone_characteristics import prospective_cross_zone_spell_type_line
+
+    lines = dict.fromkeys(str(option["cast_type_line"]) for option in options if option.get("cast_type_line"))
+    projected = {}
+    for line in lines:
+        prospective = prospective_cross_zone_spell_type_line(host, card, seat, line) or line
+        projected[line] = tuple(use for use in current_turn_cast_grants(
+            host, seat, card, cast_type_line=prospective,
+        ) if _uses_proposed_spell_type(use))
+    return projected
+
+
+def retrace_discard_sacrifice_schema(option, base_costs):
+    """Only the exact printed sacrifice and the granted Retrace land discard compose here."""
+    from ...additional_cost_vocabulary import SACRIFICE_ONE_COST
+    from ..casting_additional_costs import (
+        AdditionalCostError, FixedZoneChangeAdditionalCost, fixed_sacrifice_additional_cost,
+    )
+    from ..fixed_payment_groups import FIXED_DISCARD_SACRIFICE_FIELD, fixed_discard_sacrifice_costs
+
+    use = option.get(TURN_CAST_GRANT_FIELD)
+    if use is None or not validate_turn_cast_grant_use(use).grants_retrace or len(base_costs) != 1:
+        return None
+    sacrifice = base_costs[0]
+    try:
+        typed = fixed_sacrifice_additional_cost(sacrifice)
+        if typed is not None:
+            sacrifice = FixedZoneChangeAdditionalCost(SACRIFICE_ONE_COST,
+                typed.choice_field, typed.predicate).to_descriptor()
+    except AdditionalCostError:
+        return None
+    costs = [sacrifice, retrace_land_discard_cost_descriptor()]
+    if not fixed_discard_sacrifice_costs(costs):
+        return None
+    return {FIXED_DISCARD_SACRIFICE_FIELD: 1, 'additional_costs': costs}
+
+
+def _retrace_cost_choices(option, mandatory_costs):
+    from .additional_zone_costs import expand_discard_sacrifice_orders
+
+    extra = option.get('_additional_option_costs', ())
+    option['_additional_option_costs'] = [*extra, retrace_land_discard_cost_descriptor()]
+    if extra or option.get('_selected_additional_costs') is not None:
+        return [option]
+    schema = retrace_discard_sacrifice_schema(option, mandatory_costs)
+    if schema is None:
+        return [option]
+    option['_selected_additional_costs'] = schema['additional_costs'][:-1]
+    return [deepcopy(price) for price in expand_discard_sacrifice_orders([option], schema)]
+
+
+def with_turn_cast_grant_choices(host, seat, card, options, *, cast_type_line, mandatory_costs,
+                                 force_without_mana_cost=False):
     if force_without_mana_cost:
         return [option for option in options if TURN_CAST_GRANT_FIELD not in option]
     providers = current_turn_cast_grants(host, seat, card, cast_type_line=cast_type_line)
+    by_type_line = _prospective_type_option_providers(host, seat, card, options)
     from ..zone_action_permissions import compiled_zone_cast_permission
     from ...preparation import preparation_cast_permission
     from .disturb_costs import disturb_back_cast_permission
     independent = (force_without_mana_cost or card.zone in {'hand', 'command'}
         or compiled_zone_cast_permission(host, seat, card, include_source_grants=False,include_qualified_death=False)
         or preparation_cast_permission(host,seat,card) or disturb_back_cast_permission(host,seat,card))
-    if not providers:
+    if not providers and not any(by_type_line.values()):
+        if not independent and _bestow_graveyard_grant_permission(host, seat, card):
+            return [option for option in options if _has_own_graveyard_cast_method(option, card.zone)]
         printed = current_turn_cast_grants(host, seat, card) if cast_type_line is not None else ()
         if independent or not printed:
             return [option for option in options if TURN_CAST_GRANT_FIELD not in option]
         return []
-    normal = [use for use in providers if not TurnCastGrantSpec.from_dict(use['grant']).without_mana_cost]
+    normal = tuple(use for use in providers if not TurnCastGrantSpec.from_dict(use['grant']).without_mana_cost)
+    legacy = tuple(use for use in normal if not _uses_proposed_spell_type(use))
     result = []
     for option in options:
         selected = option.get(TURN_CAST_GRANT_FIELD)
@@ -161,8 +292,14 @@ def with_turn_cast_grant_choices(host, seat, card, options, *, cast_type_line, f
             result.append(option)
         if own_zone_method:
             continue
-        for use in normal:
-            result.append({**deepcopy(option), TURN_CAST_GRANT_FIELD: deepcopy(use)})
+        line = option.get("cast_type_line")
+        methods = (*legacy, *by_type_line[str(line)]) if line and str(line) in by_type_line else normal
+        for use in methods:
+            granted = {**deepcopy(option), TURN_CAST_GRANT_FIELD: deepcopy(use)}
+            if TurnCastGrantSpec.from_dict(use['grant']).grants_retrace:
+                result.extend(_retrace_cost_choices(granted, mandatory_costs))
+            else:
+                result.append(granted)
     return result
 
 
@@ -200,8 +337,11 @@ def finalize_turn_cast_grant_option(option):
     if life is not None:
         life['base_option'] = option['id']
         option['id'] += '+life-reduction:' + hashlib.sha256(stable_json(life).encode('utf-8')).hexdigest()[:24]
-    usage = ' once' if spec.source_scope is TurnCastGrantScope.ONCE_ON_OWN_TURN else ''
-    option['label'] = f"Use {use['source_label']}{usage}: {option.get('label') or 'Cast'}"
+    usage = ' once' if spec.is_resolved_creature or spec.source_scope is TurnCastGrantScope.ONCE_ON_OWN_TURN else ''
+    if spec.per_permanent_type:
+        usage = f" for {use['permanent_type']}"
+    prefix = 'Retrace' if spec.grants_retrace else 'Use'
+    option['label'] = f"{prefix} {use['source_label']}{usage}: {option.get('label') or 'Cast'}"
     option['permission_source'] = use['source_ref']
 
 
@@ -226,6 +366,19 @@ def is_turn_grant_optional_cost_option(option, optional_id):
     return original == optional_id or original == 'normal+' + optional_id
 
 
+def revalidate_retrace_grant_use(host, seat, card, option, *, origin):
+    use = option.get(TURN_CAST_GRANT_FIELD)
+    if use is None or not validate_turn_cast_grant_use(use).grants_retrace:
+        return
+    underlying_cast_cost_option_id(option)
+    discard = retrace_land_discard_cost_descriptor()
+    if origin != 'graveyard' or list(option.get('additional_costs', ())).count(discard) != 1:
+        raise ValueError('Granted Retrace requires the exact graveyard origin and land discard')
+    if not any(use == {**current, 'original_cost_id': use['original_cost_id']}
+               for current in current_turn_cast_grants(host, seat, card)):
+        raise ValueError('The source, graveyard incarnation, or chosen Retrace price changed')
+
+
 def commit_turn_cast_grant_use(host, option, *, spell=None, caster=None):
     use = option.get(TURN_CAST_GRANT_FIELD)
     if use is None:
@@ -234,10 +387,18 @@ def commit_turn_cast_grant_use(host, option, *, spell=None, caster=None):
     spec = validate_turn_cast_grant_use(use)
     if use['turn'] != host.state.turn_sequence:
         raise ValueError('Turn casting permission epoch changed')
+    if spec.is_resolved_creature:
+        from ..resolved_graveyard_creature_cast import commit_graveyard_creature_cast_grant
+
+        commit_graveyard_creature_cast_grant(host, use, caster=caster, spell=spell)
+        return
     source = host.state.cards.get(use['source'])
-    if (spec.source_scope is TurnCastGrantScope.ONCE_ON_OWN_TURN
-        and source is not None and source.logical_object_id == use['logical']):
-        commit_cast_grant_usage(source, ability_id=use['program'], turn_sequence=use['turn'])
+    if not spec.grants_retrace and spec.source_scope is not TurnCastGrantScope.COMMAND_UNLIMITED and (
+        source is not None and source.logical_object_id == use['logical']
+    ):
+        commit_cast_grant_usage(
+            source, ability_id=cast_grant_usage_key(use['program'], use.get("permanent_type")), turn_sequence=use['turn'],
+        )
     if spec.cast_rider != 'none':
         from ...zone_object_state import mark_cast_grant_rider
         from ..cast_grant_riders import CastGrantRiderBinding

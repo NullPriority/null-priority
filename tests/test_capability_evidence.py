@@ -335,6 +335,26 @@ class VerifiedEvidenceFingerprintCacheTests(unittest.TestCase):
         self.assertEqual(1, validate.call_count)
         self.assertIsInstance(first, str)
 
+    def test_owned_decoded_document_preserves_validation_and_its_input(self):
+        document = evidence_storage.unpack_evidence_document(json.loads(self.evidence_source))
+        original = deepcopy(document)
+        expected = document["fingerprint"]
+        self.assertEqual(expected, evidence.validate_capability_evidence_index(
+            document, registry=self.registry, _owns_document=True,
+        ))
+        self.assertEqual(original, document)
+        # Python mapping callers keep the JSON normalization of their inputs.
+        legacy = {**document, "declarations": tuple(document["declarations"])}
+        self.assertEqual(expected, evidence.validate_capability_evidence_index(legacy, registry=self.registry))
+        document["declarations"][0]["applicability_note"] += " "
+        with self.assertRaisesRegex(evidence.CapabilityEvidenceError, "not canonically ordered"):
+            evidence.validate_capability_evidence_index(document, registry=self.registry, _owns_document=True)
+        self.assertEqual(expected, self.cache.fingerprint(self.registry, self.evidence_path))
+        with patch.object(evidence, "_checked_evidence_declarations",
+                          side_effect=evidence.CapabilityEvidenceError("envelope policy withheld")):
+            with self.assertRaisesRegex(evidence.CapabilityEvidenceError, "envelope policy withheld"):
+                self.cache.fingerprint(self.registry, self.evidence_path)
+
     def test_same_size_and_mtime_changed_content_cannot_reuse_trust(self):
         fingerprint = self.cache.fingerprint(self.registry, self.evidence_path)
         stat = self.evidence_path.stat()
@@ -438,7 +458,7 @@ class VerifiedEvidenceFingerprintCacheTests(unittest.TestCase):
 
     def test_in_place_validator_code_change_cannot_reuse_a_warm_fingerprint(self):
         self.cache.fingerprint(self.registry, self.evidence_path)
-        def withheld(value, *, registry):
+        def withheld(value, *, registry, _owns_document=False):
             raise CapabilityEvidenceError('validator code withheld')
         validator = evidence.validate_capability_evidence_index
         original_code = validator.__code__

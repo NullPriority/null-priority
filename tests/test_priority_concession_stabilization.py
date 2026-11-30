@@ -1,12 +1,19 @@
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
+from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.deck import DeckDefinition, DeckEntry
+from quorune.phasing import phase_out_permanent
+from quorune.player_result_events import PLAYER_LOST_GAME_EVENT
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.turn_priority_model import ELIMINATION_EVENT_VERSION_FIELD, read_elimination_event_version
+from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
 
 
@@ -15,7 +22,10 @@ class PriorityConcessionStabilizationTests(InheritedNativeFixture, unittest.Test
     def setUpClass(cls):
         cls.temporary = TemporaryDirectory()
         path = Path(cls.temporary.name) / "priority-concession.sqlite3"
-        build_fixture_database([ROOT / "tests/fixtures/priority-concession-stabilization-cards.json"], path)
+        build_fixture_database([
+            ROOT / "tests/fixtures/priority-concession-stabilization-cards.json",
+            ROOT / "tests/fixtures/current-life-effect-amount-cards.json",
+        ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
         commander = "Isamaru, Hound of Konda"
@@ -98,3 +108,101 @@ class PriorityConcessionStabilizationTests(InheritedNativeFixture, unittest.Test
                 read_priority_concession_resume({**saved, **changes})
         historical = {k: v for k, v in saved.items() if not k.startswith("priority_concession_")}
         self.assertIsNone(read_priority_concession_resume(historical))
+
+    @contextmanager
+    def observe_eliminations(self, game):
+        dispatch = game.engine._dispatch_semantic_event
+        observed = []
+
+        def capture(event, context, **kwargs):
+            if event in {PLAYER_LOST_GAME_EVENT, "permanent.leave", "creature.dies"}:
+                observed.append((event, dict(context), tuple(game.engine.active_seats)))
+            return dispatch(event, context, **kwargs)
+
+        with patch.object(game.engine, "_dispatch_semantic_event", side_effect=capture):
+            yield observed
+
+    def player_loss_scene(self, seed, *, historical=False, protected=False):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        if historical:
+            game.state.elimination_event_publication_version = None
+        borrowed = self.add(game.engine, "Grizzly Bears", seat="B", ref="departing-owned-creature")
+        phased = self.add(game.engine, "Grizzly Bears", seat="B", ref="departing-phased-creature")
+        hidden = self.add(game.engine, "Lord of Extinction", seat="B", ref="departing-face-down")
+        staying_controlled = self.add(game.engine, "Grizzly Bears", seat="D", zone="graveyard",
+                                     ref="other-owned-permanent")
+        game.engine.move_card(staying_controlled.object_id, "battlefield", controller="B", log=False)
+        game.engine.change_control(borrowed.object_id, "C", reason="Fixture assigns control before elimination")
+        phase_out_permanent(game.engine, ContinuousObjectIdentity(phased.object_id, phased.logical_object_id),
+                            actor="B", reason="Fixture phases out an owned creature")
+        ZoneTransitionOwner(game.engine).turn_face_down(hidden)
+        if protected:
+            angel = self.add(game.engine, "Platinum Angel", seat="B", ref="outcome-protection")
+            self.assert_closed(game, angel)
+        shock = self.add(game.engine, "Shock", zone="hand", ref="loss-witness-shock")
+        self.assert_closed(game, shock)
+        game.state.players["B"].life = 2
+        self.prepare(game, mana={"R": 1})
+        self.checkpoint(game)
+        return game, shock, borrowed, phased, hidden
+
+    def test_committed_player_loss_publishes_only_phased_in_departures(self):
+        for offset, concede in enumerate((True, False)):
+            with self.subTest(concede=concede):
+                game, shock, borrowed, phased, hidden = self.player_loss_scene(704506061 + offset)
+                incarnation = borrowed.logical_object_id
+                with self.observe_eliminations(game) as events:
+                    if concede:
+                        self.priority(game, "B")
+                        self.concede_at_priority(game)
+                    else:
+                        self.cast_for(game, "A", shock, ["B"])
+                        self.assertIsNone(self.resolve(game))
+                leave = {fact["card"]: fact for event, fact, _ in events if event == "permanent.leave"}
+                self.assertEqual({borrowed.ref, hidden.ref, "other-owned-permanent"}, set(leave))
+                self.assertEqual(("C", "B", "outside", incarnation), (
+                    leave[borrowed.ref]["controller"], leave[borrowed.ref]["owner"],
+                    leave[borrowed.ref]["to"], leave[borrowed.ref]["card_object_identity"],
+                ))
+                self.assertEqual(("creature",), leave[hidden.ref]["types"])
+                self.assertNotIn(hidden.printed_name, repr(leave[hidden.ref]))
+                self.assertTrue(game.state.cards[hidden.object_id].annotations["hidden_after_owner_left"])
+                self.assertEqual(("B", "D", "exile"), tuple(
+                    leave["other-owned-permanent"][key] for key in ("controller", "owner", "to")
+                ))
+                reason = "conceded" if concede else "state-based loss"
+                self.assertEqual(
+                    [(PLAYER_LOST_GAME_EVENT, {"player": "B", "reason": reason}, ("A", "C", "D"))],
+                    [row for row in events if row[0] == PLAYER_LOST_GAME_EVENT],
+                )
+                self.assertFalse(any(event == "creature.dies" for event, _, _ in events))
+                for card in borrowed, phased, hidden:
+                    self.assertEqual("outside", game.state.cards[card.object_id].zone)
+                reloaded = self.replay(game, load=True)
+                self.assertEqual(1, reloaded.state.elimination_event_publication_version)
+
+    def test_prevented_loss_does_not_publish_an_elimination_occurrence(self):
+        game, shock, borrowed, _, _ = self.player_loss_scene(704506063, protected=True)
+        with self.observe_eliminations(game) as events:
+            self.cast_for(game, "A", shock, ["B"])
+            self.assertIsNone(self.resolve(game))
+        self.assertTrue(game.state.players["B"].in_game)
+        self.assertEqual(0, game.state.players["B"].life)
+        self.assertEqual("battlefield", game.state.cards[borrowed.object_id].zone)
+        self.assertEqual([], events)
+        self.replay(game, load=True)
+
+    def test_historical_elimination_replays_without_new_occurrences(self):
+        game, shock, borrowed, _, _ = self.player_loss_scene(704506064, historical=True)
+        with self.observe_eliminations(game) as events:
+            self.cast_for(game, "A", shock, ["B"])
+            self.assertIsNone(self.resolve(game))
+        self.assertEqual([], events)
+        self.assertEqual("outside", game.state.cards[borrowed.object_id].zone)
+        reloaded = self.replay(game, load=True)
+        self.assertNotIn(ELIMINATION_EVENT_VERSION_FIELD, reloaded.state.to_dict())
+        self.assertIsNone(read_elimination_event_version({}))
+        for invalid in (True, None, "1", 2):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                read_elimination_event_version({ELIMINATION_EVENT_VERSION_FIELD: invalid})

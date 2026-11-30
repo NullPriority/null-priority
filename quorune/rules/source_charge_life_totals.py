@@ -4,7 +4,10 @@ from collections.abc import Mapping
 
 from ..life_total_setting_model import LifeTotalValueSpec
 from ..replacement.immutable import FrozenMap
-from .event_counter_threshold import pin_counter_observation_departures
+from .event_counter_threshold import (
+    current_or_departed_source_counter, initial_source_counter_observation,
+    pin_counter_observation_departures, source_counter_observation,
+)
 
 
 SOURCE_CHARGE_LIFE_CAPABILITY = "life.change.set_total.source_charge_counters"
@@ -65,27 +68,11 @@ def source_charge_life_program_dependencies(program):
 def source_charge_life_trigger_context(source, program):
     if not source_charge_life_program_dependencies(program):
         return {}
-    return {SOURCE_CHARGE_LIFE_CONTEXT: {
-        "counter": "charge",
-        "departure_count": None,
-        "subject": {"reference": source.ref, "logical_object_id": source.logical_object_id},
-    }}
+    return {SOURCE_CHARGE_LIFE_CONTEXT: initial_source_counter_observation(source, "charge")}
 
 
 def _source_charge_observation(context):
-    observed = context.get(SOURCE_CHARGE_LIFE_CONTEXT)
-    if not isinstance(observed, Mapping) or set(observed) != {"counter", "departure_count", "subject"}:
-        raise ValueError("Source-charge life total is missing its sealed source")
-    subject, departed = observed["subject"], observed["departure_count"]
-    if (
-        observed["counter"] != "charge"
-        or not isinstance(subject, Mapping)
-        or set(subject) != {"reference", "logical_object_id"}
-        or any(type(value) is not str or not value for value in subject.values())
-        or departed is not None and (type(departed) is not int or departed < 0)
-    ):
-        raise ValueError("Source-charge life total has malformed public source facts")
-    return observed, subject
+    return source_counter_observation(context, context_field=SOURCE_CHARGE_LIFE_CONTEXT, counter="charge")
 
 
 def resolve_source_charge_life_value(host, value, item):
@@ -96,17 +83,7 @@ def resolve_source_charge_life_value(host, value, item):
         or value["schema_version"] != 1
     ):
         raise ValueError("Source-charge life total value is malformed")
-    observed, subject = _source_charge_observation(item.context)
-    object_id, _, _ = subject["logical_object_id"].rpartition("@")
-    if not object_id or item.source_object_id != object_id:
-        raise ValueError("Source-charge life total changed its source object")
-    card = host.state.cards.get(object_id)
-    count = observed["departure_count"]
-    if (card is not None and card.zone == "battlefield" and card.ref == subject["reference"]
-            and card.logical_object_id == subject["logical_object_id"]):
-        count = card.counters.get("charge", 0)
-    if type(count) is not int or count < 0:
-        raise ValueError("The original source's charge counters are unavailable")
+    count = current_or_departed_source_counter(host, item, context_field=SOURCE_CHARGE_LIFE_CONTEXT, counter="charge")
     return LifeTotalValueSpec("fixed", count).to_dict()
 
 

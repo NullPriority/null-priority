@@ -41,21 +41,28 @@ def dispatch_completed_decision(host,decision):
     elif kind=='replacement.order':complete_replacement_order_choice(host,decision,error_type=GameRuleError)
     elif kind=='aura.entry':complete_aura_entry_choice(host,decision,error_type=GameRuleError)
     elif kind=='trigger.order':complete_trigger_order_decision(host,decision)
-    elif kind=='permanent.timestamp_order':
+    elif kind in {'permanent.timestamp_order', 'permanent.transform_opponent'}:
         from .transform_timestamp_order import complete_transform_timestamp_order
         complete_transform_timestamp_order(host,decision)
     elif kind=='permanent.composition_order':
         from .composition_state_based_order import complete_state_based_composition_order
         from .semantic_choices.apnap_composition import APNAP_PHYSICAL_ORDER_FIELD, complete_apnap_composition_order
-        if APNAP_PHYSICAL_ORDER_FIELD in decision.continuation:
+        from .selection.repeated_payment_physical_order import FIELD, complete_payment_physical_order
+        if FIELD in decision.continuation:
+            complete_payment_physical_order(host, decision)
+        elif APNAP_PHYSICAL_ORDER_FIELD in decision.continuation:
             complete_apnap_composition_order(host, decision)
         else:
             complete_state_based_composition_order(host, decision)
     elif kind=='arbiter.resolve':host._complete_arbiter_resolution(decision)
     elif kind=='search.fetch':host._complete_fetch_choice(decision)
+    elif kind=='search.exile_replacement':
+        from .selection.controlled_search import complete_controlled_search_election
+        complete_controlled_search_election(host, decision)
     elif kind=='semantic.target':host._complete_semantic_target(decision)
     elif kind=='semantic.choice':host._complete_semantic_choice(decision)
     elif kind=='semantic.search':host._complete_semantic_search(decision)
     elif kind=='semantic.storm':host._complete_storm_choice(decision)
-    elif kind in {'draw.replacement','draw.reveal','draw.miracle_reveal','draw.discard'}:host._complete_draw_replacement(decision)
+    elif kind in {'draw.replacement','draw.reveal','draw.miracle_reveal','draw.discard',
+                  'draw.library_kind','draw.library_bottom'}:host._complete_draw_replacement(decision)
     else:raise GameRuleError(f'Unsupported completed decision {kind}')

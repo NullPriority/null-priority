@@ -1,18 +1,23 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 import tempfile
 import unittest
 from unittest import mock
 
 from common import ROOT, keep_all, make_session
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.card_programs import bind_card_program_runtime
+from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.carddb import CardDatabase, CardRecord
+from quorune.cast_cost_modifiers import MINIMUM_SPELL_POWER_COST_CAPABILITY
 from quorune.compiler.cast_cost_modifier_templates import (
     self_spell_cost_reduction_handler,
     static_fixed_spell_cost_reduction_handler,
 )
-from quorune.deck import DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
 from quorune.errors import GameRuleError
 from quorune.life_state import (
     LifeChange,
@@ -20,6 +25,10 @@ from quorune.life_state import (
     plan_life_changes,
 )
 from quorune.model import CardInstance
+from quorune.event_player_result_values import (
+    DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY, DAMAGED_PLAYER_ARTIFACT_TREASURE_CONTEXT,
+)
+from quorune.rules.self_cost_numeric_counts import OPPONENT_MAXIMUM_ARTIFACT_COST_CAPABILITY
 from quorune.object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import (
@@ -27,6 +36,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from inherited_composition_fixture import InheritedNativeFixture
+from test_controller_creature_keyword_absence import register_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.self_cast_reductions import (
     CastReductionMetric,
@@ -42,8 +53,10 @@ from quorune.semantic_runtime.cast_costs import (
     FixedSpellCostReductionHandler,
     SELF_SPELL_COST_REDUCTION_HANDLER_ID,
     SelfSpellCostReductionHandler,
+    active_fixed_spell_cost_reductions,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from quorune.semantics import SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
 
@@ -78,6 +91,178 @@ def _record(text: str, suffix: int) -> CardRecord:
         faces=(),
         raw={},
     )
+
+
+CAVERN_HOARD_DRAGON = "Cavern-Hoard Dragon"
+PROFILE = "commander_review"
+
+
+class CavernHoardDragonTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "cavern-hoard-dragon.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database([
+            fixtures / "bound-effect-program-cards.json",
+            fixtures / "event-damage-source-cards.json",
+            fixtures / "cavern-hoard-dragon-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Cavern-Hoard Dragon", [
+            DeckEntry("Generic Bound Commander", 1, "commander"),
+            DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def add_artifacts(self, game, counts):
+        return {
+            seat: [self.add(game.engine, "Generic Bound Mentor", seat=seat, ref=f"hoard-{seat}-{index}")
+                   for index in range(count)]
+            for seat, count in zip("ABCD", counts)
+        }
+
+    def cast_dragon(self, game, dragon, generic):
+        action = self.action(game, "A", dragon)
+        option = next(item for item in action["cost_options"] if item["id"] == "normal")
+        self.assertEqual({"GENERIC": generic, "R": 2},
+                         {symbol: option["requirements"].get(symbol, 0) for symbol in ("GENERIC", "R")})
+        payment = {"R": 2}
+        if generic:
+            payment["C"] = generic
+        denied = {**payment, "R": 1}
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:A", {"action_id": action["id"], "pay": "manual", "payment": denied})
+        self.assertFalse(result.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {"action_id": action["id"], "pay": "manual", "payment": payment})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[dragon.object_id].zone)
+
+    def treasures(self, game):
+        return [card for card in game.state.cards.values() if card.zone == "battlefield"
+                and card.is_token and card.controller == "A"
+                and "treasure" in game.engine._type_parts(game.engine._effective_card_data(card)["type_line"])[1]]
+
+    def test_dragon_closes_printed_clauses_and_rejects_wrong_metric_or_occurrence(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+
+        record = self.db.lookup(CAVERN_HOARD_DRAGON)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        face, = ir.faces
+        self.assertEqual({1, 2, 3}, {node.span.line for node in face.nodes})
+        pricing, = (node for node in face.nodes if node.span.line == 1)
+        trigger, = (node for node in face.nodes if node.span.line == 3)
+        self.assertIn(OPPONENT_MAXIMUM_ARTIFACT_COST_CAPABILITY, pricing.capability_dependencies)
+        self.assertIn(DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY, trigger.capability_dependencies)
+        bound, registry = register_card(self.db, self.registry, CAVERN_HOARD_DRAGON)
+        self.assertTrue(bound["strict_capability_ready"], bound)
+        programs = registry.programs_for_oracle(record.oracle_id)
+        for capability in (OPPONENT_MAXIMUM_ARTIFACT_COST_CAPABILITY, DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY):
+            program, = (row for row in programs if capability in row.capability_dependencies)
+            dependencies = tuple(dep for dep in program.capability_dependencies if dep != capability)
+            omitted = replace(program, capability_dependencies=dependencies,
+                              capability_closure=self.registry.closure(dependencies, profile=PROFILE).to_dict())
+            refused = bind_semantic_program_runtime(omitted, capability_registry=self.registry, profile=PROFILE)
+            self.assertIn("capability:undeclared_runtime_dependency:" + capability, refused["blockers"])
+        program, = (row for row in programs if DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY in row.capability_dependencies)
+        for mutation in ({"event": "damage.dealt"}, {"event_condition": None}):
+            bad = bind_semantic_program_runtime(replace(program, **mutation),
+                                                 capability_registry=self.registry, profile=PROFILE)
+            self.assertFalse(bad["strict"], bad)
+        for old, new in (
+            ("the greatest number of artifacts an opponent controls", "the greatest number of artifacts players combined control"),
+            ("that player controls", "you control jointly with that player"),
+        ):
+            changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
+            compiled = compile_oracle_card(changed, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertTrue(compiled.material_residuals)
+        with mock.patch("quorune.compiler.cast_cost_modifier_templates._variable_reduction_metric", return_value=None):
+            omitted = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertTrue(omitted.material_residuals)
+        with mock.patch("quorune.rules.event_player_result_shapes._damaged_player_artifact_treasure_capabilities", return_value=()):
+            omitted = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
+            self.assertTrue(omitted.material_residuals)
+
+    def test_dragon_pays_the_largest_opponent_count_and_reads_live_damaged_player_artifacts(self):
+        game = self.session(997_120_063)
+        dragon = self.add(game.engine, CAVERN_HOARD_DRAGON, zone="hand")
+        artifacts = self.add_artifacts(game, (6, 2, 4, 3))
+        donate = self.add(game.engine, "Donate", zone="hand")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        self.add(game.engine, "Vedalken Orrery")
+        secret = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="hoard-private-d")
+        for index in range(3):
+            self.add(game.engine, "Island", ref=f"hoard-donate-island-{index}")
+        self.add(game.engine, "Island", seat="B", ref="hoard-bounce-island")
+        for card in (dragon, donate, bounce):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 3, "R": 2})
+        self.checkpoint(game)
+        self.assertNotIn(secret.ref, str(game.packet("pilot:A", full=True)))
+        self.cast_dragon(game, dragon, 3)
+        keywords = game.engine._combat_keywords(game.state.cards[dragon.object_id])
+        self.assertTrue({"flying", "trample", "haste"}.issubset(keywords), keywords)
+        self.assertFalse(self.treasures(game))
+        self.attack(game, [(dragon, "B")])
+        self.until(game, lambda current: self.trigger_count(current, dragon) == 1)
+        trigger, = game.state.stack
+        observation = trigger.context[DAMAGED_PLAYER_ARTIFACT_TREASURE_CONTEXT]
+        self.assertEqual(("B", 6, None), (observation["player"], trigger.context["amount"],
+                                         observation["last_known_count"]))
+        self.assertFalse(self.treasures(game))
+
+        gift = artifacts["A"][0]
+        self.cast(game, "A", donate, ["B", gift.ref])
+        self.resolve_top(game)
+        self.assertEqual(("A", "B"), (game.state.cards[gift.object_id].owner,
+                                     game.state.cards[gift.object_id].controller))
+        self.cast(game, "B", bounce, [dragon.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[dragon.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(3, len(self.treasures(game)))
+        self.assertEqual((34, 40, 40), tuple(game.state.players[seat].life for seat in "BCD"))
+        self.replay(game, load=True)
+
+    def test_dragon_tie_uses_the_count_once_and_preserves_red_payment(self):
+        game = self.session(997_601_063)
+        dragon = self.add(game.engine, CAVERN_HOARD_DRAGON, zone="hand")
+        self.add_artifacts(game, (5, 2, 3, 3))
+        self.prepare(game, mana={"C": 4, "R": 2})
+        self.checkpoint(game)
+        self.cast_dragon(game, dragon, 4)
+        self.replay(game, load=True)
+
+    def test_dragon_uses_last_count_after_lethal_damage_eliminates_original_player(self):
+        game = self.session(997_800_063)
+        dragon = self.add(game.engine, CAVERN_HOARD_DRAGON, zone="hand")
+        artifacts = self.add_artifacts(game, (1, 1, 8, 1))
+        foreign = artifacts["A"][0]
+        game.engine.change_control(foreign.object_id, "B")
+        game.state.players["B"].life = 5
+        self.prepare(game, mana={"R": 2})
+        self.checkpoint(game)
+        self.cast_dragon(game, dragon, 0)
+        self.attack(game, [(dragon, "B")])
+        self.until(game, lambda current: self.trigger_count(current, dragon) == 1)
+        self.assertFalse(game.state.players["B"].in_game)
+        self.assertTrue(all(card.controller != "B" or card.zone != "battlefield"
+                            for card in game.state.cards.values()))
+        trigger, = game.state.stack
+        observation = trigger.context[DAMAGED_PLAYER_ARTIFACT_TREASURE_CONTEXT]
+        self.assertEqual(("B", 2), (observation["player"], observation["last_known_count"]))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, len(self.treasures(game)))
+        self.replay(game, load=True)
 
 
 class FixedSpellCostReductionCompilerTests(unittest.TestCase):
@@ -2027,5 +2212,323 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
                     self._replay_chosen_cost(session)
 
 
+class MinimumSpellPowerCostTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "minimum-spell-power-cost.sqlite3"
+        build_fixture_database([
+            FIXTURE_PATH,
+            ROOT / "tests/fixtures/creature-subset-mana-value-search-cards.json",
+            ROOT / "tests/fixtures/casualty-cards.json",
+            ROOT / "tests/fixtures/all-kind-counter-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Spell power pricing", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def test_goreclaw_exact_price_and_combat_clauses_require_the_new_capability(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        profile = "commander_review"
+        options = {"capability_registry": self.registry, "capability_profile": profile}
+        record = self.db.lookup("Goreclaw, Terror of Qal Sisma", fuzzy=False)
+        ir = compile_oracle_card(record, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        front, = ir.faces
+        price, attack = front.nodes
+        self.assertEqual(record.oracle_text.splitlines(), [price.text, attack.text])
+        self.assertIn(MINIMUM_SPELL_POWER_COST_CAPABILITY, price.capability_dependencies)
+        self.assertTrue(attack.exact)
+        self.assertEqual("creature.attacks", attack.event)
+        descriptor, = price.handlers
+        spec = FixedSpellCostReductionHandler().validate(descriptor)
+        self.assertEqual((4, 2), (spec.minimum_spell_power, spec.generic_reduction))
+        for builtin_packs in (True, False):
+            program = compile_best_available_card_program(
+                self.db, record, semantic_registry=SemanticRegistry(include_builtin_packs=builtin_packs), **options,
+            )
+            result = bind_card_program_runtime(program, capability_registry=self.registry, profile=profile)
+            self.assertTrue(result["strict_capability_ready"], result["blockers"])
+
+        line = price.text
+        for text in (line.replace("power 4", "toughness 4"), line.replace("less", "more"),
+                     line.replace("you cast", "opponents cast"), line.replace("power 4", "power X")):
+            with self.subTest(text=text):
+                result = compile_oracle_card(_record(text, 915001), **options)
+                self.assertTrue(result.material_residuals)
+        for fields in ({"minimum_spell_power": True}, {"minimum_spell_power": -1},
+                       {"schema_version": 2}, {"mana_adjustment": {"G": -2}}, {"mana_adjustment": {"GENERIC": 2}}):
+            with self.subTest(fields=fields), self.assertRaises(SemanticNodeError):
+                FixedSpellCostReductionHandler().validate({
+                    **descriptor, "modifier": {**descriptor["modifier"], **fields},
+                })
+
+        capability_path = ROOT / "quorune/rules/capability-registry.json"
+        raw = json.loads(capability_path.read_text(encoding="utf-8"))
+        capability = next(row for row in raw["capabilities"] if row["id"] == MINIMUM_SPELL_POWER_COST_CAPABILITY)
+        capability.update(status="blocked", blockers=["Scoped price authority withdrawal witness"])
+        withdrawn = CapabilityRegistry(raw)
+        withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+        partial = compile_oracle_card(record, capability_registry=withdrawn, capability_profile=profile)
+        self.assertEqual([line], [entry.text for entry in partial.material_residuals])
+
+    def cast_offer(self, game, card, *, seat="A", face=None, prototype=False):
+        self.priority(game, seat)
+        actions = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
+        prefix = "cast-prototype:" if prototype else "cast:"
+        matching = [row for row in actions if row["id"].startswith(prefix + card.ref)
+                    and (face is None or row.get("face") == face)]
+        self.assertEqual(1, len(matching), (card.ref, face, [(row["id"], row.get("face")) for row in actions]))
+        return matching[0]
+
+    def price(self, offer):
+        option, = offer["cost_options"]
+        return {symbol: amount for symbol, amount in option["requirements"].items() if amount}
+
+    def pay(self, game, offer, payment, *, x=None, accepted=True):
+        command = {"action_id": offer["id"], "pay": "manual", "payment": payment}
+        if x is not None:
+            command["x"] = x
+        before = authoritative_state_hash(game.state)
+        command_count = len(game.commands)
+        result = game.act("pilot:A", command)
+        self.assertEqual(accepted, result.ok, result.summary)
+        if not accepted:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            self.assertEqual(command_count, len(game.commands))
+
+    def test_goreclaw_prices_the_announced_spell_and_replays_casts_and_combat(self):
+        from quorune.rules.casting.source_placement import casting_affordability_host, prospective_cost_spell_row
+
+        game = self.session(577_005_002)
+        engine = game.engine
+        for object_id in tuple(game.state.players["A"].zones["hand"]):
+            engine.move_card(object_id, "library", log=False)
+        goreclaw = self.add(engine, "Goreclaw, Terror of Qal Sisma")
+        bears = self.add(engine, "Grizzly Bears")
+        self.add(engine, "Glorious Anthem")
+        for index in range(4):
+            self.add(engine, "Plains", ref=f"power-price-plain-{index}")
+        maro = self.add(engine, "Maro", zone="hand")
+        giant = self.add(engine, "Hill Giant", zone="hand")
+        beanstalk = self.add(engine, "Beanstalk Giant", zone="hand")
+        golem = self.add(engine, "Boulderbranch Golem", zone="hand")
+        hydra = self.add(engine, "Hungering Hydra", zone="hand")
+        wurm = self.add(engine, "Craw Wurm", seat="B", zone="hand")
+        self.add(engine, "Vedalken Orrery", seat="B")
+        goreclaw.acquired_control_turn_count = -1
+        self.assert_closed(game, goreclaw)
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool.update({"C": 6, "G": 2})
+        self.prepare(game, mana={"C": 17, "G": 6, "R": 1})
+        self.checkpoint(game)
+
+        self.assertEqual(5, len(game.state.players["A"].zones["hand"]))
+        self.assertEqual({"G": 2}, self.price(self.cast_offer(game, maro)))
+        creature = self.cast_offer(game, beanstalk, face="Beanstalk Giant")
+        adventure = self.cast_offer(game, beanstalk, face="Fertile Footsteps")
+        self.assertEqual({"GENERIC": 4, "G": 1}, self.price(creature))
+        self.assertEqual({"GENERIC": 2, "G": 1}, self.price(adventure))
+        self.assertEqual({"GENERIC": 5}, self.price(self.cast_offer(game, golem)))
+        prototype = self.cast_offer(game, golem, prototype=True)
+        self.assertEqual({"GENERIC": 3, "G": 1}, self.price(prototype))
+
+        offer = self.cast_offer(game, giant)
+        self.assertEqual({"GENERIC": 3, "R": 1}, self.price(offer))
+        self.assertEqual((), active_fixed_spell_cost_reductions(engine, "A", giant))
+        with mock.patch("quorune.rules.casting.source_placement.prospective_cost_spell_row",
+                        side_effect=lambda *args, **kwargs: replace(prospective_cost_spell_row(*args, **kwargs), effective_power=4)):
+            modifier, = active_fixed_spell_cost_reductions(engine, "A", giant)
+            self.assertEqual(2, modifier.generic_reduction)
+        self.pay(game, offer, {"C": 1, "R": 1}, accepted=False)
+        self.pay(game, offer, {"C": 3, "R": 1})
+        self.assertEqual({"GENERIC": 4, "G": 2}, self.price(self.cast_offer(game, wurm, seat="B")))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(4, engine._numeric_stat(giant.object_id, "power"))
+        self.assertEqual(4, len(game.state.players["A"].zones["hand"]))
+        spell = game.state.cards[maro.object_id]
+        price_host = casting_affordability_host(game.engine, spell)
+        proposed = prospective_cost_spell_row(price_host, "A", spell, cast_type_line=None, face_down_method=None)
+        self.assertEqual(3, proposed.effective_power)
+        self.assertEqual({"GENERIC": 2, "G": 2}, self.price(self.cast_offer(game, maro)))
+
+        hydra_offer = self.cast_offer(game, hydra)
+        self.pay(game, hydra_offer, {"C": 2, "G": 1}, x=4, accepted=False)
+        self.pay(game, hydra_offer, {"C": 4, "G": 1}, x=4)
+        self.assertEqual(0, engine._numeric_stat(hydra.object_id, "power"))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(5, engine._numeric_stat(hydra.object_id, "power"))
+
+        self.pay(game, self.cast_offer(game, beanstalk, face="Beanstalk Giant"), {"C": 4, "G": 1})
+        self.assertEqual(4, engine._numeric_stat(beanstalk.object_id, "power"))
+        self.assertIsNone(self.resolve(game))
+        self.pay(game, self.cast_offer(game, golem, prototype=True), {"C": 3, "G": 1})
+        self.assertEqual(3, engine._numeric_stat(golem.object_id, "power"))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.attack(game, [(goreclaw, "B")])
+        self.assertIsNone(self.resolve(game))
+        for card, expected in ((goreclaw, 6), (giant, 5), (bears, 3)):
+            current = game.state.cards[card.object_id]
+            self.assertEqual(expected, game.engine._numeric_stat(current.object_id, "power"))
+            self.assertEqual(card is not bears, "trample" in game.engine._combat_keywords(current))
+        self.replay(game, load=True)
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class HistoricValueAndEquipTests(InheritedNativeFixture, unittest.TestCase):
+    name = "Excalibur, Sword of Eden"
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        support = {
+            SELF_REDUCTION_FIXTURE_PATH.name: {cls.name},
+            "bound-effect-program-cards.json": {"Generic Bound Commander", "Generic Bound Plains", "Grizzly Bears"},
+            "fixed-public-zone-move-cards.json": {"The One Ring"},
+            "grouped-nonrepeating-cards.json": {"History of Benalia"},
+            "empty-permanent-cards.json": {"Hope of Ghirapur", "Isamaru, Hound of Konda"},
+            "persistent-public-copy-cards.json": {"Trial Binding Reflection"},
+            "combat-damage-dealer-recipient-control-cards.json": {"Word of Seizing"},
+        }
+        pieces = []
+        for filename, names in support.items():
+            data = json.loads((fixtures / filename).read_bytes())
+            data["cards"] = [row for row in data["cards"] if row["name"] in names]
+            assert {row["name"] for row in data["cards"]} == names
+            data["rulings"] = []
+            part = folder / filename
+            part.write_text(json.dumps(data), encoding="utf-8")
+            pieces.append(part)
+        database = folder / "historic-value-and-equip.sqlite3"
+        build_fixture_database(pieces, database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        cls.deck = DeckDefinition("Historic Equipment", [DeckEntry(commander, 1, "commander"),
+                                  DeckEntry("Generic Bound Plains", 30)], [commander])
+
+    def equip_offer(self, game, equipment):
+        self.priority(game, "A")
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        offer, = (row for row in actions if row["id"].startswith(f"activate:{equipment.ref}:"))
+        return offer
+
+    def equip(self, game, equipment, target):
+        offer = self.equip_offer(game, equipment)
+        before = game.state.players["A"].mana_pool["C"]
+        outcome = game.act("pilot:A", {"action_id": offer["id"], "targets": [target.ref], "pay": "auto"})
+        self.assertTrue(outcome.ok, outcome.summary)
+        self.assertEqual(before - 2, game.state.players["A"].mana_pool["C"])
+        self.assertEqual([target.ref], game.state.stack[-1].targets)
+        self.assertEqual(equipment.object_id, game.state.stack[-1].source_object_id)
+
+    def attached_and_granted(self, game, equipment, receiver):
+        self.assertEqual(receiver.object_id, game.state.cards[equipment.object_id].attached_to)
+        self.assertEqual(12, game.engine._numeric_stat(receiver.object_id, "power"))
+        self.assertIn("vigilance", game.engine._combat_keywords(game.state.cards[receiver.object_id]))
+
+    def test_actual_excalibur_prices_overlapping_historic_objects_and_replays_qualified_equip(self):
+        from quorune.rules.casting.static_modifiers import apply_static_reductions
+
+        game = self.session(70060701)
+        engine = game.engine
+        equipment = self.add(engine, self.name, zone="hand")
+        legendary = self.add(engine, "Isamaru, Hound of Konda")
+        other_legend = self.add(engine, "Hope of Ghirapur")
+        self.add(engine, "The One Ring")
+        self.add(engine, "History of Benalia")
+        regular = self.add(engine, "Grizzly Bears")
+        foreign = self.add(engine, "Isamaru, Hound of Konda", seat="B", ref="foreign-legendary")
+        overwrite = self.add(engine, "Trial Binding Reflection", seat="B", zone="hand")
+        steal = self.add(engine, "Word of Seizing", seat="B", zone="hand")
+        for card in (equipment, overwrite, steal):
+            self.assert_closed(game, card)
+        self.assertEqual((), self.db.lookup(self.name).keywords)
+        game.state.config.semantic_policy = "trusted_only"
+        game.state.players["B"].mana_pool.update({"C": 10, "U": 2, "R": 2})
+        self.prepare(game, mana={"C": 7})
+        self.checkpoint(game)
+
+        offer = self.action(game, "A", equipment)
+        normal, = (option for option in offer["cost_options"] if option["id"] == "normal")
+        self.assertEqual(3, normal["requirements"]["GENERIC"])
+        mixed = {"requirements": {"GENERIC": 4, "W": 1, "C": 1}}
+        apply_static_reductions(engine, "A", equipment, mixed, program=None)
+        self.assertEqual({"GENERIC": 0, "W": 1, "C": 1}, mixed["requirements"])
+        self.cast_for(game, "A", equipment)
+        self.assertEqual((4, 12), (game.state.players["A"].mana_pool["C"],
+                                  engine._effective_card_data(game.state.cards[equipment.object_id])["mana_value"]))
+        self.assertIsNone(self.resolve(game))
+
+        action = self.equip_offer(game, equipment)
+        self.assertEqual({legendary.ref, other_legend.ref}, set(action["target_schema"]["legal_refs"]))
+        checkpoint = authoritative_state_hash(game.state)
+        for illegal in (regular, foreign):
+            denied = game.act("pilot:A", {"action_id": action["id"], "targets": [illegal.ref], "pay": "auto"})
+            self.assertFalse(denied.ok)
+            self.assertEqual(checkpoint, authoritative_state_hash(game.state))
+        self.equip(game, equipment, legendary)
+        self.assertIsNone(self.resolve(game))
+        self.attached_and_granted(game, equipment, legendary)
+
+        self.equip(game, equipment, other_legend)
+        legend_change = self.replay(game, load=True)
+        self.cast_for(legend_change, "B", overwrite, [other_legend.ref, regular.ref])
+        self.resolve_top(legend_change)
+        self.assertEqual("A", legend_change.state.cards[other_legend.object_id].controller)
+        self.assertNotIn("legendary", legend_change.engine._effective_type_parts(legend_change.state.cards[other_legend.object_id])[2])
+        self.assertIsNone(self.resolve(legend_change))
+        self.attached_and_granted(legend_change, equipment, legendary)
+        self.replay(legend_change, load=True)
+
+        self.cast_for(game, "B", steal, [other_legend.ref], reserve={"U": 2})
+        self.resolve_top(game)
+        self.assertEqual("B", game.state.cards[other_legend.object_id].controller)
+        self.assertIsNone(self.resolve(game))
+        self.attached_and_granted(game, equipment, legendary)
+        self.cast_for(game, "B", overwrite, [legendary.ref, regular.ref])
+        self.resolve_top(game)
+        self.assertNotIn("legendary", game.engine._effective_type_parts(game.state.cards[legendary.object_id])[2])
+        self.attached_and_granted(game, equipment, legendary)
+        self.replay(game, load=True)
+
+    def test_historic_value_and_equip_require_closed_printed_scopes(self):
+        from quorune.abilities import parse_activated_abilities
+        from quorune.object_query_union import RECEIVER_UNION_CAPABILITY, historic_permanent_receiver_query
+
+        text = ("This spell costs {X} less to cast, where X is the total mana value of historic permanents you control. "
+                "(Artifacts, legendaries, and Sagas are historic.)")
+        ir = compile_oracle_card(_record(text, 70060702), capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(text, node.text)
+        self.assertIn(RECEIVER_UNION_CAPABILITY, node.capability_dependencies)
+        term, = node.handlers[0]["reduction"]["terms"]
+        metric = CastReductionMetric.from_dict(term["metric"])
+        self.assertIs(CastReductionMetricKind.TOTAL_MANA_VALUE, metric.kind)
+        self.assertEqual((CastReductionObjectQuery(CastReductionQueryScope.CONTROLLER_ZONE, historic_permanent_receiver_query()),),
+                         metric.queries)
+        self.assertEqual({"GENERIC": 1}, term["reduction"])
+        for variant in (text.replace("you control", "you own"), text.replace("historic permanents", "historic cards in your hand")):
+            changed = compile_oracle_card(_record(variant, 70060703), capability_registry=self.registry)
+            self.assertTrue(changed.material_residuals, variant)
+
+        for keywords in ((), ("Equip",)):
+            equip, = parse_activated_abilities(card_name=self.name, oracle_text="Equip legendary creature {2}", keywords=keywords)
+            self.assertEqual((True, {"GENERIC": 2}, ["legendary"]),
+                             (equip.sorcery_speed, {key: count for key, count in equip.mana.items() if count},
+                              list(equip.target_schema["supertypes_any"])))
+            self.assertEqual("you", equip.target_schema["controller"])
+        self.assertFalse(parse_activated_abilities(card_name=self.name, oracle_text="Equip legendary artifact {2}", keywords=("Equip",)))

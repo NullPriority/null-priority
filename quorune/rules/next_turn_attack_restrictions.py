@@ -1,0 +1,172 @@
+"""Apply player attack restrictions through the declaration and effect owners."""
+
+from ..continuous_effect_state import commit_continuous_effect
+from ..next_turn_attack_restriction_model import (
+    ATTACK_RESTRICTION_CAPABILITY, ATTACK_RESTRICTION_OPERATION,
+    DIRECTIONAL_ATTACK_CAPABILITY, DIRECTIONAL_ATTACK_VERSION,
+    NextTurnAttackRestrictionIntent, ResolvedDirectionalAttackRestriction, ResolvedNextTurnAttackRestriction,
+)
+from ..replacement.immutable import FrozenMap
+from .directional_control import DIRECTIONS
+from .effect_shape_walkers import nested_effects
+
+
+DIRECTIONAL_ATTACK_MECHANIC = "directional-attack-restriction"
+
+
+def _directional_attack_choice():
+    return {
+        "op": "choose_option", "player": "$controller", "prompt": "Choose left or right.",
+        "options": [{"id": direction, "label": direction.title()} for direction in DIRECTIONS],
+        "then_by_choice": {direction: [{"op": ATTACK_RESTRICTION_OPERATION,
+            "schema_version": DIRECTIONAL_ATTACK_VERSION, "direction": direction}] for direction in DIRECTIONS},
+    }
+
+
+def directional_attack_template(text):
+    normalized = " ".join(text.casefold().split()).replace("’", "'")
+    if normalized != (
+        "choose left or right. until your next turn, each player may attack only the nearest opponent "
+        "in the last chosen direction and planeswalkers controlled by that opponent."
+    ):
+        return None
+    return ("nearest-opponent-directional-attack-until-next-turn-v1", (_directional_attack_choice(),), None,
+            (DIRECTIONAL_ATTACK_MECHANIC,))
+
+
+def directional_attack_node_capabilities(effects, target_schema, mechanics):
+    if (target_schema is not None or DIRECTIONAL_ATTACK_MECHANIC not in mechanics or len(effects) != 1
+            or FrozenMap(effects[0]) != FrozenMap(_directional_attack_choice())):
+        return ()
+    return DIRECTIONAL_ATTACK_CAPABILITY, ATTACK_RESTRICTION_CAPABILITY
+
+
+def directional_attack_runtime_dependencies(program):
+    if (DIRECTIONAL_ATTACK_MECHANIC not in program.coverage
+            and DIRECTIONAL_ATTACK_CAPABILITY not in program.capability_dependencies
+            and not any(effect.get("op") == ATTACK_RESTRICTION_OPERATION
+                        and effect.get("schema_version") == DIRECTIONAL_ATTACK_VERSION
+                        for effect in nested_effects(program.effects))):
+        return ()
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+    required = directional_attack_node_capabilities(program.effects, program.target_schema, program.coverage)
+    if (not required or (program.event, program.active_zone) != ("activate", "battlefield")
+            or program.event_condition is not None or program.trigger_limit is not None
+            or program.cost_schema is None or len(program.handlers) != 1):
+        raise ValueError("Directional attacks require the complete loyalty activation")
+    ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    if (ability.builtin_semantic_key != program.key or ability.loyalty_delta != -2
+            or ability.mana_ability or ability.target_schema is not None
+            or FrozenMap(activated_ability_cost(ability)) != FrozenMap(program.cost_schema)):
+        raise ValueError("Directional attacks require their original two-loyalty payment")
+    return required
+
+
+def is_closed_directional_attack_program(program):
+    try:
+        required = directional_attack_runtime_dependencies(program)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return bool(required) and set(required).issubset(program.capability_dependencies)
+
+
+def _apply_directional_attack_restriction(host, intent):
+    item = next((item for item in host.state.stack if item.ref == intent.source_id), None)
+    program = host.semantics.get(item.semantic_key) if item is not None else None
+    if (item is None or item.kind != "activated_ability" or item.controller != intent.actor
+            or item.context.get("currently_resolving") is not True or program is None
+            or not host.semantic_program_is_current_trusted(program)
+            or not is_closed_directional_attack_program(program)):
+        raise ValueError("Directional attacks require the original resolving activation")
+    host._require_seat(intent.actor, in_game=True)
+    effect = ResolvedDirectionalAttackRestriction(
+        host._next_ref("CE"), item.source_object_id, item.context.get("source_logical_object_id"),
+        host._next_zone_timestamp(), intent.actor, intent.direction,
+    )
+    commit_continuous_effect(host.state, effect)
+    host._log(intent.actor, "combat.declaration_restriction",
+              f"Attacks are restricted to the nearest opponent on the {intent.direction} and their planeswalkers.",
+              {"direction":intent.direction,"source":item.ref,"continuous_effect":effect.effect_id},
+              importance=1, changed_players=list(host.active_seats))
+    return (effect.effect_id,)
+
+
+def apply_next_turn_attack_restriction(host, intent: NextTurnAttackRestrictionIntent) -> tuple[str, ...]:
+    if intent.direction is not None:
+        return _apply_directional_attack_restriction(host, intent)
+    players = host.state.players
+    host._require_seat(intent.actor, in_game=True)
+    if any(seat not in players for seat in intent.opponents):
+        raise ValueError("A next-turn attack restriction names an unknown opponent")
+    result = []
+    for seat in intent.opponents:
+        player = players[seat]
+        if not player.in_game:
+            continue
+        effect = ResolvedNextTurnAttackRestriction(
+            host._next_ref("CE"), intent.source_id, host._next_zone_timestamp(),
+            seat, intent.actor, player.turns_begun + 1,
+        )
+        commit_continuous_effect(host.state, effect)
+        result.append(effect.effect_id)
+        host._log(
+            intent.actor, "combat.declaration_restriction",
+            f"{seat} can't attack {intent.actor} or permanents they control during {seat}'s next turn.",
+            {"player": seat, "protected_player": intent.actor, "own_turn": effect.own_turn,
+             "continuous_effect": effect.effect_id},
+            importance=1, changed_players=[seat, intent.actor],
+        )
+    return tuple(result)
+
+
+def apply_until_protected_turn_attack_restrictions(host, *, source_id, protected_player, accepting_players):
+    for player in accepting_players:
+        if player == protected_player:
+            continue
+        effect = commit_continuous_effect(host.state, ResolvedNextTurnAttackRestriction(
+            host._next_ref("CE"), source_id, host._next_zone_timestamp(), player, protected_player, None,
+        ))
+        host._log(
+            protected_player, "combat.declaration_restriction",
+            f"{player} can't attack {protected_player} or their planeswalkers until {protected_player}'s next turn.",
+            {"player": player, "protected_player": protected_player, "continuous_effect": effect.effect_id},
+            importance=1, changed_players=[player, protected_player],
+        )
+
+
+def attack_declaration_targets(host, attacker, planeswalkers, battles) -> list[str]:
+    from .equipped_planeswalker import equipped_planeswalker_cannot_be_attacked
+
+    restrictions = tuple(effect for effect in host.state.continuous_effects or ()
+                         if isinstance(effect, ResolvedNextTurnAttackRestriction)
+                         and effect.applies(host.state, attacker))
+    protected = {effect.protected_player for effect in restrictions}
+    legacy_protected = {effect.protected_player for effect in restrictions if effect.own_turn is not None}
+    walker_ids = {walker["id"] for walker in planeswalkers}
+    directions = {effect.direction for effect in host.state.continuous_effects or ()
+                  if isinstance(effect, ResolvedDirectionalAttackRestriction)}
+    seats = tuple(host.active_seats)
+    directed_opponent = None
+    if directions:
+        if len(seats) < 2 or attacker not in seats:
+            return []
+        index = seats.index(attacker)
+        nearest = {seats[(index + (1 if direction == "left" else -1)) % len(seats)]
+                   for direction in directions}
+        if len(nearest) != 1:
+            return []
+        directed_opponent, = nearest
+    recipients = [
+        *((seat, seat) for seat in host.active_seats if seat != attacker),
+        *((walker["id"], walker["controller"]) for walker in planeswalkers),
+        *((battle["id"], battle["controller"]) for battle in battles if battle["id"] not in walker_ids),
+    ]
+    return [
+        reference for reference, controller in recipients
+        if (directed_opponent is None
+            or controller == directed_opponent and (reference in seats or reference in walker_ids))
+        and controller not in (protected if reference in seats or reference in walker_ids else legacy_protected)
+        and (reference in seats or not equipped_planeswalker_cannot_be_attacked(host, reference))
+    ]

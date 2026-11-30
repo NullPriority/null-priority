@@ -6,17 +6,28 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from ..linked_ability_exile_model import LINKED_ABILITY_EXILE_CAPABILITY
 from ..linked_exile_return_model import (
+    CONTROLLER_LIBRARY_TOP_HAND_BINDING, CONTROLLER_LIBRARY_TOP_HAND_CAPABILITY,
+    CONTROLLER_LIBRARY_TOP_HAND_VERSION, controller_library_top_hand_effects,
+    CONDITIONAL_EXILE_CAST_VERSION, CONDITIONAL_EXILE_CAST_BINDING, conditional_exile_cast_target_schema,
     CONDITIONAL_EXILE_CAPABILITY, LINKED_ABILITY_BINDING_PREFIX, LINKED_ABILITY_TIMING, LINKED_EXILE_RETURN_CAPABILITY,
     LINKED_EXILE_RETURN_MECHANIC, LINKED_EXILE_RETURN_OPERATION, LinkedExileReturnSpec, validate_linked_instruction,
     ANNOUNCED_OPPONENT_EXILE_CAPABILITY, LINKED_TRANSFORMED_RETURN_CAPABILITY,
+    LINKED_FRONT_FACE_UP_RETURN_BINDING, LINKED_FRONT_FACE_UP_RETURN_VERSION,
     LINKED_BATCH_DEPARTURE_RETURN_CAPABILITY, LINKED_FADING_EXILE_CAPABILITY, LINKED_FADING_EXILE_VERSION,
     LINKED_FADING_HAND_BINDING, LinkedFadingScope, validate_linked_ability_binding,
     SAME_NAME_CONDITIONAL_EXILE_CAPABILITY, SAME_NAME_CONDITIONAL_EXILE_VERSION,
+    LINKED_PUBLIC_ALL_CREATURES_END_STEP_VERSION, LINKED_PUBLIC_SET_END_STEP_VERSION,
+    LINKED_PUBLIC_SET_NEXT_COMBAT_VERSION, LINKED_PUBLIC_SET_VERSIONS,
+    SELECTED_CONDITIONAL_EXILE_VERSION, SelectedConditionalExileScope, conditional_exile_soldier_token,
+    LINKED_TYPE_ENTRY_COUNTERS_VERSION, LINKED_TYPE_ENTRY_COUNTER_VERSIONS, LINKED_TYPE_ENTRY_COUNTERS_CAPABILITY,
+    linked_type_entry_counter_target_schema,
+    is_selected_conditional_exile, selected_conditional_exile_spec,
 )
 from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES
 from ..replacement.immutable import thaw_value
 from ..targets import TargetGroup
 from .activation_counter_cost import SourceCounterRemovalCost
+from .conditional_exile_cast import CAPABILITY as CONDITIONAL_EXILE_CAST_CAPABILITY
 
 
 _LINKED_PAIR = (LINKED_EXILE_RETURN_CAPABILITY, LINKED_ABILITY_EXILE_CAPABILITY)
@@ -34,6 +45,23 @@ _FADE_COST = {
     "energy_payment": 0,
     "loyalty_delta": None,
     "source_counter_removal_cost": SourceCounterRemovalCost("fade", 1).to_dict(),
+    "choices": [],
+    "uncompiled_costs": [],
+}
+
+
+_SOURCE_EXILE_GLOBAL_CREATURE_COST = {
+    "mana": {"B": 0, "C": 0, "G": 0, "GENERIC": 3, "R": 0, "U": 0, "W": 1},
+    "complex_symbols": [],
+    "tap_source": False,
+    "untap_source": False,
+    "discard_source": False,
+    "sacrifice_source": False,
+    "exile_source": True,
+    "life_payment": 0,
+    "energy_payment": 0,
+    "loyalty_delta": None,
+    "source_counter_removal_cost": None,
     "choices": [],
     "uncompiled_costs": [],
 }
@@ -122,6 +150,11 @@ def linked_ability_exile_node_capabilities(*, effects, target_schema, mechanic_i
     if effect.get("cards") != "$targets":
         return ()
     from .node_capability_shapes import targeted_exile_node_capabilities
+    if (isinstance(target_schema, Mapping) and type(target_schema.get("up_to")) is int
+            and target_schema["up_to"] == 1 and {"count", "min", "max"}.isdisjoint(target_schema)):
+        # The same linked exile carries zero or one announced target.
+        target_schema = {key: value for key, value in target_schema.items() if key != "up_to"}
+        target_schema["count"] = 1
     required = targeted_exile_node_capabilities(effects=({"op": "exile_permanent", "card": "$target.0"},),
         target_schema=target_schema, mechanic_ids=mechanic_ids)
     return (*required, *_LINKED_PAIR) if required else ()
@@ -156,6 +189,16 @@ def announced_opponent_exile_target_schema():
     schema.update(distinct_controllers=True, retain_controller=True,
                   count_parameter=AnnouncedTargetCardinality(
                       selection="up_to", parameter="any_number", schema_version=2).to_dict())
+    return schema
+
+
+ANNOUNCED_NONSAGA_EXILE_CAPABILITY = "zone.exile_until_source_departure.announced_non_saga_player_set"
+
+
+def announced_nonsaga_exile_target_schema():
+    schema = announced_opponent_exile_target_schema()
+    schema["controller_relation"] = "any"
+    schema["subtypes_none"] = ["saga"]
     return schema
 
 
@@ -215,6 +258,27 @@ def _linked_fading_activation_runtime_dependencies(program, *, mechanics):
 
 
 def is_closed_linked_fading_activation_program(program):
+    from .named_artifact_echo import CAPABILITY, program_dependencies
+
+    if CAPABILITY in program.capability_dependencies:
+        try:
+            return bool(program_dependencies(program))
+        except (TypeError, ValueError, KeyError):
+            return False
+    from .linked_creature_settlement import program_dependencies, uses_instruction
+
+    if uses_instruction(program):
+        try:
+            return set(program_dependencies(program)).issubset(program.capability_dependencies)
+        except (TypeError, ValueError, KeyError):
+            return False
+    from . import linked_death_upkeep
+
+    if linked_death_upkeep.uses_instruction(program):
+        try:
+            return set(linked_death_upkeep.program_dependencies(program)).issubset(program.capability_dependencies)
+        except (TypeError, ValueError, KeyError):
+            return False
     if program.event != "activate" or not any(uses_linked_fading_exile(effect) for effect in program.effects):
         return False
     try:
@@ -224,7 +288,128 @@ def is_closed_linked_fading_activation_program(program):
     return bool(required) and set(required).issubset(program.capability_dependencies)
 
 
+def _public_linked_set_runtime_dependencies(program):
+    from .effect_shape_walkers import nested_effects
+
+    if not any(effect.get("op") == LINKED_EXILE_RETURN_OPERATION
+               and isinstance(effect.get("spec"), Mapping)
+               and effect["spec"].get("schema_version") in (*LINKED_PUBLIC_SET_VERSIONS, *LINKED_TYPE_ENTRY_COUNTER_VERSIONS)
+               for effect in nested_effects((program.effects, program.handlers))):
+        return ()
+    if len(program.effects) != 2:
+        raise ValueError("Public linked set requires its exact two-phase ability")
+    version = program.effects[0].get("spec", {}).get("schema_version")
+    shell = (program.event, program.active_zone)
+    if version == LINKED_PUBLIC_ALL_CREATURES_END_STEP_VERSION:
+        from ..compiler.activated_costs import activated_ability_cost
+        from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+        if (shell != ("activate", "battlefield") or program.event_condition is not None
+                or not isinstance(program.cost_schema, Mapping) or len(program.handlers) != 1):
+            raise ValueError("Global creature return requires its original source-exile activation")
+        cost = {key: thaw_value(value) for key, value in program.cost_schema.items() if key != "text"}
+        abilities = activated_abilities_from_descriptors(program.handlers)
+        if cost != _SOURCE_EXILE_GLOBAL_CREATURE_COST or len(abilities) != 1:
+            raise ValueError("Global creature return requires its exact paid original source")
+        ability, = abilities
+        if (ability.sorcery_speed or ability.mana_ability or ability.activation_conditions
+                or ability.zones != ("battlefield",) or activated_ability_cost(ability) != thaw_value(program.cost_schema)):
+            raise ValueError("Global creature return requires the same offered payment and timing")
+    elif version == LINKED_PUBLIC_SET_NEXT_COMBAT_VERSION:
+        if shell != ("activate", "battlefield") or program.cost_schema is None:
+            raise ValueError("Next-combat linked public exile requires its complete paid battlefield activation")
+    elif (version not in {LINKED_PUBLIC_SET_END_STEP_VERSION, *LINKED_TYPE_ENTRY_COUNTER_VERSIONS}
+          or shell != ("resolve", "stack") or program.handlers or not program.ability_id.startswith("spell:")):
+        raise ValueError("Public linked end-step exile requires its exact resolving spell")
+    if version in LINKED_TYPE_ENTRY_COUNTER_VERSIONS and (
+        program.cost_schema is not None or program.event_condition is not None
+    ):
+        raise ValueError("Prospective entry counters require the complete original linked spell")
+    required = linked_exile_return_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if not required:
+        raise ValueError("Public linked exile requires the exact set, timing and owner return")
+    return required
+
+
+def _selected_conditional_exile_capabilities(effects, target_schema, mechanics):
+    if len(effects) != 1 or target_schema is not None or LINKED_EXILE_RETURN_MECHANIC not in mechanics:
+        return ()
+    try:
+        scope = selected_conditional_exile_spec(effects[0]).selected_departure_scope
+    except (TypeError, ValueError, KeyError):
+        return ()
+    depend = (LINKED_EXILE_RETURN_CAPABILITY, CONDITIONAL_EXILE_CAPABILITY, "attachment.aura.typed_restriction")
+    if scope is SelectedConditionalExileScope.OTHER_NONLAND_PERMANENTS_WITH_SOLDIERS:
+        from .committed_quantity_followups import fixed_followup_capabilities
+
+        tokens = fixed_followup_capabilities(conditional_exile_soldier_token())
+        return (*depend, *tokens) if tokens else ()
+    return depend
+
+
+def _has_selected_exile_instruction(value):
+    if isinstance(value, Mapping):
+        spec = value.get("spec")
+        return (is_selected_conditional_exile(value)
+                or (value.get("op") == LINKED_EXILE_RETURN_OPERATION and isinstance(spec, Mapping)
+                    and spec.get("schema_version") == SELECTED_CONDITIONAL_EXILE_VERSION)
+                or any(_has_selected_exile_instruction(child) for child in value.values()))
+    return isinstance(value, (tuple, list)) and any(_has_selected_exile_instruction(child) for child in value)
+
+
+def _conditional_cast_instruction(effect):
+    spec = effect.get("spec")
+    return (effect.get("op") == LINKED_EXILE_RETURN_OPERATION and isinstance(spec, Mapping)
+            and spec.get("schema_version") == CONDITIONAL_EXILE_CAST_VERSION)
+
+
 def linked_ability_exile_runtime_dependencies(program):
+    from .named_artifact_echo import program_dependencies
+
+    if named_echo := program_dependencies(program):
+        return named_echo
+    from .linked_creature_settlement import program_dependencies, uses_instruction
+
+    if uses_instruction(program):
+        return program_dependencies(program)
+    from . import linked_death_upkeep
+
+    if linked_death_upkeep.uses_instruction(program):
+        return linked_death_upkeep.program_dependencies(program)
+    if saga_return := _saga_opponent_land_tap_runtime_dependencies(program):
+        return saga_return
+    from .effect_shape_walkers import nested_effects
+    from .linked_return_subtype_counter import linked_subtype_counter_runtime_dependencies
+    from .linked_exile_owner_tokens import linked_exile_owner_token_dependencies
+
+    if required := linked_subtype_counter_runtime_dependencies(program):
+        return required
+    if required := linked_exile_owner_token_dependencies(program):
+        return required
+    if any(uses_controller_library_top_hand(effect) for effect in nested_effects((program.effects, program.handlers))):
+        return _controller_library_top_hand_runtime_dependencies(program)
+    from .linked_loyalty_exile_shapes import linked_loyalty_exile_runtime_dependencies
+
+    if required := linked_loyalty_exile_runtime_dependencies(program):
+        return required
+    if any(_conditional_cast_instruction(effect) for effect in nested_effects((program.effects, program.handlers))):
+        required = linked_exile_return_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+        )
+        if (not required or program.event != "permanent.enter.self" or program.active_zone != "battlefield"
+                or program.event_condition is not None or program.cost_schema is not None or program.handlers):
+            raise ValueError("Conditional exile casting requires its complete source-entry trigger")
+        return required
+    if _has_selected_exile_instruction(program.effects):
+        required = _selected_conditional_exile_capabilities(program.effects, program.target_schema, program.coverage)
+        if (not required or program.active_zone != "battlefield" or program.event != "permanent.enter.self"
+                or program.event_condition is not None or program.cost_schema is not None or program.handlers):
+            raise ValueError("Selected conditional exile requires its complete original source-entry trigger")
+        return required
+    if public_set := _public_linked_set_runtime_dependencies(program):
+        return public_set
     if same_name := _same_name_conditional_exile_runtime_dependencies(program):
         return same_name
     if not _uses_ability_link(program.effects):
@@ -251,6 +436,12 @@ def linked_ability_exile_runtime_dependencies(program):
             raise ValueError("A linked Fading return requires the unwrapped source-departure trigger")
         return required
     phase = effects[0]["phase"]
+    from ..linked_exile_return_model import is_linked_behold_hand_return_spec
+
+    if is_linked_behold_hand_return_spec(effects[0]["spec"]) and (
+        program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+    ):
+        raise ValueError("Linked Behold requires an unqualified and unwrapped source departure")
     if LINKED_BATCH_DEPARTURE_RETURN_CAPABILITY in required and (optional or program.cost_schema is not None or program.handlers):
         raise ValueError("A linked batch requires its complete unwrapped source trigger")
     if (phase == "exile" and program.event != "permanent.enter.self"
@@ -259,8 +450,176 @@ def linked_ability_exile_runtime_dependencies(program):
     return (*required, *optional)
 
 
+def uses_controller_library_top_hand(effect: Mapping[str, Any]) -> bool:
+    spec = effect.get("spec")
+    return effect.get("op") == LINKED_EXILE_RETURN_OPERATION and (
+        effect.get("binding_id") == CONTROLLER_LIBRARY_TOP_HAND_BINDING
+        or isinstance(spec, Mapping) and spec.get("schema_version") == CONTROLLER_LIBRARY_TOP_HAND_VERSION
+    )
+
+
+def controller_library_top_hand_price_is_closed(cost_schema: Mapping[str, Any] | None) -> bool:
+    if not isinstance(cost_schema, Mapping):
+        return False
+    cost = thaw_value(cost_schema)
+    amount = cost.get("life_payment")
+    text = cost.get("text")
+    if type(amount) is not int or amount < 1 or type(text) is not str:
+        return False
+    expected = {
+        "text": text, "life_payment": amount,
+        "mana": dict.fromkeys(("B", "C", "G", "GENERIC", "R", "U", "W"), 0),
+        "complex_symbols": [], "tap_source": False, "untap_source": False,
+        "discard_source": False, "sacrifice_source": False, "exile_source": False,
+        "energy_payment": 0, "loyalty_delta": None, "source_counter_removal_cost": None,
+        "choices": [], "uncompiled_costs": [],
+    }
+    return (
+        cost == expected
+        and all(type(cost[key]) is type(value) for key, value in expected.items())
+        and all(type(quantity) is int for quantity in cost["mana"].values())
+    )
+
+
+def controller_library_top_hand_node_capabilities(*, effects, target_schema, mechanic_ids):
+    if (target_schema is not None or LINKED_EXILE_RETURN_MECHANIC not in mechanic_ids
+            or thaw_value(effects) != list(controller_library_top_hand_effects())):
+        return ()
+    return (LINKED_EXILE_RETURN_CAPABILITY, CONTROLLER_LIBRARY_TOP_HAND_CAPABILITY)
+
+
+def _controller_library_top_hand_runtime_dependencies(program):
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    required = controller_library_top_hand_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if (not required or (program.event, program.active_zone) != ("activate", "battlefield")
+            or program.event_condition is not None
+            or not controller_library_top_hand_price_is_closed(program.cost_schema)
+            or len(program.handlers) != 1):
+        raise ValueError("Private library exile requires its complete life-paid activation")
+    abilities = activated_abilities_from_descriptors(program.handlers)
+    if len(abilities) != 1:
+        raise ValueError("Private library exile requires one typed activation")
+    ability, = abilities
+    if (ability.zones != ("battlefield",) or ability.mana_ability or ability.sorcery_speed
+            or ability.activation_conditions
+            or activated_ability_cost(ability) != thaw_value(program.cost_schema)):
+        raise ValueError("Private library exile changed the paid activation or its timing")
+    return required
+
+
+def is_closed_controller_library_top_hand_program(program):
+    if program.event != "activate" or not any(uses_controller_library_top_hand(effect) for effect in program.effects):
+        return False
+    try:
+        required = _controller_library_top_hand_runtime_dependencies(program)
+    except (TypeError, ValueError):
+        return False
+    return set(required).issubset(program.capability_dependencies)
+
+
+OWNED_CREATURE_END_STEP_RETURN_CAPABILITY = "zone.linked_exile_return.owned_creature_end_step"
+
+
+def owned_creature_end_step_return_target_schema():
+    from ..compiler.direct_target import permanent_target_schema
+
+    return {**permanent_target_schema(types_any=("creature",)), "source_exclusion": True, "owner_relation": "you"}
+
+
+def is_owned_creature_end_step_return(spec, target_schema):
+    return (thaw_value(target_schema) == owned_creature_end_step_return_target_schema()
+            and spec == LinkedExileReturnSpec(timing="next_end_step", controller="actor", schema_version=1))
+
+
+SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY = "zone.linked_exile_return.saga_opponent_land_tap"
+_SAGA_TAP_MECHANICS = ("tap-and-untap", "fixed-public-tap-state-set")
+
+
+def saga_opponent_land_tap_return_effects():
+    from ..affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation
+    from ..object_predicate import ObjectQuerySpec
+
+    lands = AffectedPermanentSetSpec(
+        query=ObjectQuerySpec(zones=("battlefield",), types_all=("land",)),
+        controller_relation=PermanentControllerRelation.OPPONENTS,
+    )
+    linked = {
+        "op": LINKED_EXILE_RETURN_OPERATION,
+        "binding_id": LINKED_FRONT_FACE_UP_RETURN_BINDING,
+        "spec": LinkedExileReturnSpec(
+            controller="actor", schema_version=LINKED_FRONT_FACE_UP_RETURN_VERSION,
+        ).to_dict(),
+    }
+    return (
+        {"op": "set_public_tap_state", "source": "$source", "set": lands.to_dict(), "tapped": True},
+        {**linked, "phase": "exile", "cards": "$source.zone_object"},
+        {**linked, "phase": "return"},
+    )
+
+
+def saga_opponent_land_tap_return_capabilities(effects, target_schema):
+    from .public_zone_move_capability_shapes import fixed_public_tap_state_set_node_capabilities
+
+    if target_schema is not None or thaw_value(effects) != list(saga_opponent_land_tap_return_effects()):
+        return ()
+    tap = fixed_public_tap_state_set_node_capabilities(
+        effects=effects[:1], target_schema=None, mechanic_ids=_SAGA_TAP_MECHANICS,
+    )
+    linked = linked_exile_return_node_capabilities(
+        effects=effects[1:], target_schema=None, mechanic_ids=(LINKED_EXILE_RETURN_MECHANIC,),
+    )
+    if not tap or not linked:
+        return ()
+    return (SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY, *tap, *linked)
+
+
+def _saga_opponent_land_tap_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .effect_shape_walkers import nested_effects
+
+    def uses_front_return(effect):
+        spec = effect.get("spec")
+        return (effect.get("binding_id") == LINKED_FRONT_FACE_UP_RETURN_BINDING or
+                isinstance(spec, Mapping) and spec.get("schema_version") == LINKED_FRONT_FACE_UP_RETURN_VERSION)
+
+    if (SAGA_OPPONENT_LAND_TAP_RETURN_CAPABILITY not in program.capability_dependencies
+            and not any(uses_front_return(effect) for effect in nested_effects((program.effects, program.handlers)))):
+        return ()
+    required = saga_opponent_land_tap_return_capabilities(program.effects, program.target_schema)
+    if (not required or (program.event, program.active_zone) != ("saga.chapter.3", "battlefield")
+            or program.handlers or program.cost_schema is not None or program.event_condition is not None
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("The ordered land tap and linked front return require a complete third Saga chapter")
+    return required
+
+
 def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]], target_schema: Mapping[str, Any] | None, mechanic_ids: Iterable[str]) -> tuple[str, ...]:
+    from .graveyard_exchange_model import (
+        GRAVEYARD_EXCHANGE_CAPABILITY, GRAVEYARD_EXCHANGE_FIELD, is_exact_graveyard_exchange_sequence,
+    )
+
+    if any(GRAVEYARD_EXCHANGE_FIELD in effect for effect in effects):
+        if (target_schema is None and LINKED_EXILE_RETURN_MECHANIC in mechanic_ids
+                and is_exact_graveyard_exchange_sequence(effects)):
+            return (GRAVEYARD_EXCHANGE_CAPABILITY, LINKED_EXILE_RETURN_CAPABILITY,)
+        return ()
+    from .linked_return_subtype_counter import (
+        linked_subtype_counter_node_capabilities, uses_linked_subtype_counter,
+    )
+
+    if any(uses_linked_subtype_counter(effect) for effect in effects):
+        return linked_subtype_counter_node_capabilities(effects, target_schema, mechanic_ids)
+    if any(uses_controller_library_top_hand(effect) for effect in effects):
+        return controller_library_top_hand_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+        )
     if len(effects) == 1:
+        if is_selected_conditional_exile(effects[0]):
+            return _selected_conditional_exile_capabilities(effects, target_schema, mechanic_ids)
         return linked_ability_exile_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
     mechanics = set(mechanic_ids)
     if LINKED_EXILE_RETURN_MECHANIC not in mechanics or len(effects) != 2:
@@ -274,6 +633,58 @@ def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]
         return ()
     try:
         spec = LinkedExileReturnSpec.from_dict(first["spec"])
+        if spec.front_face_up and (target_schema is not None or first["cards"] != "$source.zone_object"
+                or first["binding_id"] != LINKED_FRONT_FACE_UP_RETURN_BINDING):
+            return ()
+        if spec.schema_version == CONDITIONAL_EXILE_CAST_VERSION:
+            if (first["cards"] != "$targets" or first["binding_id"] != CONDITIONAL_EXILE_CAST_BINDING
+                    or thaw_value(target_schema) != conditional_exile_cast_target_schema()
+                    or "cr-115-targets" not in mechanics):
+                return ()
+            return (
+                LINKED_EXILE_RETURN_CAPABILITY, CONDITIONAL_EXILE_CAPABILITY,
+                "target.revalidate_resolution", CONDITIONAL_EXILE_CAST_CAPABILITY,
+            )
+        if spec.selected_departure_scope is not None:
+            return ()
+        if spec.schema_version in LINKED_TYPE_ENTRY_COUNTER_VERSIONS:
+            from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY
+
+            if (first["cards"] != "$targets"
+                    or thaw_value(target_schema) != linked_type_entry_counter_target_schema(spec.schema_version)
+                    or "cr-115-targets" not in mechanics):
+                return ()
+            cardinality = (ANY_NUMBER_TARGET_CAPABILITY,) if spec.schema_version == LINKED_TYPE_ENTRY_COUNTERS_VERSION else ()
+            return (
+                LINKED_EXILE_RETURN_CAPABILITY, LINKED_TYPE_ENTRY_COUNTERS_CAPABILITY,
+                *cardinality, "target.revalidate_resolution",
+                "counter.producer.effect_entry", "counter.placement.quantity_replacement",
+            )
+        if spec.public_set_scope is not None:
+            scope = spec.public_set_scope
+            expected = scope.target_schema()
+            if (first["cards"] != scope.player_reference or thaw_value(target_schema) != expected
+                    or (expected is not None and "cr-115-targets" not in mechanics)):
+                return ()
+            haste = (
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                *FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES["Haste"],
+            ) if spec.schema_version == LINKED_PUBLIC_SET_NEXT_COMBAT_VERSION else ()
+            activated = (
+                ("activation.source_zone_change.fixed",)
+                if spec.schema_version == LINKED_PUBLIC_ALL_CREATURES_END_STEP_VERSION else ()
+            )
+            return (LINKED_EXILE_RETURN_CAPABILITY, *(("target.revalidate_resolution",) if expected else ()), *haste, *activated)
+        if thaw_value(target_schema) == announced_nonsaga_exile_target_schema():
+            from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY
+
+            if (first["cards"] != "$targets" or "cr-115-targets" not in mechanics
+                    or spec != LinkedExileReturnSpec(timing="source_departure", schema_version=2)):
+                return ()
+            return (
+                LINKED_EXILE_RETURN_CAPABILITY, CONDITIONAL_EXILE_CAPABILITY, ANNOUNCED_NONSAGA_EXILE_CAPABILITY,
+                ANY_NUMBER_TARGET_CAPABILITY, "target.set.one_per_player", "target.revalidate_resolution",
+            )
         if spec.announced_opponents:
             if (first["cards"] != "$targets" or thaw_value(target_schema) != announced_opponent_exile_target_schema()
                     or "cr-115-targets" not in mechanics):
@@ -300,6 +711,18 @@ def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]
             group = TargetGroup.from_mapping(target_schema)
             if first["cards"] != "$targets" or group.zones != ("battlefield",) or group.categories != ("permanent",) or group.max_targets not in {1, 2, 3, 4, 5, 6, 999} or group.min_targets not in {0, group.max_targets}:
                 return ()
+            if group.owner_relation != "any":
+                if "cr-115-targets" not in mechanics:
+                    return ()
+                if is_owned_creature_end_step_return(spec, target_schema):
+                    return (LINKED_EXILE_RETURN_CAPABILITY, OWNED_CREATURE_END_STEP_RETURN_CAPABILITY,
+                            "target.revalidate_resolution")
+                expected = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                            "source_exclusion": True, "owner_relation": "you"}
+                if (thaw_value(target_schema) != expected
+                        or spec != LinkedExileReturnSpec(timing="immediate", controller="actor")):
+                    return ()
+                return (LINKED_EXILE_RETURN_CAPABILITY, "target.revalidate_resolution")
     except (TypeError, ValueError):
         return ()
     return tuple(sorted({LINKED_EXILE_RETURN_CAPABILITY,

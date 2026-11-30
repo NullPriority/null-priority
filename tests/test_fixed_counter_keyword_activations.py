@@ -121,6 +121,7 @@ class FixedCounterKeywordModelTests(unittest.TestCase):
 
     def test_activation_source_zone_continuation_gate_is_exact(self):
         event = SimpleNamespace(
+            event_id="fixture-zone-change",
             kind="zone.change",
             payload={"origin": "hand", "destination": "graveyard"},
         )

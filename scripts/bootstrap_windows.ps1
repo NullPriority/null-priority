@@ -41,5 +41,5 @@ if ($LASTEXITCODE -ne 0) { throw "Could not install project dependencies in .ven
 & $projectPython scripts/validate_python_runtime.py
 if ($LASTEXITCODE -ne 0) { throw "Python runtime validation failed." }
 
-Write-Host "Quorune is ready. Start it without opening a browser:"
-Write-Host ".\.venv\Scripts\quorune-server.exe"
+Write-Host "Null Priority is ready. Start it without opening a browser:"
+Write-Host ".\.venv\Scripts\null-priority-server.exe"

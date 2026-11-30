@@ -7,8 +7,14 @@ from ..block_characteristic_model import BLOCK_CHARACTERISTIC_CONDITION
 from ..phasing_model import (
     PHASE_OUT_ANY_NUMBER_SET_CAPABILITY, PHASE_OUT_CAPABILITY, PHASE_OUT_OPERATION,
     PHASE_OUT_TARGET_SET_CAPABILITY, PHASE_OUT_TARGET_SET_SUBJECT, PHASING_CAPABILITY,
-    any_number_phase_out_schema, validate_phase_out_effect,
+    OPTIONAL_ENTRY_PHASE_OUT_CAPABILITY, OPTIONAL_ENTRY_PHASE_OUT_VERSION,
+    any_number_phase_out_schema, optional_entry_phase_out_schema, validate_phase_out_effect,
 )
+from ..replacement.immutable import FrozenMap
+from ..source_control_phase_in_model import (
+    SOURCE_CONTROL_PHASE_OUT_CAPABILITY, SOURCE_CONTROL_PHASE_OUT_SUBJECT, SOURCE_CONTROL_PHASE_OUT_TARGET,
+)
+from .equipped_attack_die import equipped_attack_die_runtime_dependencies
 from .event_subscriptions import FixedEventSubscriptionSet
 from .tap_state_capability_shapes import event_next_untap_node_capabilities
 
@@ -84,7 +90,40 @@ def _any_number_phase_out_capabilities(target_schema):
     )
 
 
+COUNTER_THEN_PHASE_OUT_CAPABILITY = "resolution.effect.counter_then_phase_out_target_creature"
+
+
+def counter_then_phase_out_effects():
+    from ..phasing_model import phase_out_effect
+
+    return (
+        {"op": "place_counters", "card": "$target.0", "counter": "+1/+1", "amount": 1, "source": "$source"},
+        phase_out_effect(targeted=True),
+    )
+
+
+def counter_then_phase_out_capabilities(effects, target_schema, *, cost_schema=None):
+    if (len(effects) != 2 or cost_schema is not None or not isinstance(target_schema, Mapping)
+            or type(target_schema.get("count")) is not int
+            or FrozenMap(target_schema) != FrozenMap(_PHASE_OUT_CREATURE)
+            or any(not isinstance(effect, Mapping) for effect in effects)
+            or tuple(FrozenMap(effect) for effect in effects) != tuple(
+                FrozenMap(effect) for effect in counter_then_phase_out_effects()
+            )
+            or type(effects[0].get("amount")) is not int or type(effects[1].get("schema_version")) is not int):
+        return ()
+    from .counter_placement_capability_shapes import fixed_counter_placement_node_capabilities
+
+    counter = fixed_counter_placement_node_capabilities(
+        effects=(effects[0],), target_schema=target_schema, mechanic_ids=("cr-122-counters", "cr-115-targets"),
+    )
+    phase = phase_out_node_capabilities((effects[1],), target_schema)
+    return (COUNTER_THEN_PHASE_OUT_CAPABILITY, *dict.fromkeys((*counter, *phase))) if counter and phase else ()
+
+
 def phase_out_node_capabilities(effects, target_schema, *, cost_schema=None):
+    if len(effects) == 2:
+        return counter_then_phase_out_capabilities(effects, target_schema, cost_schema=cost_schema)
     if len(effects) != 1:
         return ()
     effect = effects[0]
@@ -95,14 +134,55 @@ def phase_out_node_capabilities(effects, target_schema, *, cost_schema=None):
     if subject == PHASE_OUT_TARGET_SET_SUBJECT:
         from .casting_additional_cost_groups import fixed_additional_cost_node_capabilities
 
+        if effect["schema_version"] == OPTIONAL_ENTRY_PHASE_OUT_VERSION:
+            from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
+
+            if (not isinstance(target_schema, Mapping) or type(target_schema.get("up_to")) is not int
+                    or FrozenMap(target_schema) != FrozenMap(optional_entry_phase_out_schema())
+                    or cost_schema is not None):
+                return ()
+            return (OPTIONAL_ENTRY_PHASE_OUT_CAPABILITY, PHASE_OUT_CAPABILITY, PHASING_CAPABILITY,
+                    "target.revalidate_resolution", *direct_target_predicate_capabilities(_PHASE_OUT_CREATURE))
         if effect["schema_version"] == 3:
             owned = _any_number_phase_out_capabilities(target_schema)
         else:
             owned = _announced_phase_out_capabilities(target_schema)
         return (*owned, *fixed_additional_cost_node_capabilities(cost_schema=cost_schema)) if owned else ()
-    required = (PHASE_OUT_CAPABILITY, PHASING_CAPABILITY)
-    from ..phasing_model import CONTROLLED_LAND_PHASE_OUT_SUBJECT
+    from ..phasing_model import BATTLEFIELD_PHASE_OUT_SUBJECT, SPELL_TARGET_PHASE_OUT_SUBJECT
+    from .phase_occurrence_shapes import SPELL_TARGET_PHASE_OUT_DEPENDENCIES
+    from ..phasing_model import CREATURE_SET_PHASE_HOLD_SUBJECT
+    from .counted_creature_phase_hold import counted_creature_phase_hold_capabilities
 
+    if subject == CREATURE_SET_PHASE_HOLD_SUBJECT:
+        return counted_creature_phase_hold_capabilities(effect, target_schema) if cost_schema is None else ()
+    from .battlefield_phase_hold import battlefield_phase_hold_capabilities
+
+    if subject == BATTLEFIELD_PHASE_OUT_SUBJECT:
+        return battlefield_phase_hold_capabilities(effect, target_schema) if cost_schema is None else ()
+
+    if subject == SPELL_TARGET_PHASE_OUT_SUBJECT:
+        return SPELL_TARGET_PHASE_OUT_DEPENDENCIES if target_schema is None and cost_schema is None else ()
+    required = (PHASE_OUT_CAPABILITY, PHASING_CAPABILITY)
+    if subject == SOURCE_CONTROL_PHASE_OUT_SUBJECT:
+        if (not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+                or FrozenMap(target_schema) != SOURCE_CONTROL_PHASE_OUT_TARGET):
+            return ()
+        from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities
+        return (*required, SOURCE_CONTROL_PHASE_OUT_CAPABILITY, "target.revalidate_resolution",
+                *direct_target_predicate_capabilities(target_schema))
+    from ..phasing_model import (
+        CONTROLLED_LAND_PHASE_OUT_SUBJECT, TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT,
+        TARGET_PLAYER_CREATURE_PHASE_OUT_CAPABILITY, TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT,
+        target_player_creature_phase_out_schema,
+    )
+
+    if subject == TARGET_PLAYER_NONLAND_PHASE_OUT_SUBJECT:
+        return ()
+    if subject == TARGET_PLAYER_CREATURE_PHASE_OUT_SUBJECT:
+        if (not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+                or FrozenMap(target_schema) != FrozenMap(target_player_creature_phase_out_schema())):
+            return ()
+        return (*required, TARGET_PLAYER_CREATURE_PHASE_OUT_CAPABILITY, "target.revalidate_resolution")
     if subject == CONTROLLED_LAND_PHASE_OUT_SUBJECT:
         return (*required, "trigger.effect.fixed_event", "trigger.placement.apnap") if target_schema is None else ()
     if subject == "source":
@@ -110,7 +190,6 @@ def phase_out_node_capabilities(effects, target_schema, *, cost_schema=None):
     if (effect["card"] != "$target.0" or not isinstance(target_schema, Mapping)
             or type(target_schema.get("count")) is not int):
         return ()
-    from ..replacement.immutable import FrozenMap
     allowed = (_PHASE_OUT_CREATURE, {**_PHASE_OUT_CREATURE, "controller_relation": "you"},
                {**_PHASE_OUT_CREATURE, "controller_relation": "opponent"},
                {**_PHASE_OUT_CREATURE, "types_any": ["artifact", "creature", "land"]})
@@ -120,15 +199,79 @@ def phase_out_node_capabilities(effects, target_schema, *, cost_schema=None):
     return (*required, "target.revalidate_resolution", *direct_target_predicate_capabilities(target_schema))
 
 
+def _kicked_player_creature_phasing_dependencies(program):
+    from ..phasing_model import phase_out_effect, target_player_creature_phase_out_effect
+    from ..replacement.immutable import thaw_value
+    from .kicked_target_replacement_shapes import kicked_target_replacement_capabilities
+
+    if len(program.effects) != 1:
+        return ()
+    wrapper = program.effects[0]
+    if (not isinstance(wrapper, Mapping) or wrapper.get("op") != "apply_if_public_condition"
+            or wrapper.get("schema_version") != 11):
+        return ()
+    target_binding = wrapper.get("target_binding")
+    if (
+        (program.event, program.active_zone) != ("resolve", "stack")
+        or not program.ability_id.startswith("spell:") or program.handlers
+        or program.event_condition is not None or program.trigger_limit is not None
+        or not isinstance(target_binding, Mapping)
+        or thaw_value(wrapper.get("effects")) != [target_player_creature_phase_out_effect()]
+        or thaw_value(wrapper.get("otherwise_effects")) != [phase_out_effect(targeted=True)]
+        or thaw_value(target_binding.get("normal")) != _PHASE_OUT_CREATURE
+    ):
+        raise ValueError("Kicked creature phasing requires both original target contracts")
+    return kicked_target_replacement_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+        cost_schema=program.cost_schema,
+    )
+
+
 def phase_out_runtime_dependencies(program):
     from .effect_shape_walkers import nested_effect_operations
+    from .next_personal_turn_protection import next_personal_turn_protection_runtime_dependencies
+
+    if required := next_personal_turn_protection_runtime_dependencies(program):
+        return required
+    if COUNTER_THEN_PHASE_OUT_CAPABILITY in getattr(program, "capability_dependencies", ()) or (
+        len(program.effects) == 2 and PHASE_OUT_OPERATION in nested_effect_operations(program.effects)
+    ):
+        required = counter_then_phase_out_capabilities(
+            program.effects, program.target_schema, cost_schema=getattr(program, "cost_schema", None),
+        )
+        if (not required or (program.event, program.active_zone) != ("resolve", "stack")
+                or not program.ability_id.startswith("spell:") or program.handlers
+                or program.event_condition is not None or program.trigger_limit is not None):
+            raise ValueError("The counter and phase-out require one complete legal spell target")
+        return required
     if PHASE_OUT_OPERATION not in nested_effect_operations(program.effects):
         return ()
+    if required := _kicked_player_creature_phasing_dependencies(program):
+        return required
     required = phase_out_node_capabilities(program.effects, program.target_schema)
     if (not required or program.active_zone not in ("battlefield", "stack")
             or (program.effects[0]["subject"] == "source" and program.active_zone != "battlefield")):
         raise ValueError("Phase out requires one complete battlefield-source or single-target result")
     subject = program.effects[0]["subject"]
+    from ..phasing_model import CREATURE_SET_PHASE_HOLD_SUBJECT
+    if subject == CREATURE_SET_PHASE_HOLD_SUBJECT:
+        from .counted_creature_phase_hold import counted_creature_phase_hold_runtime_dependencies
+
+        return counted_creature_phase_hold_runtime_dependencies(program)
+    from ..phasing_model import BATTLEFIELD_PHASE_OUT_SUBJECT, SPELL_TARGET_PHASE_OUT_SUBJECT
+    if subject == BATTLEFIELD_PHASE_OUT_SUBJECT:
+        from .battlefield_phase_hold import battlefield_phase_hold_runtime_dependencies
+
+        return battlefield_phase_hold_runtime_dependencies(program)
+    if subject == SPELL_TARGET_PHASE_OUT_SUBJECT:
+        from .phase_occurrence_shapes import spell_target_phase_out_runtime_dependencies
+
+        return spell_target_phase_out_runtime_dependencies(program)
+    if subject == SOURCE_CONTROL_PHASE_OUT_SUBJECT and (
+        program.event not in {"saga.chapter.1", "saga.chapter.2"} or program.active_zone != "battlefield"
+        or program.cost_schema is not None or program.handlers or program.event_condition is not None
+    ):
+        raise ValueError("Source-controlled phasing requires one original ordinary first or second Saga chapter")
     from ..phasing_model import CONTROLLED_LAND_PHASE_OUT_SUBJECT, controlled_land_set_phase_out_condition
 
     if subject == CONTROLLED_LAND_PHASE_OUT_SUBJECT and (
@@ -140,7 +283,10 @@ def phase_out_runtime_dependencies(program):
     if subject == PHASE_OUT_TARGET_SET_SUBJECT:
         effect = program.effects[0]
         entry_targets = effect["schema_version"] == 3 and program.target_schema.get("source_exclusion") is True
-        if entry_targets:
+        if effect["schema_version"] == OPTIONAL_ENTRY_PHASE_OUT_VERSION:
+            valid = ((program.event, program.active_zone) == ("permanent.enter.self", "battlefield")
+                     and program.cost_schema is None and not program.handlers)
+        elif entry_targets:
             valid = program.event == "permanent.enter.self" and program.active_zone == "battlefield"
         else:
             valid = program.event == "resolve" and program.active_zone == "stack" and program.ability_id.startswith("spell:")
@@ -150,7 +296,7 @@ def phase_out_runtime_dependencies(program):
 
 
 def is_closed_phase_out_program(program):
-    if len(program.effects) != 1 or program.effects[0].get("op") != PHASE_OUT_OPERATION:
+    if not any(effect.get("op") == PHASE_OUT_OPERATION for effect in program.effects):
         return False
     try:
         required = phase_out_runtime_dependencies(program)
@@ -217,10 +363,52 @@ def _controlled_combat_dealer_blink_dependencies(program):
     return (*required, "trigger.event.normalized_damage", "trigger.effect.fixed_event", "trigger.placement.apnap")
 
 
+def collect_occurrence_runtime_requirements(program, required: set[str], blockers: set[str]) -> None:
+    """Collect independently validated event-result bindings and their exact diagnostics."""
+    from .death_controller_opponents import death_opponents_program_dependencies
+    from .controlled_creature_counter_tokens import controlled_creature_counter_token_runtime_dependencies
+    from .fixed_controller_effect_shapes import entry_counter_draw_runtime_dependencies
+    from .saga_chapter_grants import saga_chapter_grant_runtime_dependencies
+
+    for resolve, label in (
+        (entry_counter_draw_runtime_dependencies, "entry_counter_draw"),
+        (occurrence_object_runtime_dependencies, "occurrence_object"),
+        (saga_chapter_grant_runtime_dependencies, "saga_chapter_grant"),
+        (death_opponents_program_dependencies, "death_controller_opponents"),
+        (controlled_creature_counter_token_runtime_dependencies, "controlled_creature_counter_tokens"),
+    ):
+        try:
+            required.update(resolve(program))
+        except (TypeError, ValueError) as exc:
+            blockers.add(f"runtime_{label}:invalid:{exc}")
+
+
+def _bound_occurrence_result_dependencies(program):
+    from .attack_event_results import attached_block_growth_runtime_dependencies
+    from .qualified_entry_effects import entry_counter_haste_runtime_dependencies, flying_entry_haste_runtime_dependencies
+
+    return (entry_counter_haste_runtime_dependencies(program)
+            or flying_entry_haste_runtime_dependencies(program)
+            or _controlled_combat_dealer_blink_dependencies(program)
+            or attached_block_growth_runtime_dependencies(program))
+
+
 def occurrence_object_runtime_dependencies(program):
+    from .attacking_entry_copy import runtime_dependencies as attacking_entry_copy_dependencies
+
+    if required := attacking_entry_copy_dependencies(program):
+        return required
+    from .proliferate_phase_out import proliferate_phase_out_program_dependencies
+
+    if required := proliferate_phase_out_program_dependencies(program):
+        return required
     from .mill_capability_shapes import attacker_controller_mill_program_dependencies
 
     if required := attacker_controller_mill_program_dependencies(program):
+        return required
+    from .unpaid_creature_entry import runtime_dependencies as unpaid_creature_entry_dependencies
+
+    if required := unpaid_creature_entry_dependencies(program):
         return required
     from .trigger_source_information import untapped_damage_draw_runtime_dependencies
 
@@ -230,11 +418,13 @@ def occurrence_object_runtime_dependencies(program):
     if required := controlled_attacker_delayed_phase_out_runtime_dependencies(program):
         return required
     from .attachment_action_capability_shapes import targeted_equipment_attachment_runtime_dependencies
-    from .attachment_actions import entry_equipment_attachment_runtime_dependencies
-    from ..event_card_return import event_library_move_runtime_dependencies
+    from .attachment_actions import created_entry_aura_attachment_runtime_dependencies, entry_equipment_attachment_runtime_dependencies
+    from ..event_card_return import event_hand_return_runtime_dependencies, event_library_move_runtime_dependencies
 
-    if required := (entry_equipment_attachment_runtime_dependencies(program)
+    if required := (created_entry_aura_attachment_runtime_dependencies(program)
+                    or entry_equipment_attachment_runtime_dependencies(program)
                     or targeted_equipment_attachment_runtime_dependencies(program)
+                    or event_hand_return_runtime_dependencies(program)
                     or event_library_move_runtime_dependencies(program)):
         return required
     from .creature_power_damage_capability_shapes import occurrence_power_damage_runtime_dependencies
@@ -338,11 +528,15 @@ def occurrence_object_runtime_dependencies(program):
     if counters := (recipient_damage_source_counter_runtime_dependencies(program)
                     or opponent_damage_source_counter_runtime_dependencies(program)):
         return counters
-    if dealer := _damage_dealer_result_runtime_dependencies(program):
+    if dealer := (equipped_attack_die_runtime_dependencies(program) or _damage_dealer_result_runtime_dependencies(program)):
         return dealer
-    if blink := _controlled_combat_dealer_blink_dependencies(program):
-        return blink
+    if bound_result := _bound_occurrence_result_dependencies(program):
+        return bound_result
     if not contains(program.effects):return ()
+    from .tap_state_capability_shapes import mana_tapped_land_untap_runtime_dependencies
+
+    if restraint := mana_tapped_land_untap_runtime_dependencies(program):
+        return restraint
     if program.event=='creature.attacks':
         from .referenced_damage_shapes import referenced_damage_node_capabilities,referenced_damage_runtime_dependencies
         if referenced_damage_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=('cr-120-damage',)):
@@ -360,7 +554,10 @@ def occurrence_object_runtime_dependencies(program):
 
 
 DAMAGE_DEALER_RESULT_TEMPLATE = "fixed-typed-effect-public-damage-dealer-response-v1"
-DAMAGE_DEALER_RESULT_VARIANTS = ("damage_creature_destroy", "damage_permanent_return", "combat_damage_creature_destroy_token")
+DAMAGE_DEALER_RESULT_VARIANTS = (
+    "damage_creature_destroy", "damage_permanent_return", "combat_damage_creature_destroy_token", "damage_human_destroy",
+)
+HUMAN_DAMAGE_DEALER_CAPABILITY = "trigger.effect.human_damage_dealer_response"
 
 
 def damage_dealer_result_condition(variant):
@@ -369,8 +566,11 @@ def damage_dealer_result_condition(variant):
     conditions = [
         {"field": "target_kind", "op": "eq", "value": "player"},
         {"field": "target", "op": "eq", "value": "$source.controller"},
-        {"field": "source_zone", "op": "eq", "value": "battlefield"},
     ]
+    if variant == "damage_human_destroy":
+        conditions.append({"field": "source_subtypes", "op": "contains_any", "value": ["human"]})
+        return {"all": conditions}
+    conditions.append({"field": "source_zone", "op": "eq", "value": "battlefield"})
     if variant != "damage_permanent_return":
         conditions.append({"field": "source_types", "op": "contains_any", "value": ["creature"]})
     if variant == "combat_damage_creature_destroy_token":
@@ -381,8 +581,10 @@ def damage_dealer_result_condition(variant):
 def damage_dealer_result_effects(variant):
     if variant not in DAMAGE_DEALER_RESULT_VARIANTS:
         raise ValueError("Unknown damage-dealer result role")
+    from ..event_counter_reference import DAMAGE_DEALER_PERMANENT
+
     result = {"op": "bounce" if variant == "damage_permanent_return" else "destroy",
-              "card": "$event.permanent_object"}
+              "card": DAMAGE_DEALER_PERMANENT if variant == "damage_human_destroy" else "$event.permanent_object"}
     if variant != "combat_damage_creature_destroy_token":
         return (result,)
     return (result, {
@@ -396,7 +598,9 @@ def _damage_dealer_result_variant(effects):
     from ..replacement.immutable import thaw_value
     from ..util import stable_json
 
-    if not effects or effects[0].get("card") != "$event.permanent_object":
+    from ..event_counter_reference import DAMAGE_DEALER_PERMANENT
+
+    if not effects or effects[0].get("card") not in ("$event.permanent_object", DAMAGE_DEALER_PERMANENT):
         return None
     observed = stable_json(thaw_value(effects))
     return next((variant for variant in DAMAGE_DEALER_RESULT_VARIANTS
@@ -406,18 +610,26 @@ def _damage_dealer_result_variant(effects):
 def _damage_dealer_result_dependencies(variant):
     operation = "permanent.return.owner_hand" if variant == "damage_permanent_return" else "permanent.destroy.effect"
     token = ("token.creation.fixed_definition", "combat.block.flying") if variant == "combat_damage_creature_destroy_token" else ()
-    return (operation, "resolution.event_object.fixed_result", "trigger.event.normalized_damage", *token)
+    human = (HUMAN_DAMAGE_DEALER_CAPABILITY,) if variant == "damage_human_destroy" else ()
+    return (operation, "resolution.event_object.fixed_result", "trigger.event.normalized_damage", *token, *human)
 
 
 def _damage_dealer_result_runtime_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..event_counter_reference import DAMAGE_DEALER_PERMANENT
     from ..replacement.immutable import thaw_value
+    from .effect_shape_walkers import nested_effects
 
-    if DAMAGE_DEALER_RESULT_TEMPLATE not in str(program.provenance.get("template_id") or "").split("+"):
+    human = HUMAN_DAMAGE_DEALER_CAPABILITY in program.capability_dependencies or any(
+        effect.get("card") == DAMAGE_DEALER_PERMANENT for effect in nested_effects((program.effects, program.handlers))
+    )
+    if not human and DAMAGE_DEALER_RESULT_TEMPLATE not in str(program.provenance.get("template_id") or "").split("+"):
         return ()
     variant = _damage_dealer_result_variant(program.effects)
     if (variant is None or (program.event, program.active_zone) != ("damage.dealt", "battlefield")
             or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or thaw_value(program.event_condition) != damage_dealer_result_condition(variant)):
+            or thaw_value(program.event_condition) != damage_dealer_result_condition(variant)
+            or human and (variant != "damage_human_destroy" or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage)):
         raise ValueError("Damage-dealer response requires the original untargeted damage and complete result")
     return _damage_dealer_result_dependencies(variant)
 

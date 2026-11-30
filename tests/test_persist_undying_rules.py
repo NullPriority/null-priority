@@ -8,6 +8,8 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session
+from runtime_card_fixture import RuntimeCardFixture
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.death_return import (
     DeathReturnError,
@@ -316,6 +318,8 @@ class PersistUndyingRuntimeTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
+        if not isinstance(self.db, RuntimeCardFixture):
+            self.db = RuntimeCardFixture.fork(self, self.db)
         session = make_session(
             self.db,
             self.mishra,
@@ -385,12 +389,7 @@ class PersistUndyingRuntimeTests(unittest.TestCase):
             ),
             keywords=(mechanic,),
         )
-        if not hasattr(self, '_keyword_records'):
-            self._keyword_records = {}
-            by_oracle_id = self.db.by_oracle_id
-            self.enterContext(patch.object(self.db, 'by_oracle_id', side_effect=lambda value:
-                self._keyword_records[value] if value in self._keyword_records else by_oracle_id(value)))
-        self._keyword_records[identity] = record
+        record = self.db.add_record(record)
         source.oracle_id = identity
         source.printed_name = record.name
         for program in tuple(engine.semantics.programs_for_oracle(source.oracle_id)):
@@ -860,3 +859,213 @@ class PersistUndyingRuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CounterlessSelfDeathStunReturnTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "counterless-self-death-stun.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/counterless-self-death-stun-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Counterless death return", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def source(self, game):
+        card = self.add(game.engine, "Unstoppable Slasher", ref="counterless-source")
+        card.acquired_control_turn_count = -1
+        self.assert_closed(game, card)
+        return card
+
+    def removal(self, game, *, count=3):
+        murder = self.add(game.engine, "Murder", zone="hand", seat="B")
+        self.assert_closed(game, murder)
+        for index in range(count):
+            self.add(game.engine, "Swamp", seat="B", ref=f"death-response-black-{index}")
+        return murder
+
+    def start(self, game):
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game)
+        self.checkpoint(game)
+
+    def kill(self, game, removal, target):
+        self.cast(game, "B", removal, [target.ref])
+        self.resolve_top(game)
+
+    def owner_next_untap(self, game, owner):
+        from quorune.engine import TURN_STEPS
+
+        engine = game.engine
+        engine.turn_steps.schedule_extra_turn(owner)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
+        engine.state.priority_player = None
+        engine.state.priority_passes = []
+        engine.state.phase_index = TURN_STEPS.index(("ending", "end_step"))
+        engine._enter_step()
+        engine.pump()
+        self.checkpoint(game)
+        turn = engine.state.turn_sequence
+        for _ in engine.active_seats:
+            principal, = game.pending_principals()
+            outcome = game.act(principal, {"action_id": "pass"})
+            self.assertTrue(outcome.ok, outcome.summary)
+        self.assertEqual((turn + 1, owner, "upkeep"),
+                         (engine.state.turn_sequence, engine.state.active_player, engine.state.step))
+
+    def test_slasher_returns_tapped_to_its_owner_and_consumes_stun_at_two_real_untap_steps(self):
+        from quorune.rules.death_battlefield_return import COUNTERLESS_DEATH_COUNTERS
+
+        game = self.session(117809601)
+        source = self.source(game)
+        original = source.logical_object_id
+        game.engine.change_control(source.object_id, "C", reason="Initial borrowed creature")
+        murder = self.removal(game)
+        self.start(game)
+        self.kill(game, murder, source)
+        trigger, = game.state.stack
+        self.assertEqual(("C", "A", {}), (trigger.controller, trigger.context["owner"],
+                                          trigger.context[COUNTERLESS_DEATH_COUNTERS]))
+        dead = game.state.cards[source.object_id]
+        graveyard = dead.logical_object_id
+        self.assertNotEqual(original, graveyard)
+        self.assertIn(source.object_id, game.state.players["A"].zones["graveyard"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        live = game.state.cards[source.object_id]
+        self.assertEqual(("battlefield", "A", True, {"stun": 2}), (live.zone, live.controller, live.tapped, live.counters))
+        self.assertNotIn(live.logical_object_id, {original, graveyard})
+        arrival = live.logical_object_id
+        game = self.replay(game, load=True)
+        for count, tapped in ((1, True), (0, True), (0, False)):
+            self.owner_next_untap(game, "A")
+            live = game.state.cards[source.object_id]
+            self.assertEqual((arrival, tapped, count), (live.logical_object_id, live.tapped, live.counters.get("stun", 0)))
+            game = self.replay(game, load=True)
+
+    def test_slasher_stun_entry_replacement_is_committed_before_the_native_entry_trigger(self):
+        game = self.session(117809602)
+        source = self.source(game)
+        season = self.add(game.engine, "Doubling Season")
+        listener = self.add(game.engine, "Soul Warden")
+        murder = self.removal(game)
+        for card in (season, listener):
+            self.assert_closed(game, card)
+        self.start(game)
+        self.kill(game, murder, source)
+        self.resolve_top(game)
+        live = game.state.cards[source.object_id]
+        self.assertEqual(("battlefield", True, {"stun": 4}), (live.zone, live.tapped, live.counters))
+        entrant, = game.state.stack
+        self.assertEqual(listener.object_id, entrant.source_object_id)
+        self.assertEqual(source.ref, entrant.context["card"])
+        self.assertEqual(["stun"], entrant.context["counter_names"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(41, game.state.players["A"].life)
+        self.replay(game, load=True)
+
+    def test_slasher_prior_counters_of_any_kind_prevent_its_self_death_trigger(self):
+        for index, counter in enumerate(("charge", "stun", "+1/+1")):
+            with self.subTest(counter=counter):
+                game = self.session(117809603 + index)
+                source = self.source(game)
+                source.counters[counter] = 1
+                murder = self.removal(game)
+                self.start(game)
+                self.kill(game, murder, source)
+                current = game.state.cards[source.object_id]
+                self.assertEqual("graveyard", current.zone)
+                self.assertFalse(current.counters)
+                self.assertFalse(game.state.stack)
+                self.replay(game, load=True)
+
+    def test_slasher_remains_unreturned_after_death_replacement_or_a_later_graveyard_incarnation(self):
+        for index, mode in enumerate(("redirected", "moved_again")):
+            with self.subTest(mode=mode):
+                game = self.session(117809606 + index)
+                source = self.source(game)
+                murder = self.removal(game, count=4 if mode == "moved_again" else 3)
+                if mode == "redirected":
+                    self.assert_closed(game, self.add(game.engine, "Rest in Peace", seat="C"))
+                else:
+                    exile = self.add(game.engine, "Cremate", seat="B", zone="hand")
+                    restore = self.add(game.engine, "Pull from Eternity", seat="B", zone="hand")
+                    self.add(game.engine, "Plains", seat="B", ref="restore-cost")
+                    for card in (exile, restore):
+                        self.assert_closed(game, card)
+                self.start(game)
+                self.kill(game, murder, source)
+                if mode == "redirected":
+                    self.assertEqual("exile", game.state.cards[source.object_id].zone)
+                    self.assertFalse(game.state.stack)
+                else:
+                    sealed = game.state.cards[source.object_id].logical_object_id
+                    self.cast(game, "B", exile, [source.ref])
+                    self.resolve_top(game)
+                    self.cast(game, "B", restore, [source.ref])
+                    self.resolve_top(game)
+                    now = game.state.cards[source.object_id]
+                    self.assertEqual("graveyard", now.zone)
+                    self.assertNotEqual(sealed, now.logical_object_id)
+                    game = self.replay(game, load=True)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_slasher_keeps_deathtouch_and_its_current_player_half_life_combat_trigger(self):
+        game = self.session(117809608)
+        source = self.source(game)
+        game.state.players["B"].life = 41
+        self.assertIn("deathtouch", game.engine._combat_keywords(source))
+        self.start(game)
+        self.attack(game, [(source, "B")])
+        for _ in range(60):
+            game.engine.pump()
+            if game.state.stack and game.state.players["B"].life == 39:
+                break
+            principal, = game.pending_principals()
+            decision = game.state.pending_decision
+            command = {"action_id": "pass"}
+            if decision.kind == "combat.blockers":
+                command = {"action_id": "block", "blockers": {}}
+            else:
+                self.assertEqual("priority", decision.kind)
+            result = game.act(principal, command)
+            self.assertTrue(result.ok, result.summary)
+        else:
+            self.fail("Expected actual two-point combat damage and the half-life trigger")
+        item, = game.state.stack
+        self.assertEqual("B", item.context["target"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 19, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
+        self.replay(game, load=True)
+
+    def test_slasher_requires_original_counterless_condition_and_exact_stun_return_version(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.death_battlefield_return import (
+            COUNTERLESS_DEATH_RETURN_CAPABILITY as capability, COUNTERLESS_DEATH_RETURN_VERSION,
+        )
+
+        game = self.session(117809609)
+        source = self.source(game)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if capability in p.capability_dependencies)
+        effect, = program.effects
+        deps = [cap for cap in program.capability_dependencies if cap != capability]
+        for changed in (
+            replace(program, effects=[{**effect, COUNTERLESS_DEATH_RETURN_VERSION: True}]),
+            replace(program, event_condition=None),
+            replace(program, coverage=tuple(value for value in program.coverage if value != "intervening_condition")),
+            replace(program, capability_dependencies=deps,
+                    capability_closure=self.registry.closure(deps, profile="commander_review").to_dict()),
+        ):
+            self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                         profile="commander_review")["strict"])

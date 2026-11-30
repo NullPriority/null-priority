@@ -922,10 +922,9 @@ class SagaCounterProgressionTests(unittest.TestCase):
 
         self.assertEqual(1, saga.counters["lore"])
         self.assertTrue(engine.state.pending_trigger_batches)
-        self.assertIn(
-            "chapter I",
-            engine.state.pending_trigger_batches[-1].items[0].label,
-        )
+        item = engine.state.pending_trigger_batches[-1].items[0]
+        self.assertEqual("saga.chapter.1", engine.semantics.get(item.source_ability_id).event)
+        self.assertIn(" — I — ", item.label)
         engine.state.pending_trigger_batches.clear()
         engine.state.stack.clear()
 
@@ -933,10 +932,9 @@ class SagaCounterProgressionTests(unittest.TestCase):
 
         self.assertEqual(2, saga.counters["lore"])
         self.assertTrue(engine.state.pending_trigger_batches)
-        self.assertIn(
-            "chapter II",
-            engine.state.pending_trigger_batches[-1].items[0].label,
-        )
+        item = engine.state.pending_trigger_batches[-1].items[0]
+        self.assertEqual("saga.chapter.2", engine.semantics.get(item.source_ability_id).event)
+        self.assertIn(" — II — ", item.label)
 
     def test_saga_entry_counter_uses_quantity_replacement_but_turn_action_does_not(
         self,
@@ -1430,42 +1428,45 @@ class SagaCounterProgressionTests(unittest.TestCase):
         self.assertEqual(1, other_saga.counters["lore"])
 
     def test_removed_current_chapter_abilities_do_not_dispatch_or_block_lore(self):
-        session = self.session(7143014)
-        engine = session.engine
-        record = self.register_ordinary_saga_chapters(engine)
-        saga = self.add_saga(
-            engine,
-            seat="A",
-            ref="removed-chapters",
-            zone="battlefield",
-            oracle_id=record.oracle_id,
-        )
-        identity = ContinuousObjectIdentity(
-            object_id=saga.object_id,
-            logical_object_id=saga.logical_object_id,
-        )
-        commit_continuous_effect(
-            engine.state,
-            ContinuousEffect(
-                effect_id="fixture:remove-saga-chapters",
-                source_id="fixture:chapter-removal-source",
-                layer=Layer.ABILITY,
-                sublayer="6",
-                timestamp=engine._next_zone_timestamp(),
-                operations=(ContinuousOperation("remove_all_abilities"),),
-                origin=ContinuousEffectOrigin.RESOLUTION,
-                duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
-                applies=ObjectQuerySpec(zones=("battlefield",)),
-                locked_objects=(identity,),
-            ),
-        )
+        for version, expected_lore in ((None, 1), (2, 0)):
+            with self.subTest(version=version):
+                session = self.session(7143014)
+                engine = session.engine
+                engine.state.saga_intrinsic_ability_version = version
+                record = self.register_ordinary_saga_chapters(engine)
+                saga = self.add_saga(
+                    engine,
+                    seat="A",
+                    ref="removed-chapters",
+                    zone="battlefield",
+                    oracle_id=record.oracle_id,
+                )
+                identity = ContinuousObjectIdentity(
+                    object_id=saga.object_id,
+                    logical_object_id=saga.logical_object_id,
+                )
+                commit_continuous_effect(
+                    engine.state,
+                    ContinuousEffect(
+                        effect_id="fixture:remove-saga-chapters",
+                        source_id="fixture:chapter-removal-source",
+                        layer=Layer.ABILITY,
+                        sublayer="6",
+                        timestamp=engine._next_zone_timestamp(),
+                        operations=(ContinuousOperation("remove_all_abilities"),),
+                        origin=ContinuousEffectOrigin.RESOLUTION,
+                        duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+                        applies=ObjectQuerySpec(zones=("battlefield",)),
+                        locked_objects=(identity,),
+                    ),
+                )
 
-        changed = advance_active_player_sagas(engine, "A")
+                changed = advance_active_player_sagas(engine, "A")
 
-        self.assertEqual((saga.object_id,), changed)
-        self.assertEqual(1, saga.counters["lore"])
-        self.assertFalse(engine.state.stack)
-        self.assertFalse(engine.state.pending_trigger_batches)
+                self.assertEqual((saga.object_id,) if expected_lore else (), changed)
+                self.assertEqual(expected_lore, saga.counters.get("lore", 0))
+                self.assertFalse(engine.state.stack)
+                self.assertFalse(engine.state.pending_trigger_batches)
 
     def test_current_copy_face_without_chapter_ability_does_not_dispatch(self):
         session = self.session(7143015)
@@ -1496,48 +1497,52 @@ class SagaCounterProgressionTests(unittest.TestCase):
         self.assertFalse(engine.state.pending_trigger_batches)
 
     def test_removed_final_chapter_ability_suppresses_sba_and_restore_does_not_replay(self):
-        session = self.session(7143016)
-        engine = session.engine
-        record = self.register_ordinary_saga_chapters(engine)
-        saga = self.add_saga(
-            engine,
-            seat="A",
-            ref="removed-final-chapter",
-            zone="battlefield",
-            oracle_id=record.oracle_id,
-        )
-        saga.counters["lore"] = 2
-        identity = ContinuousObjectIdentity(
-            object_id=saga.object_id,
-            logical_object_id=saga.logical_object_id,
-        )
-        effect = ContinuousEffect(
-            effect_id="fixture:remove-final-saga-chapter",
-            source_id="fixture:chapter-removal-source",
-            layer=Layer.ABILITY,
-            sublayer="6",
-            timestamp=engine._next_zone_timestamp(),
-            operations=(ContinuousOperation("remove_all_abilities"),),
-            origin=ContinuousEffectOrigin.RESOLUTION,
-            duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
-            applies=ObjectQuerySpec(zones=("battlefield",)),
-            locked_objects=(identity,),
-        )
-        commit_continuous_effect(engine.state, effect)
+        for version, initial_lore in ((None, 2), (2, 3)):
+            with self.subTest(version=version):
+                session = self.session(7143016)
+                engine = session.engine
+                engine.state.saga_intrinsic_ability_version = version
+                record = self.register_ordinary_saga_chapters(engine)
+                saga = self.add_saga(
+                    engine,
+                    seat="A",
+                    ref="removed-final-chapter",
+                    zone="battlefield",
+                    oracle_id=record.oracle_id,
+                )
+                saga.counters["lore"] = initial_lore
+                identity = ContinuousObjectIdentity(
+                    object_id=saga.object_id,
+                    logical_object_id=saga.logical_object_id,
+                )
+                effect = ContinuousEffect(
+                    effect_id="fixture:remove-final-saga-chapter",
+                    source_id="fixture:chapter-removal-source",
+                    layer=Layer.ABILITY,
+                    sublayer="6",
+                    timestamp=engine._next_zone_timestamp(),
+                    operations=(ContinuousOperation("remove_all_abilities"),),
+                    origin=ContinuousEffectOrigin.RESOLUTION,
+                    duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+                    applies=ObjectQuerySpec(zones=("battlefield",)),
+                    locked_objects=(identity,),
+                )
+                commit_continuous_effect(engine.state, effect)
 
-        advance_active_player_sagas(engine, "A")
-        self.assertEqual(3, saga.counters["lore"])
-        self.assertFalse(engine.state.stack)
-        self.assertFalse(engine.state.pending_trigger_batches)
-        self.assertFalse(engine._stabilize())
-        self.assertEqual("battlefield", saga.zone)
-        assert engine.state.continuous_effects is not None
-        engine.state.continuous_effects.remove(effect)
-        self.assertFalse(engine._stabilize())
+                changed = advance_active_player_sagas(engine, "A")
+                self.assertEqual((saga.object_id,) if version is None else (), changed)
+                self.assertEqual(3, saga.counters["lore"])
+                self.assertFalse(engine.state.stack)
+                self.assertFalse(engine.state.pending_trigger_batches)
+                self.assertFalse(engine._stabilize())
+                self.assertEqual("battlefield", saga.zone)
+                assert engine.state.continuous_effects is not None
+                engine.state.continuous_effects.remove(effect)
+                self.assertFalse(engine._stabilize())
 
-        self.assertEqual("graveyard", saga.zone)
-        self.assertFalse(engine.state.stack)
-        self.assertFalse(engine.state.pending_trigger_batches)
+                self.assertEqual("graveyard", saga.zone)
+                self.assertFalse(engine.state.stack)
+                self.assertFalse(engine.state.pending_trigger_batches)
 
     def test_final_chapter_sba_waits_then_sacrifices_under_current_control(self):
         session = self.session(7144001)

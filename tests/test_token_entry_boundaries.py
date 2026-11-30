@@ -403,7 +403,7 @@ class TokenEntryHistoryOwnerTests(unittest.TestCase):
                 patch.object(owner, "_preflight_aura_token_specs", return_value=()),
                 patch.object(owner, "_prepare_token_objects", return_value=()),
                 patch.object(owner, "_prepare_token_entry_counters", return_value=((), object(), {})),
-                patch.object(owner, "_commit_token_specs", return_value=(["created"], [])),
+                patch.object(owner, "_commit_token_specs", return_value=(["created"], [], [])),
                 patch.object(owner, "publish_token_creations", side_effect=lambda *a, **k: calls.append("entry")),
                 patch.object(token_copy_runtime, "finish_copy_aftercare", side_effect=lambda *a, **k: calls.append("aftercare")),
             )

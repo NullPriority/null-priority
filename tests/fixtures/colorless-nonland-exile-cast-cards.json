@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "cards": [
+    {
+      "cmc": 7.0,
+      "color_identity": [],
+      "colors": [],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": "7",
+      "mana_cost": "{7}",
+      "name": "Ugin, Eye of the Storms",
+      "oracle_id": "5c58353a-fd60-4528-bf0d-669626cda0b2",
+      "oracle_text": "When you cast this spell, exile up to one target permanent that's one or more colors.\nWhenever you cast a colorless spell, exile up to one target permanent that's one or more colors.\n+2: You gain 3 life and draw a card.\n0: Add {C}{C}{C}.\n−11: Search your library for any number of colorless nonland cards, exile them, then shuffle. Until end of turn, you may cast those cards without paying their mana costs.",
+      "power": null,
+      "produced_mana": [
+        "C"
+      ],
+      "released_at": "2025-04-11",
+      "toughness": null,
+      "type_line": "Legendary Planeswalker — Ugin"
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "5c58353a-fd60-4528-bf0d-669626cda0b2",
+      "published_at": "2025-04-04",
+      "source": "wotc",
+      "comment": "If a spell has {X} in its mana cost, you must choose 0 as the value of X when casting it without paying its mana cost."
+    },
+    {
+      "oracle_id": "5c58353a-fd60-4528-bf0d-669626cda0b2",
+      "published_at": "2025-04-04",
+      "source": "wotc",
+      "comment": "If you cast a spell “without paying its mana cost,” you can’t choose to cast it for any alternative costs. You can, however, pay additional costs, such as kicker costs. If the spell has any mandatory additional costs those must be paid to cast the spell."
+    },
+    {
+      "oracle_id": "5c58353a-fd60-4528-bf0d-669626cda0b2",
+      "published_at": "2025-04-04",
+      "source": "wotc",
+      "comment": "You must follow the normal timing permissions and restrictions of each spell you cast using the permission granted by Ugin’s last ability."
+    }
+  ]
+}

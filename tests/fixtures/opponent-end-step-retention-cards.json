@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "cards": [
+    {
+      "cmc": 5.0,
+      "color_identity": [
+        "B"
+      ],
+      "colors": [
+        "B"
+      ],
+      "defense": null,
+      "keywords": [
+        "Flying"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "not_legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "not_legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{3}{B}{B}",
+      "name": "Archfiend of Depravity",
+      "oracle_id": "af247e2f-b271-4f5b-ab98-4579d2c17c21",
+      "oracle_text": "Flying\nAt the beginning of each opponent's end step, that player chooses up to two creatures they control, then sacrifices the rest.",
+      "power": "5",
+      "produced_mana": [],
+      "released_at": "2017-06-16",
+      "toughness": "4",
+      "type_line": "Creature — Demon"
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "af247e2f-b271-4f5b-ab98-4579d2c17c21",
+      "published_at": "2014-11-24",
+      "source": "wotc",
+      "comment": "The opponent chooses which creatures to spare, if any, as the ability resolves. This choice doesn't target the creatures."
+    },
+    {
+      "oracle_id": "af247e2f-b271-4f5b-ab98-4579d2c17c21",
+      "published_at": "2014-11-24",
+      "source": "wotc",
+      "comment": "The opponent may choose to spare one or no creatures. If the player doesn't choose any creatures, they will sacrifice all creatures they control."
+    }
+  ]
+}

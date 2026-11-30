@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence
 
 from .replacement.immutable import FrozenMap, thaw_value
+from .printed_mana_cost_model import phyrexian_mana_choices
 from .mana_restrictions import ability_mana_spend_context
 
 
@@ -154,9 +155,8 @@ def fixed_complex_activation_mana_options(
         ):
             color = next(part for part in parts if part != "2")
             choices = (("generic", 2), ("mana", color))
-        elif (len(parts) in (2, 3) and parts[-1] == "P"
-                and len(set(parts[:-1])) == len(parts) - 1 and set(parts[:-1]).issubset(_COLORS)):
-            choices = [*(('mana', color) for color in parts[:-1]), ('life', 2)]
+        elif phyrexian := phyrexian_mana_choices(symbol):
+            choices = phyrexian
         elif symbol == "S":
             choices = (("snow", 1),)
         else:
@@ -244,14 +244,24 @@ def current_activation_mana_options(
     seat: str,
     ability: Any,
     source: Any | None = None,
-    *, modifiers=(),
+    *, modifiers=(), announced_x=0,
 ) -> tuple[ActivationManaCostOption, ...]:
+    options = tuple(getattr(ability, "mana_cost_options", ()))
+    x_symbols = getattr(ability, "announced_x_symbols", None)
+    if x_symbols and announced_x:
+        options = tuple(ActivationManaCostOption(
+            option.option_id, FrozenMap({**option.requirements,
+                "GENERIC": option.requirements["GENERIC"] + x_symbols * announced_x}),
+            life_payment=option.life_payment, snow_payment=option.snow_payment,
+        ) for option in options)
     if modifiers:
-        return _modified_activation_mana_options(host, seat, source, ability, modifiers)
+        return _modified_activation_mana_options(
+            host, seat, source, ability, modifiers, options, stable_ids=bool(x_symbols),
+        )
     coefficient = int(getattr(ability, "generic_reduction_per_legendary_creature", 0))
     reduction = coefficient * max(0, host._legendary_creatures_controlled(seat)) if coefficient else 0
     options = reduced_activation_mana_options(
-        tuple(getattr(ability, "mana_cost_options", ())),
+        options,
         generic_reduction=reduction,
     )
     if getattr(ability,'power_up',None) is not None:
@@ -260,7 +270,7 @@ def current_activation_mana_options(
     return options
 
 
-def _modified_activation_mana_options(host, seat, source, ability, modifiers):
+def _modified_activation_mana_options(host, seat, source, ability, modifiers, options, *, stable_ids=False):
     import hashlib
     from .activation_cost_modifiers import ActivationManaReduction, activation_cost_prices
     from .util import stable_json
@@ -272,7 +282,7 @@ def _modified_activation_mana_options(host, seat, source, ability, modifiers):
         from .power_up import current_power_up_reductions
         power_up = current_power_up_reductions(host, source, ability)
     variants = {}
-    for option in ability.mana_cost_options:
+    for option in options:
         for power_reduction in power_up or (FrozenMap(),):
             reductions = (ActivationManaReduction(FrozenMap({'GENERIC': legendary})),
                 ActivationManaReduction(power_reduction))
@@ -280,8 +290,13 @@ def _modified_activation_mana_options(host, seat, source, ability, modifiers):
                     own_reductions=reductions, snow_payment=option.snow_payment):
                 identity = {'requirements': dict(price.requirements),
                     'life': option.life_payment, 'snow': option.snow_payment}
-                digest = hashlib.sha256(stable_json(identity).encode('utf-8')).hexdigest()[:16]
-                variants[digest] = ActivationManaCostOption('modified-'+digest, price.requirements,
+                if stable_ids:
+                    # The two colored arms always remain distinct and keep stable IDs across X.
+                    key = option.option_id
+                else:
+                    digest = hashlib.sha256(stable_json(identity).encode('utf-8')).hexdigest()[:16]
+                    key = 'modified-' + digest
+                variants[key] = ActivationManaCostOption(key, price.requirements,
                     life_payment=option.life_payment, snow_payment=option.snow_payment)
                 if len(variants) > _MAX_OPTIONS:
                     raise ValueError('Modified activation mana choices exceed the closed bound')
@@ -293,7 +308,7 @@ def payable_activation_mana_options(
     seat: str,
     source: Any,
     ability: Any,
-    *, modifiers=(),
+    *, modifiers=(), announced_x=0,
 ) -> tuple[ActivationManaCostOption, ...]:
     base_life = int(getattr(ability, "life_payment", 0))
     excluded = (
@@ -302,8 +317,11 @@ def payable_activation_mana_options(
         else set()
     )
     spend_context = ability_mana_spend_context(
-        str(host._effective_card_data(source).get("type_line") or "")
+        str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
     )
+    from .life_state import available_life_for_payment
+
+    available = available_life_for_payment(host, seat)
     return tuple(
         option
         for option in current_activation_mana_options(
@@ -312,9 +330,9 @@ def payable_activation_mana_options(
             ability,
             source,
             modifiers=modifiers,
+            announced_x=announced_x,
         )
-        if host.state.players[seat].life
-        >= base_life + option.life_payment
+        if available >= base_life + option.life_payment
         and host._cost_is_affordable(
             seat,
             option.requirements,
@@ -331,9 +349,9 @@ def select_activation_mana_option(
     source: Any,
     ability: Any,
     requested_id: object,
-    *, modifiers=(),
+    *, modifiers=(), announced_x=0,
 ) -> ActivationManaCostOption:
-    payable = payable_activation_mana_options(host, seat, source, ability, modifiers=modifiers)
+    payable = payable_activation_mana_options(host, seat, source, ability, modifiers=modifiers, announced_x=announced_x)
     requested = str(requested_id or "")
     if not requested:
         if len(payable) == 1:

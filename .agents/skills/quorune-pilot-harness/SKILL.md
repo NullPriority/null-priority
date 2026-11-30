@@ -1,9 +1,9 @@
 ---
 name: quorune-pilot-harness
-description: Coordinate, resume, inspect, or review a four-seat match through Quorune's optional fixed-seat pilot harness.
+description: Coordinate, resume, inspect, or review a four-seat match through Null Priority's optional fixed-seat pilot harness.
 ---
 
-# Quorune Pilot Harness
+# Null Priority Pilot Harness
 
 Use this skill only for the optional pilot-harness adapter. Read the canonical
 [arena operations](../../../docs/optional-clients/codex-arena.md),

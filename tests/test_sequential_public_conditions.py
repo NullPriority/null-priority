@@ -37,7 +37,16 @@ class SequentialConditionModelCompilerTests(unittest.TestCase):
             else:effects.append(deepcopy(effects[0]))
             with self.subTest(mutation=mutation):
                 self.assertEqual((),sequential_condition_node_capabilities(effects=effects,target_schema=schema,mechanic_ids=node.mechanics))
-                with self.assertRaises(ValueError):sequential_condition_runtime_dependencies(SimpleNamespace(effects=effects,target_schema=schema,provenance={'template_id':'sequential-public-condition-program-v1'}))
+                program = SimpleNamespace(
+                    effects=effects,
+                    handlers=(),
+                    capability_dependencies=(),
+                    coverage=(),
+                    target_schema=schema,
+                    provenance={'template_id': 'sequential-public-condition-program-v1'},
+                )
+                with self.assertRaises(ValueError):
+                    sequential_condition_runtime_dependencies(program)
 
     def test_unknown_siblings_and_alternative_branches_do_not_gain_sequence_closure(self):
         for text in (TEXT+' Invent a new rule.',TEXT+' Draw a card if you have an unknown designation.',

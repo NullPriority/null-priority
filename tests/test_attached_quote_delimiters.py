@@ -420,6 +420,6 @@ class GrantingEquipmentPaymentNativeTests(InheritedNativeFixture, unittest.TestC
             self.assertIn(f'capability:undeclared_runtime_dependency:{required}', binding['blockers'])
 
     def test_granting_equipment_binding_omission_mutant_is_killed(self):
-        with patch('quorune.semantic_runtime.attached_continuous._bind_granting_equipment', return_value=()):
+        with patch('quorune.semantic_runtime.attached_continuous._bind_granting_attachment', return_value=()):
             with self.assertRaises(AssertionError):
                 self.test_actual_heartseeker_uses_exact_foreign_granter_and_creature_targeting()

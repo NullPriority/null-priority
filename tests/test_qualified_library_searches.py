@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
@@ -18,6 +19,10 @@ from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
+from quorune.qualified_library_search_model import (
+    ARTIFACT_MANA_OR_BASIC_LAND_SEARCH_CAPABILITY, QualifiedLibrarySearchSpec,
+)
+from quorune.replacement.immutable import FrozenMap
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
@@ -287,4 +292,167 @@ class QualifiedLibrarySearchRuntimeTests(unittest.TestCase):
             with self.assertRaises(AssertionError):self.assertNotIn(cards["Sol Ring"].ref, schema["legal_refs"])
 
 
-if __name__ == "__main__":unittest.main()
+class ArtifactManaOrBasicLandSearchTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "artifact-mana-or-basic-land.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/artifact-mana-or-basic-land-search-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Artifact mana or basic land search", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def hidden(self, game, name, key, *, seat="A"):
+        card = self.add(game.engine, name, seat=seat, zone="library", ref=f"key-library-{key}")
+        card.known_to.clear()
+        card.revealed_to.clear()
+        self.assert_closed(game, card)
+        return card
+
+    def scene(self, seed, *, mana=None, tapped=False, restriction=None):
+        game = self.session(seed)
+        source = self.add(game.engine, "Moonsilver Key", ref="search-source")
+        self.assert_closed(game, source)
+        source.tapped = tapped
+        if restriction is not None:
+            self.assert_closed(game, self.add(game.engine, restriction, seat="B"))
+        self.prepare(game, mana=mana or {})
+        game.state.config.semantic_policy = "trusted_only"
+        return game, source
+
+    def offered_activations(self, game, seat, source):
+        actions = game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
+
+    def reject(self, game, command, *, seat="A"):
+        before = authoritative_state_hash(game.state)
+        result = game.act(f"pilot:{seat}", command)
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def activate_key(self, game, source):
+        offered, = self.offered_activations(game, "A", source)
+        command = {"action_id": offered["id"], "pay": "manual", "payment": {"C": 1}}
+        self.reject(game, command, seat="B")
+        self.reject(game, {**command, "payment": {}})
+        self.reject(game, {**command, "targets": [source.ref]})
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.assertEqual(0, game.state.players["A"].mana_pool["C"])
+        item, = game.state.stack
+        self.assertEqual(("activated_ability", "A", ()), (item.kind, item.controller, tuple(item.targets)))
+        self.assertEqual(source.object_id, item.source_object_id)
+
+    def choice_ids(self, game):
+        search = game.packet("pilot:A", full=True)["decision"]
+        self.assertEqual("semantic.search", search["kind"])
+        return {row["id"] for row in search["ctx"]["search_cards"]}
+
+    def choose(self, game, *cards):
+        result = game.act("pilot:A", {"action_id": "choose", "search_cards": [card.ref for card in cards]})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_actual_search_activation_and_typed_mana_abilities_replay_privately(self):
+        game, source = self.scene(6057012301, mana={"C": 1})
+        positives = tuple(self.hidden(game, name, index) for index, name in enumerate((
+            "Gauntlet of Power", "Mox Amber", "Chromatic Star", "Darksteel Citadel", "Wastes",
+        )))
+        negatives = tuple(self.hidden(game, name, index) for index, name in enumerate((
+            "Chromatic Sphere", "Paradise Mantle", "Idol of Oblivion", "Tropical Island",
+            "Goldvein Pick", "Thaumatic Compass // Spires of Orazca",
+        ), start=10))
+        # A stale back-face marker must not make a library object acquire a back-face mana ability.
+        negatives[-1].active_face = "Spires of Orazca"
+        foreign = self.hidden(game, "Sol Ring", "foreign", seat="B")
+        self.checkpoint(game)
+        self.activate_key(game, source)
+        decision = self.resolve(game)
+        self.assertIsNotNone(decision)
+        self.assertEqual(("semantic.search", ["A"]), (decision.kind, decision.actors))
+        game = self.replay(game, load=True)
+        library_cards = [game.state.cards[oid] for oid in game.state.players["A"].zones["library"]]
+        plains_refs = {card.ref for card in library_cards if card.printed_name == "Plains"}
+        self.assertEqual({card.ref for card in positives} | plains_refs, self.choice_ids(game))
+        for seat in "BCD":
+            packet = json.dumps(game.packet(f"pilot:{seat}", full=True))
+            for card in (*positives, *negatives):
+                self.assertNotIn(card.ref, packet)
+        self.assertNotIn(foreign.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self.reject(game, {"action_id": "choose", "search_cards": [positives[0].ref]}, seat="B")
+        for rejected in (*negatives, foreign):
+            self.reject(game, {"action_id": "choose", "search_cards": [rejected.ref]})
+        self.reject(game, {"action_id": "choose", "search_cards": ["fabricated-library-object"]})
+        self.reject(game, {"action_id": "choose", "search_cards": [card.ref for card in positives[:2]]})
+        before = game.state.players["A"].stats.get("shuffle_count", 0)
+        opposing = {seat: tuple(game.state.players[seat].zones["library"]) for seat in "BCD"}
+        chosen = positives[0]
+        self.choose(game, chosen)
+        game = self.replay(game, load=True)
+        self.assertEqual("hand", game.state.cards[chosen.object_id].zone)
+        self.assertEqual(before + 1, game.state.players["A"].stats["shuffle_count"])
+        self.assertEqual(opposing, {seat: tuple(game.state.players[seat].zones["library"]) for seat in "BCD"})
+        events = {event.code: event for event in game.state.events
+                  if event.code in {"library.search", "library.shuffle"}}
+        self.assertLess(events["library.search"].event_id, events["library.shuffle"].event_id)
+        for seat in "BCD":
+            packet = json.dumps(game.packet(f"pilot:{seat}", full=True))
+            self.assertIn(chosen.printed_name, packet)
+            for card in (*positives[1:], *negatives):
+                self.assertNotIn(card.ref, packet)
+
+    def test_actual_restricted_and_prohibited_search_still_shuffles(self):
+        for restriction in ("Aven Mindcensor", "Mindlock Orb"):
+            with self.subTest(restriction=restriction):
+                game, source = self.scene(6057012302, mana={"C": 1}, restriction=restriction)
+                deep = self.hidden(game, "Sol Ring", "deep")
+                for index in range(3):
+                    self.hidden(game, "Chromatic Sphere", index)
+                top = self.hidden(game, "Wastes", "top")
+                self.checkpoint(game)
+                before = game.state.players["A"].stats.get("shuffle_count", 0)
+                self.activate_key(game, source)
+                pending = self.resolve(game)
+                if restriction == "Aven Mindcensor":
+                    self.assertEqual("semantic.search", pending.kind)
+                    self.assertEqual({top.ref}, self.choice_ids(game))
+                    self.reject(game, {"action_id": "choose", "search_cards": [deep.ref]})
+                    game = self.replay(game, load=True)
+                    self.choose(game)
+                else:
+                    self.assertIsNone(pending)
+                self.assertEqual("library", game.state.cards[top.object_id].zone)
+                self.assertEqual(before + 1, game.state.players["A"].stats["shuffle_count"])
+                self.assertFalse(any(event.code == "library.search.reveal" for event in game.state.events))
+                self.replay(game, load=True)
+
+    def test_unavailable_cost_and_mutated_search_shapes_fail_closed(self):
+        card = self.db.lookup("Moonsilver Key", fuzzy=False)
+        settings = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **settings)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        effect, = node.effects
+        self.assertIn(ARTIFACT_MANA_OR_BASIC_LAND_SEARCH_CAPABILITY, node.capability_dependencies)
+        self.assertTrue(QualifiedLibrarySearchSpec.from_effect(FrozenMap(effect)).artifact_mana_or_basic_land)
+        for change in ({"reveal": 1}, {"shuffle_after": False}, {"destination": "graveyard"},
+                       {"qualification": {**effect["qualification"], "alternatives": [{"types_all": ["artifact"]}]}}):
+            with self.assertRaises(ValueError):
+                QualifiedLibrarySearchSpec.from_effect({**effect, **change})
+        with patch("quorune.compiler.qualified_library_search_templates._ARTIFACT_MANA_OR_BASIC_LAND_SEARCH",
+                   "The exact compiler production has been removed."):
+            self.assertEqual(1, len(compile_oracle_card(card, **settings).material_residuals))
+        for tapped, mana in ((True, {"C": 1}), (False, {})):
+            with self.subTest(tapped=tapped):
+                game, source = self.scene(6057012303, mana=mana, tapped=tapped)
+                self.checkpoint(game)
+                self.assertEqual([], self.offered_activations(game, "A", source))
+                self.reject(game, {"action_id": f"activate:{source.ref}:ab1", "pay": "auto"})
+                self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+
+
+if __name__ == "__main__":
+    unittest.main()

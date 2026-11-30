@@ -1,0 +1,192 @@
+.artwork-card-face {
+  --artwork-frame: #384343;
+  --artwork-accent: #a7b4ac;
+  --artwork-ink: #221e18;
+  --artwork-paper: #eee9db;
+  inline-size: 100%;
+  aspect-ratio: 5 / 7;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: 4.3% / 3.1%;
+  background: #101310;
+  color: var(--artwork-ink);
+  box-shadow: 0 .35rem .9rem #0006;
+  text-align: start;
+}
+
+.artwork-card-face[data-color="W"] { --artwork-frame: #a49880; --artwork-accent: #f2e5c4; }
+.artwork-card-face[data-color="U"] { --artwork-frame: #284459; --artwork-accent: #abc9d9; }
+.artwork-card-face[data-color="B"] { --artwork-frame: #392e45; --artwork-accent: #c0aec7; }
+.artwork-card-face[data-color="R"] { --artwork-frame: #683b34; --artwork-accent: #e5ad94; }
+.artwork-card-face[data-color="G"] { --artwork-frame: #2d4737; --artwork-accent: #bae0b6; }
+.artwork-card-face[data-color="multi"] { --artwork-frame: #685833; --artwork-accent: #ecd18e; }
+
+.card-inspector-panel .inspector-art:has(> .artwork-card-face) {
+  flex: none;
+  min-block-size: 0;
+}
+
+.inspector-art > .artwork-card-face {
+  max-inline-size: min(100%, 21rem, 40dvh);
+}
+
+.floating-card-preview .inspector-art > .artwork-card-face {
+  max-inline-size: min(100%, 200px, 30dvh);
+}
+
+.artwork-card-frame {
+  box-sizing: border-box;
+  block-size: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1.6cqi;
+  padding: 3.6cqi;
+  background: linear-gradient(150deg, var(--artwork-frame), #151e19 91%) content-box;
+}
+
+.artwork-card-nameplate,
+.artwork-card-type,
+.artwork-card-rules,
+.artwork-card-footer {
+  margin-inline: 2.1cqi;
+}
+
+.artwork-card-nameplate,
+.artwork-card-type {
+  background: var(--artwork-accent);
+  flex: 0 0 auto;
+  border-radius: 1.45cqi;
+  padding: 1.45cqi 2cqi;
+  line-height: 1.12;
+  overflow-wrap: anywhere;
+}
+
+.artwork-card-nameplate {
+  margin-block-start: 2.1cqi;
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 1cqi;
+  font-size: 4.9cqi;
+  font-family: Georgia, serif;
+}
+
+.artwork-card-titles strong {
+  min-inline-size: 0;
+  flex: 1 1 auto;
+}
+
+.artwork-card-titles {
+  min-width: 0;
+  display: grid;
+  gap: .35cqi;
+}
+
+.artwork-card-titles small {
+  color: rgb(34 30 24 / 78%);
+  font-family: Georgia, serif;
+  font-size: 3.5cqi;
+  font-weight: 600;
+}
+
+.artwork-card-nameplate > .mana-cost {
+  flex: 0 1 auto;
+  max-inline-size: 53%;
+  line-height: 1.1;
+  justify-content: flex-end;
+  font-size: .86em;
+}
+
+.artwork-card-illustration {
+  position: relative;
+  flex: 1 1 45%;
+  min-block-size: 25%;
+  margin-inline: 2.1cqi;
+  background: var(--artwork-frame);
+  border: 1px solid #0009;
+  overflow: hidden;
+}
+
+.artwork-card-illustration > img,
+.card-inspector-panel .inspector-art .artwork-card-face .artwork-card-illustration > img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  max-block-size: none;
+  object-fit: cover;
+  object-position: center;
+  border-radius: 0;
+}
+
+.artwork-card-type {
+  font-size: 3.85cqi;
+  font-weight: 700;
+}
+
+.artwork-card-rules {
+  flex: 0 1 auto;
+  max-block-size: 54%;
+  min-block-size: 0;
+  box-sizing: border-box;
+  overflow: auto;
+  border-radius: 1.35cqi;
+  padding: 2cqi 2.2cqi;
+  color: var(--artwork-ink);
+  background: var(--artwork-paper);
+  font-family: Georgia, serif;
+  font-size: var(--artwork-rules-size, 3.6cqi);
+  line-height: 1.25;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.artwork-card-footer {
+  flex: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1cqi;
+  min-block-size: 7cqi;
+  margin-block-end: 1.2cqi;
+  color: #f6f0e5;
+  font-size: 2.8cqi;
+}
+
+.artwork-card-stats {
+  display: flex;
+  gap: 1cqi;
+}
+
+.artwork-card-stats > strong {
+  padding: .8cqi 1.55cqi;
+  border-radius: 1.25cqi;
+  white-space: nowrap;
+  color: var(--artwork-ink);
+  background: var(--artwork-accent);
+  font-size: 4.15cqi;
+  line-height: 1.1;
+}
+
+.artwork-card-face[data-kind="full_card"] {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.artwork-card-face[data-kind="full_card"] > .artwork-card-portrait,
+.card-inspector-panel .inspector-art .artwork-card-face[data-kind="full_card"] > .artwork-card-portrait {
+  position: static;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: contain;
+}
+
+.artwork-card-footer .artwork-card-stats {
+  margin-inline-start: auto;
+}

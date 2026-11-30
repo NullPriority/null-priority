@@ -16,7 +16,7 @@ from quorune.compiler.unlock_frontier import analyze_card_unlocks
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from high_risk_interaction_support import (
@@ -211,6 +211,10 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
                                     'X greater, where X is the number of Vehicles you control.'),
             "Crater's Claws": ('fixture:changed-subject-in-x-damage', 'instead', 'to each opponent instead'),
         }
+        newly_closed = {
+            'Invasion of Karsus // Refraction Elemental': 'trigger.event.normalized_spell_cast',
+            'Summary Judgment': 'resolution.effect.fixed_public_self_replacement',
+        }
         for witness in data['admission_boundaries']:
             with self.subTest(card=witness['name']):
                 card = self.db.by_oracle_id(witness['oracle_id'])
@@ -233,14 +237,43 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
                     capability_registry=self.registry, capability_profile='commander_review')
                 unlock = analyze_card_unlocks(ir, program=program, program_error=None,
                     capabilities=self.registry, profile='commander_review')
-                self.assertLessEqual(set(witness['piece_ids']), _observed_piece_ids(unlock))
-                self.assertTrue(ir.material_residuals)
                 binding = bind_card_program_runtime(program, capability_registry=self.registry, profile='commander_review')
+                if companion := newly_closed.get(card.name):
+                    self.assertEqual('exact', ir.status, ir.material_residuals)
+                    self.assertTrue(binding['strict_capability_ready'], binding)
+                    dependencies = {cap for face in ir.faces for node in face.nodes
+                                    for cap in node.capability_dependencies}
+                    self.assertTrue({companion, 'damage.source.stack_current_or_lki'} <= dependencies)
+                    registry_path = ROOT / 'quorune/rules/capability-registry.json'
+                    raw = json.loads(registry_path.read_text(encoding='utf-8'))
+                    next(row for row in raw['capabilities'] if row['id'] == companion).update(
+                        status='blocked', blockers=['Withdraw the newly represented sibling'],
+                    )
+                    withdrawn = CapabilityRegistry(raw)
+                    withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
+                    partial = compile_oracle_card(card, capability_registry=withdrawn, capability_profile='commander_review')
+                    self.assertTrue(partial.material_residuals)
+                    candidate = compile_best_available_card_program(
+                        self.db, card, semantic_registry=SemanticRegistry(), capability_registry=withdrawn,
+                        capability_profile='commander_review',
+                    )
+                    rejected = bind_card_program_runtime(candidate, capability_registry=withdrawn, profile='commander_review')
+                    self.assertFalse(rejected['strict_capability_ready'])
+                    self.assertFalse(rejected['compatible_ready'])
+                    self.assertTrue(rejected['blockers'])
+                    continue
+                if card.name == 'Invasion of Kaldheim // Pyre of the World Tree':
+                    self.assertTrue(any('exile all cards from your hand, then draw that many cards' in residual.text
+                                        for residual in ir.material_residuals))
+                    expected_pieces = {'capability.damage.source.stack_current_or_lki'}
+                else:
+                    expected_pieces = set(witness['piece_ids'])
+                self.assertLessEqual(expected_pieces, _observed_piece_ids(unlock))
+                self.assertTrue(ir.material_residuals)
                 self.assertFalse(binding['strict_capability_ready'])
                 self.assertFalse(binding['compatible_ready'])
                 self.assertTrue(binding['blockers'])
-        # Battle/Siege rules remain unrepresented; retain the separate damage
-        # and replacement boundary with an explicit constructed control.
+        # Retain the independent damage and replacement boundary on a creature.
         card=replace(self.db.lookup('Invasion of Karsus // Refraction Elemental'),
             oracle_id='fixture:stack-source-damage-replacement',
             name='Generic Stack Source Damage Replacement Boundary',faces=(),layout='normal',

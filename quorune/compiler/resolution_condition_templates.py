@@ -7,13 +7,15 @@ from . import regex_working_set as re
 from typing import Callable
 
 from ..ability_resolution_ordinal import (
-    SECOND_ABILITY_DRAW_CONDITION, SECOND_ABILITY_DRAW_VERSION,
+    FIRST_ABILITY_COUNTER_CONDITION, FIRST_ABILITY_COUNTER_VERSION,
+    SECOND_ABILITY_DRAW_CONDITION, SECOND_ABILITY_DRAW_VERSION, SECOND_ABILITY_REVEAL_VERSION,
     THIRD_ABILITY_RESULT_CONDITION, THIRD_ABILITY_RESULT_VERSION,
 )
 from ..continuous_conditions import FixedPublicStateFact
 from ..counter_placement_targets import controlled_creature_counter_choice_effect
 from ..resolution_conditions import (
     GREATEST_POWER_TARGET_DISCARD_VERSION,
+    CONTROLLED_ARTIFACT_TAP_EXILE_VERSION,
     RESOLUTION_ALTERNATIVE_SCHEMA_VERSION,
     RESOLUTION_CONDITION_MECHANIC,
     RESOLUTION_CONDITION_OPERATION,
@@ -22,6 +24,7 @@ from ..resolution_conditions import (
     validate_resolution_condition_instruction,
 )
 from .closed_effect_programs import CompiledEffectTemplate, _top_level_positions
+from .fixed_numbers import FIXED_COUNT_PATTERN
 from .public_state_queries import fixed_public_state_condition
 from .public_state_fact_queries import greatest_creature_power_control_condition
 
@@ -29,6 +32,46 @@ from .public_state_fact_queries import greatest_creature_power_control_condition
 _LINKED_BRANCH_WORDS = re.compile(r"\b(?:instead|this way|that much|otherwise|if)\b", re.I)
 _COMPOUND_SUFFIX_RESULT = re.compile(r"\bthen\b|;", re.I)
 _OTHERWISE = ". Otherwise, "
+_DRAW_TAPPED_LAND_REPEAT = re.compile(
+    rf"Draw (?:a|one) card\. You may put a land card from your hand onto the battlefield tapped\. "
+    rf"If you control (?:{FIXED_COUNT_PATTERN}) or more lands, repeat this process once\.",
+    re.IGNORECASE,
+)
+_ATTACK_HISTORY_DRAW_DISCARD = re.compile(
+    r"(?P<draw>Draw (?:a card|two cards)\.) Then discard a card unless you attacked this turn\.", re.I,
+)
+BLOCKER_PROTECTION_TEMPLATE = "fixed-blocker-requirement-and-protection-v1"
+
+
+def _blocker_protection_template(text, *, source_name, compile_component):
+    match = re.fullmatch(
+        r"(?P<prefix>All creatures able to block target creature this turn do so\.) "
+        r"Ferocious — That creature gains indestructible until end of turn "
+        r"if (?P<condition>you control a creature with power 4 or greater)\.",
+        " ".join(text.split()), re.I,
+    )
+    if match is None:
+        return None
+    from ..rules.temporary_all_blockers import blocker_protection_node_capabilities
+    from ..temporary_all_blocker_model import BLOCKER_PROTECTION_CONDITION_VERSION
+
+    prefix = compile_component(match["prefix"])
+    protection = compile_component("Target creature gains indestructible until end of turn.")
+    condition = fixed_public_state_condition(match["condition"], source_name=source_name)
+    if not prefix[0] or not protection[0] or prefix[2] != protection[2] or condition is None:
+        return None
+    wrapper = {
+        "op": RESOLUTION_CONDITION_OPERATION,
+        "schema_version": BLOCKER_PROTECTION_CONDITION_VERSION,
+        "player": "$controller", "condition": condition.to_dict(),
+        "effects": list(protection[1]), "mechanic_ids": list(protection[3]),
+        "prefix_mechanic_ids": list(prefix[3]),
+    }
+    effects = (*prefix[1], wrapper)
+    mechanics = tuple(dict.fromkeys((RESOLUTION_CONDITION_MECHANIC, *prefix[3], *protection[3])))
+    if not blocker_protection_node_capabilities(effects, prefix[2], mechanics):
+        return None
+    return BLOCKER_PROTECTION_TEMPLATE, effects, prefix[2], mechanics
 
 
 def _leading_condition_parts(text: str) -> tuple[tuple[str, str, str], ...]:
@@ -89,6 +132,87 @@ def _second_ability_draw_template(text, compile_component):
     return None
 
 
+def second_ability_scry_replacement_trigger_result(binding, body):
+    from ..ability_resolution_ordinal import second_ability_scry_replacement
+    from ..replacement.immutable import FrozenMap
+    from ..rules.ability_resolution_ordinal_shapes import OTHER_CONTROLLED_CREATURE_ENTRY
+
+    shape = (binding.event.value, binding.variant, binding.active_zone)
+    text = "scry 1. if this is the second time this ability has resolved this turn, draw a card instead."
+    if (shape != ("creature.enter", "creature:source_controller:other:any_object", "battlefield")
+            or body != binding.body or FrozenMap(binding.event_condition or {}) != OTHER_CONTROLLED_CREATURE_ENTRY
+            or " ".join(body.split()).casefold() != text):
+        return None
+    wrapper = second_ability_scry_replacement()
+    mechanics = (RESOLUTION_CONDITION_MECHANIC, *wrapper["mechanic_ids"], *wrapper["otherwise_mechanic_ids"])
+    return "second-creature-entry-draw-instead-of-scry-v1", (wrapper,), None, mechanics
+
+
+def first_ability_counter_trigger_result(binding, body, *, compile_component):
+    from ..rules.ability_resolution_ordinal_shapes import (
+        CONTROLLED_ARTIFACT_ENTRY, first_ability_counter_node_capabilities,
+    )
+
+    if ((binding.event.value, binding.variant, binding.active_zone) != (
+        "artifact.enter", "artifact:source_controller:including_source:any_object", "battlefield",
+    ) or body != binding.body or binding.event_condition != CONTROLLED_ARTIFACT_ENTRY):
+        return None
+    for prefix, condition, result in _leading_condition_parts(body):
+        if (prefix.casefold(), condition.casefold(), result.casefold()) != (
+            "you gain 1 life.", "this is the first time this ability has resolved this turn",
+            "put a +1/+1 counter on this creature.",
+        ):
+            continue
+        mandatory = compile_component(prefix)
+        counter = compile_component(result)
+        if mandatory[0] is None or counter[0] is None or mandatory[2] is not None or counter[2] is not None:
+            return None
+        wrapper = {
+            "op": RESOLUTION_CONDITION_OPERATION, "schema_version": FIRST_ABILITY_COUNTER_VERSION,
+            "player": "$controller", "condition": dict(FIRST_ABILITY_COUNTER_CONDITION),
+            "resolution_ordinal": None, "effects": list(counter[1]),
+            "mechanic_ids": list(counter[3]), "prefix_mechanic_ids": list(mandatory[3]),
+        }
+        effects = (*mandatory[1], wrapper)
+        mechanics = (RESOLUTION_CONDITION_MECHANIC, *mandatory[3], *counter[3])
+        if first_ability_counter_node_capabilities(effects=effects, target_schema=None, mechanic_ids=mechanics):
+            return "first-artifact-entry-source-counter-v1", effects, None, mechanics
+    return None
+
+
+def second_ability_reveal_trigger_result(binding, body):
+    from ..rules.ability_resolution_ordinal_shapes import CONTROLLED_LAND_ENTRY, second_ability_reveal_node_capabilities
+    from .fixed_resolution_mana import fixed_resolution_mana_effect_template
+    from .reveal_until_library_selection_templates import reveal_until_library_selection_effect_template
+
+    if ((binding.event.value, binding.variant, binding.active_zone) != ("land.enter", "controlled_land", "battlefield")
+            or body != binding.body or binding.event_condition != CONTROLLED_LAND_ENTRY):
+        return None
+    for prefix, condition, result in _leading_condition_parts(" ".join(body.split())):
+        if (prefix.casefold() != "add one mana of any color."
+                or condition.casefold() != "this is the second time this ability has resolved this turn"):
+            continue
+        mandatory = fixed_resolution_mana_effect_template(prefix)
+        selection = reveal_until_library_selection_effect_template(result)
+        if mandatory is None or selection is None:
+            continue
+        wrapper = {
+            "op": RESOLUTION_CONDITION_OPERATION, "schema_version": SECOND_ABILITY_REVEAL_VERSION,
+            "player": "$controller", "condition": dict(SECOND_ABILITY_DRAW_CONDITION),
+            "resolution_ordinal": None, "effects": list(selection[1]),
+            "mechanic_ids": list(selection[3]), "prefix_mechanic_ids": list(mandatory[3]),
+        }
+        effects = (*mandatory[1], wrapper)
+        mechanics = (RESOLUTION_CONDITION_MECHANIC, *mandatory[3], *selection[3])
+        if second_ability_reveal_node_capabilities(effects=effects, target_schema=None, mechanic_ids=mechanics):
+            return "second-land-entry-reveal-until-v1", effects, None, mechanics
+    return None
+
+
+def second_ability_trigger_result(binding, body):
+    return second_ability_scry_replacement_trigger_result(binding, body) or second_ability_reveal_trigger_result(binding, body)
+
+
 def third_ability_result_template(text, *, compile_component, cost_schema):
     """Lower one exact activated prefix and its third-resolution result."""
     from ..rules.ability_resolution_ordinal_shapes import (
@@ -146,13 +270,62 @@ def other_spell_draw_template(text, *, compile_component):
     return None
 
 
+CONTROLLED_ARTIFACT_TAP_EXILE_TEMPLATE = "tap-and-conditional-exile-original-creature-v1"
+_CONTROLLED_ARTIFACT_TAP_EXILE = re.compile(
+    rf"Tap target creature\. (?:Metalcraft [—-] )?(?:Then )?"
+    rf"If (?P<condition>you control (?:{FIXED_COUNT_PATTERN}) or more artifacts), exile that creature\.",
+    re.IGNORECASE,
+)
+
+
+def _controlled_artifact_tap_exile_template(text, *, source_name, compile_component):
+    match = _CONTROLLED_ARTIFACT_TAP_EXILE.fullmatch(" ".join(text.split()))
+    if match is None:
+        return None
+    tap = compile_component("Tap target creature.")
+    exile = compile_component("Exile target creature.")
+    condition = fixed_public_state_condition(match["condition"], source_name=source_name)
+    if tap[0] is None or exile[0] is None or tap[2] != exile[2] or condition is None:
+        return None
+    wrapper = {
+        "op": RESOLUTION_CONDITION_OPERATION,
+        "schema_version": CONTROLLED_ARTIFACT_TAP_EXILE_VERSION,
+        "player": "$controller",
+        "condition": condition.to_dict(),
+        "effects": list(exile[1]),
+        "mechanic_ids": list(exile[3]),
+        "prefix_mechanic_ids": list(tap[3]),
+    }
+    effects = (*tap[1], wrapper)
+    mechanics = tuple(dict.fromkeys((RESOLUTION_CONDITION_MECHANIC, *tap[3], *exile[3])))
+    from ..rules.resolution_condition_shapes import resolution_condition_node_capabilities
+
+    if not resolution_condition_node_capabilities(effects=effects, target_schema=tap[2], mechanic_ids=mechanics):
+        return None
+    return CONTROLLED_ARTIFACT_TAP_EXILE_TEMPLATE, effects, tap[2], mechanics
+
+
 def resolution_condition_template(
     text: str,
     *,
     source_name: str,
     compile_component: Callable[[str], CompiledEffectTemplate],
 ) -> CompiledEffectTemplate | None:
+    tap_exile = _controlled_artifact_tap_exile_template(
+        text, source_name=source_name, compile_component=compile_component,
+    )
+    if tap_exile is not None:
+        return tap_exile
+    if blocker := _blocker_protection_template(text, source_name=source_name, compile_component=compile_component):
+        return blocker
+
+    from .ferocious_keyword_append import ferocious_keyword_append_template
+
+    if ferocious := ferocious_keyword_append_template(text, source_name=source_name, compile_component=compile_component):
+        return ferocious
     normalized = re.sub(r"^[A-Z][A-Za-z' ]{0,80} — ", "", text.strip())
+    if attack_discard := _ATTACK_HISTORY_DRAW_DISCARD.fullmatch(normalized):
+        normalized = f"{attack_discard['draw']} If you haven't attacked this turn, discard a card."
     if ordinal := _second_ability_draw_template(normalized, compile_component):
         return ordinal
     from .public_self_replacement_templates import fixed_public_self_replacement_template
@@ -186,6 +359,11 @@ def resolution_condition_template(
             continue
         if standalone_suffix and _COMPOUND_SUFFIX_RESULT.search(body):
             continue
+        if standalone_suffix and body.casefold() in {"draw a card.", "you draw a card."}:
+            condition_text = re.sub(
+                r"^you(?:['’]ve| have)(?= gained .+ or more life this turn$)",
+                "you", condition_text, flags=re.IGNORECASE,
+            )
         greatest_power = greatest_creature_power_control_condition(condition_text)
         greatest_power_discard = False
         if greatest_power is not None:
@@ -204,8 +382,15 @@ def resolution_condition_template(
         condition = greatest_power or fixed_public_state_condition(condition_text, source_name=source_name)
         if condition is None or not resolution_condition_is_closed(condition):
             continue
-        conditional = compile_component(body)
         mandatory = compile_component(prefix) if prefix else (None, (), None, ())
+        # This relative instruction repeats only the two resolution effects. Keeping
+        # the condition after them observes the land after its entry has settled.
+        repeat_draw_and_entry = (
+            body.casefold() == "repeat this process once."
+            and _DRAW_TAPPED_LAND_REPEAT.fullmatch(normalized) is not None
+            and mandatory[0] == "fixed-draw-then-private-hand-entry-v1"
+        )
+        conditional = mandatory if repeat_draw_and_entry else compile_component(body)
         if conditional[0] is None or not conditional[1] or (prefix and mandatory[0] is None):
             continue
         if (conditional[2] is not None) != greatest_power_discard:

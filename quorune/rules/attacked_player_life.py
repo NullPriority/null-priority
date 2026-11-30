@@ -9,6 +9,19 @@ from ..replacement.immutable import thaw_value
 ATTACKED_PLAYER_LIFE_FIELD = 'attacked_player_life_is_maximum'
 ATTACKED_PLAYER_LIFE_COVERAGE = 'attacked_player_life_intervening'
 ATTACKED_PLAYER_LIFE_CAPABILITY = 'trigger.condition.attacked_player_life'
+MOST_LIFE_ATTACK_FIELD = "source_currently_attacks_player_with_most_life"
+MOST_LIFE_ATTACK_COVERAGE = "source_most_life_attack_intervening"
+MOST_LIFE_ATTACK_VARIANT = "first_source_attack_player_with_most_life"
+MOST_LIFE_ATTACK_BINDING_TEMPLATE = "fixed-counter-first-most-life-attack-extra-combat-v1"
+
+
+def first_most_life_attack_condition():
+    from .qualified_attacks import first_source_attack_condition
+
+    return {"all": [
+        *first_source_attack_condition()["all"],
+        {"field": MOST_LIFE_ATTACK_FIELD, "op": "truthy", "value": True},
+    ]}
 
 
 def attacked_player_life_condition():
@@ -39,8 +52,7 @@ def attacked_player_life_runtime_dependencies(program):
     return (ATTACKED_PLAYER_LIFE_CAPABILITY,)
 
 
-def attacked_player_life_holds(host, context, *, source_object_id, controller):
-    """Use the original attacked player and the ability controller's live opponents."""
+def _original_attack_assignment(context, source_object_id):
     transition = AttackTransitionEvent.from_dict(context.get('attack_transition'))
     attacker = next((row for row in transition.participants if row.object_id == source_object_id), None)
     assignment = next((row for row in transition.assignments if row.attacker_object_id == source_object_id), None)
@@ -51,6 +63,12 @@ def attacked_player_life_holds(host, context, *, source_object_id, controller):
         or assignment.recipient.defending_player != context.get('defending_player')
     ):
         raise ValueError('Attacked-player life lost its original attack assignment')
+    return transition, attacker, assignment
+
+
+def attacked_player_life_holds(host, context, *, source_object_id, controller):
+    """Use the original attacked player and the ability controller's live opponents."""
+    _transition, _attacker, assignment = _original_attack_assignment(context, source_object_id)
     if assignment.recipient.kind is not AttackRecipientKind.PLAYER or controller not in host.active_seats:
         return False
     players = host.state.players
@@ -59,3 +77,21 @@ def attacked_player_life_holds(host, context, *, source_object_id, controller):
         raise ValueError('Attacked-player life requires retained facts for the attacked player')
     # CR 800.4i retains the attacked player's life after departure.
     return all(players[seat].life <= defender.life for seat in host.active_seats if seat != controller)
+
+
+def source_attacks_player_with_most_life(host, context, *, source_object_id):
+    """Check the original declaration and the attacker's current direct player attack."""
+    transition, attacker, assignment = _original_attack_assignment(context, source_object_id)
+    state = host.state
+    source = state.cards.get(source_object_id)
+    if (assignment.recipient.kind is not AttackRecipientKind.PLAYER or transition.turn_sequence != state.turn_sequence
+            or state.phase != "combat" or not state.combat.attackers_declared or source is None
+            or source.zone != "battlefield" or source.phased_out or source.logical_object_id != attacker.logical_object_id
+            or source.controller != attacker.controller):
+        return False
+    attacked = state.combat.attackers.get(source_object_id)
+    if attacked != source.attacking or attacked not in state.players:
+        return False
+    # Retained player facts are available even if a seat has left the game.
+    life = state.players[attacked].life
+    return all(state.players[seat].life <= life for seat in host.active_seats)

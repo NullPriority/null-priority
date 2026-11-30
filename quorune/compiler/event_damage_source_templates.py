@@ -11,6 +11,7 @@ from .optional_effect_templates import FixedOptionalEffectTemplate, FIXED_OPTION
 def event_damage_source_template(binding, body, *, card_name, effect_template, allow_optional=True):
     event = binding.event.value
     if (binding.active_zone != 'battlefield' or event not in EVENT_DAMAGE_SOURCE_EVENTS
+            or event == 'damage.dealt'
             or binding.variant.startswith('source_')
             or 'trigger.subscription.fixed_multi_event' in binding.explicit_capabilities):
         return None

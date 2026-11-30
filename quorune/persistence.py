@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from copy import deepcopy
 import json
+import os
 from pathlib import Path
 import re
+from shutil import copyfile
 import sqlite3
+from tempfile import TemporaryDirectory
+from threading import Lock
 from typing import Any
+
+from .record_trust import runtime_trust_provenance
 
 from .carddb import CardDatabase
 from .service import (
@@ -17,6 +25,82 @@ from .session import CommanderSession
 
 
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$")
+
+_SAVE_RECOVERY_DIRECTORY = ".record-save-pending"
+# The journal, checkpoint, semantic registry, and review writers replace files
+# rather than changing their contents in place. Their previous inodes can be
+# retained without copying the full record on every move.
+_REPLACED_RECORD_FILES = (
+    "manifest.json", "checkpoint.json", "initial-checkpoint.json.gz", "commands.jsonl",
+    "events.jsonl", "decisions.jsonl", "opportunities.jsonl", "semantics.json",
+    "call-benchmark.json", "hidden-information-audit.json", "review.json", "review.md",
+)
+_IN_PLACE_RECORD_FILES = ("cursors.json", "pilot-profiles.json", "plans.json")
+_SAVED_RECORD_FILES = (*_REPLACED_RECORD_FILES, *_IN_PLACE_RECORD_FILES)
+
+
+def _retain_replaced_file(source: Path, destination: Path) -> None:
+    try:
+        os.link(source, destination)
+    except OSError:
+        copyfile(source, destination)
+
+
+def _restore_interrupted_record(directory: Path) -> None:
+    pending = directory / _SAVE_RECOVERY_DIRECTORY
+    if not pending.is_dir():
+        return
+    manifest = pending / "manifest.json"
+    if not manifest.is_file() or not (pending / "checkpoint.json").is_file():
+        raise ValueError("Interrupted record backup is incomplete")
+    metadata = json.loads(manifest.read_text(encoding="utf-8"))
+    if not isinstance(metadata, dict) or metadata.get("game_id") != directory.name:
+        raise ValueError("Interrupted record backup belongs to a different game")
+    with TemporaryDirectory(prefix=".record-restore-", dir=directory, ignore_cleanup_errors=True) as scratch:
+        staging = Path(scratch)
+        for name in _SAVED_RECORD_FILES:
+            backup = pending / name
+            current = directory / name
+            if backup.is_file():
+                restored = staging / name
+                _retain_replaced_file(backup, restored)
+                restored.replace(current)
+            else:
+                current.unlink(missing_ok=True)
+        pending.rename(staging / "restored")
+
+
+@contextmanager
+def _record_save_transaction(directory: Path):
+    _restore_interrupted_record(directory)
+    if not (directory / "manifest.json").is_file():
+        yield
+        return
+
+    pending = directory / _SAVE_RECOVERY_DIRECTORY
+    with TemporaryDirectory(prefix=".record-save-", dir=directory, ignore_cleanup_errors=True) as scratch:
+        before = Path(scratch) / "before"
+        before.mkdir()
+        for name in _REPLACED_RECORD_FILES:
+            current = directory / name
+            if current.is_file():
+                _retain_replaced_file(current, before / name)
+        for name in _IN_PLACE_RECORD_FILES:
+            current = directory / name
+            if current.is_file():
+                copyfile(current, before / name)
+        before.rename(pending)
+        try:
+            yield
+        except BaseException as exc:
+            try:
+                _restore_interrupted_record(directory)
+            except OSError as restore_failure:
+                exc.add_note(f"Record rollback deferred: {type(restore_failure).__name__}")
+            raise
+        # Keep the journal recoverable until all record writes have finished.
+        # Removing its published name is the save's final commit point.
+        pending.rename(before)
 
 
 SQLITE_SCHEMA = """
@@ -100,16 +184,138 @@ CREATE TABLE IF NOT EXISTS idempotency_records (
 """
 
 
+_TABLE_SETTINGS_MIGRATION = """
+CREATE TABLE IF NOT EXISTS guest_table_settings (
+    guest_id TEXT PRIMARY KEY REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+    preferences_json TEXT,
+    colors_json TEXT,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+)
+"""
+
+
+_DISCORD_IDENTITY_MIGRATION = (
+    """
+    CREATE TABLE IF NOT EXISTS guest_discord_identities (
+        provider_id TEXT PRIMARY KEY,
+        guest_id TEXT UNIQUE NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS guest_extra_sessions (
+        token_hash TEXT PRIMARY KEY,
+        guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+        expires_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS discord_oauth_attempts (
+        state_hash TEXT PRIMARY KEY,
+        verifier TEXT NOT NULL,
+        tab_id TEXT NOT NULL,
+        link_guest_id TEXT REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+        expires_at TEXT NOT NULL
+    )
+    """,
+)
+
+
+_REPLAY_CLIP_MIGRATION = (
+    """
+    CREATE TABLE IF NOT EXISTS replay_clip_drafts (
+        clip_id TEXT PRIMARY KEY,
+        game_id TEXT NOT NULL REFERENCES games(game_id) ON DELETE CASCADE,
+        author_guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+        audience TEXT NOT NULL,
+        requester_json TEXT NOT NULL,
+        share_json TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS replay_clip_consents (
+        clip_id TEXT NOT NULL REFERENCES replay_clip_drafts(clip_id) ON DELETE CASCADE,
+        guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+        allowed INTEGER NOT NULL CHECK(allowed IN (0, 1)),
+        PRIMARY KEY(clip_id, guest_id)
+    )
+    """,
+)
+
+
+_DECK_LIBRARY_MIGRATION = "ALTER TABLE decks ADD COLUMN library_removed_at TEXT"
+_DECK_SHARE_MIGRATION = """
+CREATE TABLE IF NOT EXISTS deck_share_links (
+    deck_id TEXT PRIMARY KEY REFERENCES decks(deck_id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE
+)
+"""
+_DISCORD_LINK_PROOF_MIGRATION = (
+    "ALTER TABLE discord_oauth_attempts ADD COLUMN link_credential_hash TEXT",
+    # Old link attempts cannot establish which browser credential authorized them.
+    "DELETE FROM discord_oauth_attempts WHERE link_guest_id IS NOT NULL",
+)
+_CODEX_ROOM_SEATS_MIGRATION = """
+CREATE TABLE room_codex_seats (
+    room_id TEXT NOT NULL,
+    seat TEXT NOT NULL CHECK (seat IN ('B', 'C', 'D')),
+    model TEXT NOT NULL,
+    reasoning_effort TEXT NOT NULL,
+    ultrafast INTEGER NOT NULL CHECK (ultrafast IN (0, 1)),
+    call_limit INTEGER NOT NULL CHECK (call_limit BETWEEN 1 AND 1000),
+    instructions TEXT NOT NULL,
+    calls_used INTEGER NOT NULL DEFAULT 0 CHECK (calls_used BETWEEN 0 AND call_limit),
+    thread_id TEXT UNIQUE,
+    PRIMARY KEY (room_id, seat),
+    FOREIGN KEY (room_id, seat) REFERENCES room_seats(room_id, seat) ON DELETE CASCADE
+)
+"""
+
+_PROFILE_OUTCOMES_MIGRATION = (
+    """
+    CREATE TABLE IF NOT EXISTS profile_game_outcomes (
+        game_id TEXT PRIMARY KEY REFERENCES games(game_id) ON DELETE CASCADE,
+        state_revision INTEGER NOT NULL,
+        outcome TEXT CHECK(outcome IN ('A', 'B', 'C', 'D', 'draw')),
+        checked_at TEXT NOT NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS profile_room_seats_by_guest ON room_seats(guest_id, room_id)",
+)
+
+
 def initialize_sqlite(path: str | Path) -> None:
     database = Path(path)
     database.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(database)
     try:
         connection.executescript(SQLITE_SCHEMA)
-        connection.execute(
-            "INSERT OR IGNORE INTO server_schema_migrations(version) VALUES (1)"
-        )
-        connection.commit()
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(
+                "INSERT OR IGNORE INTO server_schema_migrations(version) VALUES (1)"
+            )
+            for version, statements in (
+                (2, (_TABLE_SETTINGS_MIGRATION,)),
+                (3, _DISCORD_IDENTITY_MIGRATION),
+                (4, _REPLAY_CLIP_MIGRATION),
+                (5, (_DECK_LIBRARY_MIGRATION,)),
+                (6, (_DECK_SHARE_MIGRATION,)),
+                (7, _DISCORD_LINK_PROOF_MIGRATION),
+                (8, _PROFILE_OUTCOMES_MIGRATION),
+                (9, (_CODEX_ROOM_SEATS_MIGRATION,)),
+                (10, (
+                    "ALTER TABLE room_codex_seats ADD COLUMN ultrafast_available INTEGER NOT NULL DEFAULT 0",
+                    "UPDATE room_codex_seats SET ultrafast_available = ultrafast",
+                )),
+            ):
+                if connection.execute(
+                    "SELECT 1 FROM server_schema_migrations WHERE version = ?", (version,)
+                ).fetchone() is not None:
+                    continue
+                for statement in statements:
+                    connection.execute(statement)
+                connection.execute("INSERT INTO server_schema_migrations(version) VALUES (?)", (version,))
     finally:
         connection.close()
 
@@ -209,6 +415,13 @@ class DirectoryGamePersistence:
     def __init__(self, root: str | Path) -> None:
         self.root = Path(root).resolve()
         self.root.mkdir(parents=True, exist_ok=True)
+        self._trust_lock = Lock()
+        self._runtime_trust: dict[str, Any] | None = None
+        self._record_locks = {}
+
+    def _record_lock(self, game_id: str):
+        with self._trust_lock:
+            return self._record_locks.setdefault(game_id, Lock())
 
     def game_directory(self, game_id: str) -> Path:
         if not GAME_ID_RE.fullmatch(game_id):
@@ -220,13 +433,28 @@ class DirectoryGamePersistence:
 
     def save(self, service: GameService) -> dict[str, float]:
         session = service.session
-        return service.session.save(
-            self.game_directory(session.state.game_id),
-            include_review=(
-                session.state.game_over
-                or session.record_status not in {"created", "in_progress"}
-            ),
-        )
+        # Server deployments use an immutable code revision for the lifetime of the writer.
+        with self._trust_lock:
+            if self._runtime_trust is None:
+                self._runtime_trust = runtime_trust_provenance()
+            trust = self._runtime_trust
+        game_id = session.state.game_id
+        directory = self.game_directory(game_id)
+        with self._record_lock(game_id), _record_save_transaction(directory):
+            return session.save(
+                directory,
+                runtime_trust_snapshot=trust,
+                reuse_semantic_snapshot=True,
+                include_review=(
+                    session.state.game_over
+                    or session.record_status not in {"created", "in_progress"}
+                ),
+            )
+
+    def recover_interrupted_save(self, game_id: str) -> None:
+        directory = self.game_directory(game_id)
+        with self._record_lock(game_id):
+            _restore_interrupted_record(directory)
 
     def exists(self, game_id: str) -> bool:
         return (self.game_directory(game_id) / "manifest.json").is_file()
@@ -237,13 +465,20 @@ class DirectoryGamePersistence:
         game_id: str,
         *,
         idempotency: IdempotencyRepository | None = None,
+        verify_rules: bool = False,
     ) -> GameService:
         directory = self.game_directory(game_id)
-        if not (directory / "manifest.json").is_file():
-            raise KeyError(f"Unknown persisted game {game_id}")
-        session = CommanderSession.load(card_db, directory)
+        with self._record_lock(game_id):
+            _restore_interrupted_record(directory)
+            if not (directory / "manifest.json").is_file():
+                raise KeyError(f"Unknown persisted game {game_id}")
+            session = CommanderSession.load(card_db, directory, verify_rules=verify_rules)
         if session.state.game_id != game_id:
             raise ValueError("Persisted game id does not match its directory")
+        if session._verified_runtime_trust is not None:
+            with self._trust_lock:
+                if self._runtime_trust is None:
+                    self._runtime_trust = deepcopy(session._verified_runtime_trust)
         return GameService(session, idempotency=idempotency)
 
     def game_ids(self) -> tuple[str, ...]:

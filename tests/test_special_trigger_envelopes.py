@@ -21,7 +21,17 @@ class SpecialTriggerCompilerTests(unittest.TestCase):
             self.assertTrue({'trigger.effect.fixed_event','trigger.placement.apnap',owner}<=set(ir.faces[0].nodes[0].capability_dependencies))
         effect={'op':'manifest_card','player':'$controller','mode':'top'};mechanics=('manifest','cr-701-manifest','fixed-typed-event-effect-trigger','cr-603-handling-triggered-abilities','trigger-event-normalized-zone-change')
         for change in ({'mode':'unknown'},{'player':'B'},{'extra':1}):self.assertEqual((),capability_dependencies_for_node(effects=({**effect,**change},),target_schema=None,mechanic_ids=mechanics))
-        self.assertEqual(('keyword_action.manifest.card',),special_result_trigger_runtime_dependencies(SimpleNamespace(event='resolve',effects=(effect,))))
+        program = SimpleNamespace(
+            event='resolve',
+            event_condition=None,
+            effects=(effect,),
+            handlers=(),
+            capability_dependencies=(),
+        )
+        self.assertEqual(
+            ('keyword_action.manifest.card',),
+            special_result_trigger_runtime_dependencies(program),
+        )
         self.assertNotEqual('exact',compile_oracle_card(query_record('When this creature dies, manifest dread. Rewrite history.'),capability_registry=registry).status)
 
     def test_verified_event_result_and_condition_withdrawal_keep_unrelated_spell(self):

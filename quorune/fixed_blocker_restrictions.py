@@ -19,9 +19,12 @@ class FixedBlockerRestrictionSpec:
     schema_version: int = 1
 
     def __post_init__(self):
-        if type(self.schema_version) is not int or self.schema_version not in (1, 2) or type(self.except_matching) is not bool:
+        if type(self.schema_version) is not int or self.schema_version not in (1, 2, 3) or type(self.except_matching) is not bool:
             raise ValueError('Fixed blocker restriction version and flags are closed')
-        if self.schema_version == 2:
+        if self.schema_version == 3:
+            valid = (self.kind == 'color' and not self.except_matching
+                     and type(self.quality) is str and self.quality in ('W', 'U', 'B', 'R', 'G'))
+        elif self.schema_version == 2:
             valid = (self.kind == 'keyword' and self.except_matching
                      and type(self.quality) is str and self.quality in ('haste', 'defender'))
         elif self.kind == 'subtype':
@@ -57,6 +60,8 @@ class FixedBlockerRestrictionSpec:
             predicate = DeclarationObjectPredicate(types_none=('artifact',), colors_none=(self.quality,))
         elif self.kind == 'keyword':
             predicate = DeclarationObjectPredicate(keywords_none=(self.quality,))
+        elif self.kind == 'color':
+            predicate = DeclarationObjectPredicate(colors_any=(self.quality,))
         else:
             predicate = DeclarationObjectPredicate(stat=StatComparison('power', 'le', 'fixed', self.quality))
         return DeclarationRestrictionTemplate(template_id='temporary-fixed-blocker-'+self.slug+'-v1',

@@ -10,17 +10,26 @@ from ..object_predicate import ObjectQuerySpec
 from ..rules.source_references import SourceReferenceSpec
 from ..semantic_runtime.action_permissions import (
     ACTION_PERMISSION_EVENT,
+    ARTIFACT_OR_COLORLESS_LIBRARY_SPELL_QUERIES,
     SOURCE_LOYALTY_INSTANT_CAPABILITY,
     SOURCE_LOYALTY_INSTANT_HANDLERS,
+    CONTROLLED_LOYALTY_TWICE_CAPABILITY, CONTROLLED_LOYALTY_TWICE_HANDLER_ID,
+    EQUIP_ACTION_PERMISSION_HANDLERS,
     ACTIVATE_CONTROLLED_CREATURE_AS_HASTE_HANDLER_ID,
     ADDITIONAL_LAND_PLAY_HANDLER_ID,
     SHARED_ADDITIONAL_LAND_PLAY_CAPABILITY,
     SHARED_ADDITIONAL_LAND_PLAY_HANDLER_ID,
     LIBRARY_TOP_ACTION_HANDLER_ID,
+    LIBRARY_TOP_LIFE_ACTION_CAPABILITY,
+    LIBRARY_TOP_LIFE_ACTION_HANDLER_ID,
     LIBRARY_TOP_VISIBILITY_HANDLER_ID,
     LAND_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID,
     OPENING_HAND_BATTLEFIELD_HANDLER_ID,
     OPENING_HAND_BATTLEFIELD_CAPABILITY,
+    OPENING_HAND_LUCK_HANDLER_ID,
+    OPENING_HAND_LUCK_CAPABILITY,
+    MULLIGAN_REDRAW_HANDLER_ID,
+    MULLIGAN_REDRAW_CAPABILITY,
     QUALIFIED_LIBRARY_TOP_HANDLER_ID,
     ActionPermissionKind,
     ActionPermissionScope,
@@ -75,6 +84,11 @@ _TOP_LIBRARY_CAST_KEYWORDS = re.compile(
 )
 _TOP_LIBRARY_PLAY_ALL = re.compile(
     r"^You may play lands and cast spells from the top of your library\.?$",
+    re.IGNORECASE,
+)
+_TOP_LIBRARY_MANA_VALUE_IN_LIFE = re.compile(
+    r"You may play lands and cast spells from the top of your library\. "
+    r"If you cast a spell this way, pay life equal to its mana value rather than pay its mana cost\.?",
     re.IGNORECASE,
 )
 _TOP_LIBRARY_PLAY_LANDS_AND_CAST = re.compile(
@@ -181,10 +195,7 @@ def _spell_queries(subject: str) -> list[dict[str, Any]] | None:
     if normalized == "instant and sorcery":
         return [_spell_query(types_any=("instant", "sorcery"))]
     if normalized == "artifact and colorless":
-        return [
-            _spell_query(types_all=("artifact",)),
-            _spell_query(colorless=True),
-        ]
+        return [query.to_dict() for query in ARTIFACT_OR_COLORLESS_LIBRARY_SPELL_QUERIES]
     if normalized == "historic":
         return _historic_queries(land=False)
     if normalized == "snow":
@@ -260,6 +271,17 @@ def opening_hand_battlefield_permission_handler(text: str, *, source_name: str |
     normalized=text.strip()
     if not normalized.casefold().startswith('if '):return None
     source_reference='this card' if not source_name else rf'(?:this card|{SourceReferenceSpec(source_name).regex_pattern})'
+    enter_reference = "it" if not source_name else rf"(?:it|{SourceReferenceSpec(source_name).regex_pattern})"
+    luck_entry = (
+        rf"If {source_reference} is in your opening hand and you['’]re not the starting player, "
+        rf"you may begin the game with {enter_reference} on the battlefield with a luck counter on it\. "
+        r"If you do, exile a card from your hand\."
+    )
+    if re.fullmatch(luck_entry, normalized, re.I):
+        return ("opening-hand-luck-permission-v1", {
+            **_descriptor(handler_id=OPENING_HAND_LUCK_HANDLER_ID, permission=ActionPermissionKind.OPENING_HAND_LUCK),
+            "requires_complete_card_program": True,
+        }, OPENING_HAND_LUCK_CAPABILITY)
     if re.fullmatch(rf'If {source_reference} is in your opening hand, you may begin the game with (?:it|him|her|them) on the battlefield\.?',
             normalized,re.IGNORECASE) is not None:
         return ('opening-hand-battlefield-permission-v1',{**_descriptor(
@@ -267,6 +289,26 @@ def opening_hand_battlefield_permission_handler(text: str, *, source_name: str |
             permission=ActionPermissionKind.OPENING_HAND_BATTLEFIELD),
             'requires_complete_card_program':True},OPENING_HAND_BATTLEFIELD_CAPABILITY)
     return None
+
+
+def mulligan_redraw_permission_handler(text: str, *, source_name: str | None = None):
+    normalized = " ".join(text.strip().split())
+    if not normalized.casefold().startswith("any time you could mulligan "):
+        return None
+    source = "this card"
+    if source_name:
+        source = rf"(?:this card|{SourceReferenceSpec(source_name).regex_pattern})"
+    clause = (
+        rf"Any time you could mulligan and {source} is in your hand, "
+        r"you may exile all the cards from your hand, then draw that many cards\."
+        r"(?: \(You can do this in addition to taking mulligans\.\))?"
+    )
+    if re.fullmatch(clause, normalized, re.I) is None:
+        return None
+    return ("mulligan-redraw-permission-v1", {
+        **_descriptor(handler_id=MULLIGAN_REDRAW_HANDLER_ID, permission=ActionPermissionKind.MULLIGAN_REDRAW),
+        "requires_complete_card_program": True,
+    }, MULLIGAN_REDRAW_CAPABILITY)
 
 
 def _static_hand_visibility_handler(normalized: str) -> ActionPermissionHandlerTemplate | None:
@@ -337,6 +379,16 @@ def _self_loyalty_instant_handler(text, *, source_name):
     )
 
 
+_EQUIP_PERMISSIONS = {
+    "during your turn, you may activate equip abilities any time you could cast an instant":
+        ActionPermissionKind.ACTIVATE_EQUIP_AT_INSTANT,
+    "as long as it's your turn, you may activate equip abilities any time you could cast an instant":
+        ActionPermissionKind.ACTIVATE_EQUIP_AT_INSTANT,
+    "you may pay {0} rather than pay the equip cost of the first equip ability you activate during each of your turns":
+        ActionPermissionKind.FIRST_EQUIP_ZERO,
+}
+
+
 def static_action_permission_handler(
     text: str,
     *,
@@ -345,8 +397,21 @@ def static_action_permission_handler(
     """Lower one closed controller/public action-permission sentence."""
 
     normalized = text.strip()
+    equip = _EQUIP_PERMISSIONS.get(" ".join(normalized.casefold().replace("’", "'").split()).removesuffix("."))
+    if equip is not None:
+        handler, capability, _rules = EQUIP_ACTION_PERMISSION_HANDLERS[equip]
+        return equip.value.replace("_", "-") + "-v1", _descriptor(handler_id=handler, permission=equip), capability
     if loyalty := _self_loyalty_instant_handler(normalized, source_name=source_name):
         return loyalty
+    if " ".join(normalized.casefold().split()).removesuffix(".") == (
+        "you may activate the loyalty abilities of planeswalkers you control twice each turn rather than only once"
+    ):
+        return (
+            "controlled-planeswalker-loyalty-twice-v1",
+            _descriptor(handler_id=CONTROLLED_LOYALTY_TWICE_HANDLER_ID,
+                        permission=ActionPermissionKind.ACTIVATE_CONTROLLED_LOYALTY_TWICE),
+            CONTROLLED_LOYALTY_TWICE_CAPABILITY,
+        )
     if mana_rule := (_tap_mana_production_handler(normalized) or _static_mana_spending_handler(normalized)):
         return mana_rule
     if (hand := _static_hand_visibility_handler(normalized)) is not None:
@@ -495,6 +560,15 @@ def _library_top_action_handler(normalized: str):
         normalized = normalized[: -len(_GARRUK_REMINDER)]
     if normalized.endswith(_HISTORIC_REMINDER):
         normalized = normalized[: -len(_HISTORIC_REMINDER)]
+    if _TOP_LIBRARY_MANA_VALUE_IN_LIFE.fullmatch(normalized) is not None:
+        descriptor = _library_action_descriptor(
+            land_queries=(_query(types_all=("land",)),), spell_queries=(_spell_query(),),
+        )
+        return (
+            "library-top-mana-value-life-v1",
+            {**descriptor, "handler_id": LIBRARY_TOP_LIFE_ACTION_HANDLER_ID},
+            ("library.action.top.static", LIBRARY_TOP_LIFE_ACTION_CAPABILITY),
+        )
     if _TOP_LIBRARY_PLAY_ALL.fullmatch(normalized) is not None:
         return (
             "play-and-cast-library-top-v1",
@@ -564,6 +638,15 @@ def _library_top_action_handler(normalized: str):
     cast_match = _TOP_LIBRARY_CAST.fullmatch(normalized)
     if cast_match is not None:
         queries = _spell_queries(cast_match.group("subject"))
+        if queries == [query.to_dict() for query in ARTIFACT_OR_COLORLESS_LIBRARY_SPELL_QUERIES]:
+            qualifier = LibraryTopQualifier.ARTIFACT_OR_COLORLESS_SPELL
+            descriptor = _library_action_descriptor(spell_queries=tuple(queries))
+            return (
+                'artifact-or-colorless-library-top-action-v2',
+                {**descriptor, 'handler_id': QUALIFIED_LIBRARY_TOP_HANDLER_ID,
+                 'schema_version': 2, 'qualifier': qualifier.value},
+                ('library.action.top.static', *library_top_qualifier_capabilities(qualifier)),
+            )
         if queries is not None:
             return (
                 "cast-library-top-public-query-v1",

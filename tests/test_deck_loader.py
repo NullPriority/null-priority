@@ -1,26 +1,267 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from http import HTTPStatus
+from io import BytesIO
 import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+from urllib.request import HTTPHandler, HTTPSHandler, ProxyHandler, build_opener
+from urllib.response import addinfourl
 
 from quorune.carddb import CardDatabase
 from quorune.deck import (
     DeckDefinition,
     DeckEntry,
     DeckLoader,
+    MoxfieldFetchError,
     extract_moxfield_id,
+    fetch_moxfield_deck,
     is_moxfield_source,
     parse_deck_text,
     parse_moxfield_json,
 )
+from quorune.deck_imports import DeckImportError, fetch_public_deck, parse_archidekt, parse_tappedout_csv, public_deck_source
 from common import ROOT, keep_all, load_assets, make_session
 from scripts.build_test_database import build_fixture_database
 from quorune.deck_copy_limits import DECK_COPY_LIMIT_CAPABILITY, DECK_COPY_LIMIT_EVENT
 from quorune.record import authoritative_state_hash, replay_record
+
+
+class _DeckExportBody(BytesIO):
+    def __init__(self, data: bytes):
+        super().__init__(data)
+        self.read_sizes: list[int] = []
+
+    def read(self, size: int = -1) -> bytes:
+        self.read_sizes.append(size)
+        return super().read(size)
+
+
+class _DeckExportTransport(HTTPSHandler, HTTPHandler):
+    def __init__(self, *responses):
+        super().__init__()
+        self.requested = Mock(side_effect=responses)
+
+    def http_open(self, request):
+        raise AssertionError("The public deck transport must use HTTPS")
+
+    def https_open(self, request):
+        status, headers, body = self.requested(request.full_url)
+        response = addinfourl(body, headers, request.full_url, status)
+        response.msg = HTTPStatus(status).phrase
+        return response
+
+    def install(self):
+        return patch("quorune.deck.urllib.request.build_opener", side_effect=self.opener)
+
+    def opener(self, redirect_policy):
+        # Keep the standard HTTP status/redirect processors and replace only network I/O.
+        return build_opener(ProxyHandler({}), redirect_policy, self)
+
+
+class PublicDeckImportTests(unittest.TestCase):
+    def test_archidekt_preserves_board_tags_and_printing(self):
+        printing = "00000000-0000-4891-8060-00000000da01"
+        payload = {
+            "name": "Fixture", "private": False,
+            "categories": [{"name": "Ramp", "includedInDeck": True}, {"name": "Possibles", "includedInDeck": False}],
+            "cards": [
+                {"quantity": 1, "categories": ["Commander"], "modifier": "Foil",
+                 "card": {"uid": printing, "collectorNumber": "16", "edition": {"editioncode": "otc"},
+                          "oracleCard": {"name": "Test Commander", "lang": "en"}}},
+                {"quantity": 99, "categories": ["Ramp"], "card": {"oracleCard": {"name": "Island"}}},
+                {"quantity": 1, "categories": ["Possibles"], "card": {"oracleCard": {"name": "Consider"}}},
+            ],
+        }
+        deck = parse_archidekt(payload, source="https://archidekt.com/decks/1234/")
+        self.assertEqual(["Test Commander"], deck.commanders)
+        self.assertEqual(100, deck.total_cards())
+        self.assertEqual(["Ramp"], deck.entries[1].tags)
+        self.assertEqual("maybeboard", deck.entries[2].board)
+        self.assertEqual((printing, "otc", "16", "en", "foil"), (
+            deck.entries[0].printing.scryfall_id, deck.entries[0].printing.set_code,
+            deck.entries[0].printing.collector_number, deck.entries[0].printing.language, deck.entries[0].printing.finish,
+        ))
+
+    def test_tappedout_csv_preserves_quoted_names_and_rejects_provider_errors(self):
+        raw = 'Board,Qty,Name,Set,Collector Number,Foil,Tags\nCommander,1,"Krenko, Tin Street Kingpin",WAR,137,Yes,Ramp|Tokens\nMain,99,Mountain,DMU,272,No,\n'
+        deck = parse_tappedout_csv(raw, source="https://tappedout.net/mtg-decks/public-list/", name="Public list")
+        self.assertEqual(["Krenko, Tin Street Kingpin"], deck.commanders)
+        self.assertEqual(["Ramp", "Tokens"], deck.entries[0].tags)
+        self.assertEqual("foil", deck.entries[0].printing.finish)
+        self.assertEqual(100, deck.total_cards())
+        self.assertIsNone(public_deck_source("https://tappedout.net.attacker.invalid/mtg-decks/public-list/"))
+        self.assertIsNone(public_deck_source("https://trusted@archidekt.com/decks/123/"))
+        with patch("quorune.deck_imports._download", side_effect=TimeoutError):
+            with self.assertRaisesRegex(DeckImportError, "Export a text list"):
+                fetch_public_deck("https://tappedout.net/mtg-decks/public-list/", cache_dir=None)
+
+    def test_moxfield_retains_legacy_api_fallback_redirect_and_cache(self):
+        deck_id = "fixture-deck-001"
+        fallback = f"https://api2.moxfield.com/v2/decks/all/{deck_id}"
+        legacy = f"https://api.moxfield.com/v2/decks/all/{deck_id}"
+        redirect_body = _DeckExportBody(b"redirect body")
+        payload = b'{"name":"Fixture","mainboard":{"forest":{"quantity":1,"card":{"name":"Forest"}}}}'
+        transport = _DeckExportTransport(
+            (503, {}, _DeckExportBody(b"unavailable")),
+            (302, {"Location": legacy}, redirect_body),
+            (200, {"Content-Type": "application/json"}, _DeckExportBody(payload)),
+        )
+        with tempfile.TemporaryDirectory() as directory, transport.install():
+            deck = fetch_moxfield_deck(deck_id, cache_dir=directory)
+            cached = fetch_moxfield_deck(deck_id, cache_dir=directory)
+
+        self.assertEqual(["Forest"], deck.expanded())
+        self.assertEqual(deck.entries, cached.entries)
+        self.assertEqual(fallback, deck.metadata["moxfield_endpoint"])
+        self.assertEqual(
+            [f"https://api2.moxfield.com/v3/decks/all/{deck_id}", fallback, legacy],
+            [call.args[0] for call in transport.requested.call_args_list],
+        )
+        self.assertTrue(redirect_body.closed)
+        self.assertEqual([], redirect_body.read_sizes)
+
+    def test_failed_moxfield_refresh_preserves_the_previous_valid_cache(self):
+        deck_id = "fixture-deck-001"
+
+        def response(name, content_type):
+            payload = {
+                "name": name,
+                "mainboard": {"forest": {"quantity": 1, "card": {"name": "Forest"}}},
+            }
+            return 200, {"Content-Type": content_type}, _DeckExportBody(json.dumps(payload).encode("utf-8"))
+
+        def export_response():
+            unavailable = [(503, {}, _DeckExportBody(b"unavailable")) for _ in range(3)]
+            return _DeckExportTransport(*unavailable, response("Refreshed", "text/plain"))
+
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            cache_path = directory / f"moxfield-{deck_id}.json"
+            initial = _DeckExportTransport(response("Cached deck", "application/json"))
+            with initial.install():
+                self.assertEqual("Cached deck", fetch_moxfield_deck(deck_id, cache_dir=directory).name)
+            previous_bytes = cache_path.read_bytes()
+            staged_paths = []
+            replace = Path.replace
+
+            def blocked(staged, destination):
+                staged_paths.append(staged)
+                self.assertEqual(cache_path, destination)
+                self.assertEqual(directory, staged.parent)
+                self.assertNotEqual(cache_path, staged)
+                self.assertEqual(previous_bytes, cache_path.read_bytes())
+                replacement = json.loads(staged.read_bytes())
+                self.assertEqual("json", replacement["kind"])
+                self.assertEqual("Refreshed", replacement["payload"]["name"])
+                raise PermissionError("Fixture atomic publication was blocked")
+
+            failed_refresh = export_response()
+            with (
+                failed_refresh.install(),
+                patch.object(Path, "replace", autospec=True, side_effect=blocked),
+                self.assertRaisesRegex(PermissionError, "atomic publication was blocked"),
+            ):
+                fetch_moxfield_deck(deck_id, cache_dir=directory, force_refresh=True)
+            self.assertEqual(4, failed_refresh.requested.call_count)
+            self.assertEqual(previous_bytes, cache_path.read_bytes())
+            self.assertEqual([cache_path], list(directory.iterdir()))
+            with patch("quorune.deck._read_public_deck_export", side_effect=AssertionError("Cache missed")):
+                self.assertEqual("Cached deck", fetch_moxfield_deck(deck_id, cache_dir=directory).name)
+
+            def remember(staged, destination):
+                staged_paths.append(staged)
+                return replace(staged, destination)
+
+            with export_response().install(), patch.object(Path, "replace", autospec=True, side_effect=remember):
+                self.assertEqual("Refreshed", fetch_moxfield_deck(deck_id, cache_dir=directory, force_refresh=True).name)
+            self.assertEqual(2, len(set(staged_paths)))
+            self.assertEqual("Refreshed", json.loads(cache_path.read_bytes())["payload"]["name"])
+            self.assertEqual([cache_path], list(directory.iterdir()))
+
+    def test_moxfield_refuses_redirects_outside_its_https_api_hosts(self):
+        deck_id = "fixture-deck-001"
+        for target in (
+            "https://archidekt.com/api/decks/12/",
+            f"http://api.moxfield.com/v2/decks/all/{deck_id}",
+            f"https://api.moxfield.com:4443/v2/decks/all/{deck_id}",
+        ):
+            with self.subTest(target=target):
+                bodies = [_DeckExportBody(b"redirect body") for _ in range(4)]
+                transport = _DeckExportTransport(*[(302, {"Location": target}, body) for body in bodies])
+                with transport.install(), self.assertRaisesRegex(MoxfieldFetchError, "redirected outside"):
+                    fetch_moxfield_deck(deck_id)
+                self.assertEqual(4, transport.requested.call_count)
+                self.assertNotIn(target, [call.args[0] for call in transport.requested.call_args_list])
+                self.assertTrue(all(body.closed and not body.read_sizes for body in bodies))
+
+    def test_moxfield_caps_export_bytes_before_decoding_and_keeps_fallback(self):
+        oversized = _DeckExportBody(b" " * 128 + b"\xff")
+        valid = _DeckExportBody(b'{"mainboard":{"forest":{"quantity":1,"card":{"name":"Forest"}}}}')
+        transport = _DeckExportTransport(
+            (200, {"Content-Type": "application/json"}, oversized),
+            (200, {"Content-Type": "application/json"}, valid),
+        )
+        with transport.install(), patch("quorune.deck._MAX_DECK_EXPORT_BYTES", 128):
+            self.assertEqual(["Forest"], fetch_moxfield_deck("fixture-deck-001").expanded())
+        self.assertEqual([129], oversized.read_sizes)
+        self.assertEqual([129], valid.read_sizes)
+        self.assertEqual(2, transport.requested.call_count)
+
+    def test_archidekt_and_tappedout_retain_their_own_redirect_hosts(self):
+        cases = (
+            (
+                "https://archidekt.com/decks/12/",
+                "/api/decks/12/?export=1",
+                "https://archidekt.com/api/decks/12/?export=1",
+                b'{"cards":[{"quantity":1,"categories":["Main"],"card":{"oracleCard":{"name":"Island"}}}]}',
+                "Island",
+            ),
+            (
+                "https://tappedout.net/mtg-decks/fixture/",
+                "https://www.tappedout.net/mtg-decks/fixture/?fmt=csv",
+                "https://www.tappedout.net/mtg-decks/fixture/?fmt=csv",
+                b"Board,Qty,Name\nMain,1,Forest\n",
+                "Forest",
+            ),
+        )
+        for source, redirect, followed_url, body, card in cases:
+            with self.subTest(source=source):
+                redirect_body = _DeckExportBody(b"redirect body")
+                transport = _DeckExportTransport(
+                    (307, {"Location": redirect}, redirect_body),
+                    (200, {}, _DeckExportBody(body)),
+                )
+                with tempfile.TemporaryDirectory() as temporary, transport.install():
+                    cache_dir = Path(temporary)
+                    deck = fetch_public_deck(source, cache_dir=cache_dir)
+                    self.assertEqual([card], deck.expanded())
+                    self.assertEqual(deck.to_dict(), fetch_public_deck(source, cache_dir=cache_dir).to_dict())
+                    cached, = cache_dir.iterdir()
+                    self.assertEqual(deck.to_dict(), json.loads(cached.read_bytes()))
+                self.assertEqual(2, transport.requested.call_count)
+                self.assertEqual(followed_url, transport.requested.call_args.args[0])
+                self.assertTrue(redirect_body.closed)
+                self.assertEqual([], redirect_body.read_sizes)
+
+    def test_sibling_import_keeps_policy_error_and_rejects_cross_provider_redirect(self):
+        redirect = "https://api2.moxfield.com/v3/decks/all/fixture-deck-001"
+        transport = _DeckExportTransport((302, {"Location": redirect}, _DeckExportBody(b"redirect body")))
+        with transport.install(), self.assertRaisesRegex(DeckImportError, "redirected outside"):
+            fetch_public_deck("https://archidekt.com/decks/12/", cache_dir=None)
+        self.assertEqual(1, transport.requested.call_count)
+
+    def test_deck_export_redirect_loop_closes_body_without_another_get(self):
+        redirect_body = _DeckExportBody(b"redirect body")
+        transport = _DeckExportTransport((302, {"Location": "/api/decks/12/"}, redirect_body))
+        with transport.install(), self.assertRaisesRegex(DeckImportError, "redirected too many times"):
+            fetch_public_deck("https://archidekt.com/decks/12/", cache_dir=None)
+        self.assertEqual(1, transport.requested.call_count)
+        self.assertTrue(redirect_body.closed)
+        self.assertEqual([], redirect_body.read_sizes)
 
 
 class CardAliasResolutionTests(unittest.TestCase):
@@ -42,6 +283,7 @@ class CardAliasResolutionTests(unittest.TestCase):
                 self.assertEqual([], loader.commander_legality_issues(deck))
                 self.assertEqual(game_id, db.lookup("Boundary Gate // Boundary Guide", fuzzy=False).oracle_id)
                 self.assertEqual(game_id, db.lookup("Boundary Guide", fuzzy=False).oracle_id)
+                self.assertEqual([game_id], [card.oracle_id for card in db.search_card_names("Boundary Guide")])
                 self.assertEqual(art_id, db.lookup("Boundary Gate // Boundary Gate", fuzzy=False).oracle_id)
                 explicit_art = DeckDefinition("Art entry", [DeckEntry(art_name, 1)], [])
                 loader.resolve_names(explicit_art)
@@ -105,6 +347,38 @@ class DeckLoaderTests(unittest.TestCase):
         names = {entry.name for entry in deck.entries}
         self.assertIn("Sol Ring", names)
         self.assertNotIn("Sol Ring #Mana-Fast", names)
+
+    def test_moxfield_board_retains_same_name_printings_and_finish(self):
+        # The v3 board/card fields are from a live public Moxfield import.
+        # A second real Scryfall printing exercises the same-name copy split.
+        first = "5205f782-e6af-4152-a15f-080935017e4b"
+        second = "0863a079-1cc2-4388-85bb-a24eae251e99"
+        payload = {"boards": {"mainboard": {"cards": {
+            "kOzVw": {"quantity": 4, "finish": "nonFoil", "card": {
+                "id": "kOzVw", "name": "Swamp", "scryfall_id": first,
+                "set": "brc", "cn": "33", "lang": "en",
+            }},
+            "second-print": {"quantity": 3, "finish": "foil", "card": {
+                "id": "second-print", "name": "Swamp", "scryfall_id": second,
+                "set": "m21", "cn": "268", "lang": "en",
+            }},
+        }}}}
+        deck = parse_moxfield_json(payload)
+        self.assertEqual(7, deck.total_cards())
+        self.assertEqual(["Swamp"] * 7, deck.expanded())
+        self.assertEqual([first, second], [entry.printing.scryfall_id for entry in deck.entries])
+        self.assertEqual(["nonFoil", "foil"], [entry.printing.finish for entry in deck.entries])
+        projected = deck.to_dict()
+        self.assertEqual(projected, type(deck).from_dict(projected).to_dict())
+        self.assertEqual("33", projected["entries"][0]["printing"]["collector_number"])
+
+    def test_plain_text_set_and_collector_number_are_retained(self):
+        deck = parse_deck_text("4 Swamp (BRC) 33\n3 Swamp (M21) 268 *F*")
+        first, second = deck.entries
+        self.assertEqual(("brc", "33"), (first.printing.set_code, first.printing.collector_number))
+        self.assertEqual(("m21", "268", "foil"), (
+            second.printing.set_code, second.printing.collector_number, second.printing.finish,
+        ))
 
     def test_moxfield_source_parsing_is_host_and_path_aware(self):
         public_id = "g5vtVfRuS0W5KxZuYqZHGQ"

@@ -2,11 +2,22 @@ from __future__ import annotations
 
 """Revalidate one privately chosen incarnation through the existing zone port."""
 
+from dataclasses import replace
+
+from .characteristic_query_boundary_model import PRIVATE_HAND_ENTRY_FRONT_FACE_VERSION
 from .errors import GameRuleError
 from .hand_entry_queries import decode_hand_entry_queries, hand_entry_matches
 from .object_query import object_query_result
 from .rules.hand_entry_followup import HAND_ENTRY_FOLLOWUP_FIELDS, decode_hand_entry_followup
 from typing import Any, Mapping
+
+
+def private_hand_entry_characteristics(host, card):
+    if getattr(host.state, "characteristic_query_boundary_version", None) == PRIVATE_HAND_ENTRY_FRONT_FACE_VERSION:
+        record = host.card_record(card)
+        if record is not None and record.layout in {"modal_dfc", "transform"} and record.faces:
+            card = replace(card, active_face=record.faces[0]["name"])
+    return host._effective_card_data(card)
 
 
 def resolve_selected_hand_entry_card(host, effect: Mapping[str, Any], *, actor: str):
@@ -31,7 +42,7 @@ def resolve_selected_hand_entry_card(host, effect: Mapping[str, Any], *, actor: 
         queries = decode_hand_entry_queries(effect['hand_entry_query'])
     except (TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
-    effective = host._effective_card_data(card)
+    effective = private_hand_entry_characteristics(host, card)
     row = object_query_result(card, effective,
         type_parts=host._type_parts(str(effective.get('type_line') or '')),
         known_to_actor=True, attached_to_ref=None)

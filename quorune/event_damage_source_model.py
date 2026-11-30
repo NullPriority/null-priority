@@ -11,7 +11,7 @@ EVENT_DAMAGE_SOURCE_KIND = 'event_damage_source'
 EVENT_DAMAGE_SOURCE_CONTEXT = 'event_damage_source_information'
 EVENT_DAMAGE_SOURCE_CAPABILITY = 'damage.source.event_object_current_or_lki'
 EVENT_DAMAGE_SOURCE_EVENTS = frozenset({'creature.enter', 'permanent.enter', 'creature.attacks', 'permanent.tap',
-    'damage.received', 'combat.damage.received'})
+    'damage.received', 'combat.damage.received', 'damage.dealt'})
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +43,8 @@ class EventDamageSourceInformation:
     schema_version: int = 1
     event_id: str | None = None
     received_amount: int | None = None
+    dealt_amount: int | None = None
+    damaged_player: str | None = None
 
     def __post_init__(self):
         EventDamageSourceReference(self.event)
@@ -55,17 +57,30 @@ class EventDamageSourceInformation:
         if self.event in {'damage.received', 'combat.damage.received'}:
             if type(self.event_id) is not str or not self.event_id or type(self.received_amount) is not int or self.received_amount <= 0:
                 raise ValueError('Received damage dealer requires its sealed positive committed amount and event')
+        elif self.event == 'damage.dealt':
+            if (type(self.event_id) is not str or not self.event_id or self.received_amount is not None
+                    or type(self.dealt_amount) is not int or self.dealt_amount <= 0
+                    or type(self.damaged_player) is not str or not self.damaged_player):
+                raise ValueError('Dealt damage dealer requires its sealed amount, player and transaction')
         elif self.event_id is not None or self.received_amount is not None:
             raise ValueError('Other dealer events cannot borrow a received damage amount')
+        if self.event != 'damage.dealt' and (self.dealt_amount is not None or self.damaged_player is not None):
+            raise ValueError('Only the dealt event records its amount and player')
 
     def to_dict(self):
-        return {'schema_version': 1, 'event': self.event, 'source_snapshot': self.source_snapshot.to_dict(),
+        value = {'schema_version': 1, 'event': self.event, 'source_snapshot': self.source_snapshot.to_dict(),
             'event_id': self.event_id, 'received_amount': self.received_amount}
+        if self.event == 'damage.dealt':
+            value.update(dealt_amount=self.dealt_amount, damaged_player=self.damaged_player)
+        return value
 
     @classmethod
     def from_dict(cls, value):
-        if not isinstance(value, Mapping) or set(value) != {'schema_version', 'event', 'source_snapshot', 'event_id', 'received_amount'}:
+        fields = {'schema_version', 'event', 'source_snapshot', 'event_id', 'received_amount'}
+        if isinstance(value, Mapping) and value.get('event') == 'damage.dealt':
+            fields.update({'dealt_amount', 'damaged_player'})
+        if not isinstance(value, Mapping) or set(value) != fields:
             raise ValueError('Event damage source information fields are closed')
         raw = thaw_value(value)
         return cls(raw['event'], DamageSourceSnapshot.from_dict(raw['source_snapshot']), raw['schema_version'],
-            raw['event_id'], raw['received_amount'])
+            raw['event_id'], raw['received_amount'], raw.get('dealt_amount'), raw.get('damaged_player'))

@@ -295,6 +295,7 @@ from .intents import (
     CreateRegenerationShieldIntent,
     IntentPlan,
     EliminatePlayersIntent,
+    WinGameIntent,
     ExploreCompletedIntent,
     ConniveCompletedIntent,
     GrantZoneObjectKeywordIntent,
@@ -320,6 +321,7 @@ from .intents import (
     PlaceCountersOnTargetsIntent,
     PlacePlayerCountersIntent,
     RemoveAllCountersIntent,
+    RemoveCounterBatchIntent,
     RemoveCountersIntent,
     RecordChoiceIntent,
     RecordZoneMoveIntent,
@@ -366,10 +368,15 @@ from .token_replacements import (
 from .tap_state_handlers import TAP_STATE_HANDLERS
 from .whole_hand_discard import WholeHandDiscardHandler
 from .random_discard import RandomDiscardHandler
-from .random_graveyard_returns import RandomGraveyardReturnHandler
+from .random_graveyard_returns import RandomGraveyardReturnHandler, RANDOM_GRAVEYARD_EXILE_CAST_HANDLER
 from .temporary_cast_restrictions import TemporaryCastRestrictionHandler
 from .temporary_draw_redirect import TemporaryDrawRedirectHandler
+from .target_combat_damage_multiplier import TargetCombatDamageMultiplierHandler
+from .game_hand_size import NoMaximumForGameHandler
+from .scheduled_next_draw import ScheduledNextDrawResultHandler
 from .protected_attack_payments import ProtectedAttackPaymentHandler
+from .next_turn_attack_restriction import NextTurnAttackRestrictionHandler
+from .counter_bound_attack import CounterBoundAttackRestrictionHandler
 from .library_search_rules import ProhibitLibrarySearchHandler
 from .station_handlers import STATION_HANDLERS, StationCounterPlacementHandler
 from .zone_object_keyword_handlers import (
@@ -410,10 +417,13 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .library_bottom_results import LibraryBottomResultHandler
     from .earthbend_handlers import EARTHBEND_HANDLERS
     from .emblem_creation import CreateCompiledEmblemHandler
-    from .revealed_library_top import RevealEachLibraryTopHandler
+    from .revealed_library_top import EnterRevealedLibraryTopHandler, RevealEachLibraryTopHandler
+    from .target_controller_library_reveal import PlaceMatchingRevealedPermanentHandler
+    from ..permanent_transform import FlipSourceHandler
     from .scheduled_turn_skip import ScheduledTurnSkipHandler
     from .additional_beginning import ScheduledAdditionalBeginningHandler
-    from .suspect_handler import SuspectHandler
+    from .additional_end_step import ScheduleAdditionalEndStepHandler
+    from .suspect_handler import HarnessHandler, SuspectHandler
     from .combat_removal_handler import CombatRemovalHandler
     registry = SemanticHandlerRegistry(
         (
@@ -424,9 +434,14 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             TokenMillRepeatHandler(),
             LibraryBottomResultHandler(),
             RevealEachLibraryTopHandler(),
+            EnterRevealedLibraryTopHandler(),
+            PlaceMatchingRevealedPermanentHandler(),
             ScheduledTurnSkipHandler(),
+            FlipSourceHandler(),
             ScheduledAdditionalBeginningHandler(),
+            ScheduleAdditionalEndStepHandler(),
             SuspectHandler(),
+            HarnessHandler(),
             CombatRemovalHandler(),
             *EARTHBEND_HANDLERS,
             *GENERIC_HANDLERS,
@@ -434,8 +449,13 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             AscendSpellHandler(),
             WholeHandDiscardHandler(),
             RandomDiscardHandler(),
-            RandomGraveyardReturnHandler(),
+            RandomGraveyardReturnHandler(), RANDOM_GRAVEYARD_EXILE_CAST_HANDLER,
             TemporaryCastRestrictionHandler(), TemporaryDrawRedirectHandler(), ProtectedAttackPaymentHandler(),
+            TargetCombatDamageMultiplierHandler(),
+            NextTurnAttackRestrictionHandler(),
+            CounterBoundAttackRestrictionHandler(),
+            ScheduledNextDrawResultHandler(),
+            NoMaximumForGameHandler(),
             ProhibitLibrarySearchHandler(),
             *TAP_STATE_HANDLERS,
             *DESTRUCTION_HANDLERS,
@@ -642,6 +662,7 @@ __all__ = [
     "PlaceCountersOnTargetsIntent",
     "PlacePlayerCountersIntent",
     "RemoveAllCountersIntent",
+    "RemoveCounterBatchIntent",
     "RemoveCountersIntent",
     "ReadOnlyHandlerContext",
     "RecordChoiceIntent",

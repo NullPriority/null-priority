@@ -6,19 +6,27 @@ from typing import Any, Mapping
 from ..affected_permanents import (
     AffectedPermanentSetError,
     AffectedPermanentSetSpec,
+    COMBAT_PLAYER_LAND_TAP_FIELD,
     DEFENDING_PLAYER_UNTAP_SET_FIELD,
     TARGET_UNSPENT_MANA_FIELD,
+    TARGET_PLAYER_CREATURE_UNTAP_SNAPSHOT_FIELD,
+    TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD,
+    decode_target_player_creature_untap_snapshot,
+    decode_target_opponent_nonland_untap_snapshot,
     PermanentControllerRelation,
+    decode_combat_player_land_tap,
     decode_defending_player_creature_untap,
     decode_target_unspent_mana_tap,
 )
 from ..public_tap_state_sets import SetPublicPermanentsTappedIntent
+from ..rules.main_phase_combat_model import ATTACK_UNTAP_FIELD, UntapTurnAttackersIntent, validate_combat_instruction
 from ..tap_state import (
     ATTACKING_CREATURES_NEXT_UNTAP_FIELD, CONTROLLER_UNTAP_STEP_COUNT, ProhibitAttackingCreaturesNextUntapIntent,
     validate_attacking_creatures_next_untap,
 )
 from ..continuous_effect_model import ContinuousObjectIdentity
-from ..source_tap_effect import split_source_tap_untap_restraint
+from ..declaration_rule_effects import TARGET_TAP_ACTIVATION_LOCK_FIELD
+from ..source_tap_effect import split_source_control_untap_restraint, split_source_tap_untap_restraint
 from ..next_player_untap_model import (
     ProhibitNextPlayerUntapIntent, decode_next_player_untap_instruction, is_next_player_untap_instruction,
 )
@@ -56,15 +64,19 @@ def _source_logical_object_id(
 
 def _source_untap_restraint(effect, context):
     try:
-        instruction, enabled = split_source_tap_untap_restraint(effect)
-        if not enabled:
+        instruction, control_restraint = split_source_control_untap_restraint(effect)
+        instruction, tap_restraint = split_source_tap_untap_restraint(instruction)
+        if not (control_restraint or tap_restraint):
             return instruction, None
         source = context.source
         if source is None:
             raise ValueError("Untap restraint requires the resolving ability's source context")
         identity = (ContinuousObjectIdentity(source.object_id, source.logical_object_id)
                     if source.object_id is not None else None)
-        return instruction, PendingSourceUntapRestraint(identity, source.duration_history, source.duration_resolution_timestamp)
+        return instruction, PendingSourceUntapRestraint(
+            identity, source.duration_history, source.duration_resolution_timestamp,
+            context.actor if control_restraint else None,
+        )
     except ValueError as exc:
         raise SemanticNodeError(str(exc)) from exc
 
@@ -77,6 +89,32 @@ def _require_fields(
         raise SemanticNodeError(
             "Tap-state effect has unknown fields: " + ", ".join(unknown)
         )
+
+
+def bind_optional_equipped_tap_state(state, raw_effect, effect):
+    from ..rules.tap_state_capability_shapes import (
+        OPTIONAL_EQUIPPED_TAP_STATE_FIELD,
+        is_optional_equipped_creature_tap_state_effect,
+    )
+
+    if OPTIONAL_EQUIPPED_TAP_STATE_FIELD not in raw_effect:
+        return effect
+    if not is_optional_equipped_creature_tap_state_effect(raw_effect):
+        raise SemanticNodeError("Optional equipped tap state has an invalid shape")
+    ref = effect["then_by_choice"]["tap"][0]["card"]
+    if ref is None:
+        return None
+    card = next((candidate for candidate in state.cards.values() if candidate.ref == ref), None)
+    if card is None or card.zone != "battlefield" or card.phased_out:
+        return None
+    change = "untap" if card.tapped else "tap"
+    legal = {change, "decline"}
+    prepared = {key: value for key, value in effect.items() if key != OPTIONAL_EQUIPPED_TAP_STATE_FIELD}
+    return {
+        **prepared,
+        "options": [option for option in effect["options"] if option["id"] in legal],
+        "then_by_choice": {key: result for key, result in effect["then_by_choice"].items() if key in legal},
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +134,15 @@ class TapPermanentHandler:
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
         effect, restraint = _source_untap_restraint(effect, context)
+        lock_source = None
+        if TARGET_TAP_ACTIVATION_LOCK_FIELD in effect:
+            version = effect[TARGET_TAP_ACTIVATION_LOCK_FIELD]
+            if type(version) is not int or version != 1 or restraint is not None or context.source is None:
+                raise SemanticNodeError("Activation lock requires one originating tap result")
+            lock_source = context.source.object_id or context.source.stack_ref
+            if not lock_source:
+                raise SemanticNodeError("Activation lock requires the originating stack or source identity")
+            effect = {key: value for key, value in effect.items() if key != TARGET_TAP_ACTIVATION_LOCK_FIELD}
         fields = validate_direct_target_effect(
             effect,
             context,
@@ -124,6 +171,7 @@ class TapPermanentHandler:
                         context,
                     ),
                     untap_restraint=restraint,
+                    activation_lock_source_id=lock_source,
                 ),
             ),
         )
@@ -238,17 +286,37 @@ class SetPublicTapStateSetHandler:
         effect: Mapping[str, Any],
         context: ReadOnlyHandlerContext,
     ) -> IntentPlan:
-        lose_unspent_mana = TARGET_UNSPENT_MANA_FIELD in effect
-        if lose_unspent_mana:
+        if ATTACK_UNTAP_FIELD in effect:
             try:
-                spec = decode_target_unspent_mana_tap(effect, resolved=True)
+                validate_combat_instruction(effect, delayed_result=True)
+                if context.source is None:
+                    raise ValueError("Turn-attacker untap requires a resolving delayed occurrence")
+                intent = UntapTurnAttackersIntent(
+                    context.query.require_active_seat(context.actor), context.source.stack_ref, context.default_reason,
+                )
+            except (TypeError, ValueError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            return IntentPlan(self.operation, self.handler_id, (intent,))
+        lose_unspent_mana = TARGET_UNSPENT_MANA_FIELD in effect
+        restrain_snapshot = TARGET_PLAYER_CREATURE_UNTAP_SNAPSHOT_FIELD in effect
+        restrain_controller_snapshot = TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD in effect
+        if lose_unspent_mana or restrain_snapshot or restrain_controller_snapshot:
+            decode = decode_target_player_creature_untap_snapshot
+            if lose_unspent_mana:
+                decode = decode_target_unspent_mana_tap
+            elif restrain_controller_snapshot:
+                decode = decode_target_opponent_nonland_untap_snapshot
+            try:
+                spec = decode(effect, resolved=True)
             except AffectedPermanentSetError as exc:
                 raise SemanticNodeError(str(exc)) from exc
             context.query.require_active_seat(spec.target_controller)
             restraint = None
-        elif DEFENDING_PLAYER_UNTAP_SET_FIELD in effect:
+        elif DEFENDING_PLAYER_UNTAP_SET_FIELD in effect or COMBAT_PLAYER_LAND_TAP_FIELD in effect:
+            decode = (decode_combat_player_land_tap if COMBAT_PLAYER_LAND_TAP_FIELD in effect
+                      else decode_defending_player_creature_untap)
             try:
-                spec = decode_defending_player_creature_untap(effect, resolved=True)
+                spec = decode(effect, resolved=True)
             except AffectedPermanentSetError as exc:
                 raise SemanticNodeError(str(exc)) from exc
             player = context.query.require_known_seat(spec.target_controller)
@@ -288,6 +356,8 @@ class SetPublicTapStateSetHandler:
                     source_ref=source_ref,
                     untap_restraint=restraint,
                     lose_unspent_mana=lose_unspent_mana,
+                    restrain_snapshot_on_player_untap=restrain_snapshot,
+                    restrain_snapshot_on_controller_untap=restrain_controller_snapshot,
                 ),
             ),
         )

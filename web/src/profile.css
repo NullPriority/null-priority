@@ -1,0 +1,58 @@
+.player-profile > section + section { margin-top: 1.15rem; }
+.player-profile h3, .player-directory h3 { margin: 0 0 .45rem; }
+.profile-progression {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 1fr);
+  align-items: center;
+  gap: .85rem 1.25rem;
+  padding: .8rem 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.profile-progression h3 { color: var(--muted); }
+.profile-progression strong { color: var(--accent); font-size: 1.35rem; }
+.profile-progression p { margin: 0; font-variant-numeric: tabular-nums; }
+.profile-progression small { color: var(--muted); }
+.profile-progression progress { display: block; width: 100%; margin: .28rem 0; accent-color: var(--accent); }
+.profile-stat-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+.profile-stat-group { padding: .8rem; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.profile-stat-group h4 { margin: 0 0 .5rem; }
+.profile-stat-group dl { display: grid; gap: .38rem; margin: 0; }
+.profile-stat-group dl div { display: flex; justify-content: space-between; gap: .7rem; }
+.profile-stat-group dt { color: var(--muted); }
+.profile-stat-group dd { margin: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.profile-visibility { display: flex; align-items: center; text-transform: none; }
+.profile-visibility input { width: auto; }
+.profile-visibility ~ h3 { margin-top: .9rem; }
+.profile-people { list-style: none; margin: .75rem 0 0; padding: 0; }
+.profile-people li { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .5rem; padding: .65rem 0; border-top: 1px solid var(--line); }
+.profile-people small { color: var(--muted); }
+.profile-directory form { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem; }
+.profile-directory form label { flex: 1 1 15rem; }
+.public-profile-header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .65rem; }
+.public-profile-header h2 { margin: 0; overflow-wrap: anywhere; }
+.public-profile-back { display: inline-block; margin-bottom: .75rem; }
+
+.profile-recent-list { display: grid; gap: .6rem; margin: .7rem 0 0; padding: 0; list-style: none; }
+.profile-recent-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .2rem .75rem;
+  align-items: center;
+  padding: .6rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.profile-recent-entry small { grid-column: 1; color: var(--muted); }
+.profile-recent-entry button { grid-column: 2; grid-row: 1 / span 2; }
+
+@media (max-width: 600px) {
+  .profile-stat-groups { grid-template-columns: 1fr; }
+  .profile-recent-entry { grid-template-columns: 1fr; }
+  .profile-recent-entry button { grid-column: auto; grid-row: auto; justify-self: start; }
+}
+
+@media (max-width: 520px) {
+  .profile-progression { grid-template-columns: 1fr; }
+}

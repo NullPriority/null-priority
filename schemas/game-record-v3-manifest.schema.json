@@ -131,9 +131,14 @@
           "enum": [
             0,
             1,
-            2
+            2,
+            3
           ],
           "type": "integer"
+        },
+        "saga_intrinsic_ability_version": {
+          "type": "integer",
+          "enum": [1, 2]
         },
         "commander_damage_identity_version": {
           "enum": [
@@ -164,6 +169,10 @@
           "type": "integer"
         },
         "fetch_entry_placement_version": {
+          "const": 1,
+          "type": "integer"
+        },
+        "committed_library_search_version": {
           "const": 1,
           "type": "integer"
         },

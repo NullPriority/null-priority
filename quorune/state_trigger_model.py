@@ -7,12 +7,40 @@ from typing import Mapping
 from .continuous_conditions import FixedPublicStateConditionSpec,FixedPublicStateConditionKind as K
 from .characteristic_fragments import CharacteristicQuantityScope,CharacteristicQuantitySpec
 from .object_predicate import ObjectQuerySpec
+from .target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
 
 STATE_TRIGGER_CAPABILITY='trigger.state.fixed_public_condition'
 STATE_TRIGGER_MECHANIC='fixed-public-state-trigger'
 STATE_TRIGGER_EVENT='state.condition'
 STATE_TRIGGER_FIELD='fixed_public_state_trigger'
 STATE_TRIGGER_IDENTITY='state_trigger_source_identity'
+SOURCE_COUNTER_EXILE_VERSION = 3
+SOURCE_COUNTER_EXILE_CAPABILITY = "trigger.state.source_incarnation_counter_exile"
+
+
+def source_incarnation_threshold():
+    return FixedPublicStateConditionSpec(K.SOURCE_COUNTER_AT_LEAST, amount=9, counter_name="incarnation")
+SOURCE_POWER_SACRIFICE_VERSION = 4
+SOURCE_POWER_SACRIFICE_CAPABILITY = "trigger.state.source_power_sacrifice"
+
+
+def source_power_threshold(amount: int) -> FixedPublicStateConditionSpec:
+    return FixedPublicStateConditionSpec(
+        K.SOURCE_MATCHES_QUERY, schema_version=2,
+        predicate=ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",),
+            numeric_characteristic=TargetNumericCharacteristicSpec(
+                TargetNumericCharacteristic.POWER, TargetNumericComparison.AT_LEAST, amount,
+            ),
+        ),
+    )
+
+
+def _validate_source_power_condition(condition):
+    query = getattr(condition, "predicate", None)
+    numeric = query.numeric_characteristic if query is not None else None
+    if numeric is None or condition != source_power_threshold(numeric.value):
+        raise ValueError("Source power state trigger requires the current source power lower bound")
 
 
 def _validate_condition(condition):
@@ -47,12 +75,16 @@ class PublicStateTriggerSpec:
     schema_version: int=1
 
     def __post_init__(self):
-        if type(self.schema_version) is not int or self.schema_version not in (1,2):
-            raise ValueError('State trigger has closed controlled and global-empty versions')
+        if type(self.schema_version) is not int or self.schema_version not in (1, 2, SOURCE_COUNTER_EXILE_VERSION, SOURCE_POWER_SACRIFICE_VERSION):
+            raise ValueError('State trigger requires a represented condition version')
         if self.schema_version == 1:
             _validate_condition(self.condition)
-        else:
+        elif self.schema_version == 2:
             _validate_global_empty_condition(self.condition)
+        elif self.schema_version == SOURCE_POWER_SACRIFICE_VERSION:
+            _validate_source_power_condition(self.condition)
+        elif self.condition != source_incarnation_threshold():
+            raise ValueError("Source counter exile requires the live nine-incarnation threshold")
 
     def to_dict(self):return {'schema_version':self.schema_version,'condition':self.condition.to_dict()}
 
@@ -78,4 +110,5 @@ class PublicStateTriggerSpec:
         numeric=any(c.kind is K.CONTROLLER_CREATURE_NUMERIC_EXISTS for c in self.condition.leaf_conditions())
         return tuple(sorted({STATE_TRIGGER_CAPABILITY,'trigger.placement.apnap',
             *characteristic_quantity_capabilities(self.condition.to_dict()),*object_query_capabilities(self.condition.to_dict()),
-            *(('condition.creature.fixed_numeric_exists',) if numeric else ())}))
+            *(('condition.creature.fixed_numeric_exists',) if numeric else ()),
+            *((SOURCE_POWER_SACRIFICE_CAPABILITY,) if self.schema_version == SOURCE_POWER_SACRIFICE_VERSION else ())}))

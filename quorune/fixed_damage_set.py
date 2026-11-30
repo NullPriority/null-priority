@@ -22,7 +22,7 @@ from .affected_permanents import (
     select_affected_permanents,
 )
 from .fixed_damage_set_model import (
-    DefendingCreatureDamageGroup,
+    CombatPlayerCreatureDamageGroup,
     FixedDamageGroup,
     FixedDamageSetError,
     FixedDamageSetSpec,
@@ -191,7 +191,7 @@ def snapshot_fixed_damage_set(
                 )
             continue
         try:
-            if isinstance(group, DefendingCreatureDamageGroup):
+            if isinstance(group, CombatPlayerCreatureDamageGroup):
                 if group.player not in active:
                     continue
                 affected_set = group.affected_set()

@@ -599,8 +599,10 @@ class HealingTechniqueNativeTests(DemonstrateNativeFixture,unittest.TestCase):
         baseline=unittest.TestResult();type(self)(method).run(baseline)
         self.assertEqual((0,0),(len(baseline.failures),len(baseline.errors)))
         original=owner.resolve_scalar_effect_amount
-        def zero(host,value,item):
-            return 0 if value.get('origin')=='target_graveyard_mana_value' else original(host,value,item)
+        def zero(host, value, item, *, use_phased_source_lki=False):
+            if value.get('origin') == 'target_graveyard_mana_value':
+                return 0
+            return original(host, value, item, use_phased_source_lki=use_phased_source_lki)
         mutated=unittest.TestResult()
         with patch.object(owner,'resolve_scalar_effect_amount',zero):type(self)(method).run(mutated)
         self.assertEqual([],mutated.errors);self.assertEqual(1,len(mutated.failures))

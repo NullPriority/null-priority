@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from ..object_predicate import ObjectQuerySpec
+from .fixed_payment_groups import FIXED_DISCARD_SACRIFICE_CAPABILITY
 
 TURN_CAST_GRANT_CAPABILITY = 'casting.permission.source_once_per_turn'
 TURN_CAST_GRANT_HANDLER = 'permission.cast.source-once-own-turn.v1'
@@ -24,9 +25,16 @@ TURN_CAST_NONBATTLEFIELD_CAPABILITY = 'casting.permission.source_nonbattlefield_
 TURN_CAST_NONBATTLEFIELD_HANDLER = 'permission.cast.source-nonbattlefield-arrival.v1'
 COMMAND_GRAVEYARD_CAST_CAPABILITY = 'casting.permission.command_owned_graveyard'
 COMMAND_GRAVEYARD_CAST_HANDLER = 'permission.cast.command-graveyard-exile.v1'
+TURN_CAST_PERMANENT_TYPE_CAPABILITY = 'casting.permission.source_graveyard_permanent_types'
+TURN_CAST_PERMANENT_TYPE_HANDLER = 'permission.action.source-graveyard-permanent-types.v1'
+TURN_CAST_RETRACE_CAPABILITY = "casting.permission.source_graveyard_retrace"
+TURN_CAST_RETRACE_HANDLER = "permission.cast.source-graveyard-retrace.v1"
+TURN_CAST_RETRACE_DEPENDENCIES = (TURN_CAST_RETRACE_CAPABILITY,
+    "casting.additional_cost.zone_change.fixed_discard", FIXED_DISCARD_SACRIFICE_CAPABILITY)
+GRAVEYARD_SPELL_PERMANENT_TYPES = ('artifact', 'battle', 'creature', 'enchantment', 'planeswalker')
 TURN_CAST_GRANT_HANDLERS = frozenset({TURN_CAST_GRANT_HANDLER, TURN_CAST_EXILE_HANDLER, TURN_CAST_TAPPED_HANDLER,
     TURN_CAST_MILL_HANDLER, TURN_CAST_LIBRARY_SHARED_HANDLER, TURN_CAST_NONBATTLEFIELD_HANDLER,
-    COMMAND_GRAVEYARD_CAST_HANDLER})
+    COMMAND_GRAVEYARD_CAST_HANDLER, TURN_CAST_PERMANENT_TYPE_HANDLER, TURN_CAST_RETRACE_HANDLER})
 TURN_CAST_RIDER_HANDLERS = {'none': TURN_CAST_GRANT_HANDLER,
     'graveyard_exile': TURN_CAST_EXILE_HANDLER, 'tapped_entry': TURN_CAST_TAPPED_HANDLER}
 TURN_CAST_RIDER_CAPABILITIES = {'graveyard_exile': TURN_CAST_EXILE_CAPABILITY, 'tapped_entry': TURN_CAST_TAPPED_CAPABILITY}
@@ -35,6 +43,9 @@ TURN_CAST_RIDER_CAPABILITIES = {'graveyard_exile': TURN_CAST_EXILE_CAPABILITY, '
 class TurnCastGrantScope(StrEnum):
     ONCE_ON_OWN_TURN = "once_on_own_turn"
     COMMAND_UNLIMITED = "command_unlimited"
+    RESOLVED_GRAVEYARD_CREATURE = "resolved_graveyard_creature"
+    PER_PERMANENT_TYPE_ON_OWN_TURN = "per_permanent_type_on_own_turn"
+    RETRACE_ON_OWN_TURN = "retrace_on_own_turn"
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,10 +82,21 @@ class TurnCastGrantSpec:
             raise ValueError('Turn casting grant qualification is unsupported')
         if self.qualification != 'none' and (self.origins != ('graveyard',) or self.without_mana_cost or self.cast_rider != 'none'):
             raise ValueError('Current-arrival grants require one ordinary graveyard route')
-        if self.allow_land_play != (self.qualification == 'library_arrival_this_turn'):
-            raise ValueError('Shared land permission requires its complete library-arrival qualification')
+        if self.allow_land_play != (self.qualification == 'library_arrival_this_turn' or self.per_permanent_type):
+            raise ValueError('Land permission requires its complete qualified or per-type scope')
+        if self.per_permanent_type and (
+            self.origins != ("graveyard",)
+            or self.predicates_any != (ObjectQuerySpec(types_any=GRAVEYARD_SPELL_PERMANENT_TYPES),)
+            or self.qualification != "none" or self.without_mana_cost or self.cast_rider != "none"
+        ):
+            raise ValueError("Per-type permissions require the unrestricted owned graveyard permanent scope")
         if not isinstance(self.source_scope, TurnCastGrantScope):
             raise ValueError("Casting grants require a typed source scope")
+        if self.grants_retrace and (
+            self.origins != ("graveyard",) or self.predicates_any != (_retrace_card_query(),)
+            or self.without_mana_cost or self.cast_rider != "none" or self.qualification != "none"
+        ):
+            raise ValueError("Retrace grants require the exact own-turn nonland permanent card scope")
         if self.source_scope is TurnCastGrantScope.COMMAND_UNLIMITED and (
             self.origins != ("graveyard",)
             or self.predicates_any != (ObjectQuerySpec(types_any=("instant", "sorcery")),)
@@ -83,8 +105,32 @@ class TurnCastGrantSpec:
         ):
             raise ValueError("A command casting grant requires the exact owned graveyard spell and exile scope")
 
+        if self.is_resolved_creature and (
+            self.origins != ("graveyard",)
+            or self.predicates_any != (ObjectQuerySpec(types_all=("creature",)),)
+            or self.without_mana_cost or self.cast_rider != "none"
+            or self.qualification != "none" or self.allow_land_play
+        ):
+            raise ValueError("A resolved cast grant requires one ordinary owned graveyard creature spell")
+
+    @property
+    def is_resolved_creature(self):
+        return self.source_scope is TurnCastGrantScope.RESOLVED_GRAVEYARD_CREATURE
+
+    @property
+    def per_permanent_type(self):
+        return self.source_scope is TurnCastGrantScope.PER_PERMANENT_TYPE_ON_OWN_TURN
+
+    @property
+    def grants_retrace(self):
+        return self.source_scope is TurnCastGrantScope.RETRACE_ON_OWN_TURN
+
     @property
     def handler_id(self):
+        if self.grants_retrace:
+            return TURN_CAST_RETRACE_HANDLER
+        if self.per_permanent_type:
+            return TURN_CAST_PERMANENT_TYPE_HANDLER
         if self.source_scope is TurnCastGrantScope.COMMAND_UNLIMITED:
             return COMMAND_GRAVEYARD_CAST_HANDLER
         if self.qualification == 'nonbattlefield_arrival_this_turn':return TURN_CAST_NONBATTLEFIELD_HANDLER
@@ -94,6 +140,10 @@ class TurnCastGrantSpec:
 
     @property
     def capability_dependencies(self):
+        if self.grants_retrace:
+            return TURN_CAST_RETRACE_DEPENDENCIES
+        if self.per_permanent_type:
+            return TURN_CAST_GRANT_CAPABILITY, TURN_CAST_PERMANENT_TYPE_CAPABILITY
         if self.source_scope is TurnCastGrantScope.COMMAND_UNLIMITED:
             return (COMMAND_GRAVEYARD_CAST_CAPABILITY, TURN_CAST_EXILE_CAPABILITY)
         if self.qualification != 'none':
@@ -103,7 +153,13 @@ class TurnCastGrantSpec:
             TURN_CAST_GRANT_CAPABILITY, TURN_CAST_RIDER_CAPABILITIES[self.cast_rider])
 
     def to_dict(self):
-        if self.source_scope is TurnCastGrantScope.COMMAND_UNLIMITED:
+        if self.grants_retrace:
+            version = 6
+        elif self.is_resolved_creature:
+            version = 7
+        elif self.per_permanent_type:
+            version = 5
+        elif self.source_scope is TurnCastGrantScope.COMMAND_UNLIMITED:
             version = 4
         elif self.qualification != 'none':
             version = 3
@@ -116,7 +172,8 @@ class TurnCastGrantSpec:
             'without_mana_cost': self.without_mana_cost,
             **({'cast_rider': self.cast_rider} if self.cast_rider != 'none' else {}),
             **({'qualification': self.qualification, 'allow_land_play': self.allow_land_play} if version == 3 else {}),
-            **({'source_scope': self.source_scope.value} if version == 4 else {}),
+            **({'source_scope': self.source_scope.value} if version in (4, 5, 6, 7) else {}),
+            **({'allow_land_play': self.allow_land_play} if version == 5 else {}),
         }
 
     @classmethod
@@ -130,6 +187,9 @@ class TurnCastGrantSpec:
             2: {'cast_rider'},
             3: {'qualification', 'allow_land_play'},
             4: {'cast_rider', 'source_scope'},
+            5: {'source_scope', 'allow_land_play'},
+            6: {'source_scope'},
+            7: {'source_scope'},
         }
         if (
             type(version) is not int or version not in extended_fields
@@ -152,9 +212,58 @@ class TurnCastGrantSpec:
         return spec
 
 
+def permanent_type_graveyard_grant():
+    return TurnCastGrantSpec(
+        ("graveyard",), (ObjectQuerySpec(types_any=GRAVEYARD_SPELL_PERMANENT_TYPES),),
+        allow_land_play=True, source_scope=TurnCastGrantScope.PER_PERMANENT_TYPE_ON_OWN_TURN,
+    )
+
+
+def _retrace_card_query():
+    return ObjectQuerySpec(types_any=GRAVEYARD_SPELL_PERMANENT_TYPES, excluded_types=("land",))
+
+
+def own_turn_graveyard_retrace_grant():
+    return TurnCastGrantSpec(("graveyard",), (_retrace_card_query(),),
+                             source_scope=TurnCastGrantScope.RETRACE_ON_OWN_TURN)
+
+
+def resolved_graveyard_creature_grant():
+    return TurnCastGrantSpec(
+        ("graveyard",), (ObjectQuerySpec(types_all=("creature",)),),
+        source_scope=TurnCastGrantScope.RESOLVED_GRAVEYARD_CREATURE,
+    )
+
+
+def cast_grant_usage_key(program, chosen_type=None):
+    return program if chosen_type is None else f"{program}:permanent-type:{chosen_type}"
+
+
 def validate_turn_cast_grant_use(value):
-    if (not isinstance(value, Mapping) or set(value) != {'source', 'logical', 'program', 'source_ref', 'source_label', 'turn', 'grant', 'original_cost_id'}
+    fields = {'source', 'logical', 'program', 'source_ref', 'source_label', 'turn', 'grant', 'original_cost_id'}
+    if (not isinstance(value, Mapping) or not fields <= set(value)
             or any(type(value[k]) is not str or not value[k] for k in ('source', 'logical', 'program', 'source_ref', 'source_label', 'original_cost_id'))
             or type(value['turn']) is not int or value['turn'] < 0):
         raise ValueError('Turn casting grant use has a closed source/turn identity')
-    return TurnCastGrantSpec.from_dict(value['grant'])
+    spec = TurnCastGrantSpec.from_dict(value['grant'])
+    if (spec.is_resolved_creature != ("grant_id" in value)
+            or spec.is_resolved_creature and (type(value["grant_id"]) is not str or not value["grant_id"])):
+        raise ValueError("A resolved creature cast must use its original resolving activation allowance")
+    if spec.is_resolved_creature:
+        fields.add("grant_id")
+    chosen = value.get("permanent_type")
+    if spec.grants_retrace:
+        fields |= {"controller", "graveyard_logical_object_id", "cast_face", "printed_mana_cost"}
+        if (any(type(value.get(key)) is not str or not value[key]
+                for key in ("controller", "graveyard_logical_object_id"))
+                or type(value.get("printed_mana_cost")) is not str
+                or value.get("cast_face") is not None and (
+                    type(value["cast_face"]) is not str or not value["cast_face"])):
+            raise ValueError("Retrace grant use requires its exact graveyard object and chosen face")
+    if spec.per_permanent_type:
+        fields.add("permanent_type")
+    if set(value) != fields:
+        raise ValueError("Turn casting grant use fields differ from its scope")
+    if spec.per_permanent_type and chosen not in (*GRAVEYARD_SPELL_PERMANENT_TYPES, "land"):
+        raise ValueError("A per-type graveyard action requires an exact chosen permanent type")
+    return spec

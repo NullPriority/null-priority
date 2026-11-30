@@ -229,10 +229,14 @@ class PowerToughnessSwitchRuntimeTests(unittest.TestCase):
             self.assertTrue(compile_oracle_card(original, capability_registry=self.registry).material_residuals)
 
     def test_real_switch_draw_and_spliced_switch_follow_layer_7d_then_expire(self):
+        from quorune.characteristic_read_frames import characteristic_read_frame
+        from quorune.record import authoritative_state_hash
+
         session = self.session(6130401)
         engine = session.engine
         target = self.add(engine, "Generic Bound Body", seat="B")
         target.counters["+1/+1"] = 1
+        target.marked_damage = 1
         image = self.add(engine, "Twisted Image", zone="hand")
         pump = self.add(engine, "Infuriate", zone="hand")
         main = self.add(engine, "Reach Through Mists", zone="hand")
@@ -240,13 +244,38 @@ class PowerToughnessSwitchRuntimeTests(unittest.TestCase):
         self.fund(session, {"U": 2, "R": 2, "C": 1})
         hand = len(session.state.players["A"].zones["hand"])
         self.assertEqual((3, 7), self.stats(session, target))
+        initial = session.projector._obj(target, "spectator")
+        self.assertNotIn("temp_pt", initial)
+        self.assertEqual(1, initial["dmg"])
         self.cast(session, "A", image, [target.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual((7, 3), self.stats(session, target))
+        before = authoritative_state_hash(session.state)
+        with characteristic_read_frame(engine), patch.object(
+            engine, "_read_effective_card_data", wraps=engine._read_effective_card_data,
+        ) as read:
+            characteristics = engine._effective_card_data(target)
+            projected = session.projector._obj(target, "spectator")
+        default_reads = [call for call in read.call_args_list
+            if call.args[0] is target and call.kwargs["maximum_layer"] is None]
+        self.assertEqual(1, len(default_reads))
+        self.assertNotIn("temporary_pt", characteristics)
+        self.assertEqual((7, 3, {"p": 4, "q": -4}), (projected["p"], projected["q"], projected["temp_pt"]))
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        with patch.dict(target.annotations, {
+            "continuous_power": "0", "until_end_of_turn": {"power": 2},
+        }):
+            legacy = session.projector._obj(target, "spectator")
+            self.assertEqual((3, 3, {"p": 2, "q": -4}), (legacy["p"], legacy["q"], legacy["temp_pt"]))
+        with patch.object(target, "face_down", True):
+            self.assertNotIn("temp_pt", session.projector._obj(target, "spectator"))
+            self.assertNotIn("temp_pt", session.projector._obj(target, "pilot:B"))
+        self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual(hand, len(session.state.players["A"].zones["hand"]))
         self.cast(session, "A", pump, [target.ref])
         self.assertIsNone(self.resolve(session))
         self.assertEqual((9, 6), self.stats(session, target))
+        self.assertEqual({"p": 6, "q": -1}, session.projector._obj(target, "spectator")["temp_pt"])
         self.start_splice(session, main)
         self.add_splice(session, donor)
         spectator = session.packet("pilot:D", full=True)
@@ -264,6 +293,7 @@ class PowerToughnessSwitchRuntimeTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         self.assertEqual("B", session.state.active_player)
         self.assertEqual((3, 7), self.stats(session, target))
+        self.assertNotIn("temp_pt", session.projector._obj(target, "spectator"))
         self.replay(session, load=True)
 
     def test_global_switch_locks_current_creatures_and_triggers_zero_toughness_sba(self):

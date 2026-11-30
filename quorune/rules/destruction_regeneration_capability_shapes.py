@@ -17,6 +17,8 @@ from ..attachment_references import (
     AttachmentReferenceSpec,
 )
 from ..compiler.fixed_source_effect_sequences import SOURCE_ZONE_OBJECT
+from ..replacement.immutable import thaw_value
+from ..targets import owned_permanent_target_schema
 from .permanent_predicate_capability_shapes import (
     direct_permanent_target_schema_is_closed,
     direct_target_predicate_capabilities,
@@ -33,6 +35,47 @@ def regeneration_covered_mechanics(supplied: set[str]) -> set[str]:
     return {mechanic for mechanic, capabilities in mapping.items() if supplied.intersection(capabilities)}
 
 
+OWNED_TARGET_DESTRUCTION_CAPABILITY = "permanent.destroy.owned_target"
+
+
+def _is_owned_permanent_target(schema):
+    return (isinstance(schema, Mapping) and schema.get("owner_relation") == "you"
+            and type(schema.get("count")) is int and thaw_value(schema) == owned_permanent_target_schema())
+
+
+def owned_target_destruction_runtime_dependencies(program):
+    """Derive authority from the owned target and require its printed scope."""
+    schema = program.target_schema
+    template = getattr(program, "provenance", {}).get("template_id", "")
+    if ("destroy-target-permanent-you-own-" not in str(template)
+            and not (_is_owned_permanent_target(schema)
+                     and any(effect.get("op") == "destroy" for effect in program.effects))):
+        return ()
+    if not _is_owned_permanent_target(schema):
+        raise ValueError("Owned destruction must retain the ability controller's ownership restriction")
+    prohibits_regeneration = (len(program.effects) == 1
+                             and program.effects[0].get("regeneration_prohibited") is True)
+    if (("destroy-target-permanent-you-own-regeneration-prohibited-v1" in str(template) and not prohibits_regeneration)
+            or ("destroy-target-permanent-you-own-v2" in str(template) and prohibits_regeneration)):
+        raise ValueError("Owned destruction must retain its printed regeneration instruction")
+    mechanics = ("destroy", "cr-115-targets")
+    if prohibits_regeneration:
+        mechanics += ("regeneration-prohibition",)
+    required = targeted_destruction_node_capabilities(
+        effects=program.effects, target_schema=schema, mechanic_ids=mechanics,
+    )
+    if OWNED_TARGET_DESTRUCTION_CAPABILITY not in required:
+        raise ValueError("Owned destruction requires one closed destruction instruction")
+    handlers = getattr(program, "handlers", ())
+    if handlers:
+        from ..semantic_runtime.activated_abilities import ACTIVATED_ABILITY_CATALOG_HANDLER_ID
+
+        if (program.event != "activate" or len(handlers) != 1
+                or handlers[0].get("handler_id") != ACTIVATED_ABILITY_CATALOG_HANDLER_ID):
+            raise ValueError("Owned destruction accepts only ordinary activation catalog metadata")
+    return required
+
+
 def targeted_destruction_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -40,6 +83,17 @@ def targeted_destruction_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     """Return capabilities only for the closed direct destruction grammar."""
+
+    if _is_owned_permanent_target(target_schema):
+        if len(effects) != 1 or set(effects[0]) - {"op", "card", "regeneration_prohibited"}:
+            return ()
+        from ..compiler.direct_target import DirectPermanentTargetSpec
+
+        ordinary = targeted_destruction_node_capabilities(
+            effects=effects, target_schema=DirectPermanentTargetSpec().to_target_schema(),
+            mechanic_ids=mechanic_ids,
+        )
+        return (*ordinary, OWNED_TARGET_DESTRUCTION_CAPABILITY) if ordinary else ()
 
     from .aura_attachment_targets import aura_attachment_destruction_dependencies
 
@@ -59,13 +113,51 @@ def targeted_destruction_node_capabilities(
         prohibited=effects[0].get('regeneration_prohibited') is True
         if set(effects[0])!={'op','card',*({'regeneration_prohibited'} if prohibited else set())} or ('regeneration-prohibition' in mechanics) is not prohibited:return ()
         return ('permanent.destroy.effect','resolution.event_object.fixed_result',*(('permanent.destroy.regeneration_prohibition',) if prohibited else ()))
-    if (
-        not {"destroy", "cr-115-targets"}.issubset(mechanics)
-        or len(effects) != 1
-        or not direct_permanent_target_schema_is_closed(target_schema)
-    ):
+    if not {"destroy", "cr-115-targets"}.issubset(mechanics) or len(effects) != 1:
         return ()
     effect = effects[0]
+    from .destroyed_creature_toughness_life import (
+        destroyed_creature_toughness_dependencies, uses_destroyed_creature_toughness_life,
+    )
+
+    if uses_destroyed_creature_toughness_life(effect):
+        if "regeneration-prohibition" in mechanics:
+            return ()
+        try:
+            return destroyed_creature_toughness_dependencies(effect, target_schema)
+        except (TypeError, ValueError):
+            return ()
+    if not direct_permanent_target_schema_is_closed(target_schema):
+        return ()
+    from .nonbasic_land_source_untap import nonbasic_land_source_untap_dependencies, uses_nonbasic_land_source_untap
+    from .artifact_destruction_treasure import artifact_destruction_treasure_dependencies, uses_artifact_destruction_treasure
+    from .destroyed_creature_copy import destroyed_creature_copy_dependencies, uses_destroyed_creature_copy
+
+    if uses_destroyed_creature_copy(effect):
+        try:
+            return destroyed_creature_copy_dependencies(effect, target_schema)
+        except (TypeError, ValueError):
+            return ()
+
+    if uses_nonbasic_land_source_untap(effect):
+        try:
+            return nonbasic_land_source_untap_dependencies(effect, target_schema)
+        except (KeyError, TypeError, ValueError):
+            return ()
+
+    from .target_controller_library_reveal import target_controller_library_dependencies, uses_target_controller_library_reveal
+
+    if uses_target_controller_library_reveal(effect):
+        try:
+            return target_controller_library_dependencies(effect, target_schema)
+        except (TypeError, ValueError):
+            return ()
+
+    if uses_artifact_destruction_treasure(effect):
+        try:
+            return artifact_destruction_treasure_dependencies(effect, target_schema)
+        except (TypeError, ValueError):
+            return ()
     regeneration_prohibited = effect.get("regeneration_prohibited")
     expected_fields = {"op", "card"} | (
         {"regeneration_prohibited"}
@@ -112,6 +204,15 @@ def self_regeneration_node_capabilities(
     if len(effects) != 1:
         return ()
     effect = effects[0]
+    from ..regeneration import controlled_creature_regeneration_dependencies, is_controlled_creature_regeneration
+
+    if is_controlled_creature_regeneration(effect):
+        if target_schema is not None or effect_mechanics != {"regenerate"}:
+            return ()
+        try:
+            return controlled_creature_regeneration_dependencies(effect)
+        except (TypeError, ValueError):
+            return ()
     if set(effect) != {"op", "card"} or effect.get("op") != "regenerate":
         return ()
     reference = effect.get("card")
@@ -201,7 +302,10 @@ def mass_destruction_node_capabilities(
         return KICKED_ENTRY_DESTRUCTION_CAPABILITIES
     from .qualified_destruction import (
         SOURCE_INCARNATION_EXCLUSION_FIELD, is_relative_power_destruction_set, source_incarnation_excluding_destruction,
+        is_combat_damaged_controller_destruction_set,
     )
+    if is_combat_damaged_controller_destruction_set(effect.get("set")):
+        return ()
     if is_relative_power_destruction_set(effect.get("set")):
         return _relative_power_destruction_capabilities(effect, target_schema, mechanics)
     if SOURCE_INCARNATION_EXCLUSION_FIELD in effect:

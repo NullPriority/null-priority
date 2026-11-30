@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 from .declare_attack_cast_model import declare_attack_cast_version
-from .spell_resolution_name_codec import validate_resolution_name_provenance
+from .rad_counter_model import RAD_VERSION_FIELD, read_rad_trigger_version
+from .mana_source_counter_payment_model import (
+    LAND_MANA_TAP_VERSION_FIELD, land_mana_tap_event_fields, read_land_mana_tap_event_version,
+)
+from .spell_resolution_name_codec import spell_name_provenance_fields, validate_spell_name_provenance
 
 from .cast_event_type_model import cast_event_type_snapshot_fields, read_cast_event_type_snapshot_version
 from .cast_source_placement_model import cast_placement_state_fields, read_target_announcement_timing_version
@@ -13,7 +17,10 @@ from .discard_effect_origin import (
     DISCARD_EFFECT_ORIGIN_VERSION_FIELD, discard_effect_origin_version_fields, validate_discard_effect_provenance,
 )
 from .model import unearth_leave_replacement_version, upkeep_completion_version
-from .library_search_model import fetch_entry_placement_fields, read_fetch_entry_placement_version
+from .library_search_model import (
+    committed_library_search_fields, fetch_entry_placement_fields,
+    read_committed_library_search_version, read_fetch_entry_placement_version,
+)
 from .model import (
     LAND_ENTRY_PAYMENT_VALIDATION_FIELD, land_entry_payment_validation_fields, land_entry_affordability_version,
 )
@@ -27,7 +34,11 @@ from .damage_modifier_state import (
 )
 from .permanent_event_state_model import BATTLEFIELD_ENTRY_PLAYER_VERSION_FIELD, read_battlefield_entry_player_version
 from .turn_priority_model import (
+    ELIMINATION_EVENT_VERSION_FIELD,
+    POST_RESOLUTION_PRIORITY_VERSION_FIELD,
     PRIORITY_CONCESSION_STABILIZATION_VERSION_FIELD,
+    read_elimination_event_version,
+    read_post_resolution_priority_version,
     read_priority_concession_stabilization_version,
 )
 from .damage_source import (
@@ -42,6 +53,7 @@ from .stack_resolution_authority_model import (
 from .mana_source_counter_payment_model import (
     mana_source_counter_payment_fields,read_mana_source_counter_payment_version,
     mana_cost_order_fields,read_mana_cost_order_version,mana_cost_order_version,
+    mana_auto_payment_preference_fields, read_mana_auto_payment_preference_version,
 )
 from .printed_mana_cost_model import (
     PRINTED_MANA_COST_VERSION_FIELD,
@@ -74,10 +86,38 @@ def _validate_combat_relationship_format(format_value: Mapping[str, Any], state:
         or ninjutsu_bands != ninjutsu_band_retention_version(getattr(state, "ninjutsu_band_retention_version", None))
     ):
         raise ValueError("Ninjutsu band retention provenance does not match the initial checkpoint")
+    from .banding_model import entry_attack_publication_version
+
+    key = "attacking_entry_publication_version"
+    version = entry_attack_publication_version(format_value.get(key))
+    if ((key in format_value and version is None)
+            or version != entry_attack_publication_version(getattr(state, key, None))):
+        raise ValueError("Attacking entry publication provenance does not match the initial checkpoint")
     key = "combat_relationship_version"
     declared = format_value.get(key)
     if declared != _combat_relationship_format_fields(state).get(key) or key in format_value and type(declared) is not int:
         raise ValueError("Combat relationship provenance does not match the initial checkpoint")
+
+
+_QUALIFIED_HISTORY_VERSION_FIELDS = (
+    "spell_origin_history_version", "graveyard_type_history_version", "spell_mana_history_version",
+    "spell_color_history_version", "creature_spell_counter_history_version", "crime_history_version",
+    "committed_occurrence_history_version", "damage_life_history_version", "permanent_death_history_version",
+    "death_name_history_version", "first_life_gain_history_version", "public_movement_history_version",
+    "venture_history_version", "plus_one_counter_placement_history_version", "land_play_history_version",
+    "permanent_counter_receipt_history_version", "draw_identity_history_version", "exert_occurrence_history_version",
+    "permanent_entry_token_history_version", "equip_activation_history_version",
+    "controlled_creature_counter_history_version", "creature_counter_placement_history_version",
+)
+
+
+def _validate_qualified_history_versions(format_value: Mapping[str, Any], state: Any) -> None:
+    history = getattr(state, "turn_history", None)
+    for key in _QUALIFIED_HISTORY_VERSION_FIELDS:
+        declared = format_value.get(key, 0)
+        actual = getattr(history, key, None) or 0
+        if type(declared) is not int or declared not in {0, 1} or declared != actual:
+            raise ValueError("Qualified history provenance does not match the initial checkpoint")
 
 
 def format_state_versions(state: Any) -> dict[str, int]:
@@ -88,14 +128,15 @@ def format_state_versions(state: Any) -> dict[str, int]:
     prevention_result = getattr(state, DAMAGE_PREVENTION_RESULT_VERSION_FIELD, None)
     land_entry_player = getattr(state, BATTLEFIELD_ENTRY_PLAYER_VERSION_FIELD, None)
     concession = getattr(state, PRIORITY_CONCESSION_STABILIZATION_VERSION_FIELD, None)
+    elimination = getattr(state, ELIMINATION_EVENT_VERSION_FIELD, None)
+    post_resolution = getattr(state, POST_RESOLUTION_PRIORITY_VERSION_FIELD, None)
     legend = legend_rule_choice_version(getattr(state, 'legend_rule_choice_version', None))
     stack_authority = stack_resolution_authority_version(getattr(state, "stack_resolution_authority_version", None))
     departed_turns = getattr(state, "departed_turn_boundary_version", None)
     unearth = unearth_leave_replacement_version(getattr(state, "unearth_leave_replacement_version", None))
     return {
         **_combat_relationship_format_fields(state),
-        **({"spell_resolution_name_history_version": 1}
-           if getattr(state, "spell_resolution_name_ledger", None) is not None else {}),
+        **spell_name_provenance_fields(state),
         **({'declare_attack_cast_version': 1}
            if declare_attack_cast_version(getattr(state, 'declare_attack_cast_version', None)) == 1 else {}),
         **({"upkeep_completion_version": 1}
@@ -114,11 +155,8 @@ def format_state_versions(state: Any) -> dict[str, int]:
             getattr(getattr(state, "turn_history", None), "departure_history_version", None) or 0
         ),
         **({"arrival_history_version":1} if getattr(getattr(state,"turn_history",None),"arrival_history_version",None)==1 else {}),
-        **{key:1 for key in ('spell_origin_history_version','graveyard_type_history_version','spell_mana_history_version','spell_color_history_version','creature_spell_counter_history_version',
-            'crime_history_version','committed_occurrence_history_version','damage_life_history_version',
-            'permanent_death_history_version','death_name_history_version','first_life_gain_history_version','public_movement_history_version',
-            'venture_history_version','plus_one_counter_placement_history_version')
-            if getattr(getattr(state,'turn_history',None),key,None)==1},
+        **{key: 1 for key in _QUALIFIED_HISTORY_VERSION_FIELDS
+           if getattr(getattr(state, "turn_history", None), key, None) == 1},
         **({"tap_state_event_version": state.tap_state_event_version} if state.tap_state_event_version is not None else {}),
         **cast_placement_state_fields(
             getattr(state, "cast_source_placement_version", None), getattr(state, "target_announcement_timing_version", None),
@@ -129,12 +167,16 @@ def format_state_versions(state: Any) -> dict[str, int]:
         **printed_mana_cost_format_fields(getattr(state, PRINTED_MANA_COST_VERSION_FIELD, None)),
         **mana_source_counter_payment_fields(getattr(state,'mana_source_counter_payment_version',None)),
         **mana_cost_order_fields(getattr(state,'mana_cost_order_version',None)),
+        **mana_auto_payment_preference_fields(getattr(state, "mana_auto_payment_preference_version", None)),
         **({SHIELD_COUNTER_DAMAGE_VERSION_FIELD: shield_damage} if shield_damage is not None else {}),
         **({DAMAGE_PREVENTION_RESULT_VERSION_FIELD: prevention_result} if prevention_result is not None else {}),
         **({BATTLEFIELD_ENTRY_PLAYER_VERSION_FIELD: land_entry_player} if land_entry_player is not None else {}),
         **({PRIORITY_CONCESSION_STABILIZATION_VERSION_FIELD: concession} if concession is not None else {}),
+        **({ELIMINATION_EVENT_VERSION_FIELD: elimination} if elimination is not None else {}),
+        **({POST_RESOLUTION_PRIORITY_VERSION_FIELD: post_resolution} if post_resolution is not None else {}),
         **continuous_dependency_order_fields(getattr(state, "continuous_dependency_order_version", None)),
         **fetch_entry_placement_fields(getattr(state, "fetch_entry_placement_version", None)),
+        **committed_library_search_fields(getattr(state, "committed_library_search_version", None)),
         **land_entry_payment_validation_fields(getattr(state, LAND_ENTRY_PAYMENT_VALIDATION_FIELD, None)),
         **evolve_entrant_lki_fields(getattr(state, EVOLVE_ENTRANT_LKI_VERSION_FIELD, None)),
         **discard_effect_origin_version_fields(getattr(state, DISCARD_EFFECT_ORIGIN_VERSION_FIELD, None)),
@@ -151,6 +193,10 @@ def format_state_versions(state: Any) -> dict[str, int]:
         **({"face_down_departure_reveal_version": state.face_down_departure_reveal_version}
            if getattr(state, "face_down_departure_reveal_version", None) is not None else {}),
         **({'library_selection_knowledge_version':state.library_selection_knowledge_version} if getattr(state,'library_selection_knowledge_version',None) is not None else {}),
+        **land_mana_tap_event_fields(getattr(state, LAND_MANA_TAP_VERSION_FIELD, None)),
+        **({"saga_intrinsic_ability_version": state.saga_intrinsic_ability_version}
+           if getattr(state, "saga_intrinsic_ability_version", None) is not None else {}),
+        **({RAD_VERSION_FIELD: state.rad_trigger_version} if state.rad_trigger_version is not None else {}),
         **({'characteristic_query_boundary_version':state.characteristic_query_boundary_version} if getattr(state,'characteristic_query_boundary_version',None) is not None else {}),
         **({'token_copy_value_version':state.token_copy_value_version} if getattr(state,'token_copy_value_version',None) is not None else {}),
         **({"predefined_token_name_version": state.predefined_token_name_version}
@@ -160,6 +206,8 @@ def format_state_versions(state: Any) -> dict[str, int]:
         **({'permanent_event_state_version':state.permanent_event_state_version} if getattr(state,'permanent_event_state_version',None) is not None else {}),
         **({'battle_cry_resolution_version':state.battle_cry_resolution_version} if getattr(state,'battle_cry_resolution_version',None) is not None else {}),
         **({'ninjutsu_band_retention_version':state.ninjutsu_band_retention_version} if getattr(state,'ninjutsu_band_retention_version',None) is not None else {}),
+        **({'attacking_entry_publication_version':state.attacking_entry_publication_version}
+           if getattr(state,'attacking_entry_publication_version',None) is not None else {}),
         **({"ward_discard_order_version": ward_discard_order_version(state.ward_discard_order_version)}
            if getattr(state, "ward_discard_order_version", None) is not None else {}),
     }
@@ -179,6 +227,10 @@ def _validate_token_state_versions(format_value: Mapping[str, Any], state: Any) 
 
 
 def _validate_mana_payment_versions(format_value: Mapping[str, Any], state: Any) -> None:
+    if read_mana_auto_payment_preference_version(format_value) != getattr(state, "mana_auto_payment_preference_version", None):
+        raise ValueError("Game Record automatic mana payment preference differs from initial state")
+    if read_land_mana_tap_event_version(format_value) != getattr(state, LAND_MANA_TAP_VERSION_FIELD, None):
+        raise ValueError("Land mana tap provenance does not match the initial checkpoint")
     if read_mana_source_counter_payment_version(format_value)!=getattr(state,'mana_source_counter_payment_version',None):
         raise ValueError('Mana source-counter payment provenance does not match the initial checkpoint')
     if read_mana_cost_order_version(format_value)!=mana_cost_order_version(getattr(state,'mana_cost_order_version',None)):
@@ -186,6 +238,8 @@ def _validate_mana_payment_versions(format_value: Mapping[str, Any], state: Any)
 
 
 def _validate_effect_versions(format_value: Mapping[str, Any], state: Any) -> None:
+    if read_rad_trigger_version(format_value) != state.rad_trigger_version:
+        raise ValueError("Inherent rad ability provenance does not match the initial checkpoint")
     validate_discard_effect_provenance(format_value, state)
     evolve_lki = evolve_entrant_lki_version(format_value.get(EVOLVE_ENTRANT_LKI_VERSION_FIELD))
     if (evolve_lki != getattr(state, EVOLVE_ENTRANT_LKI_VERSION_FIELD, None)
@@ -199,12 +253,20 @@ def _validate_effect_versions(format_value: Mapping[str, Any], state: Any) -> No
         state, PRIORITY_CONCESSION_STABILIZATION_VERSION_FIELD, None
     ):
         raise ValueError("Priority concession stabilization provenance does not match the initial checkpoint")
+    if read_elimination_event_version(format_value) != getattr(state, ELIMINATION_EVENT_VERSION_FIELD, None):
+        raise ValueError("Elimination event publication provenance does not match the initial checkpoint")
+    if read_post_resolution_priority_version(format_value) != getattr(
+        state, POST_RESOLUTION_PRIORITY_VERSION_FIELD, None
+    ):
+        raise ValueError("Post-resolution priority provenance does not match the initial checkpoint")
     if read_battlefield_entry_player_version(format_value) != getattr(state, BATTLEFIELD_ENTRY_PLAYER_VERSION_FIELD, None):
         raise ValueError("Battlefield entry player provenance does not match the initial checkpoint")
     if read_continuous_dependency_order_version(format_value) != getattr(state, "continuous_dependency_order_version", None):
         raise ValueError("Continuous dependency order provenance does not match the initial checkpoint")
     if read_fetch_entry_placement_version(format_value) != getattr(state, "fetch_entry_placement_version", None):
         raise ValueError("Fetch entry placement provenance does not match the initial checkpoint")
+    if read_committed_library_search_version(format_value) != getattr(state, "committed_library_search_version", None):
+        raise ValueError("Committed library search provenance does not match the initial checkpoint")
     if land_entry_affordability_version(format_value.get(LAND_ENTRY_PAYMENT_VALIDATION_FIELD)) != getattr(
         state, LAND_ENTRY_PAYMENT_VALIDATION_FIELD, None,
     ):
@@ -244,7 +306,7 @@ def validate_state_versions(
     format_value = manifest.get("format")
     if not isinstance(format_value, Mapping):
         raise ValueError("Record format provenance is malformed")
-    validate_resolution_name_provenance(format_value, getattr(state, 'spell_resolution_name_ledger', None))
+    validate_spell_name_provenance(format_value, state)
     _validate_cast_window_versions(format_value, state)
     _validate_mana_payment_versions(format_value, state)
     _validate_effect_versions(format_value, state)
@@ -266,12 +328,7 @@ def validate_state_versions(
     arrival=format_value.get('arrival_history_version',0)
     actual_arrival=getattr(getattr(state,'turn_history',None),'arrival_history_version',None) or 0
     if type(arrival) is not int or arrival not in {0,1} or arrival!=actual_arrival:raise ValueError('Arrival-history provenance does not match the initial checkpoint')
-    for key in ('spell_origin_history_version','graveyard_type_history_version','spell_mana_history_version','spell_color_history_version','creature_spell_counter_history_version',
-                'crime_history_version','committed_occurrence_history_version','damage_life_history_version',
-                'permanent_death_history_version','death_name_history_version','first_life_gain_history_version','public_movement_history_version',
-                'venture_history_version','plus_one_counter_placement_history_version'):
-        declared=format_value.get(key,0);actual=getattr(getattr(state,'turn_history',None),key,None) or 0
-        if type(declared) is not int or declared not in {0,1} or declared!=actual:raise ValueError('Qualified history provenance does not match the initial checkpoint')
+    _validate_qualified_history_versions(format_value, state)
     tap_version = format_value.get("tap_state_event_version", 0)
     if type(tap_version) is not int or tap_version not in {0, 1} or tap_version != (state.tap_state_event_version or 0):
         raise ValueError("Tap-state event provenance does not match the initial checkpoint")
@@ -366,8 +423,16 @@ def validate_state_versions(
     if (type(blocks)is not int or blocks not in {0,1}
             or blocks!=(block_characteristics_version(getattr(state,'block_characteristics_version',None)) or 0)):
         raise ValueError('Block characteristic facts provenance does not match the initial checkpoint')
+    from .ability_fragment_primitives import SAGA_INTRINSIC_ABILITY_VERSION, saga_intrinsic_ability_version
+
+    saga_version = format_value.get("saga_intrinsic_ability_version", 0)
+    if (
+        type(saga_version) is not int or saga_version not in {0, 1, SAGA_INTRINSIC_ABILITY_VERSION}
+        or saga_version != (saga_intrinsic_ability_version(getattr(state, "saga_intrinsic_ability_version", None)) or 0)
+    ):
+        raise ValueError("Saga intrinsic ability provenance does not match the initial checkpoint")
     boundary=format_value.get('characteristic_query_boundary_version',0)
-    if (type(boundary) is not int or boundary not in {0,1,2}
+    if (type(boundary) is not int
             or boundary!=(characteristic_query_boundary_version(getattr(state,'characteristic_query_boundary_version',None)) or 0)):
         raise ValueError('Characteristic query boundary provenance does not match the initial checkpoint')
     from .state_based_legend_model import legend_rule_choice_version

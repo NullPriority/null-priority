@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "cards": [
+    {
+      "cmc": 5.0,
+      "color_identity": [
+        "R"
+      ],
+      "colors": [
+        "R"
+      ],
+      "defense": null,
+      "keywords": [
+        "Flying"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{R}{R}{R}",
+      "name": "Scourge of Valkas",
+      "oracle_id": "0a147009-a57c-4ac1-ab81-d8bd8b737631",
+      "oracle_text": "Flying\nWhenever this creature or another Dragon you control enters, it deals X damage to any target, where X is the number of Dragons you control.\n{R}: This creature gets +1/+0 until end of turn.",
+      "power": "4",
+      "produced_mana": [],
+      "released_at": "2021-07-23",
+      "toughness": "4",
+      "type_line": "Creature — Dragon"
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "0a147009-a57c-4ac1-ab81-d8bd8b737631",
+      "published_at": "2017-11-17",
+      "source": "wotc",
+      "comment": "If a Dragon entering the battlefield causes Scourge of Valkas's ability to trigger but leaves the battlefield before that ability resolves, that Dragon still deals damage."
+    },
+    {
+      "oracle_id": "0a147009-a57c-4ac1-ab81-d8bd8b737631",
+      "published_at": "2017-11-17",
+      "source": "wotc",
+      "comment": "The amount of damage dealt by the Dragon that entered the battlefield is based on the number of Dragons you control when the ability resolves."
+    }
+  ]
+}

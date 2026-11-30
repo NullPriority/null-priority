@@ -7,6 +7,7 @@ from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
+from raw_semantic_program import raw_semantic_program
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -101,11 +102,9 @@ class CountedEnergyActionTests(InheritedNativeFixture, unittest.TestCase):
 
 class CombatDamageEnergyShapeTests(unittest.TestCase):
     def program(self):
-        from types import SimpleNamespace
-
         from quorune.rules.event_player_result_shapes import combat_damage_energy_effect
 
-        return SimpleNamespace(
+        return raw_semantic_program(
             event="damage.dealt.self", active_zone="battlefield", target_schema=None, cost_schema=None,
             effects=(combat_damage_energy_effect(),),
             event_condition={"all": [
@@ -410,8 +409,8 @@ class CombatDamageEnergyNativeTests(InheritedNativeFixture, unittest.TestCase):
         original = runtime.resolve_scalar_effect_amount
         observed = []
 
-        def ignore_prevention(host, value, item):
-            amount = original(host, value, item)
+        def ignore_prevention(host, value, item, **options):
+            amount = original(host, value, item, **options)
             if item.kind == "triggered_ability" and value.get("origin") == "committed_event_amount":
                 observed.append(amount)
                 return 2

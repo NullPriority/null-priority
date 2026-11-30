@@ -126,46 +126,48 @@ class DrawReplacementComponentTests(unittest.TestCase):
         registry = default_draw_replacement_registry()
         inventory = registry.inventory()
 
-        self.assertEqual(6, len(inventory))
+        expected = {
+            DREDGE_HANDLER_ID: ["zone.draw.library_to_hand"],
+            DRAW_INSTRUCTION_MULTIPLIER_HANDLER_ID: [
+                "zone.draw.library_to_hand"
+            ],
+            DRAW_RESULT_MULTIPLIER_HANDLER_ID: [
+                "zone.draw.result_generated_ordering"
+            ],
+            DRAW_STEP_EXEMPT_MULTIPLIER_HANDLER_ID: [
+                DRAW_STEP_EXEMPT_MULTIPLIER_CAPABILITY,
+                "zone.draw.result_generated_ordering",
+            ],
+            DRAW_STEP_EXEMPT_DISCARD_HANDLER_ID: [
+                DRAW_STEP_EXEMPT_DISCARD_CAPABILITY,
+                "zone.draw.result_generated_ordering",
+                "zone.discard.typed_cause",
+                "zone.mill.fixed",
+            ],
+            DRAW_STEP_EXEMPT_REDIRECT_HANDLER_ID: [
+                DRAW_STEP_EXEMPT_REDIRECT_CAPABILITY,
+                "zone.draw.result_generated_ordering",
+            ],
+            "replacement.draw.controller_library_choice.v1": [
+                "zone.draw.replacement.controller_library_choice", "zone.draw.result_generated_ordering",
+                "library.select.reveal_until_controller", "zone.change.destination_replacement",
+            ],
+            "replacement.draw.result.exile_top_turn_play.v1": [
+                "zone.draw.replacement.exile_top_turn_play", "zone.draw.result_generated_ordering",
+                "zone.impulse_access.fixed",
+            ],
+            "replacement.draw.result.multiply.empty_hand.v1": [
+                "zone.draw.replacement.controller_empty_hand",
+            ],
+            "replacement.draw.result.win_empty_library.v1": [
+                "zone.draw.replacement.controller_empty_library_win", "zone.draw.result_generated_ordering",
+                "effect.player.game_win",
+            ],
+        }
+        self.assertEqual(len(expected), len(inventory))
         self.assertEqual(
-            {
-                DREDGE_HANDLER_ID,
-                DRAW_INSTRUCTION_MULTIPLIER_HANDLER_ID,
-                DRAW_RESULT_MULTIPLIER_HANDLER_ID,
-                DRAW_STEP_EXEMPT_MULTIPLIER_HANDLER_ID,
-                DRAW_STEP_EXEMPT_REDIRECT_HANDLER_ID,
-                DRAW_STEP_EXEMPT_DISCARD_HANDLER_ID,
-            },
-            {value["handler_id"] for value in inventory},
-        )
-        self.assertEqual(
-            {
-                DREDGE_HANDLER_ID: ["zone.draw.library_to_hand"],
-                DRAW_INSTRUCTION_MULTIPLIER_HANDLER_ID: [
-                    "zone.draw.library_to_hand"
-                ],
-                DRAW_RESULT_MULTIPLIER_HANDLER_ID: [
-                    "zone.draw.result_generated_ordering"
-                ],
-                DRAW_STEP_EXEMPT_MULTIPLIER_HANDLER_ID: [
-                    DRAW_STEP_EXEMPT_MULTIPLIER_CAPABILITY,
-                    "zone.draw.result_generated_ordering",
-                ],
-                DRAW_STEP_EXEMPT_DISCARD_HANDLER_ID: [
-                    DRAW_STEP_EXEMPT_DISCARD_CAPABILITY,
-                    "zone.draw.result_generated_ordering",
-                    "zone.discard.typed_cause",
-                    "zone.mill.fixed",
-                ],
-                DRAW_STEP_EXEMPT_REDIRECT_HANDLER_ID: [
-                    DRAW_STEP_EXEMPT_REDIRECT_CAPABILITY,
-                    "zone.draw.result_generated_ordering",
-                ],
-            },
-            {
-                value["handler_id"]: value["capability_dependencies"]
-                for value in inventory
-            },
+            expected,
+            {value["handler_id"]: value["capability_dependencies"] for value in inventory},
         )
         with self.assertRaisesRegex(SemanticNodeError, "frozen"):
             registry.register(DredgeReplacementHandler())

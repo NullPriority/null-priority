@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_card_return import event_card_return_effect, event_card_return_intent
@@ -274,7 +275,7 @@ class EventCardReturnActionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'event-return.sqlite3'
-        build_fixture_database([ROOT / 'tests/fixtures/fixed-resolution-payment-cards.json', ROOT / 'tests/fixtures/typed-grant-carrier-cards.json', ROOT / 'tests/fixtures/event-card-return.json', ROOT / 'tests/fixtures/scryfall-exact-lists.json'], path)
+        build_fixture_database([ROOT / 'tests/fixtures/fixed-resolution-payment-cards.json', ROOT / 'tests/fixtures/typed-grant-carrier-cards.json', ROOT / 'tests/fixtures/event-card-return.json', ROOT / 'tests/fixtures/scryfall-exact-lists.json', ROOT / 'tests/fixtures/damage-linked-graveyard-outcome-cards.json'], path)
         cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Event return deck', [DeckEntry('Generic Payment Commander', 1, 'commander'), DeckEntry('Generic Payment Plains', 30)], ['Generic Payment Commander'])
 
@@ -282,8 +283,10 @@ class EventCardReturnActionTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close(); cls.temporary.cleanup()
 
-    def session(self, seed):
-        session = CommanderSession.create(self.db, {seat: deepcopy(self.deck) for seat in 'ABCD'}, first_player='A', seed=seed, config=GameConfig(seed=seed, auto_pass_empty_priority=False))
+    def session(self, seed, *, seats='ABCD'):
+        config = GameConfig(seed=seed, auto_pass_empty_priority=False)
+        session = CommanderSession.create(self.db, {seat: deepcopy(self.deck) for seat in seats},
+                                          first_player='A', seed=seed, config=config)
         keep_all(session); engine = session.engine
         engine.permissions.invalidate_current(); engine.state.pending_decision = None
         engine.state.priority_player = None; engine.state.priority_passes = []
@@ -292,9 +295,9 @@ class EventCardReturnActionTests(unittest.TestCase):
         register_generated_programs(self.db, engine.semantics, records, trust_level='trusted', capability_registry=self.registry, capability_profile='commander_review', promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True, promote_exact_effect_programs=True, promote_exact_capability_declarations=True)
         return session
 
-    def add(self, engine, name, *, ref, zone='battlefield', owner='A', controller=None):
+    def add(self, engine, name, *, ref, zone='battlefield', owner='A', controller=None, is_token=False):
         record = self.db.lookup(name); controller = controller or owner
-        card = CardInstance(object_id='event-return:' + ref, ref=ref, oracle_id=record.oracle_id, printed_name=record.name, owner=owner, controller=controller, zone=zone, zone_timestamp=engine._next_zone_timestamp(), known_to=[owner] if zone in {'hand', 'library'} else list(engine.seats), revealed_to=[] if zone in {'hand', 'library'} else list(engine.seats))
+        card = CardInstance(object_id='event-return:' + ref, ref=ref, oracle_id=record.oracle_id, printed_name=record.name, owner=owner, controller=controller, zone=zone, is_token=is_token, zone_timestamp=engine._next_zone_timestamp(), known_to=[owner] if zone in {'hand', 'library'} else list(engine.seats), revealed_to=[] if zone in {'hand', 'library'} else list(engine.seats))
         engine.state.cards[card.object_id] = card; engine.state.players[controller if zone == 'battlefield' else owner].zones[zone].append(card.object_id)
         return card
 
@@ -325,6 +328,62 @@ class EventCardReturnActionTests(unittest.TestCase):
             result = replay_record(path, self.db, verify=True)
         self.assertTrue(result['ok'], {key: value for key, value in result.items() if key != 'events'})
         self.assertEqual(expected, result['final_state_hash'])
+
+    def test_cauldron_controlled_death_moves_the_original_to_its_owner_bottom_and_replays(self):
+        session = self.session(4000711)
+        engine = session.engine
+        cauldron = self.add(engine, 'The Cauldron of Eternity', ref='CAULDRON')
+        record = self.db.by_oracle_id(cauldron.oracle_id)
+        register_generated_programs(
+            self.db, engine.semantics, (record,), trust_level='trusted',
+            capability_registry=self.registry, capability_profile='commander_review',
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+        )
+        stolen = self.add(engine, 'Atog', ref='STOLEN', owner='B', controller='A')
+        opponent_controlled = self.add(engine, 'Atog', ref='OPPONENT-CONTROLLED', owner='A', controller='B')
+        copy_token = self.add(engine, 'Atog', ref='COPY-TOKEN', is_token=True)
+        murder = self.add(engine, 'Murder', ref='MURDER', zone='hand')
+        first_reap = self.add(engine, "Altar's Reap", ref='FIRST-REAP', zone='hand')
+        second_reap = self.add(engine, "Altar's Reap", ref='SECOND-REAP', zone='hand')
+        owner_library = list(session.state.players['B'].zones['library'])
+
+        action = self.ready(session, murder, {'B': 4, 'C': 3})
+        self.checkpoint(session)
+        result = session.act('pilot:A', {'action_id': action['id'], 'targets': [opponent_controlled.ref], 'pay': 'auto'})
+        self.assertTrue(result.ok, result.summary)
+        self.resolve(session)
+        self.assertEqual('graveyard', opponent_controlled.zone)
+        self.assertIn(opponent_controlled.object_id, session.state.players['A'].zones['graveyard'])
+
+        for spell, sacrificed in ((first_reap, stolen), (second_reap, copy_token)):
+            while session.pending_principals()[0] != 'pilot:A':
+                passed = session.act(session.pending_principals()[0], {'action_id': 'pass'})
+                self.assertTrue(passed.ok, passed.summary)
+            offered = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+            action = next(row for row in offered if row['id'] == 'cast:' + spell.ref)
+            result = session.act('pilot:A', {
+                'action_id': action['id'], 'pay': 'auto', 'sacrifice_cards': [sacrificed.ref],
+            })
+            self.assertTrue(result.ok, result.summary)
+            trigger, = (item for item in session.state.stack if item.source_object_id == cauldron.object_id)
+            self.assertEqual('A', trigger.controller)
+            self.assertEqual('A', trigger.context['previous_controller'])
+            self.assertEqual(sacrificed.owner, trigger.context['owner'])
+            self.assertEqual(sacrificed.ref, trigger.context['card'])
+            if sacrificed is stolen:
+                self.assertEqual(sacrificed.zone_change_counter, trigger.context['card_zone_change_counter'])
+                self.assertEqual('graveyard', sacrificed.zone)
+            else:
+                self.assertNotIn(copy_token.object_id, session.state.players['A'].zones['graveyard'])
+            self.resolve(session)
+
+        self.assertEqual('library', stolen.zone)
+        self.assertEqual([stolen.object_id, *owner_library], session.state.players['B'].zones['library'])
+        self.assertEqual('graveyard', opponent_controlled.zone)
+        self.assertNotIn(copy_token.object_id, session.state.players['A'].zones['library'])
+        self.assertNotEqual('battlefield', getattr(engine.state.cards.get(copy_token.object_id), 'zone', None))
+        self.replay(session)
 
     def test_original_abduction_retains_attached_death_identity_after_aura_departure_and_replays(self):
         session = self.session(4000710)
@@ -524,6 +583,162 @@ class EventCardReturnActionTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 self.test_stale_graveyard_incarnation_is_not_returned_by_old_trigger()
 
+    def _nim_return_fixture(self, seed, *, seats='ABCD'):
+        session = self.session(seed, seats=seats)
+        engine = session.engine
+        records = tuple(self.db.lookup(name) for name in ('Nim Deathmantle', 'Cremate'))
+        register_generated_programs(
+            self.db, engine.semantics, records, trust_level='trusted',
+            capability_registry=self.registry, capability_profile='commander_review',
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_capability_declarations=True,
+        )
+        equipment = self.add(engine, 'Nim Deathmantle', ref='DEATHMANTLE')
+        creature = self.add(engine, 'Atog', ref='ORIGINAL', owner='A', controller='B')
+        return session, equipment, creature
+
+    def _cast_in_fresh_priority(self, session, seat, spell, target):
+        principal = 'pilot:' + seat
+        while session.pending_principals()[0] != principal:
+            passed = session.act(session.pending_principals()[0], {'action_id': 'pass'})
+            self.assertTrue(passed.ok, passed.summary)
+        actions = session.packet(principal, full=True)['decision']['ctx']['legal']['actions']
+        action = next(row for row in actions if row['id'] == 'cast:' + spell.ref)
+        result = session.act(principal, {'action_id': action['id'], 'targets': [target.ref], 'pay': 'auto'})
+        self.assertTrue(result.ok, result.summary)
+
+    def _pass_until_card_zone(self, session, card, zone):
+        for _ in range(16):
+            if card.zone == zone:
+                return
+            result = session.act(session.pending_principals()[0], {'action_id': 'pass'})
+            self.assertTrue(result.ok, result.summary)
+        self.fail('The card did not reach its expected zone')
+
+    def _accept_nim_payment(self, session):
+        self.resolve(session)
+        self.assertEqual('semantic.choice', session.state.pending_decision.kind)
+        self.assertEqual(['pilot:A'], list(session.pending_principals()))
+        player = session.state.players['A']
+        before = sum(player.mana_pool.values())
+        accepted = session.act('pilot:A', {'action_id': 'choose', 'pay': True})
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual(before - 4, sum(player.mana_pool.values()))
+
+    def test_nim_paid_return_requires_attachment_authority_and_exact_compiler_result(self):
+        import json
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.rules.evidence import validate_capability_evidence_index
+        from quorune.rules.evidence_storage import read_evidence_document
+        from scripts.update_capability_evidence import build_index, discover_tests
+
+        record = self.db.lookup("Nim Deathmantle")
+        profiles = ("traditional", "commander_duel", "commander_review")
+        for profile in profiles:
+            self.assertEqual("exact", compile_oracle_card(
+                record, capability_registry=self.registry, capability_profile=profile,
+            ).status)
+        with mock.patch("quorune.compiler.event_card_return_templates._paid_death_equipment_return", return_value=None):
+            for profile in profiles:
+                missing_result = compile_oracle_card(
+                    record, capability_registry=self.registry, capability_profile=profile,
+                )
+                self.assertNotEqual("exact", missing_result.status)
+
+        path = ROOT / "quorune/rules/capability-registry.json"
+        raw = json.loads(path.read_bytes())
+        declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
+        discovered = set(discover_tests(ROOT).values())
+        for capability in ("zone.return.fixed_paid_death_equipment", "attachment.action.fixed_source"):
+            with self.subTest(capability=capability):
+                changed = deepcopy(raw)
+                row = next(item for item in changed["capabilities"] if item["id"] == capability)
+                row.update(status="blocked", blockers=["Independently withdrawn Equipment return authority"])
+                registry = CapabilityRegistry(changed)
+                index = build_index(registry_value=changed, declaration_source=declarations,
+                                    discovered_test_ids=discovered)
+                registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
+                for profile in profiles:
+                    declined = compile_oracle_card(record, capability_registry=registry, capability_profile=profile)
+                    self.assertNotEqual("exact", declined.status)
+
+    def test_nim_death_payment_observes_ownership_and_attaches_to_the_returned_card(self):
+        from quorune.card_programs.adapters import compile_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+
+        record = self.db.lookup("Nim Deathmantle")
+        plans = {}
+        for profile in ('traditional', 'commander_duel', 'commander_review'):
+            program = compile_card_program(
+                self.db, record, capability_registry=self.registry,
+                capability_profile=profile, trust_level="trusted",
+            )
+            binding = bind_card_program_runtime(program, capability_registry=self.registry, profile=profile)
+            self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+            trigger, = (ability for ability in program.abilities if ability.event == "creature.dies")
+            plans[profile] = (trigger.event_condition, trigger.effects, trigger.capability_dependencies)
+        self.assertEqual(plans["commander_review"], plans["traditional"])
+        self.assertEqual(plans["commander_review"], plans["commander_duel"])
+        for seats in ('AB', 'ABCD'):
+            with self.subTest(seats=seats):
+                self._assert_nim_ownership_return(seats)
+
+    def _assert_nim_ownership_return(self, seats):
+        session, equipment, creature = self._nim_return_fixture(4000712, seats=seats)
+        engine = session.engine
+        borrowed = self.add(engine, 'Atog', ref='BORROWED', owner='B', controller='A')
+        token = self.add(engine, 'Atog', ref='TOKEN')
+        token.is_token, token.object_kind = True, 'token'
+        removals = [self.add(engine, 'Murder', ref=f'MURDER-{index}', zone='hand') for index in range(3)]
+        self.ready(session, removals[0], {'B': 6, 'C': 7})
+        self.checkpoint(session)
+
+        for spell, target in zip(removals[:2], (borrowed, token), strict=True):
+            self._cast_in_fresh_priority(session, 'A', spell, target)
+            self.resolve(session)
+            self.assertFalse(session.state.stack)
+            self.assertEqual('priority', session.state.pending_decision.kind)
+        self.assertIn(borrowed.object_id, session.state.players['B'].zones['graveyard'])
+
+        self._cast_in_fresh_priority(session, 'A', removals[2], creature)
+        self._pass_until_card_zone(session, creature, 'graveyard')
+        trigger, = (item for item in session.state.stack if item.source_object_id == equipment.object_id)
+        self.assertEqual('A', trigger.controller)
+        self.assertEqual('B', trigger.context['previous_controller'])
+        self.assertEqual('A', trigger.context['owner'])
+        self.assertEqual(creature.zone_change_counter, trigger.context['death_equipment_arrivals'][0]['zone_change_counter'])
+        self._accept_nim_payment(session)
+
+        self.assertEqual(('battlefield', 'A'), (creature.zone, creature.controller))
+        self.assertEqual(creature.object_id, equipment.attached_to)
+        self.assertIn(equipment.object_id, creature.attachments)
+        data = engine._effective_card_data(creature)
+        self.assertIn('Zombie', data['type_line'])
+        self.assertEqual(3, engine._numeric_stat(creature.object_id, 'power'))
+        self.replay(session)
+
+    def test_nim_can_pay_after_equipment_departure_or_the_original_arrival_becomes_stale(self):
+        for index, (name, response_target, zone) in enumerate((
+            ('Naturalize', 'equipment', 'graveyard'), ('Cremate', 'creature', 'exile'),
+        )):
+            with self.subTest(response=name):
+                session, equipment, creature = self._nim_return_fixture(4000713 + index)
+                engine = session.engine
+                murder = self.add(engine, 'Murder', ref='MURDER', zone='hand')
+                response = self.add(engine, name, ref='RESPONSE', zone='hand', owner='B')
+                engine.state.players['B'].mana_pool.update({'B': 1, 'G': 1, 'C': 1})
+                self.ready(session, murder, {'B': 2, 'C': 5})
+                self.checkpoint(session)
+                self._cast_in_fresh_priority(session, 'A', murder, creature)
+                self._pass_until_card_zone(session, creature, 'graveyard')
+                target = equipment if response_target == 'equipment' else creature
+                self._cast_in_fresh_priority(session, 'B', response, target)
+                self._pass_until_card_zone(session, target, zone)
+                self._accept_nim_payment(session)
+                self.assertEqual('battlefield' if name == 'Naturalize' else 'exile', creature.zone)
+                self.assertIsNone(equipment.attached_to)
+                self.replay(session)
+
     def test_commander_command_choice_removes_card_before_old_return_trigger(self):
         session = self.session(4000704); engine = session.engine
         source = self.add(engine, 'Mortus Strider', ref='COMMANDER')
@@ -542,3 +757,208 @@ class EventCardReturnActionTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary); self.resolve(session)
         self.assertEqual('command', session.state.cards[source.object_id].zone)
         self.replay(session)
+
+
+class OpponentSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "opponent-sacrifice-return.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/opponent-sacrifice-return-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Opponent sacrifice return", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def source(self, game):
+        source = self.add(game.engine, "It That Betrays", ref="sacrifice-watcher")
+        source.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        return source
+
+    def start(self, game, *, actor="A", active="A", mana=None):
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, actor=actor, active=active, mana=mana)
+        self.checkpoint(game)
+
+    def submit(self, game, seat, response, *, accepted=True):
+        before = authoritative_state_hash(game.state)
+        outcome = game.act("pilot:" + seat, response)
+        self.assertEqual(accepted, outcome.ok, outcome.summary)
+        if not accepted:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def rites(self, game, spell, paid, *, seat="B"):
+        self.priority(game, seat)
+        self.submit(game, seat, {"action_id": "cast:" + spell.ref, "sacrifice_cards": [paid.ref], "pay": "auto"})
+
+    def watch_triggers(self, game, source):
+        return [item for item in game.state.stack if item.source_object_id == source.object_id
+                and item.context.get("event") == "permanent.sacrificed"]
+
+    def test_cast_sacrifice_returns_a_borrowed_opponent_controlled_card_before_the_spell(self):
+        game = self.session(115508901)
+        watcher = self.source(game)
+        borrowed = self.add(game.engine, "Grizzly Bears", ref="betrayal-borrowed")
+        game.engine.change_control(borrowed.object_id, "B", reason="Initial borrowed permanent")
+        rites = self.add(game.engine, "Village Rites", seat="B", zone="hand")
+        self.assert_closed(game, rites)
+        self.start(game, actor="B", active="B", mana={"B": 1})
+        self.rites(game, rites, borrowed)
+        spell, triggered = game.state.stack
+        self.assertEqual(rites.object_id, spell.card_object_id)
+        self.assertEqual([triggered], self.watch_triggers(game, watcher))
+        self.assertEqual([], triggered.targets)
+        self.assertEqual(("A", "B"), (triggered.context["owner"], triggered.context["previous_controller"]))
+        self.assertIn(borrowed.object_id, game.state.players["A"].zones["graveyard"])
+        before_draws = len(game.state.players["B"].draw_history)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        current = game.state.cards[borrowed.object_id]
+        self.assertEqual(("battlefield", "A", "A"), (current.zone, current.owner, current.controller))
+        self.assertEqual(before_draws, len(game.state.players["B"].draw_history))
+        self.assertEqual(rites.object_id, game.state.stack[-1].card_object_id)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(before_draws + 2, len(game.state.players["B"].draw_history))
+        self.replay(game, load=True)
+
+    def test_activated_sacrifice_returns_the_card_and_ignores_tokens_and_own_sacrifices(self):
+        for index, mode in enumerate(("opponent_card", "opponent_token", "own_card")):
+            with self.subTest(mode=mode):
+                game = self.session(115508902 + index)
+                watcher = self.source(game)
+                actor = "A" if mode == "own_card" else "B"
+                claws = self.add(game.engine, "Claws of Gix", seat=actor)
+                self.assert_closed(game, claws)
+                if mode == "opponent_token":
+                    game.engine.create_token(actor, name="Saproling Token", characteristics={
+                        "type_line": "Token Creature — Saproling", "power": "1", "toughness": "1", "colors": ["G"],
+                    })
+                    payment, = (card for card in game.state.cards.values() if card.is_token)
+                else:
+                    payment = self.add(game.engine, "Grizzly Bears", seat=actor)
+                self.start(game, actor=actor, active=actor, mana={"C": 1})
+                rows = game.packet("pilot:" + actor, full=True)["decision"]["ctx"]["legal"]["actions"]
+                activation, = (row for row in rows if row["id"].startswith("activate:" + claws.ref + ":"))
+                before_life = game.state.players[actor].life
+                self.submit(game, actor, {"action_id": activation["id"], "cost_cards": [payment.ref], "pay": "auto"})
+                if mode == "opponent_card":
+                    trigger, = self.watch_triggers(game, watcher)
+                    self.assertEqual(trigger.ref, game.state.stack[-1].ref)
+                    self.resolve_top(game)
+                    self.assertEqual(("battlefield", "A"),
+                                     (game.state.cards[payment.object_id].zone, game.state.cards[payment.object_id].controller))
+                    self.assertEqual(before_life, game.state.players[actor].life)
+                else:
+                    self.assertFalse(self.watch_triggers(game, watcher))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(before_life + 1, game.state.players[actor].life)
+                self.replay(game, load=True)
+
+    def test_sacrifice_follows_replaced_exile_and_loses_a_card_that_left_and_reentered_graveyard(self):
+        for index, mode in enumerate(("redirected", "moved_again")):
+            with self.subTest(mode=mode):
+                game = self.session(115508905 + index)
+                watcher = self.source(game)
+                payment = self.add(game.engine, "Grizzly Bears", seat="B")
+                rites = self.add(game.engine, "Village Rites", seat="B", zone="hand")
+                if mode == "redirected":
+                    self.assert_closed(game, self.add(game.engine, "Rest in Peace", seat="C"))
+                else:
+                    cremate = self.add(game.engine, "Cremate", seat="B", zone="hand")
+                    pull = self.add(game.engine, "Pull from Eternity", seat="B", zone="hand")
+                    for card in (cremate, pull):
+                        self.assert_closed(game, card)
+                self.start(game, actor="B", active="B", mana={"B": 2, "W": 1})
+                self.rites(game, rites, payment)
+                from quorune.rules.sacrifice_battlefield_return import ARRIVALS
+
+                trigger, = self.watch_triggers(game, watcher)
+                arrival, = trigger.context[ARRIVALS]
+                original = game.state.cards[payment.object_id]
+                self.assertEqual(original.logical_object_id, arrival["logical_object_id"])
+                self.assertEqual("exile" if mode == "redirected" else "graveyard", arrival["zone"])
+                if mode == "moved_again":
+                    self.cast(game, "B", cremate, [payment.ref])
+                    self.resolve_top(game)
+                    self.cast(game, "B", pull, [payment.ref])
+                    self.resolve_top(game)
+                    current = game.state.cards[payment.object_id]
+                    self.assertEqual("graveyard", current.zone)
+                    self.assertNotEqual(arrival["logical_object_id"], current.logical_object_id)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                result = game.state.cards[payment.object_id]
+                self.assertEqual(("battlefield", "A") if mode == "redirected" else ("graveyard", "B"),
+                                 (result.zone, result.controller))
+                self.replay(game, load=True)
+
+    def test_annihilator_at_a_planeswalker_returns_both_costs_and_aura_uses_untargeted_shroud_choice(self):
+        from quorune.attachments import attach_objects
+
+        game = self.session(115508907)
+        watcher = self.source(game)
+        walker = self.add(game.engine, "Ashiok, Nightmare Weaver", seat="B")
+        walker.counters["loyalty"] = 3
+        walker.annotations["loyalty_initialized"] = True
+        aura = self.add(game.engine, "Pacifism", seat="B")
+        spared = self.add(game.engine, "Plains", seat="B", ref="annihilator-spared")
+        creature = self.add(game.engine, "Grizzly Bears", seat="C")
+        shroud = self.add(game.engine, "Inkwell Leviathan", seat="D")
+        attach_objects(game.state.cards, aura, creature, source_timestamp=game.engine._next_zone_timestamp())
+        self.assertIn("shroud", game.engine._combat_keywords(shroud))
+        self.assert_closed(game, aura)
+        self.start(game)
+        self.attack(game, [(watcher, walker.ref)])
+        self.assertEqual("declare_attackers", game.state.step)
+        self.assertEqual("B", game.state.stack[-1].context["defending_player"])
+        decision = self.resolve(game)
+        self.assertEqual(("choice.apnap", ["B"]), (decision.kind, decision.actors))
+        game = self.replay(game, load=True)
+        self.submit(game, "B", {"action_id": "choose", "cards": [walker.ref, aura.ref]})
+        self.assertEqual("battlefield", game.state.cards[spared.object_id].zone)
+        # Ordinary APNAP gives the two new mandatory returns to their controller to order.
+        pending = game.state.pending_decision
+        if pending is not None and pending.kind == "trigger.order":
+            refs = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
+            self.submit(game, "A", {"action_id": "order", "triggers": refs})
+        self.assertEqual(2, len(self.watch_triggers(game, watcher)))
+        self.assertTrue(all(not item.targets for item in self.watch_triggers(game, watcher)))
+        self.assertEqual("declare_attackers", game.state.step)
+        self.assertIn(watcher.object_id, game.state.combat.attackers)
+        pending = self.resolve(game)
+        self.assertEqual(("aura.entry", ["A"]), (pending.kind, pending.actors))
+        self.assertIn(shroud.ref, game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"])
+        self.submit(game, "B", {"action_id": "choose", "aura_target": shroud.ref}, accepted=False)
+        game = self.replay(game, load=True)
+        self.submit(game, "A", {"action_id": "choose", "aura_target": shroud.ref})
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("battlefield", "A", shroud.object_id),
+                         (game.state.cards[aura.object_id].zone, game.state.cards[aura.object_id].controller,
+                          game.state.cards[aura.object_id].attached_to))
+        self.assertEqual("A", game.state.cards[walker.object_id].controller)
+        self.assertEqual("declare_attackers", game.state.step)
+        self.replay(game, load=True)
+
+    def test_sacrifice_return_requires_the_complete_nontoken_opponent_occurrence(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.sacrifice_battlefield_return import ARRIVALS, CAPABILITY, VERSION
+
+        game = self.session(115508908)
+        source = self.source(game)
+        program, = (p for p in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if CAPABILITY in p.capability_dependencies)
+        deps = [cap for cap in program.capability_dependencies if cap != CAPABILITY]
+        effect, = program.effects
+        for changed in (
+            replace(program, effects=[{**effect, VERSION: True}]),
+            replace(program, effects=[{**effect, ARRIVALS: "$context.card"}]),
+            replace(program, event_condition=program.event_condition["all"][0]),
+            replace(program, capability_dependencies=deps,
+                    capability_closure=self.registry.closure(deps, profile="commander_review").to_dict()),
+        ):
+            self.assertFalse(bind_semantic_program_runtime(changed, capability_registry=self.registry,
+                                                         profile="commander_review")["strict"])

@@ -10,6 +10,7 @@ from ..attachment_references import (
     AttachmentReferenceSpec,
 )
 from ..rules.source_references import source_self_permanent_type
+from ..declaration_rule_effects import tap_and_lock_activations_effect
 from ..next_player_untap_model import (
     NEXT_PLAYER_UNTAP_INSTRUCTION_VERSION, NEXT_PLAYER_UNTAP_OPERATION,
     NextPlayerUntapScope, next_player_untap_target_schema,
@@ -59,6 +60,40 @@ def fixed_combat_prevention_attackers_untap_template(text: str):
             (*fog, attacking_creatures_next_untap_effect()), None, (*mechanics, "tap-and-untap"))
 
 
+def destroy_creatures_and_restrict_controller_lands_template(text: str):
+    normalized = " ".join(text.replace("’", "'").split()).casefold()
+    if normalized != "destroy all creatures. lands you control don't untap during your next untap step.":
+        return None
+    from .destruction_templates import mass_destruction_effect_template
+
+    _, destruction, _, mechanics = mass_destruction_effect_template("Destroy all creatures.").compiled()
+    restriction = {
+        "op": NEXT_PLAYER_UNTAP_OPERATION, "schema_version": NEXT_PLAYER_UNTAP_INSTRUCTION_VERSION,
+        "player": "$controller", "scope": NextPlayerUntapScope.LANDS.value,
+    }
+    return ("destroy-creatures-and-controller-land-untap-v1",
+            (*destruction, restriction), None, (*mechanics, "tap-and-untap"))
+
+
+def restrict_controller_lands_after_fixed_effect_template(text: str):
+    destruction = destroy_creatures_and_restrict_controller_lands_template(text)
+    if destruction is not None:
+        return destruction
+    normalized = " ".join(text.replace("’", "'").split()).casefold()
+    primary = "gain control of target artifact, creature, or enchantment."
+    if normalized != primary + " lands you control don't untap during your next untap step.":
+        return None
+    from .fixed_control_templates import fixed_control_effect_template
+
+    _, control, schema, mechanics = fixed_control_effect_template(primary).compiled()
+    restriction = {
+        "op": NEXT_PLAYER_UNTAP_OPERATION, "schema_version": NEXT_PLAYER_UNTAP_INSTRUCTION_VERSION,
+        "player": "$controller", "scope": NextPlayerUntapScope.LANDS.value,
+    }
+    return ("control-and-next-own-land-untap-v1",
+            (*control, restriction), schema, (*mechanics, "tap-and-untap"))
+
+
 def target_combat_prevention_two_untaps_template(text: str):
     normalized = " ".join(text.replace("’", "'").split()).casefold()
     if normalized != (
@@ -100,8 +135,13 @@ class TargetedTapStateEffectTemplate:
 
     action: TapStateAction
     target_spec: DirectPermanentTargetSpec
+    activation_lock: bool = False
 
     def __post_init__(self) -> None:
+        if type(self.activation_lock) is not bool or self.activation_lock and (
+            self.action is not TapStateAction.TAP or self.target_spec != DirectPermanentTargetSpec()
+        ):
+            raise ValueError("Activation lock requires the unqualified permanent tap")
         if not isinstance(self.action, TapStateAction):
             raise ValueError("Tap-state action is unsupported")
         if not isinstance(self.target_spec, DirectPermanentTargetSpec):
@@ -109,10 +149,14 @@ class TargetedTapStateEffectTemplate:
 
     @property
     def template_id(self) -> str:
+        if self.activation_lock:
+            return "tap-target-and-lock-activations-v1"
         return f"{self.action.value}-target-{self.target_spec.slug}-v3"
 
     @property
     def effects(self) -> tuple[Mapping[str, Any], ...]:
+        if self.activation_lock:
+            return (tap_and_lock_activations_effect(),)
         return direct_target_effect(
             self.action.value,
             reference_field="card",
@@ -206,7 +250,7 @@ class SourceTapStateEffectTemplate:
 
 @dataclass(frozen=True, slots=True)
 class AttachedTapStateEffectTemplate:
-    """Typed lowering for one source-relative enchanted permanent."""
+    """Typed lowering for one source-relative attached permanent."""
 
     action: TapStateAction
     permanent_type: str
@@ -222,11 +266,17 @@ class AttachedTapStateEffectTemplate:
             "permanent",
         }:
             raise ValueError("Attached tap-state type is unsupported")
-        if self.relation is not AttachmentReferenceKind.ENCHANTED:
-            raise ValueError("Attached tap-state relation is unsupported")
+        if self.relation is AttachmentReferenceKind.EQUIPPED:
+            if (self.action, self.permanent_type) == (TapStateAction.UNTAP, "creature"):
+                return
+        elif self.relation is AttachmentReferenceKind.ENCHANTED:
+            return
+        raise ValueError("Attached tap-state relation is unsupported")
 
     @property
     def template_id(self) -> str:
+        if self.relation is AttachmentReferenceKind.EQUIPPED:
+            return "untap-equipped-creature-v1"
         return f"{self.action.value}-enchanted-{self.permanent_type}-v1"
 
     @property
@@ -237,6 +287,7 @@ class AttachedTapStateEffectTemplate:
                 "card": AttachmentReferenceSpec(
                     relation=self.relation,
                     required_card_type=self.permanent_type,
+                    schema_version=2 if self.relation is AttachmentReferenceKind.EQUIPPED else 1,
                 ).to_dict(),
             },
         )
@@ -323,8 +374,26 @@ class OptionalTapStateEffectTemplate:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class OptionalEquippedCreatureTapStateTemplate:
+    """One untargeted optional tap-state instruction from Equipment."""
+
+    def compiled(self) -> tuple[
+        str, tuple[Mapping[str, Any], ...], None, tuple[str, ...]
+    ]:
+        from ..rules.tap_state_capability_shapes import optional_equipped_creature_tap_state_effect
+
+        return (
+            "choose-tap-or-untap-equipped-creature-v1",
+            (optional_equipped_creature_tap_state_effect(),),
+            None,
+            ("tap-and-untap",),
+        )
+
+
 TapStateEffectTemplate = (
-    TargetedTapStateEffectTemplate
+    OptionalEquippedCreatureTapStateTemplate
+    | TargetedTapStateEffectTemplate
     | SourceTapStateEffectTemplate
     | AttachedTapStateEffectTemplate
     | OptionalTapStateEffectTemplate
@@ -342,6 +411,10 @@ def targeted_tap_state_effect_template(
     """Recognize one closed single-object tap-state instruction."""
 
     normalized = " ".join(text.strip().split())
+    if normalized.casefold().replace("’", "'") == (
+        "tap target permanent. its activated abilities can't be activated this turn."
+    ):
+        return TargetedTapStateEffectTemplate(TapStateAction.TAP, DirectPermanentTargetSpec(), activation_lock=True)
     delayed = re.fullmatch(
         r"Tap (?P<subject>(?:another )?target [^.]+)\. (?P<reference>It|That (?:creature|permanent|land)) doesn['’]t untap during its controller['’]s next untap step\.?",
         normalized, re.IGNORECASE)
@@ -370,6 +443,14 @@ def targeted_tap_state_effect_template(
             else None
         )
 
+    if (source_attachment_relation is AttachmentReferenceKind.EQUIPPED
+            and re.fullmatch(r"you may tap or untap equipped creature\.?", normalized, re.I)):
+        return OptionalEquippedCreatureTapStateTemplate()
+    if (source_attachment_relation is AttachmentReferenceKind.EQUIPPED
+            and re.fullmatch(r"untap equipped creature\.?", normalized, re.I)):
+        return AttachedTapStateEffectTemplate(
+            action=TapStateAction.UNTAP, permanent_type="creature", relation=source_attachment_relation,
+        )
     attached = re.fullmatch(
         r"(?P<action>tap|untap) enchanted "
         r"(?P<kind>artifact|creature|land|permanent)\.?",

@@ -6,7 +6,17 @@ from . import regex_working_set as re
 
 from ..rules.graveyard_card_targets import targeted_graveyard_cast_instruction_schema
 from ..rules.source_references import matches_source_power_reference
-from ..targeted_graveyard_cast_model import GRAVEYARD_CAST_MECHANIC, GRAVEYARD_CAST_OPERATION
+from ..replacement.immutable import thaw_value
+from ..rules.target_graveyard_flashback import (
+    GRAVEYARD_FLASHBACK_MECHANIC, GRAVEYARD_FLASHBACK_SET_INSTRUCTION, GRAVEYARD_FLASHBACK_SET_MECHANIC,
+    INSTRUCTION, TARGET_SCHEMA,
+)
+from ..targeted_graveyard_cast_model import (
+    GRAVEYARD_CAST_MECHANIC,
+    GRAVEYARD_CAST_OPERATION,
+    any_type_paid_graveyard_cast_effect,
+    surveil_graveyard_cast_effects,
+)
 
 _INSTRUCTION = re.compile(
     r"You may cast target instant or sorcery card from (?P<owner>a|an opponent['’]s) graveyard "
@@ -23,6 +33,23 @@ _SOURCE_POWER_INSTRUCTION = re.compile(
 )
 
 
+_SURVEIL_AND_CAST = re.compile(
+    r"surveil 2\. Then you may cast an instant or sorcery spell with mana value 2 or less "
+    r"from your graveyard without paying its mana cost\. "
+    r"If that spell would be put into your graveyard, exile it instead\.",
+    re.IGNORECASE,
+)
+
+
+def equipped_surveil_graveyard_cast_template(binding, body):
+    if ((binding.event.value, binding.variant, binding.active_zone)
+            == ("damage.dealt", "equipped_creature_combat_damage_a_player", "battlefield")
+            and body == binding.body and _SURVEIL_AND_CAST.fullmatch(" ".join(body.split()))):
+        return ("equipped-surveil-graveyard-cast-v1", surveil_graveyard_cast_effects(),
+                None, ("surveil", GRAVEYARD_CAST_MECHANIC))
+    return None
+
+
 def relative_graveyard_cast_template(text, *, card_name):
     if not text.casefold().startswith("you may cast target "):
         return None
@@ -30,6 +57,16 @@ def relative_graveyard_cast_template(text, *, card_name):
     if match is None or not matches_source_power_reference(match["source"], card_name):
         return None
     return _cast_result("you", True)
+
+
+def source_entry_paid_graveyard_cast_template(text):
+    if " ".join(text.casefold().split()) != (
+        "you may cast target instant or sorcery card from a graveyard, and mana of any type can be "
+        "spent to cast that spell. if that spell would be put into a graveyard, exile it instead."
+    ):
+        return None
+    return ("source-entry-targeted-paid-graveyard-cast-v1", (any_type_paid_graveyard_cast_effect(),),
+            targeted_graveyard_cast_instruction_schema("any"), (GRAVEYARD_CAST_MECHANIC, "cr-115-targets"))
 
 
 def targeted_graveyard_cast_template(text):
@@ -41,6 +78,32 @@ def targeted_graveyard_cast_template(text):
     if relation == "any" and rider is not None and "their graveyard" in rider.casefold():
         return None
     return _cast_result(relation, rider is not None)
+
+
+_FLASHBACK_GRANT = re.compile(
+    r"Target instant or sorcery card in your graveyard gains flashback until end of turn\. "
+    r"The flashback cost is equal to its mana cost\."
+    r"(?: \(You may cast that card from your graveyard for its flashback cost\. Then exile it\.\))?",
+    re.IGNORECASE,
+)
+
+
+def targeted_graveyard_flashback_template(text):
+    if _FLASHBACK_GRANT.fullmatch(" ".join(text.split())) is None:
+        return None
+    return ("target-graveyard-printed-price-flashback-v1", (thaw_value(INSTRUCTION),), thaw_value(TARGET_SCHEMA),
+            (GRAVEYARD_FLASHBACK_MECHANIC, "cr-115-targets"))
+
+
+def graveyard_flashback_set_template(text):
+    expected = (
+        "each instant and sorcery card in your graveyard gains flashback until end of turn. "
+        "the flashback cost is equal to its mana cost."
+    )
+    if " ".join(text.casefold().split()) != expected:
+        return None
+    return ("graveyard-spell-set-printed-price-flashback-v1",
+            (thaw_value(GRAVEYARD_FLASHBACK_SET_INSTRUCTION),), None, (GRAVEYARD_FLASHBACK_SET_MECHANIC,))
 
 
 def _cast_result(relation, exile_on_graveyard):

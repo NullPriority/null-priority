@@ -161,6 +161,13 @@ def source_depletion_counter_program_dependencies(program):
 
 
 def event_counter_threshold_program_dependencies(program):
+    from .life_gain_counter_reset import life_gain_counter_reset_program_dependencies
+    from .source_counter_token_release import source_counter_token_release_program_dependencies
+
+    if token_release := source_counter_token_release_program_dependencies(program):
+        return token_release
+    if reset := life_gain_counter_reset_program_dependencies(program):
+        return reset
     if source_depletion := source_depletion_counter_program_dependencies(program):
         return source_depletion
     def mentions(value):
@@ -179,8 +186,20 @@ def event_counter_threshold_program_dependencies(program):
     return _SEQUENCE_CAPABILITIES
 
 
-def initial_event_counter_threshold(effects):
+def initial_event_counter_threshold(effects, *, source=None, current=None):
+    from .combat_point_counters import (
+        initial_attack_win_observation, initial_point_counter_observation, uses_attack_counter_hand_win, uses_point_game_loss,
+    )
+
+    from .attack_trigger_copy import initial_counter_observation, uses_quest_copy
+
     for effect in effects:
+        if uses_attack_counter_hand_win(effect):
+            return initial_attack_win_observation(source, current)
+        if uses_quest_copy(effect):
+            return initial_counter_observation(source, current)
+        if uses_point_game_loss(effect):
+            return initial_point_counter_observation(source, current)
         if effect.get("op") == EVENT_COUNTER_THRESHOLD_OPERATION:
             validate_event_counter_threshold(effect)
             if effect["schema_version"] == SOURCE_DEPLETION_THRESHOLD_VERSION:
@@ -220,8 +239,13 @@ def current_source_depletion_count(host, item):
 
 def event_counter_threshold_count(host, item):
     observed, subject = _threshold_observation(item.context)
+    return current_or_departed_counter_count(host.state.cards, observed, subject)
+
+
+def current_or_departed_counter_count(cards, observed, subject):
+    """Read the original permanent's named count or its predeparture count."""
     object_id = subject["logical_object_id"].rpartition("@")[0]
-    card = host.state.cards.get(object_id)
+    card = cards.get(object_id)
     if (card is not None and card.zone == "battlefield" and card.ref == subject["reference"]
             and card.logical_object_id == subject["logical_object_id"]):
         # Phasing retains these counters and cannot modify them while the
@@ -233,14 +257,79 @@ def event_counter_threshold_count(host, item):
 
 
 def pin_event_counter_threshold_departures(host, cards, *, error_type=ValueError):
+    from ..counter_snapshot import permanent_counter_total
+    from .combat_point_counters import (
+        ATTACK_WIN_CONTEXT, POINT_COUNTER_OBSERVATION, attack_win_counter_observation, point_counter_observation,
+    )
+
+    from .attack_trigger_copy import QUEST_CONTEXT, quest_observation
+    from .upkeep_game_win import SOURCE_COUNTER_UPKEEP_WIN_OBSERVATION, source_counter_upkeep_win_observation
+
+    cards = tuple(cards)
+    pin_counter_observation_departures(
+        host, cards, context_field=SOURCE_COUNTER_UPKEEP_WIN_OBSERVATION,
+        read_observation=source_counter_upkeep_win_observation, error_type=error_type,
+    )
+    pin_counter_observation_departures(
+        host, cards, context_field=ATTACK_WIN_CONTEXT, read_observation=attack_win_counter_observation,
+        read_count=lambda source, _observed: permanent_counter_total(source.counters), error_type=error_type,
+    )
+    pin_counter_observation_departures(
+        host, cards, context_field=QUEST_CONTEXT, read_observation=quest_observation, error_type=error_type,
+    )
+    pin_counter_observation_departures(
+        host, cards, context_field=POINT_COUNTER_OBSERVATION,
+        read_observation=point_counter_observation, error_type=error_type,
+    )
     pin_counter_observation_departures(
         host, cards, context_field=EVENT_COUNTER_THRESHOLD_CONTEXT,
         read_observation=_threshold_observation, error_type=error_type,
     )
 
 
-def pin_counter_observation_departures(host, cards, *, context_field, read_observation, error_type):
-    """Retain a named public counter on the exact departing incarnation."""
+def initial_source_counter_observation(source, counter):
+    return {
+        "counter": counter, "departure_count": None,
+        "subject": {"reference": source.ref, "logical_object_id": source.logical_object_id},
+    }
+
+
+def source_counter_observation(context, *, context_field, counter=None):
+    from ..counter_names import normalized_counter_name
+
+    observed = context.get(context_field)
+    if not isinstance(observed, Mapping) or set(observed) != {"counter", "departure_count", "subject"}:
+        raise ValueError("A source counter observation requires its sealed source")
+    subject, departed = observed["subject"], observed["departure_count"]
+    name = observed["counter"]
+    if (
+        type(name) is not str or normalized_counter_name(name) != name
+        or counter is not None and name != counter
+        or not isinstance(subject, Mapping) or set(subject) != {"reference", "logical_object_id"}
+        or any(type(value) is not str or not value for value in subject.values())
+        or departed is not None and (type(departed) is not int or departed < 0)
+    ):
+        raise ValueError("A source counter observation has malformed public facts")
+    return observed, subject
+
+
+def current_or_departed_source_counter(host, item, *, context_field, counter):
+    observed, subject = source_counter_observation(item.context, context_field=context_field, counter=counter)
+    object_id, _, _ = subject["logical_object_id"].rpartition("@")
+    if not object_id or item.source_object_id != object_id:
+        raise ValueError("A source counter observation changed its source object")
+    card = host.state.cards.get(object_id)
+    count = observed["departure_count"]
+    if (card is not None and card.zone == "battlefield" and card.ref == subject["reference"]
+            and card.logical_object_id == subject["logical_object_id"]):
+        count = card.counters.get(counter, 0)
+    if type(count) is not int or count < 0:
+        raise ValueError("The original source's counter count is unavailable")
+    return count
+
+
+def pin_counter_observation_departures(host, cards, *, context_field, read_observation, error_type, read_count=None):
+    """Retain a public counter quantity on the exact departing incarnation."""
     departing = {(card.ref, card.logical_object_id): card for card in cards if card.zone == "battlefield"}
     if not departing:
         return
@@ -252,7 +341,7 @@ def pin_counter_observation_departures(host, cards, *, context_field, read_obser
         source = departing.get((subject["reference"], subject["logical_object_id"]))
         if source is None or observed["departure_count"] is not None:
             return None
-        count = source.counters.get(observed["counter"], 0)
+        count = source.counters.get(observed["counter"], 0) if read_count is None else read_count(source, observed)
         if type(count) is not int or count < 0:
             raise ValueError("A departing public counter observation is malformed")
         return {**observed, "departure_count": count}

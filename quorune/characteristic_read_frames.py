@@ -77,6 +77,7 @@ def characteristic_read_frame(host):
 
 
 def memoized_characteristic_read(host, key, read, *, identity=None):
+    outer_frame = _FRAME.get()
     with characteristic_read_frame(host) as frame:
         if identity is not None:
             frame.identities[id(identity)] = identity
@@ -89,7 +90,8 @@ def memoized_characteristic_read(host, key, read, *, identity=None):
         frame.active.add(key)
         try:
             value = read()
-            frame.values[key] = deepcopy(value)
+            if frame is outer_frame:
+                frame.values[key] = deepcopy(value)
             return value
         finally:
             frame.active.remove(key)

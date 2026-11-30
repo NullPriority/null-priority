@@ -16,7 +16,7 @@ SPEC.loader.exec_module(MODULE)
 class ProtocolReferenceTests(unittest.TestCase):
     def test_inventory_contains_http_and_websocket_routes(self) -> None:
         inventory = MODULE.build_inventory()
-        self.assertEqual("Quorune Server", inventory["protocol"]["title"])
+        self.assertEqual("Null Priority Server", inventory["protocol"]["title"])
         routes = {(item["method"], item["path"]) for item in inventory["http_routes"]}
         self.assertIn(("GET", "/api/v1/health"), routes)
         self.assertIn(("POST", "/api/v1/games/{game_id}/commands"), routes)

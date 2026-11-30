@@ -8,7 +8,8 @@ from typing import Any
 
 from ..discard_effect_origin import DiscardEffectOrigin
 from ..errors import GameRuleError
-from ..milling import MillRequest, commit_mill, prepare_mill
+from ..rules.opponent_draw_result import ObserveOpponentDraw
+from ..milling import MillRequest, mill_cards
 from ..replacement import FrozenMap, ReplacementEffectError
 from ..replacement.immutable import thaw_value
 from ..replacement.ordering import ReplacementChoiceRequired, replacement_choice_payload
@@ -29,7 +30,7 @@ class DrawDiscardContinuation:
         if (
             not isinstance(self.draw, QueuedDraw)
             or self.draw.count != 1
-            or self.draw.post_draw_actions
+            or any(not isinstance(action, ObserveOpponentDraw) for action in self.draw.post_draw_actions)
             or not self.draw.excluded_effect_ids
             or not isinstance(self.after, DrawResume)
             or type(self.turn_sequence) is not int
@@ -158,8 +159,7 @@ def _attempt_movement(host, step, action, selected, selections=()):
                 entry.actor == seat and entry.object_incarnation == previous
                 for entry in host._current_turn_history("card_discarded")
             )
-        plan = prepare_mill(host, MillRequest(seat, seat, 1, step.draw.reason))
-        commit_mill(host, plan, replacement_selections=selections)
+        mill_cards(host, MillRequest(seat, seat, 1, step.draw.reason), replacement_selections=selections)
         return False
     except ReplacementChoiceRequired as required:
         _issue_movement_replacement(host, step, action, selected, selections, required)
@@ -211,15 +211,10 @@ def decode_draw_discard_replacement(continuation_type, value, batch, effects):
             or (selected is not None and (type(selected) is not str or selected not in dict(step.hand)))
         ):
             raise DrawError("Invalid selected discard source")
-        if not batch.events or len(batch.events) != 1:
-            raise DrawError("Discard or mill movement needs exactly one replacement event")
-        event, = batch.events
-        if (
-            event.kind != "zone.change"
-            or event.payload.get("origin") != ("hand" if action == "discard" else "library")
-            or event.payload.get("destination") != "graveyard"
-        ):
-            raise DrawError("The movement replacement is outside the selected discard or mill")
+        if action == "mill":
+            validate_draw_mill_batch(batch, actor=step.draw.player, count=1)
+        elif len(batch.events) != 1 or not _draw_to_graveyard_event(batch.events[0], "hand"):
+            raise DrawError("The movement replacement is outside the selected discard")
     except (TypeError, ValueError, KeyError) as exc:
         raise ReplacementEffectError(str(exc)) from exc
     return continuation_type(
@@ -229,19 +224,37 @@ def decode_draw_discard_replacement(continuation_type, value, batch, effects):
     )
 
 
-def _same_movement_choice(current, restored):
-    # The zone owner rebuilds its batch and event IDs at the new revision.
-    if len(current.batch.events) != 1 or current.effects != restored.effects:
+def _draw_to_graveyard_event(event, origin):
+    return (event.kind == "zone.change" and event.payload.get("origin") == origin
+            and event.payload.get("destination") == "graveyard")
+
+
+def validate_draw_mill_batch(batch, *, actor, count):
+    if len(batch.events) == 1 and batch.events[0].kind == "mill.amount":
+        event = batch.events[0]
+        if (event.event_id != f"mill.amount:{actor}" or event.affected_player != actor
+                or event.payload.get("actor") != actor or event.payload.get("player") != actor
+                or type(event.payload.get("requested_count")) is not int
+                or event.payload["requested_count"] != count
+                or type(event.payload.get("count")) is not int or event.payload["count"] < 1):
+            raise DrawError("Draw Mill amount replacement lost the original instruction")
+    elif any(event.kind != "zone.change" or event.payload.get("origin") != "library"
+             or event.chooser != actor for event in batch.events):
+        raise DrawError("Draw Mill movement requires the original player's library")
+
+
+def same_draw_mill_choice(current, restored):
+    # Movement batches use the new revision's event IDs on continuation.
+    if len(current.batch.events) != len(restored.batch.events) or current.effects != restored.effects:
         return False
-    event, = current.batch.events
-    sealed, = restored.batch.events
-    if event.children or sealed.children:
+    pairs = tuple(zip(current.batch.events, restored.batch.events, strict=True))
+    if any(event.children or sealed.children for event, sealed in pairs):
         return False
+    ids = {event.event_id: sealed.event_id for event, sealed in pairs}
     return replace(
-        current.batch,
-        batch_id=restored.batch.batch_id,
-        events=(replace(event, event_id=sealed.event_id),),
-        journal=tuple(replace(entry, event_id=sealed.event_id) for entry in current.batch.journal),
+        current.batch, batch_id=restored.batch.batch_id,
+        events=tuple(replace(event, event_id=sealed.event_id) for event, sealed in pairs),
+        journal=tuple(replace(entry, event_id=ids[entry.event_id]) for entry in current.batch.journal),
     ) == restored.batch
 
 
@@ -253,25 +266,30 @@ def resume_draw_discard_replacement(host, restored, selection, *, error_type):
     selections = tuple(thaw_value(item) for item in restored.replacement_selections)
     try:
         cards = _validate_step(host, step)
-        if action == "discard":
+        if action == "mill":
+            with host.transaction():
+                try:
+                    mill_cards(host, MillRequest(step.draw.player, step.draw.player, 1, step.draw.reason),
+                               replacement_selections=selections)
+                except ReplacementChoiceRequired as required:
+                    if not same_draw_mill_choice(required, restored):
+                        raise DrawError("The pending draw Mill replacement inputs changed") from required
+                else:
+                    raise DrawError("The draw Mill replacement no longer needs a choice")
+        else:
             card = next((item for item in cards if item.ref == selected), None)
-            kind = ZoneTransitionKind.DISCARD
-        else:
-            library = host.state.players[step.draw.player].zones["library"]
-            card = host.state.cards[library[-1]] if library else None
-            kind = ZoneTransitionKind.ORDINARY
-        if card is None:
-            raise DrawError("The previous discard or mill replacement no longer has its card")
-        try:
-            prepare_zone_change_replacement(
-                host, card, "graveyard", transition_kind=kind,
-                selections=selections, error_type=error_type,
-            )
-        except ReplacementChoiceRequired as required:
-            if not _same_movement_choice(required, restored):
-                raise DrawError("The pending discard or mill replacement inputs changed") from required
-        else:
-            raise DrawError("The discard or mill replacement no longer needs a choice")
+            if card is None:
+                raise DrawError("The previous discard replacement no longer has its card")
+            try:
+                prepare_zone_change_replacement(
+                    host, card, "graveyard", transition_kind=ZoneTransitionKind.DISCARD,
+                    selections=selections, error_type=error_type,
+                )
+            except ReplacementChoiceRequired as required:
+                if not same_draw_mill_choice(required, restored):
+                    raise DrawError("The pending discard replacement inputs changed") from required
+            else:
+                raise DrawError("The discard replacement no longer needs a choice")
         _complete_attempt(host, step, action, selected, (*selections, selection))
     except (DrawError, ReplacementEffectError) as exc:
         raise error_type(str(exc)) from exc

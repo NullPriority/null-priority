@@ -94,8 +94,117 @@ def authorize_token_creation_reflexive(host, effect, *, actor):
         if not required or not set(required) <= set(program.capability_dependencies):
             raise ValueError("Reflexive token creation lost a required owner")
         _, child = token_creation_reflexive_parts(declared)
-        from .reflexive_triggers import token_creation_reflexive_source
-        token_creation_reflexive_source(host, parent, child)
+        from .reflexive_triggers import resolving_reflexive_source
+        resolving_reflexive_source(host, parent, child)
     except (KeyError, TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
     return parent, child
+
+
+EMPOWER_JACE_CAPABILITY = "keyword_action.empower_jace.fixed"
+EMPOWER_JACE_MECHANIC = "fixed-empower-jace"
+EMPOWER_JACE_FIELD = "empower_jace"
+EMPOWER_JACE_CANDIDATES_FIELD = "_empower_jace_candidates"
+EMPOWER_JACE_DEPENDENCIES = (
+    EMPOWER_JACE_CAPABILITY, "token.creation.fixed_definition", "token.creation.typed_ability_definition",
+    "counter.producer.fixed_effect", "counter.placement.quantity_replacement",
+    "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+)
+
+
+def empower_jace_token_characteristics():
+    from ..fixed_token_production import TOKEN_LITERAL_NAME_VERSION_FIELD
+
+    return {"type_line": "Token Planeswalker — Jace", "colors": ["U"], "loyalty": "0",
+            TOKEN_LITERAL_NAME_VERSION_FIELD: 1}
+
+
+def empower_jace_effect(fragments, *, player="$controller", source="$source", after_creation=False):
+    characteristics = {**empower_jace_token_characteristics(), "ability_fragments": list(fragments)}
+    return {"op": "choose_objects", "player": player, "source": source, EMPOWER_JACE_FIELD: {
+        "schema_version": 1, "after_creation": after_creation, "characteristics": characteristics,
+    }}
+
+
+def _uses_empower_jace(effect):
+    return isinstance(effect, Mapping) and EMPOWER_JACE_FIELD in effect
+
+
+def empower_jace_instruction(effect, *, player="$controller", source="$source", runtime=False):
+    from ..ability_fragments import GrantedActivatedAbilitySpec, canonical_ability_fragments
+    from ..replacement.immutable import thaw_value
+
+    effect = thaw_value(FrozenMap(effect))
+    spec = effect.get(EMPOWER_JACE_FIELD)
+    if not isinstance(spec, Mapping) or type(spec.get("schema_version")) is not int:
+        raise ValueError("Empower Jace requires its exact versioned action")
+    after = spec.get("after_creation")
+    token = spec.get("characteristics")
+    if type(after) is not bool or after and not runtime or not isinstance(token, Mapping):
+        raise ValueError("Empower Jace lost its defined token or live selection stage")
+    raw = token.get("ability_fragments")
+    if (not isinstance(raw, (tuple, list)) or len(raw) != 2
+            or effect != empower_jace_effect(raw, player=player, source=source, after_creation=after)):
+        raise ValueError("Empower Jace requires the original source and exact zero-loyalty token")
+    abilities = canonical_ability_fragments(raw)
+    if len(abilities) != 2 or any(not isinstance(item, GrantedActivatedAbilitySpec) for item in abilities):
+        raise ValueError("Empower Jace requires both original token loyalty abilities")
+    if {item.loyalty_delta for item in abilities} != {-1, -3}:
+        raise ValueError("Empower Jace requires Surveil and Draw with their original loyalty prices")
+    return token, after, abilities
+
+
+def empower_jace_runtime_dependencies(program):
+    if (EMPOWER_JACE_CAPABILITY not in program.capability_dependencies
+            and not contains_nested_key(program.effects, EMPOWER_JACE_FIELD)):
+        return ()
+    if (len(program.effects) != 1 or (program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or program.target_schema is not None or program.handlers or program.event_condition is not None
+            or program.cost_schema is not None or program.trigger_limit is not None):
+        raise ValueError("Empower Jace requires one original untargeted entry trigger")
+    _, _, children = empower_jace_instruction(program.effects[0])
+    if any(child.semantic_key != f"{program.oracle_id}:{child.ability_id}" for child in children):
+        raise ValueError("Empower Jace token abilities must be owned by their compiled blueprint")
+    return EMPOWER_JACE_DEPENDENCIES
+
+
+def is_closed_empower_jace_program(program):
+    try:
+        required = empower_jace_runtime_dependencies(program)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
+def bind_empower_jace(host, item, effect):
+    if not _uses_empower_jace(effect):
+        return effect
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None or item.context.get("currently_resolving") is not True
+            or not host.semantic_program_is_current_trusted(program) or not is_closed_empower_jace_program(program)):
+        raise ValueError("Empower Jace lost its original resolving entry ability")
+    player = "$controller" if effect.get("player") == "$controller" else item.controller
+    source = "$source" if effect.get("source") == "$source" else host._stack_source_ref(item)
+    token, _, _ = empower_jace_instruction(effect, player=player, source=source, runtime=True)
+    admitted, _, _ = empower_jace_instruction(program.effects[0])
+    if token != admitted:
+        raise ValueError("Empower Jace changed its original token definition")
+    return effect
+
+
+
+def validate_empower_jace_children(program, lookup):
+    if not empower_jace_runtime_dependencies(program):
+        return
+    _, _, fragments = empower_jace_instruction(program.effects[0])
+    for fragment in fragments:
+        child = lookup(fragment.semantic_key)
+        effects = ({"op": "surveil", "player": "$controller", "count": 1},) if fragment.loyalty_delta == -1 else (
+            {"op": "draw", "player": "$controller", "count": 1, "private": True},
+        )
+        if (child is None or child.ability_id != fragment.ability_id
+                or (child.event, child.active_zone) != ("activate", "battlefield")
+                or child.target_schema is not None
+                or (child.cost_schema or {}).get("loyalty_delta") != fragment.loyalty_delta
+                or FrozenMap({"effects": child.effects}) != FrozenMap({"effects": effects})):
+            raise ValueError("Empower Jace lost a compiled intrinsic token loyalty result")

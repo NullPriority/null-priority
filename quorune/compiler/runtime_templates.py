@@ -6,12 +6,16 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+from ..characteristic_fragments import CHOSEN_COLOR_DEFINITION_TEMPLATE
 from .activation_restriction_templates import (
     static_activation_restriction_handler,
 )
 from .activation_cost_modifier_templates import activation_cost_modifier_handler
 from .targeted_spell_costs import self_target_reduction_template
-from .action_permission_templates import static_action_permission_handler,opening_hand_battlefield_permission_handler
+from .action_permission_templates import (
+    mulligan_redraw_permission_handler, opening_hand_battlefield_permission_handler,
+    static_action_permission_handler,
+)
 from .opening_hand_reveal_templates import opening_hand_reveal_permission_handler
 from .entry_designation_templates import entry_designation_handler, chosen_characteristics_handler
 from .casting_activation_metadata_templates import (
@@ -81,7 +85,9 @@ class StaticRuntimeTemplate:
 
 def _zone_destination_template(compiled):
     from ..graveyard_exile_model import GRAVEYARD_EXILE_HANDLER
-    current=compiled[1].get('handler_id')==GRAVEYARD_EXILE_HANDLER
+    from ..rules.zone_replacement_token_trigger import HANDLER as token_trigger_handler
+
+    current = compiled[1].get('handler_id') in (GRAVEYARD_EXILE_HANDLER, token_trigger_handler)
     return StaticRuntimeTemplate(compiled=compiled,kind='replacement_effect',event='zone.change',
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,) if current else (),
         dependency_reason='Generic destination replacement depends on an untrusted rules capability')
@@ -149,7 +155,9 @@ def _draw_template(text: str) -> StaticRuntimeTemplate | None:
                 "capability"
             ),
         )
-    draw_result = static_draw_result_handler(text)
+    from .draw_exile_play_templates import draw_exile_play_replacement_template
+
+    draw_result = static_draw_result_handler(text) or draw_exile_play_replacement_template(text)
     if draw_result is None:
         return None
     from ..drawing.step_exemption import (
@@ -158,10 +166,20 @@ def _draw_template(text: str) -> StaticRuntimeTemplate | None:
         DRAW_STEP_EXEMPT_REDIRECT_HANDLER_ID,
     )
 
-    step_exempt_handlers = {
+    from ..semantic_runtime.draw_replacements import (
+        EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID, LIBRARY_CHOICE_DRAW_HANDLER_ID,
+    )
+    from ..semantic_runtime.draw_empty_library_win import HANDLER_ID as EMPTY_LIBRARY_WIN_HANDLER_ID
+    from ..semantic_runtime.draw_exile_play import HANDLER_ID as DRAW_EXILE_PLAY_HANDLER_ID
+
+    current_draw_handlers = {
         DRAW_STEP_EXEMPT_DISCARD_HANDLER_ID,
         DRAW_STEP_EXEMPT_MULTIPLIER_HANDLER_ID,
         DRAW_STEP_EXEMPT_REDIRECT_HANDLER_ID,
+        EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID,
+        DRAW_EXILE_PLAY_HANDLER_ID,
+        EMPTY_LIBRARY_WIN_HANDLER_ID,
+        LIBRARY_CHOICE_DRAW_HANDLER_ID,
     }
     return StaticRuntimeTemplate(
         compiled=draw_result,
@@ -169,7 +187,7 @@ def _draw_template(text: str) -> StaticRuntimeTemplate | None:
         event="draw",
         runtime_coverage=(
             (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
-            if draw_result[1]["handler_id"] in step_exempt_handlers else ()
+            if draw_result[1]["handler_id"] in current_draw_handlers else ()
         ),
         dependency_reason=(
             "generic result-draw replacement depends on an untrusted rules "
@@ -179,7 +197,16 @@ def _draw_template(text: str) -> StaticRuntimeTemplate | None:
 
 
 def _global_alternative_template(text):
+    from .blitz_grant_templates import battlefield_blitz_handler
     from .spell_payment_grant_templates import spell_payment_grant_handler
+
+    blitz = battlefield_blitz_handler(text)
+    if blitz is not None:
+        return StaticRuntimeTemplate(
+            compiled=blitz, kind="static_ability", event=blitz[1]["event"],
+            active_zone="battlefield", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Battlefield Blitz requires a current static ability and the shared casting lifecycle",
+        )
     payment = spell_payment_grant_handler(text)
     if payment is not None:
         return StaticRuntimeTemplate(compiled=payment, kind="static_ability", event=payment[1]["event"],
@@ -274,6 +301,7 @@ def _source_permanent_participation_template(
         text,
         source_name=source_name or "",
     )
+    from ..cast_cost_modifiers import SPELL_MANA_FLOOR_TEMPLATE
     from .chosen_type_cast_costs import CHOSEN_TYPE_CAST_COST_TEMPLATE, chosen_type_spell_cost_handler
     from .targeted_spell_costs import targeted_spell_cost_template
     spell_cost_reduction = (targeted_spell_cost_template(text,source_name=source_name or 'source')
@@ -293,7 +321,7 @@ def _source_permanent_participation_template(
                 "static_ability",
                 *(
                     (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
-                    if template_id in {"public-fixed-spell-cost-modifier-v1", "public-conditional-spell-cost-modifier-v1", "targeted-fixed-spell-cost-v1", "optional-life-colored-reduction-v1", CHOSEN_TYPE_CAST_COST_TEMPLATE}
+                    if template_id in {"public-fixed-spell-cost-modifier-v1", "public-conditional-spell-cost-modifier-v1", "targeted-fixed-spell-cost-v1", "optional-life-colored-reduction-v1", CHOSEN_TYPE_CAST_COST_TEMPLATE, SPELL_MANA_FLOOR_TEMPLATE}
                     else ()
                 ),
             ),
@@ -324,10 +352,11 @@ def _source_permanent_participation_template(
         )
     action_permission = (opening_hand_reveal_permission_handler(text,source_name=source_name)
         or opening_hand_battlefield_permission_handler(text,source_name=source_name)
+        or mulligan_redraw_permission_handler(text, source_name=source_name)
         or fixed_library_search_rule_handler(text)
         or static_action_permission_handler(text, source_name=source_name))
     if action_permission is not None:
-        opening_hand=action_permission[0] in {'opening-hand-battlefield-permission-v1','opening-hand-reveal-permission-v1'}
+        opening_hand=action_permission[0] in {'opening-hand-battlefield-permission-v1','opening-hand-reveal-permission-v1','opening-hand-luck-permission-v1','mulligan-redraw-permission-v1'}
         return StaticRuntimeTemplate(
             compiled=action_permission,
             kind="static_ability",
@@ -385,6 +414,7 @@ def _query_definition_static_runtime_template(
         kind="static_ability",
         event="continuous",
         active_zone="all",
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,) if compiled[0] == CHOSEN_COLOR_DEFINITION_TEMPLATE else (),
         dependency_reason=(
             "query-derived characteristic definitions require their "
             "cycle-safe all-zone capability"
@@ -432,7 +462,13 @@ def _basic_land_type_runtime_template(text):
 
 
 def _self_characteristic_runtime_template(text: str, *, source_name: str) -> StaticRuntimeTemplate | None:
-    from .all_colors_definitions import all_colors_definition_handler
+    from .all_colors_definitions import all_colors_definition_handler, all_nonbasic_land_types_handler
+
+    land_types = all_nonbasic_land_types_handler(text)
+    if land_types is not None:
+        return StaticRuntimeTemplate(compiled=land_types, kind="static_ability", event="continuous", active_zone="all",
+            runtime_coverage=("layer_4_all_nonbasic_land_types",),
+            dependency_reason="All nonbasic land types require the all-zone subtype definition owner")
     definition=all_colors_definition_handler(text,source_name=source_name)
     if definition is not None:
         return StaticRuntimeTemplate(compiled=definition,kind='static_ability',event='continuous',active_zone='all',
@@ -491,6 +527,59 @@ def _attacking_count_bushido_runtime_template(text, *, source_name):
     )
 
 
+def _keyword_grant_runtime_template(text, *, source_is_class: bool):
+    from .attached_ability_templates import fixed_query_keywords_and_color_protection_handler
+    from .conditional_color_grants import controller_creature_color_keyword_handler
+    from ..riot import riot_grant_handler_descriptor
+    from ..semantic_runtime.riot_grants import NontokenRiotGrantHandler
+    from ..semantic_runtime.conditional_flash import OwnedOffBattlefieldFlashHandler, owned_flash_descriptor
+
+    normalized = " ".join(text.casefold().replace("’", "'").split()).removesuffix(".")
+    if not source_is_class and normalized == "creature cards you own that aren't on the battlefield have flash":
+        handler = OwnedOffBattlefieldFlashHandler()
+        return StaticRuntimeTemplate(
+            compiled=("owned-off-battlefield-creature-flash-v1", owned_flash_descriptor(), handler.capability_dependencies),
+            kind="static_ability", event=handler.event, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Off-battlefield Flash requires live owner-relative layer-six characteristics",
+        )
+
+    if not source_is_class and " ".join(text.casefold().split()).removesuffix(".") == "nontoken creatures you control have riot":
+        handler = NontokenRiotGrantHandler()
+        return StaticRuntimeTemplate(
+            compiled=("controlled-nontoken-riot-grant-v1", riot_grant_handler_descriptor(), handler.capability_dependencies),
+            kind="static_ability", event=handler.event, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Granted Riot requires the live non-token creature and native entry owners",
+        )
+
+    granted_read_ahead = re.fullmatch(r"Sagas you control have read ahead[.]?(?: \([^()]*\))?", text, re.I)
+    if granted_read_ahead and not source_is_class:
+        from ..read_ahead import GRANTED_READ_AHEAD_CAPABILITY, controlled_saga_read_ahead_grant
+
+        compiled = ("continuous-controlled-saga-read-ahead-v1", controlled_saga_read_ahead_grant(),
+                    ("continuous.ability.fixed_query_keyword_grant", GRANTED_READ_AHEAD_CAPABILITY))
+    elif source_is_class:
+        if " ".join(text.casefold().split()).removesuffix(".") != "permanents you control with counters on them have ward {1}":
+            return None
+        compiled = fixed_query_keyword_grant_handler(text)
+        if compiled is None:
+            return None
+        compiled = ("class-controlled-countered-permanent-ward-v1", *compiled[1:])
+    else:
+        compiled = (
+            controller_creature_color_keyword_handler(text)
+            or fixed_query_keywords_and_color_protection_handler(text)
+            or fixed_query_keyword_grant_handler(text, allow_disjoint_negative=True)
+        )
+    if compiled is None:
+        return None
+    return StaticRuntimeTemplate(
+        compiled=compiled,
+        kind="static_ability",
+        event="characteristics.evaluate",
+        dependency_reason="generic controlled keyword grants require their closed continuous-effect capability",
+    )
+
+
 def _continuous_static_runtime_template(
     text: str,
     *,
@@ -542,24 +631,8 @@ def _continuous_static_runtime_template(
                 "closed continuous-effect capabilities"
             ),
         )
-    from .attached_ability_templates import fixed_query_keywords_and_color_protection_handler
-    from .conditional_color_grants import controller_creature_color_keyword_handler
-
-    keyword_grant = None if source_is_class else (
-        controller_creature_color_keyword_handler(text)
-        or fixed_query_keywords_and_color_protection_handler(text)
-        or fixed_query_keyword_grant_handler(text, allow_disjoint_negative=True)
-    )
-    if keyword_grant is not None:
-        return StaticRuntimeTemplate(
-            compiled=keyword_grant,
-            kind="static_ability",
-            event="characteristics.evaluate",
-            dependency_reason=(
-                "generic controlled keyword grants require their closed "
-                "continuous-effect capability"
-            ),
-        )
+    if keyword_grant := _keyword_grant_runtime_template(text, source_is_class=source_is_class):
+        return keyword_grant
     query_definition = _query_definition_static_runtime_template(
         text,
         source_name=source_name,
@@ -756,21 +829,50 @@ def _static_damage_runtime_template(
     """Assemble closed damage handlers and their current-ability contract."""
     from ..entry_designations import LINKED_PLAYER_DAMAGE_HANDLER_ID
     from ..rules.damage_capability_shapes import (
-        CONTROLLER_DAMAGE_LIFE_FLOOR_HANDLER, NONCOMBAT_PREVENTION_LIFE_GAIN_HANDLER,
+        CONTROLLER_DAMAGE_LIFE_FLOOR_HANDLER, HALF_DAMAGE_PREVENTION_HANDLER, NONCOMBAT_PREVENTION_LIFE_GAIN_HANDLER,
     )
     from .counter_prevention_templates import fixed_counter_prevention_handler
+    from .damage_templates import (
+        CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE,
+        CONTROLLED_SOURCE_TRIPLE_TEMPLATE,
+        is_class_noncombat_opponent_damage,
+    )
 
+    if source_permanent and not source_is_class and re.fullmatch(
+        r"If a source would deal damage to you, prevent that damage and put an incarnation counter on this enchantment\.",
+        text.strip(), re.I,
+    ):
+        from ..semantic_runtime.damage_replacements import (
+            STATIC_INCARNATION_PREVENTION_CAPABILITY, static_incarnation_prevention_descriptor,
+        )
+
+        return StaticRuntimeTemplate(
+            compiled=("static-source-incarnation-prevention-v1", static_incarnation_prevention_descriptor(),
+                      STATIC_INCARNATION_PREVENTION_CAPABILITY),
+            kind="prevention_effect", event="damage",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Static prevention requires its original source and immediate incarnation counter result",
+        )
     static_damage = (fixed_counter_prevention_handler(text, source_name=source_name or '')
                      if source_permanent and not source_is_class else None)
     static_damage = static_damage or static_damage_handler(text, card_name=source_name)
     if static_damage is None:
         return None
-    if (
+    from ..rules.prevention_component_shapes import OTHER_CREATURE_COUNTER_PREVENTION_HANDLER
+
+    if ((source_is_class or not source_permanent)
+            and static_damage[1]["handler_id"] == OTHER_CREATURE_COUNTER_PREVENTION_HANDLER):
+        return None
+    if source_is_class and source_permanent and is_class_noncombat_opponent_damage(static_damage):
+        static_damage = (CLASS_NONCOMBAT_OPPONENT_DAMAGE_TEMPLATE, *static_damage[1:])
+    elif (
         (source_is_class or not source_permanent)
-        and static_damage[1]["handler_id"]
-        in {"replacement.damage.quantity.v2", "prevention.damage.fixed.untapped.v3",
-            NONCOMBAT_PREVENTION_LIFE_GAIN_HANDLER, CONTROLLER_DAMAGE_LIFE_FLOOR_HANDLER,
-            LINKED_PLAYER_DAMAGE_HANDLER_ID}
+        and (static_damage[0] == CONTROLLED_SOURCE_TRIPLE_TEMPLATE
+             or static_damage[1]["handler_id"] in {
+                 "replacement.damage.quantity.v2", "prevention.damage.fixed.untapped.v3",
+                 NONCOMBAT_PREVENTION_LIFE_GAIN_HANDLER, CONTROLLER_DAMAGE_LIFE_FLOOR_HANDLER,
+                 HALF_DAMAGE_PREVENTION_HANDLER, LINKED_PLAYER_DAMAGE_HANDLER_ID,
+             })
     ):
         return None
     if (
@@ -800,6 +902,122 @@ def _static_damage_runtime_template(
 
 
 
+def _conditional_stack_cascade_template(text, *, source_name):
+    from .battlefield_cascade_grants import conditional_stack_cascade_handler
+
+    compiled = conditional_stack_cascade_handler(text, source_name=source_name)
+    if compiled is None:
+        return None
+    return StaticRuntimeTemplate(
+        compiled=compiled, kind="static_ability", event=compiled[1]["event"],
+        active_zone="stack", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        dependency_reason="Conditional self Cascade requires the typed stack characteristic and cast trigger",
+    )
+
+
+def _permanent_static_runtime_template(text, *, source_name, source_is_class, capability_profile):
+    if re.fullmatch(r"Creature cards in graveyards and libraries can't enter the battlefield\.?", text.strip(), re.I):
+        from ..semantic_runtime.entry_admission import (
+            ENTRY_ADMISSION_CAPABILITY, ENTRY_ADMISSION_EVENT, creature_card_entry_prohibition_descriptor,
+        )
+
+        return StaticRuntimeTemplate(
+            compiled=("creature-card-origin-entry-prohibition-v1", creature_card_entry_prohibition_descriptor(),
+                      ENTRY_ADMISSION_CAPABILITY),
+            kind="static_ability", event=ENTRY_ADMISSION_EVENT,
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Creature-card entry prohibition requires the original zone admission owner",
+        )
+    """Select native static and replacement components for a permanent source."""
+    from .target_requirement_templates import flagbearer_target_requirement_template
+
+    requirement = flagbearer_target_requirement_template(text)
+    if requirement is not None:
+        return StaticRuntimeTemplate(
+            compiled=requirement, kind="static_ability", event=requirement[1]["event"],
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Flagbearer requires the shared cast and activation target-choice owner.",
+        )
+    counterpart = None if source_is_class else _combat_counterpart_lifelink_runtime_template(text)
+    if counterpart is not None:
+        return counterpart
+    graveyard = _graveyard_static_template(text, source_name=source_name, source_is_class=source_is_class)
+    if graveyard is not None:
+        return graveyard
+    designation = None if source_is_class else entry_designation_handler(text, source_name=source_name or "source")
+    if designation is not None:
+        return StaticRuntimeTemplate(compiled=designation, kind="replacement_effect", event="zone.change", active_zone="all", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), dependency_reason="Intrinsic entry designation requires the public replacement-choice owner")
+    entry_counter = _self_entry_counter_runtime_template(
+        text,
+        source_name=source_name,
+        source_is_class=source_is_class,
+    )
+    if entry_counter is not None:
+        return entry_counter
+    participation = _source_permanent_participation_template(
+        text,
+        source_name=source_name,
+    )
+    if participation is not None:
+        return participation
+    counter_maximum = _counter_maximum_template(
+        text,
+        source_name=source_name,
+        source_is_class=source_is_class,
+    )
+    if counter_maximum is not None:
+        return counter_maximum
+    trigger_multiplier = _trigger_multiplier_template(text,source_name)
+    if trigger_multiplier is not None:
+        return trigger_multiplier
+    from .venture_templates import fixed_venture_limit_template
+
+    venture_limit = fixed_venture_limit_template(text)
+    if venture_limit is not None:
+        return StaticRuntimeTemplate(
+            compiled=venture_limit, kind="static_ability", event="characteristics.evaluate",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Venture limits require current static components and turn history",
+        )
+    counter_quantity = static_counter_quantity_replacement_handler(
+        text, source_is_class=source_is_class, capability_profile=capability_profile,
+    )
+    if counter_quantity is not None:
+        return StaticRuntimeTemplate(
+            compiled=counter_quantity,
+            kind="replacement_effect",
+            event="counter.place",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,)
+                if source_is_class else (),
+            dependency_reason=(
+                "generic counter-quantity replacement depends on an "
+                "untrusted rules capability"
+            ),
+        )
+    additional_token = static_additional_token_replacement_handler(text)
+    if additional_token is not None:
+        from ..semantic_runtime.token_replacements import MATCH_PENDING_ADDITIONAL_TOKEN_HANDLER_ID
+
+        return StaticRuntimeTemplate(
+            compiled=additional_token,
+            kind="replacement_effect",
+            event="token.create",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,)
+                if additional_token[1]["handler_id"] == MATCH_PENDING_ADDITIONAL_TOKEN_HANDLER_ID else (),
+            dependency_reason=(
+                "generic additional-token replacement depends on an "
+                "untrusted rules capability"
+            ),
+        )
+    zone_replacement = static_zone_destination_replacement_handler(text)
+    if zone_replacement is not None:
+        return _zone_destination_template(zone_replacement)
+    draw = _draw_template(text)
+    if draw is not None:
+        return draw
+    return None
+
+
 def static_runtime_template(
     text: str,
     *,
@@ -807,8 +1025,13 @@ def static_runtime_template(
     source_damageable: bool | None = None,
     source_permanent: bool = True,
     source_is_class: bool = False,
+    capability_profile: str | None = None,
 ) -> StaticRuntimeTemplate | None:
     """Select one closed static runtime production for an Oracle line."""
+
+    if source_name is not None and not source_is_class:
+        if cascade := _conditional_stack_cascade_template(text, source_name=source_name):
+            return cascade
 
     self_spell_reduction = self_target_reduction_template(text) or self_spell_cost_reduction_handler(text)
     if self_spell_reduction is not None:
@@ -824,89 +1047,25 @@ def static_runtime_template(
             runtime_coverage=("self_cast_cost_reduction",),
         )
 
+    if source_permanent and " ".join(text.casefold().split()) == (
+        "if you would copy a spell one or more times, instead copy it that many times plus an additional time. "
+        "you may choose new targets for the additional copy."
+    ):
+        from ..rules.additional_spell_copy import ADDITIONAL_SPELL_COPY_CAPABILITY, additional_spell_copy_descriptor
+        from ..replacement.spell_copy_occurrence import COPY_EVENT
+
+        return StaticRuntimeTemplate(
+            compiled=("additional-spell-copy-v1", additional_spell_copy_descriptor(), ADDITIONAL_SPELL_COPY_CAPABILITY),
+            kind="replacement_effect", event=COPY_EVENT, runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Spell-copy replacement requires its event and copy-target owners",
+        )
+
     if source_permanent:
-        from .target_requirement_templates import flagbearer_target_requirement_template
-
-        requirement = flagbearer_target_requirement_template(text)
-        if requirement is not None:
-            return StaticRuntimeTemplate(
-                compiled=requirement, kind="static_ability", event=requirement[1]["event"],
-                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-                dependency_reason="Flagbearer requires the shared cast and activation target-choice owner.",
-            )
-        counterpart = None if source_is_class else _combat_counterpart_lifelink_runtime_template(text)
-        if counterpart is not None:
-            return counterpart
-        graveyard = _graveyard_static_template(text, source_name=source_name, source_is_class=source_is_class)
-        if graveyard is not None:
-            return graveyard
-        designation = None if source_is_class else entry_designation_handler(text, source_name=source_name or "source")
-        if designation is not None:
-            return StaticRuntimeTemplate(compiled=designation, kind="replacement_effect", event="zone.change", active_zone="all", runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,), dependency_reason="Intrinsic entry designation requires the public replacement-choice owner")
-        entry_counter = _self_entry_counter_runtime_template(
-            text,
-            source_name=source_name,
-            source_is_class=source_is_class,
+        permanent = _permanent_static_runtime_template(
+            text, source_name=source_name, source_is_class=source_is_class, capability_profile=capability_profile,
         )
-        if entry_counter is not None:
-            return entry_counter
-        participation = _source_permanent_participation_template(
-            text,
-            source_name=source_name,
-        )
-        if participation is not None:
-            return participation
-        counter_maximum = _counter_maximum_template(
-            text,
-            source_name=source_name,
-            source_is_class=source_is_class,
-        )
-        if counter_maximum is not None:
-            return counter_maximum
-        trigger_multiplier = _trigger_multiplier_template(text,source_name)
-        if trigger_multiplier is not None:
-            return trigger_multiplier
-        from .venture_templates import fixed_venture_limit_template
-
-        venture_limit = fixed_venture_limit_template(text)
-        if venture_limit is not None:
-            return StaticRuntimeTemplate(
-                compiled=venture_limit, kind="static_ability", event="characteristics.evaluate",
-                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
-                dependency_reason="Venture limits require current static components and turn history",
-            )
-        counter_quantity = (
-            None
-            if source_is_class
-            else static_counter_quantity_replacement_handler(text)
-        )
-        if counter_quantity is not None:
-            return StaticRuntimeTemplate(
-                compiled=counter_quantity,
-                kind="replacement_effect",
-                event="counter.place",
-                dependency_reason=(
-                    "generic counter-quantity replacement depends on an "
-                    "untrusted rules capability"
-                ),
-            )
-        additional_token = static_additional_token_replacement_handler(text)
-        if additional_token is not None:
-            return StaticRuntimeTemplate(
-                compiled=additional_token,
-                kind="replacement_effect",
-                event="token.create",
-                dependency_reason=(
-                    "generic additional-token replacement depends on an "
-                    "untrusted rules capability"
-                ),
-            )
-        zone_replacement = static_zone_destination_replacement_handler(text)
-        if zone_replacement is not None:
-            return _zone_destination_template(zone_replacement)
-        draw = _draw_template(text)
-        if draw is not None:
-            return draw
+        if permanent is not None:
+            return permanent
 
     chosen = _chosen_static_template(text, source_name=source_name, source_is_class=source_is_class)
     if chosen is not None:
@@ -918,12 +1077,35 @@ def static_runtime_template(
     )
     if continuous is not None:
         return continuous
+    if source_permanent and (mill_amount := re.fullmatch(
+        r"If an opponent would mill one or more cards, they mill "
+        r"(?P<quantity>that many cards plus four|twice that many cards) instead\.",
+        text.strip(), re.I,
+    )):
+        from ..semantic_runtime.mill_replacements import (
+            MILL_AMOUNT_CAPABILITY, MILL_AMOUNT_EVENT, mill_amount_descriptor,
+        )
+
+        operation = "double" if mill_amount["quantity"].casefold() == "twice that many cards" else "add_four"
+        return StaticRuntimeTemplate(
+            compiled=(f"opposing-mill-{operation.replace('_', '-')}-v1", mill_amount_descriptor(operation),
+                      MILL_AMOUNT_CAPABILITY),
+            kind="replacement_effect", event=MILL_AMOUNT_EVENT,
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Mill amount replacement requires its positive instruction and affected-player ordering",
+        )
     static_life = static_life_handler(text)
     if static_life is not None:
+        from ..semantic_runtime.life_replacements import LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID
+
         return StaticRuntimeTemplate(
             compiled=static_life,
             kind="replacement_effect",
             event="life.change",
+            runtime_coverage=(
+                (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
+                if static_life[1]["handler_id"] == LOW_LIFE_GAIN_MULTIPLIER_HANDLER_ID else ()
+            ),
             dependency_reason=(
                 "generic life-gain replacement depends on an untrusted "
                 "rules capability"

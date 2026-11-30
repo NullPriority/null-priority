@@ -400,12 +400,15 @@ class CounterPlacementReplacementTests(unittest.TestCase):
             if event.code == "replacement.apply"
         )
         self.assertEqual(doubling.ref, replacement_event.details["source"])
-        self.assertEqual(
-            "counter.placement.quantity_replacement",
-            default_counter_placement_replacement_registry().inventory()[0][
-                "capability_dependencies"
-            ][0],
+        program, = engine.semantics.runtime_handler_programs_for_oracle(
+            doubling.oracle_id, active_zone="battlefield", event="counter.place",
         )
+        descriptor, = program.handlers
+        component = next(
+            row for row in default_counter_placement_replacement_registry().inventory()
+            if row["handler_id"] == descriptor["handler_id"]
+        )
+        self.assertIn("counter.placement.quantity_replacement", component["capability_dependencies"])
 
     def test_legacy_energy_effect_uses_player_counter_placement_owner(self):
         session = self.session(12261421)

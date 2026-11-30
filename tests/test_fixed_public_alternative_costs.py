@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
@@ -9,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session
+from inherited_composition_fixture import InheritedNativeFixture
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.continuous_effect_model import (
@@ -205,7 +208,7 @@ class FixedPublicAlternativeCostCompilerTests(unittest.TestCase):
             "You may pay {X} rather than pay this spell's mana cost.",
             "You may pay {W/U} rather than pay this spell's mana cost.",
             "If an opponent searched their library this turn, you may pay {0} rather than pay this spell's mana cost.",
-            "You may pay 1 life and exile a blue card from your hand rather than pay this spell's mana cost.",
+            "You may pay 2 life and exile a blue card from your hand rather than pay this spell's mana cost.",
         )
         for text in unsupported:
             with self.subTest(text=text):
@@ -289,6 +292,83 @@ class FixedPublicAlternativeCostCompilerTests(unittest.TestCase):
             capability_profile="commander_review",
         )
         self.assertNotEqual("exact", blocked.status)
+
+
+    def test_closed_life_and_blue_hand_exile_requires_both_binding_dependencies(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.public_alternative_costs import (
+            LIFE_AND_BLUE_HAND_EXILE_PRICE_CAPABILITIES,
+            LIFE_AND_BLUE_HAND_EXILE_PRICE_VERSION,
+            is_life_and_blue_hand_exile_price_option,
+        )
+        from quorune.rules.graveyard_cast_costs import paid_graveyard_runtime_dependencies
+        from quorune.semantics import SemanticProgram
+
+        text = (
+            "You may pay 1 life and exile a blue card from your hand rather than pay this spell's mana cost."
+            "\nCounter target spell."
+        )
+        ir = self.compile(text)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        price, result = ir.faces[0].nodes
+        self.assertEqual(text.splitlines()[0], text[price.span.start:price.span.end])
+        self.assertEqual(["spell"], result.target_schema["categories"])
+        descriptor, = price.handlers
+        self.assertEqual(1, descriptor["schema_version"])
+        spec = FixedPublicAlternativeCostSpec.from_dict(descriptor["alternative_cost"])
+        self.assertEqual(LIFE_AND_BLUE_HAND_EXILE_PRICE_VERSION, spec.schema_version)
+        self.assertEqual((1, ("U",)), (spec.additional_costs[0]["amount"],
+                                      spec.additional_costs[1]["predicate"]["colors_all"]))
+        self.assertFalse(any(dict(spec.mana_requirements).values()))
+        self.assertEqual("always", spec.condition.kind.value)
+        self.assertTrue(set(LIFE_AND_BLUE_HAND_EXILE_PRICE_CAPABILITIES) <= set(price.capability_dependencies))
+
+        profile = "commander_review"
+        dependencies = list(price.capability_dependencies)
+        values = dict(key="typed:combined-blue-price", label="Combined printed price", ability_id="static:front:n1",
+                      active_zone="all", event="cast.cost", handlers=[descriptor], coverage=list(price.runtime_coverage))
+        program = SemanticProgram(
+            **values, capability_dependencies=dependencies,
+            capability_closure=self.registry.closure(dependencies, profile=profile).to_dict(),
+        )
+        self.assertTrue(bind_semantic_program_runtime(program, capability_registry=self.registry, profile=profile)["strict"])
+        for withheld in LIFE_AND_BLUE_HAND_EXILE_PRICE_CAPABILITIES:
+            reduced = [cap for cap in dependencies if cap != withheld]
+            incomplete = SemanticProgram(
+                **values, capability_dependencies=reduced,
+                capability_closure=self.registry.closure(reduced, profile=profile).to_dict(),
+            )
+            outcome = bind_semantic_program_runtime(incomplete, capability_registry=self.registry, profile=profile)
+            self.assertFalse(outcome["strict"], outcome)
+            self.assertIn("capability:undeclared_runtime_dependency:" + withheld, outcome["blockers"])
+        with self.assertRaises(ValueError):
+            paid_graveyard_runtime_dependencies(SimpleNamespace(
+                effects=[], handlers=[], cost_schema={"additional_costs": spec.to_dict()["additional_costs"]},
+            ))
+        for changed in ({**descriptor, "event": "wrong"}, {**descriptor, "schema_version": True},
+                        {**descriptor, "unknown": True}):
+            self.assertRaises(ValueError, paid_graveyard_runtime_dependencies,
+                              SimpleNamespace(effects=[], handlers=[changed], cost_schema=None))
+        body = spec.to_dict()
+        option = spec.cast_cost_option()
+        self.assertTrue(is_life_and_blue_hand_exile_price_option(option, body["additional_costs"]))
+        self.assertFalse(is_life_and_blue_hand_exile_price_option(
+            {**option, "id": "normal"}, body["additional_costs"],
+        ))
+        self.assertFalse(is_life_and_blue_hand_exile_price_option(
+            option, [{**body["additional_costs"][0], "amount": True}, body["additional_costs"][1]],
+        ))
+        for payments in (
+            body["additional_costs"][:1],
+            list(reversed(body["additional_costs"])),
+            [{**body["additional_costs"][0], "amount": True}, body["additional_costs"][1]],
+            [{**body["additional_costs"][0], "amount": 2}, body["additional_costs"][1]],
+        ):
+            with self.assertRaises(FixedPublicAlternativeCostError):
+                FixedPublicAlternativeCostSpec.from_dict({**body, "additional_costs": payments})
+        with patch("quorune.compiler.fixed_public_alternative_costs._LIFE_AND_BLUE_HAND_EXILE",
+                   re.compile("omitted for the focused mutation")):
+            self.assertNotEqual("exact", self.compile(text).status)
 
 
 class FixedPublicAlternativeCostConditionTests(unittest.TestCase):
@@ -812,3 +892,359 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ForceOfWillNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import os
+
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        pinned = os.environ.get("FORCE_OF_WILL_PINNED_DB")
+        database = Path(cls.temporary.name) / "force-of-will.sqlite3"
+        if not pinned:
+            build_fixture_database(
+                tuple(ROOT / "tests/fixtures" / name for name in (
+                    "fixed-public-alternative-costs.json", "gonti-native-cards.json",
+                    "life-total-prohibition-cards.json", "nonmodal-face-mana-value-cards.json",
+                )),
+                database,
+            )
+        cls.db = CardDatabase(pinned or database)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition(
+            "Printed counterspell price witness",
+            [DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30)],
+            [commander],
+        )
+
+    def _window(self, seed, *, active="B", normal_mana=False, barred_life=False, uncounterable=False):
+        game = self.session(seed)
+        engine = game.engine
+        force = self.add(engine, "Force of Will", zone="hand")
+        blue = self.add(engine, "Opt", zone="hand", ref="blue-owned-payment")
+        other = self.add(engine, "Sol Ring", zone="hand", ref="colorless-owned-card")
+        foreign = self.add(engine, "Opt", seat="B", zone="hand", ref="blue-foreign-card")
+        target = self.add(engine, "Abrupt Decay" if uncounterable else "Lightning Bolt", seat="B", zone="hand")
+        for spell in (force, target):
+            self.assert_closed(game, spell)
+        if uncounterable:
+            permanent = self.add(engine, "Sol Ring", seat="C", ref="decay-target")
+            targets = [permanent.ref]
+            game.state.players["B"].mana_pool.update({"B": 1, "G": 1})
+        else:
+            targets = ["C"]
+            game.state.players["B"].mana_pool["R"] = 1
+        if barred_life:
+            source = self.add(engine, "Platinum Emperion", ref="source-of-life-prohibition")
+            self.assert_closed(game, source)
+        if normal_mana:
+            game.state.players["A"].mana_pool.update({"C": 3, "U": 2})
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, active=active, actor=active)
+        self.checkpoint(game)
+        self.cast_for(game, "B", target, targets)
+        self.priority(game, "A")
+        return game, force, blue, other, foreign, target
+
+    @staticmethod
+    def _spell(game, card):
+        item, = [value for value in game.state.stack if value.card_object_id == card.object_id]
+        return item
+
+    @staticmethod
+    def _current(game, card):
+        return game.state.cards[card.object_id]
+
+    def _quote(self, game, force, blue, target, *, alternate):
+        action = self.action(game, "A", self._current(game, force))
+        if alternate:
+            option, = [row for row in action["cost_options"] if row["id"] != "normal"]
+            self.assertEqual([self._current(game, blue).ref], option["choice_schema"]["exile_cards"]["legal_refs"])
+        else:
+            option, = [row for row in action["cost_options"] if row["id"] == "normal"]
+        return {"action_id": action["id"], "cost_option": option["id"], "pay": "auto",
+                "targets": [self._spell(game, target).ref],
+                **({"exile_cards": [self._current(game, blue).ref]} if alternate else {})}
+
+    def _reject(self, game, command):
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:A", command)
+        self.assertFalse(result.ok, result.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def _submit(self, game, force, command, *, expected_mana):
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        item = self._spell(game, force)
+        self.assertEqual(("A", "hand", expected_mana),
+                         (item.controller, item.context["cast_origin"], item.context["mana_spent_total"]))
+        self.assertEqual(5, game.engine.card_record(self._current(game, force)).mana_value)
+        return item
+
+    def test_force_of_will_casts_for_three_blue_blue_or_its_full_price_on_either_turn(self):
+        for i, (ordinary, active) in enumerate(((True, "A"), (False, "A"), (False, "B"))):
+            with self.subTest(ordinary=ordinary, active=active):
+                game, force, blue, other, foreign, target = self._window(
+                    6013030 + i, active=active, normal_mana=ordinary,
+                )
+                life = game.state.players["A"].life
+                command = self._quote(game, force, blue, target, alternate=not ordinary)
+                self.assertNotIn(blue.ref, json.dumps(game.packet("pilot:C", full=True)))
+                if not ordinary:
+                    for invalid in (force.ref, other.ref, foreign.ref):
+                        self._reject(game, {**command, "exile_cards": [invalid]})
+                self._reject(game, {**command, "targets": ["C"]})
+                self._submit(game, force, command, expected_mana=5 if ordinary else 0)
+                self.assertEqual(life if ordinary else life - 1, game.state.players["A"].life)
+                self.assertEqual("hand" if ordinary else "exile", self._current(game, blue).zone)
+                if not ordinary:
+                    self.assertFalse(self._current(game, blue).face_down)
+                self.resolve_top(game)
+                self.assertEqual("graveyard", self._current(game, target).zone)
+                self.assertEqual("graveyard", self._current(game, force).zone)
+                self.replay(game, load=True)
+
+    def test_force_of_will_stale_pitch_and_prohibited_life_keep_the_price_atomic(self):
+        from quorune.rules.casting import commit
+
+        game, force, blue, other, foreign, target = self._window(6013035)
+        life = game.state.players["A"].life
+        command = self._quote(game, force, blue, target, alternate=True)
+        validated = commit._fixed_zone_change_commit_entries
+        after_life = []
+
+        def stale_pitch(host, proposal, response, selected_option, selected):
+            after_life.append(host.state.players["A"].life)
+            host.move_card(blue.object_id, "graveyard", reason="stale payment fixture", log=False)
+            return validated(host, proposal, response, selected_option, selected)
+
+        with patch.object(commit, "_fixed_zone_change_commit_entries", side_effect=stale_pitch):
+            self._reject(game, command)
+        self.assertEqual([life - 1], after_life)
+        self.assertEqual(life, game.state.players["A"].life)
+        self.assertEqual("hand", self._current(game, blue).zone)
+        self._submit(game, force, command, expected_mana=0)
+        self.resolve_top(game)
+        self.replay(game, load=True)
+
+        game, force, blue, other, foreign, target = self._window(6013036, barred_life=True)
+        life = game.state.players["A"].life
+        self._reject(game, {"action_id": "cast:" + force.ref, "cost_option": "plain-alternative-ab1",
+                            "pay": "auto", "targets": [self._spell(game, target).ref],
+                            "exile_cards": [blue.ref]})
+        self.assertEqual(life, game.state.players["A"].life)
+        self.assertEqual("hand", self._current(game, blue).zone)
+        self.replay(game, load=True)
+
+    def test_force_of_will_can_target_an_uncounterable_spell_and_still_pays_both_costs(self):
+        game, force, blue, other, foreign, target = self._window(6013037, uncounterable=True)
+        life = game.state.players["A"].life
+        command = self._quote(game, force, blue, target, alternate=True)
+        self._submit(game, force, command, expected_mana=0)
+        self.assertEqual(life - 1, game.state.players["A"].life)
+        self.assertEqual("exile", self._current(game, blue).zone)
+        self.resolve_top(game)
+        self.assertEqual("graveyard", self._current(game, force).zone)
+        self.assertEqual("stack", self._current(game, target).zone)
+        self.resolve_top(game)
+        self.assertEqual("graveyard", self._current(game, target).zone)
+        self.replay(game, load=True)
+
+class WhiteAndFourFlyingTapsTests(InheritedNativeFixture, unittest.TestCase):
+    register_fixture_cards_on_add = False
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "white-and-four-flying-taps.sqlite3"
+        fixture = ROOT / "tests/fixtures/white-and-four-flying-taps-cards.json"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.commander_name = "Sephara, Sky's Blade"
+        cls.deck = DeckDefinition("Sephara command price", [
+            DeckEntry(cls.commander_name, 1, "commander"), DeckEntry("Plains", 30),
+        ], [cls.commander_name])
+        cls.ordinary_deck = DeckDefinition("Sephara ordinary spell", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    def position(self, seed, *, commander=False):
+        if not commander:
+            self.deck = self.ordinary_deck
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        if commander:
+            commander_id, = game.state.players["A"].zones["command"]
+            source = game.state.cards[commander_id]
+            self.assertTrue(source.is_commander)
+        else:
+            source = self.add(game.engine, self.commander_name, zone="hand")
+        self.assert_closed(game, source)
+        return game, source
+
+    def donors(self, game):
+        cards = [self.add(game.engine, name, ref=f"sephara-donor-{i}")
+                 for i, name in enumerate(("Ornithopter", "Wind Drake", "Healer's Hawk"))]
+        for card in cards:
+            card.acquired_control_turn_count = game.state.players["A"].turns_begun
+        return cards
+
+    def _command(self, game, source, *, alternate=True, donors=()):
+        action = self.action(game, "A", game.state.cards[source.object_id])
+        option, = (row for row in action["cost_options"] if (row["id"] != "normal") == alternate)
+        response = {"action_id": action["id"], "cost_option": option["id"], "pay": "auto"}
+        if alternate:
+            response["tap_cost_cards"] = [card.ref for card in donors]
+        return response, option
+
+    def _reject(self, game, response):
+        before = authoritative_state_hash(game.state)
+        rejected = game.act("pilot:A", response)
+        self.assertFalse(rejected.ok, rejected.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def _cast_result(self, game, source, response, *, origin, mana, taps):
+        result = game.act("pilot:A", response)
+        self.assertTrue(result.ok, result.summary)
+        item, = (row for row in game.state.stack if row.card_object_id == source.object_id)
+        self.assertEqual((origin, mana), (item.context["cast_origin"], item.context["mana_spent_total"]))
+        history, = (event for event in game.state.events if event.code == "stack.cast"
+                    and event.details["object"] == source.ref)
+        self.assertEqual([card.ref for card in taps], history.details["tap_cost_objects"])
+        self.assertEqual(7, game.engine.card_record(game.state.cards[source.object_id]).mana_value)
+        return item
+
+    def test_sephara_uses_four_live_flyers_with_commander_tax_and_an_ordinary_cost_increase(self):
+        game, source = self.position(100906601, commander=True)
+        flyers = self.donors(game)
+        gained_flying = self.add(game.engine, "Grizzly Bears", ref="sephara-granted-flying")
+        grounded = self.add(game.engine, "Grizzly Bears", ref="sephara-grounded")
+        tapped = self.add(game.engine, "Wind Drake", ref="sephara-already-tapped")
+        tapped.tapped = True
+        opposing = self.add(game.engine, "Wind Drake", seat="B", ref="sephara-opposing-flyer")
+        hidden = self.add(game.engine, "Leap", seat="D", zone="hand", ref="sephara-hidden")
+        leap = self.add(game.engine, "Leap", seat="B", zone="hand")
+        tax = self.add(game.engine, "Sphere of Resistance", seat="C")
+        for item in (leap, tax):
+            self.assert_closed(game, item)
+        game.state.players["A"].commander_casts[source.oracle_id] = 1
+        game.state.players["B"].mana_pool.update({"C": 1, "U": 1})
+        gained_flying.acquired_control_turn_count = game.state.players["A"].turns_begun
+        self.prepare(game, mana={"C": 3, "W": 1})
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertNotIn("cast:" + source.ref, {row["id"] for row in actions})
+        self.cast_for(game, "B", leap, [gained_flying.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertIn("flying", game.engine._combat_keywords(game.state.cards[gained_flying.object_id]))
+        self.priority(game, "A")
+        flyers.append(gained_flying)
+        response, option = self._command(game, source, donors=flyers)
+        self.assertEqual((3, 1), (option["requirements"]["GENERIC"], option["requirements"]["W"]))
+        choice = option["choice_schema"]["tap_cost_cards"]
+        self.assertEqual((4, 4, True), (choice["minimum"], choice["maximum"], choice["distinct"]))
+        self.assertEqual({card.ref for card in flyers}, set(choice["legal_refs"]))
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
+        for invalid in ([flyers[0]] * 4, [*flyers[:3], grounded], [*flyers[:3], opposing], [*flyers[:3], tapped]):
+            self._reject(game, {**response, "tap_cost_cards": [card.ref for card in invalid]})
+        self._cast_result(game, source, response, origin="command", mana=4, taps=flyers)
+        self.assertEqual(2, game.state.players["A"].commander_casts[source.oracle_id])
+        self.assertTrue(all(game.state.cards[card.object_id].tapped for card in flyers))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_sephara_revalidates_the_original_tap_incarnation_after_mana_and_rolls_back(self):
+        from quorune.rules.casting import post_mana_checks
+
+        game, source = self.position(100906602)
+        donors = [*self.donors(game), self.add(game.engine, "Wind Drake", ref="sephara-original-donor")]
+        self.prepare(game, mana={"W": 1})
+        self.checkpoint(game)
+        response, _ = self._command(game, source, donors=donors)
+        returning = donors[-1]
+        original = returning.logical_object_id
+        revalidate = post_mana_checks.revalidate_resources_after_mana
+        seen = []
+
+        def replace_donor(host, proposal, card, option, details):
+            host.move_card(returning.object_id, "hand", log=False)
+            host.move_card(returning.object_id, "battlefield", controller="A", log=False)
+            seen.append(host.state.cards[returning.object_id].logical_object_id)
+            return revalidate(host, proposal, card, option, details)
+
+        with patch.object(post_mana_checks, "revalidate_resources_after_mana", side_effect=replace_donor):
+            self._reject(game, response)
+        replacement, = seen
+        self.assertNotEqual(original, replacement)
+        self.assertEqual(original, game.state.cards[returning.object_id].logical_object_id)
+        self.assertTrue(all(not game.state.cards[card.object_id].tapped for card in donors))
+        self._cast_result(game, source, response, origin="hand", mana=1, taps=donors)
+        self.replay(game, load=True)
+
+    def test_sephara_retains_normal_mana_flying_lifelink_and_other_flyer_protection(self):
+        game, source = self.position(100906603)
+        flyers = self.donors(game)
+        victim = flyers[1]
+        self.add(game.engine, "Wind Drake", ref="sephara-extra-untapped-flyer")
+        damage = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
+        removal = self.add(game.engine, "Unsummon", seat="B", zone="hand")
+        for card in (damage, removal):
+            self.assert_closed(game, card)
+        game.state.players["B"].mana_pool.update({"R": 1, "U": 1})
+        self.prepare(game, mana={"C": 4, "W": 3})
+        self.checkpoint(game)
+        response, option = self._command(game, source, alternate=False)
+        self.assertEqual((4, 3), (option["requirements"]["GENERIC"], option["requirements"]["W"]))
+        self._cast_result(game, source, response, origin="hand", mana=7, taps=())
+        self.assertTrue(all(not game.state.cards[card.object_id].tapped for card in flyers))
+        self.assertIsNone(self.resolve(game))
+        source_words = game.engine._combat_keywords(game.state.cards[source.object_id])
+        self.assertTrue({"flying", "lifelink"}.issubset(source_words))
+        self.assertNotIn("indestructible", source_words)
+        self.assertIn("indestructible", game.engine._combat_keywords(game.state.cards[victim.object_id]))
+        self.cast_for(game, "B", damage, [victim.ref])
+        self.resolve_top(game)
+        self.assertEqual(("battlefield", 3), (game.state.cards[victim.object_id].zone,
+                                            game.state.cards[victim.object_id].marked_damage))
+        game = self.replay(game, load=True)
+        self.cast_for(game, "B", removal, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_sephara_requires_both_price_components_and_the_exact_flying_qualifier(self):
+        from quorune.public_alternative_costs import (
+            FixedPublicAlternativeCostSpec, FixedPublicAlternativeCostError,
+            WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION,
+        )
+        from quorune.rules.tap_additional_cost import WHITE_AND_FOUR_FLYING_TAPS_CAPABILITY
+
+        game, source = self.position(100906604)
+        original = self.db.lookup(self.commander_name)
+        ir = compile_oracle_card(original, capability_registry=self.registry)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = (node for node in ir.faces[0].nodes if WHITE_AND_FOUR_FLYING_TAPS_CAPABILITY in node.capability_dependencies)
+        price = node.handlers[0]["alternative_cost"]
+        self.assertEqual(WHITE_AND_FOUR_FLYING_TAPS_PRICE_VERSION, price["schema_version"])
+        self.assertEqual(price, FixedPublicAlternativeCostSpec.from_dict(price).to_dict())
+        for altered in (
+            {**price, "schema_version": 1}, {**price, "additional_costs": []},
+            {**price, "additional_costs": [{**price["additional_costs"][0], "count": 3}]},
+            {**price, "additional_costs": [{**price["additional_costs"][0], "keywords_all": []}]},
+        ):
+            with self.assertRaises(FixedPublicAlternativeCostError):
+                FixedPublicAlternativeCostSpec.from_dict(altered)
+        mutation = replace(original, oracle_text=original.oracle_text.replace("with flying rather", "rather"))
+        self.assertTrue(compile_oracle_card(mutation, capability_registry=self.registry).material_residuals)

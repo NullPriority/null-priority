@@ -271,3 +271,200 @@ class PowerDamageRecipientNativeTests(InheritedNativeFixture,unittest.TestCase):
         with patch.object(owner,'_recipient_group',include_source):
             witness=type(self)('test_actual_venom_blast_keeps_replaced_counters_at_zero_and_one_recipient')
             with self.assertRaises(AssertionError):witness.test_actual_venom_blast_keeps_replaced_counters_at_zero_and_one_recipient()
+
+
+class UntapTapDamageGrantTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = {
+            "bound-effect-program-cards.json": {"Generic Bound Commander", "Generic Bound Plains"},
+            "power-damage-recipient-cards.json": {"Legolas's Quick Reflexes", "Wall of Stone", "Giant Growth", "Unsummon"},
+            "activation-result-views-cards.json": {"Llanowar Elves"},
+            "all-blocker-requirement-cards.json": {"Flicker of Fate"},
+            "activation-restriction-material-cards.json": {"Lightning Bolt"},
+        }
+        for filename, names in fixtures.items():
+            data = json.loads((ROOT / "tests/fixtures" / filename).read_bytes())
+            cards = [row for row in data["cards"] if row["name"] in names]
+            assert {row["name"] for row in cards} == names, filename
+            identities = {row["oracle_id"] for row in cards}
+            selected = {**data, "cards": cards, "rulings": [row for row in data.get("rulings", ())
+                                                           if row["oracle_id"] in identities]}
+            (folder / filename).write_text(json.dumps(selected), encoding="utf-8")
+        database = folder / "untap-tap-damage-grant.sqlite3"
+        build_fixture_database([folder / name for name in fixtures], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Temporary tap damage", [DeckEntry("Generic Bound Commander", 1, "commander"),
+                                                           DeckEntry("Generic Bound Plains", 32)], ["Generic Bound Commander"])
+
+    def scene(self, seed, *, stunned=False):
+        game = self.session(seed)
+        spell = self.add(game.engine, "Legolas's Quick Reflexes", zone="hand", ref="temporary-tap-grant-spell")
+        source = self.add(game.engine, "Llanowar Elves", seat="B", ref="temporary-tap-damage-source")
+        target = self.add(game.engine, "Wall of Stone", seat="C", ref="temporary-tap-damage-target")
+        source.acquired_control_turn_count = -1
+        if stunned:
+            source.tapped = True
+            source.counters["stun"] = 1
+        self.assert_closed(game, spell)
+        return game, spell, source, target
+
+    def prepare_spell(self, game, spell, source):
+        self.prepare(game, mana={"G": 1, "R": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell, [source.ref])
+
+    def tap_mana(self, game, source):
+        self.priority(game, "B")
+        offers = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = (row for row in offers if row["id"].startswith(f"activate:{source.ref}:"))
+        result = game.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+
+    def granted(self, game, source):
+        from quorune.ability_fragments import GrantedTriggeredAbilitySpec
+
+        live = game.state.cards[source.object_id]
+        keywords = {word.casefold() for word in game.engine._effective_card_data(live)["keywords"]}
+        grants = tuple(fragment for fragment in game.engine._effective_ability_fragments(live)
+                       if isinstance(fragment, GrantedTriggeredAbilitySpec) and fragment.event == "permanent.tap")
+        return keywords, grants
+
+    def choose_tap_target(self, game, refs):
+        self.until(game, lambda current: current.state.pending_decision is not None
+                   and current.state.pending_decision.kind == "semantic.target")
+        decision = game.packet("pilot:B", full=True)["decision"]
+        group, = decision["ctx"]["target_schema"]["groups"]
+        self.assertEqual(("recipient", 0, 1), (group["id"], group["min"], group["max"]))
+        self.assertTrue(set(refs) <= set(group["legal_refs"]))
+        selections = [{"group": "recipient", "ref": ref} for ref in refs]
+        result = game.act("pilot:B", {"action_id": "choose", "targets": selections})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_untap_and_keyword_order_keep_the_closed_optional_granted_child(self):
+        from quorune.rules.untap_tap_damage_grant import (
+            CAPABILITY, CHILD_CONDITION, CHILD_TARGET, KEYWORDS, UNTAP_EFFECT, source_tap_power_damage_effect,
+        )
+
+        card = self.db.lookup("Legolas's Quick Reflexes", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        original = compile_oracle_card(card, **options)
+        other_order = compile_oracle_card(replace(card, oracle_text=card.oracle_text.replace("hexproof, reach", "reach, hexproof")), **options)
+        for ir in (original, other_order):
+            self.assertEqual("exact", ir.status, ir.material_residuals)
+            keyword, spell, child = ir.faces[0].nodes
+            self.assertEqual((1, 2, 2), tuple(node.span.line for node in (keyword, spell, child)))
+            self.assertIn("Split second", keyword.text)
+            self.assertEqual(UNTAP_EFFECT, spell.effects[0])
+            self.assertEqual(KEYWORDS, tuple(spell.effects[1]["keywords"]))
+            self.assertIn(CAPABILITY, spell.capability_dependencies)
+            self.assertEqual(("permanent.tap", CHILD_CONDITION, CHILD_TARGET),
+                             (child.event, child.event_condition, child.target_schema))
+            self.assertEqual((source_tap_power_damage_effect(),), child.effects)
+            self.assertEqual("granted_triggered_ability", child.kind)
+            self.assertNotIn("current_ability_fragment_required", child.runtime_coverage)
+        self.assertEqual(original.faces[0].nodes[1].effects, other_order.faces[0].nodes[1].effects)
+        for before, after in (("tapped, it deals", "untapped, it deals"), ("up to one", "up to two"), ("hexproof, reach", "hexproof, flying")):
+            with self.subTest(surface=after):
+                unsupported = replace(card, oracle_text=card.oracle_text.replace(before, after))
+                self.assertTrue(compile_oracle_card(unsupported, **options).material_residuals)
+        with patch("quorune.rules.untap_tap_damage_grant.untap_tap_damage_node_capabilities", return_value=()):
+            self.assertTrue(compile_oracle_card(card, **options).material_residuals)
+
+    def test_actual_tap_uses_current_power_or_the_original_departure_and_checks_the_target(self):
+        from quorune.creature_power_damage_model import CREATURE_POWER_DAMAGE_LKI_CONTEXT
+        from quorune.record import authoritative_state_hash
+
+        for index, mode in enumerate(("live", "source returned", "target departed")):
+            with self.subTest(mode=mode):
+                game, spell, source, target = self.scene(7401 + index)
+                growth = self.add(game.engine, "Giant Growth", seat="B", zone="hand", ref="tap-power-response")
+                blink = self.add(game.engine, "Flicker of Fate", seat="B", zone="hand", ref="tap-source-blink")
+                reply = self.add(game.engine, "Unsummon", seat="C", zone="hand", ref="tap-target-departure")
+                burn = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand", ref="split-second-blocked-bolt")
+                hostile = self.add(game.engine, "Lightning Bolt", zone="hand", ref="hexproof-blocked-bolt")
+                game.state.players["B"].mana_pool.update({"C": 1, "W": 1, "R": 1})
+                game.state.players["C"].mana_pool["U"] = 1
+                self.prepare_spell(game, spell, source)
+                self.priority(game, "B")
+                before = authoritative_state_hash(game.state)
+                rejected = game.act("pilot:B", {"action_id": "cast:"+burn.ref, "targets": ["A"], "pay": "auto"})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.tap_mana(game, source)
+                self.assertEqual([spell.object_id], [item.card_object_id for item in game.state.stack])
+                self.assertFalse(self.granted(game, source)[1])
+                self.resolve_top(game)
+                self.assertFalse(game.state.cards[source.object_id].tapped)
+                keywords, grants = self.granted(game, source)
+                self.assertTrue({"hexproof", "reach"} <= keywords)
+                self.assertEqual(1, len(grants))
+                self.priority(game, "A")
+                hostile_offer = self.action(game, "A", hostile)
+                self.assertNotIn(source.ref, hostile_offer["target_schema"]["legal_refs"])
+                self.assertIn(target.ref, hostile_offer["target_schema"]["legal_refs"])
+                before = authoritative_state_hash(game.state)
+                rejected = game.act("pilot:A", {"action_id": hostile_offer["id"], "targets": [source.ref], "pay": "auto"})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.tap_mana(game, source)
+                self.choose_tap_target(game, [target.ref])
+                trigger, = game.state.stack
+                self.assertEqual(("B", source.object_id, [target.ref]), (trigger.controller, trigger.source_object_id, trigger.targets))
+                old_source = game.state.cards[source.object_id].logical_object_id
+                self.cast_for(game, "B", growth, [source.ref])
+                self.resolve_top(game)
+                self.assertEqual(4, game.engine._numeric_stat(source.object_id, "power"))
+                if mode == "source returned":
+                    self.cast_for(game, "B", blink, [source.ref])
+                    self.resolve_top(game)
+                    self.assertNotEqual(old_source, game.state.cards[source.object_id].logical_object_id)
+                    self.assertEqual(1, game.engine._numeric_stat(source.object_id, "power"))
+                    lki = game.state.stack[-1].context[CREATURE_POWER_DAMAGE_LKI_CONTEXT]
+                    self.assertEqual((old_source, 4), (lki["source"]["logical_object_id"], lki["power"]))
+                    self.assertFalse(self.granted(game, source)[1])
+                elif mode == "target departed":
+                    self.cast_for(game, "C", reply, [target.ref])
+                    self.resolve_top(game)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                actual = game.state.cards[target.object_id]
+                self.assertEqual(0 if mode == "target departed" else 4, actual.marked_damage)
+                self.assertEqual("hand" if mode == "target departed" else "battlefield", actual.zone)
+                self.replay(game, load=True)
+
+    def test_zero_target_resolves_and_cleanup_removes_the_live_grant_before_a_later_tap(self):
+        game, spell, source, target = self.scene(7410)
+        self.prepare_spell(game, spell, source)
+        self.resolve_top(game)
+        self.tap_mana(game, source)
+        self.choose_tap_target(game, [])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(0, game.state.cards[target.object_id].marked_damage)
+        turn = game.state.turn_sequence
+        game = self.replay(game, load=True)
+        self.until(game, lambda current: current.state.turn_sequence > turn
+                   and current.state.active_player == "B" and current.state.step == "upkeep")
+        keywords, grants = self.granted(game, source)
+        self.assertFalse({"hexproof", "reach"} & keywords)
+        self.assertFalse(grants)
+        self.tap_mana(game, source)
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_stun_counter_replaces_the_untap_and_the_same_creature_still_gains_the_bundle(self):
+        game, spell, source, _target = self.scene(7411, stunned=True)
+        self.prepare_spell(game, spell, source)
+        self.resolve_top(game)
+        live = game.state.cards[source.object_id]
+        self.assertTrue(live.tapped)
+        self.assertEqual(0, live.counters.get("stun", 0))
+        keywords, grants = self.granted(game, source)
+        self.assertTrue({"hexproof", "reach"} <= keywords)
+        self.assertEqual(1, len(grants))
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)

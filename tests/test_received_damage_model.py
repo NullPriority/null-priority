@@ -51,7 +51,12 @@ class ReceivedDamageModelTests(unittest.TestCase):
     def test_receiving_dispatch_preserves_dealer_packets_and_kills_omitted_or_split_group_mutants(self):
         events=(packet('first',2),packet('second',3))
         def witness():
-            calls=[];host=SimpleNamespace(state=SimpleNamespace(monarch=None),_semantic_pause_annotation=lambda:None,_dispatch_semantic_event=lambda event,context,**kw:calls.append((event,context)))
+            calls = []
+            host = SimpleNamespace(
+                state=SimpleNamespace(monarch=None, delayed_triggers=[]),
+                _semantic_pause_annotation=lambda: None,
+                _dispatch_semantic_event=lambda event, context, **kw: calls.append((event, context)),
+            )
             result=DamageBatchResult(events=events,changed_objects=(),changed_players=(),lifelink_gains=(),event_batch_id='batch')
             _collect_damage_result_triggers(host,result,trigger_sources=(),trigger_source_zones={},trigger_batch=[])
             self.assertEqual(2,sum(event=='damage.dealt' for event,_ in calls));received=[c for e,c in calls if e==RECEIVED_DAMAGE_EVENT];self.assertEqual(1,len(received));self.assertEqual(5,received[0]['amount']);self.assertEqual(1,sum(e==RECEIVED_COMBAT_DAMAGE_EVENT for e,_ in calls))

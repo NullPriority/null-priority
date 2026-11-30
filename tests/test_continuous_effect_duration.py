@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import replace
 import json
 from pathlib import Path
 import tempfile
@@ -44,6 +45,7 @@ from quorune.continuous_effects import (
 )
 from quorune.model import CardInstance, CombatState, GameState, StackItem
 from quorune.object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+from quorune.opponent_discard_entry_model import OPPONENT_DISCARD_ENTRY_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.projection import StateProjector
 from quorune.record import checkpoint_envelope, replay_record
@@ -139,6 +141,51 @@ def locked_effect(
 
 
 class ContinuousEffectModelTests(unittest.TestCase):
+    def test_expiring_stat_baseline_respects_per_field_sets_and_switch_order(self):
+        identity = ContinuousObjectIdentity("object", "incarnation")
+        temporary = replace(
+            locked_effect(identity), sublayer="7b",
+            operations=(ContinuousOperation("set_power_toughness", [0, 4]),),
+        )
+        permanent_power = replace(
+            temporary, effect_id="CE2", timestamp=2,
+            duration=ContinuousEffectDuration.ZONE_OBJECT,
+            operations=(ContinuousOperation("set_power", 0),),
+        )
+        permanent_switch = replace(
+            permanent_power, effect_id="CE3", sublayer="7d", timestamp=3,
+            operations=(ContinuousOperation("switch_power_toughness"),),
+        )
+        effects = (permanent_switch, temporary, permanent_power)
+        context = {"object_id": "object", "logical_object_id": "incarnation"}
+        untracked = evaluate_continuous_effects(
+            CharacteristicState("Body", power=2, toughness=5), effects, context=context,
+        )
+        tracked = evaluate_continuous_effects(
+            CharacteristicState("Body", power=2, toughness=5), effects, context=context,
+            track_temporary_pt=True,
+        )
+        self.assertEqual(untracked.characteristics, tracked.characteristics)
+        self.assertEqual((4, 0), (tracked.characteristics["power"], tracked.characteristics["toughness"]))
+        self.assertEqual((-1, 0), tracked.temporary_pt)
+
+    def test_expiring_ability_removal_makes_layered_stat_comparison_indeterminate(self):
+        identity = ContinuousObjectIdentity("object", "incarnation")
+        stat = replace(
+            locked_effect(identity), sublayer="7b",
+            operations=(ContinuousOperation("set_power_toughness", [1, 1]),),
+        )
+        ability = replace(
+            stat, effect_id="CE2", layer=Layer.ABILITY, sublayer="6",
+            operations=(ContinuousOperation("remove_all_abilities"),),
+        )
+        tracked = evaluate_continuous_effects(
+            CharacteristicState("Body", power=0, toughness=2), (stat, ability),
+            context={"object_id": "object", "logical_object_id": "incarnation"}, track_temporary_pt=True,
+        )
+        self.assertEqual((1, 1), (tracked.characteristics["power"], tracked.characteristics["toughness"]))
+        self.assertEqual((None, None), tracked.temporary_pt)
+
     def test_same_controller_guard_retains_history_version_validation(self):
         from types import SimpleNamespace
         from quorune.control_history import ControlHistoryError, record_control_change
@@ -1906,8 +1953,8 @@ class ContinuousEffectEngineTests(unittest.TestCase):
             for value in projected["players"]["A"]["bf"]
             if value["id"] == creature.ref
         )
-        self.assertEqual("3", public_object["p"])
-        self.assertEqual("2", public_object["q"])
+        self.assertEqual(3, public_object["p"])
+        self.assertEqual(2, public_object["q"])
         self.assertEqual(1, expire_end_of_turn_continuous_effects(engine.state))
         self.assertEqual(1, engine._numeric_stat(creature.object_id, "power"))
 
@@ -1917,30 +1964,16 @@ class ContinuousEffectEngineTests(unittest.TestCase):
         session = self.session(6112006)
         engine = session.engine
         registry = load_default_capability_registry()
-        witness_names = (
-            "Wilt-Leaf Liege",
+        liege = compile_oracle_card(
+            self.db.lookup("Wilt-Leaf Liege"),
+            capability_registry=registry,
+            capability_profile="commander_review",
         )
-        for name in witness_names:
-            compiled = compile_oracle_card(
-                self.db.lookup(name),
-                capability_registry=registry,
-                capability_profile="commander_review",
-            )
-            blockers = {
-                blocker
-                for residual in compiled.material_residuals
-                for blocker in residual.blockers
-            }
-            self.assertGreaterEqual(
-                blockers,
-                {
-                    "replacement applicability",
-                    "self-replacement and prevention ordering",
-                },
-            )
+        self.assertEqual("exact", liege.status, liege.material_residuals)
+        replacement, = (node for node in liege.faces[0].nodes if node.event == "zone.change")
+        self.assertIn(OPPONENT_DISCARD_ENTRY_CAPABILITY, replacement.capability_dependencies)
 
-        # Disturb and its source-local exile replacement now close Drogskol;
-        # Wilt-Leaf's effect-caused discard replacement remains unsupported.
+        # Disturb and its source-local exile replacement now close Drogskol.
         drogskol = compile_oracle_card(self.db.lookup("Drogskol Infantry // Drogskol Armaments"),
             capability_registry=registry, capability_profile="commander_review")
         self.assertEqual("exact", drogskol.status, drogskol.material_residuals)

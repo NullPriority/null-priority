@@ -50,7 +50,8 @@ def _composite_shell(text):
     quoted=match['quotes'].rstrip('.')
     if re.fullmatch(r'"[^"]+"(?:\s*(?:,\s*(?:and\s+)?|and\s+)"[^"]+"){0,3}',quoted,re.I) is None:return None
     children=tuple(re.findall(r'"([^"]+)"',quoted))
-    if len(children)<2 and not remove:return None
+    if len(children) < 2 and not remove and tuple(value.casefold().rstrip(".") for value in children) != ("[+1]: add {r}",):
+        return None
     subject=match['subject']
     attached=re.fullmatch(r'(?:Enchanted|Equipped) (?P<kind>artifact|battle|creature|enchantment|land|permanent|planeswalker)',subject,re.I)
     if attached:
@@ -67,6 +68,19 @@ def _composite_shell(text):
     return target,modifier,children
 
 
+def _compiled_loyalty_quotes(target, modifier, children):
+    from ..semantic_runtime.composite_grants import controlled_planeswalker_grant_target
+
+    normalized = tuple(quote.casefold().replace("−", "-").rstrip(".") for quote in children)
+    if target != controlled_planeswalker_grant_target() or modifier != _attached_modifier():
+        return None
+    if normalized == ("[0]: proliferate", "[-12]: take an extra turn after this one"):
+        return ("0: Proliferate.", "−12: Take an extra turn after this one.")
+    if normalized == ("[+1]: add {r}",):
+        return ("+1: Add {R}.",)
+    return None
+
+
 def composite_granted_ability_nodes(**values):
     shell=_type_replacement_shell(values['material_line']);replacement=shell is not None
     if shell is None:shell=_composite_shell(values['material_line'])
@@ -75,6 +89,7 @@ def composite_granted_ability_nodes(**values):
         shell=subtype_composite_shell(values['material_line']);subtype=shell is not None
     if shell is None:return None
     target,modifier,children=shell
+    loyalty_quotes = _compiled_loyalty_quotes(target, modifier, children)
     from .attached_granted_ability_nodes import (
         _compile_granted_ability_pair,_EXTERNAL_ATTACHMENT_REFERENCE,
     )
@@ -85,9 +100,14 @@ def composite_granted_ability_nodes(**values):
     if replacement:required.add(TYPE_REPLACEMENT_GRANT_CAPABILITY)
     template='continuous-type-replacement-grant-v2' if replacement else 'continuous-composite-typed-grant-v1'
     if subtype:
-        from ..semantic_runtime.subtype_composite_grants import SUBTYPE_COMPOSITE_GRANT_HANDLER,SUBTYPE_COMPOSITE_GRANT_CAPABILITY
+        from ..semantic_runtime.subtype_composite_grants import (
+            OTHER_CREATURES_FOOD_GRANT_CAPABILITY, SUBTYPE_COMPOSITE_GRANT_HANDLER,
+            SUBTYPE_COMPOSITE_GRANT_CAPABILITY, food_creature_type_instructions,
+        )
         handler_id=SUBTYPE_COMPOSITE_GRANT_HANDLER;version=3;required.add(SUBTYPE_COMPOSITE_GRANT_CAPABILITY)
         template='continuous-subtype-composite-grant-v3'
+        if modifier["type_operations"] == food_creature_type_instructions():
+            required.add(OTHER_CREATURES_FOOD_GRANT_CAPABILITY)
     def compiled(fragment,dependencies):
         return template,{'handler_id':handler_id,'schema_version':version,'event':'characteristics.evaluate',
             'target':target,'modifier':{**deepcopy(modifier),'add_ability_fragments':[dict(fragment)]}},tuple(sorted(required|set(dependencies)))
@@ -97,7 +117,9 @@ def composite_granted_ability_nodes(**values):
         arguments={k:values[k] for k in ('record','face_id','line','material_line','span','trusted_mechanics',
             'capability_registry','capability_profile','compile_inner','effect_template','trigger_effect_template','material_line_for')}
         pair=_compile_granted_ability_pair(**arguments,node_id=f"{values['node_id']}:quoted-ability:{slot}",
-            quoted=quote.rstrip('.')+'.',compile_shell=compiled,runtime_coverage='composite_typed_ability_grant',
+            quoted=quote.rstrip('.')+'.',compiled_quote=loyalty_quotes[slot-1] if loyalty_quotes else None,
+            allow_loyalty=loyalty_quotes is not None,
+            compile_shell=compiled,runtime_coverage='composite_typed_ability_grant',
             dependency_reason='Composite grants require every independently closed child and their coupled characteristic owner',residuals=[])
         if pair is None or pair[0].residual_ids:return None
         fragments.append(pair[0].handlers[0]['modifier']['add_ability_fragments'][0]);nodes.append(pair[1]);required.update(pair[0].capability_dependencies)

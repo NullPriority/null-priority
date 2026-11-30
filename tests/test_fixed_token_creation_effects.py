@@ -2293,6 +2293,7 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                 fixtures / "fixed-token-creation-cards.json",
                 fixtures / "additional-token-definition-cards.json",
                 fixtures / "incubate-cards.json",
+                fixtures / "nested-token-abilities-cards.json",
             ],
             database_path,
         )
@@ -2307,6 +2308,67 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
     @staticmethod
     def tokens(session):
         return [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]
+
+    def test_nested_token_death_grants_paid_shift_to_the_successor(self):
+        game = self.session(7573122)
+        original = self.add(game.engine, 'Generic Nesting Skimmer', ref='nesting-parent')
+        land = self.add(game.engine, 'Forest', zone='hand', ref='nesting-land')
+        removals = [
+            self.add(game.engine, 'Lightning Bolt', seat='B', zone='hand', ref=f'nesting-removal-{index}')
+            for index in range(2)
+        ]
+        self.assert_closed(game, original)
+        self.prepare(game, mana={'U': 1})
+        game.state.players['B'].mana_pool.update({'R': 2})
+        game.state.config.semantic_policy = 'trusted_only'
+        self.checkpoint(game)
+        play = game.act('pilot:A', {'action_id': 'play-land:' + land.ref})
+        self.assertTrue(play.ok, play.summary)
+        self.assertIsNone(self.resolve(game))
+        egg, = (obj for obj in game.state.cards.values()
+               if obj.zone == 'battlefield' and obj.object_kind == 'token')
+        self.assertEqual('A', egg.controller)
+        self.assertEqual(1, game.engine._numeric_stat(egg.object_id, 'power'))
+        self.assertEqual(2, game.engine._numeric_stat(egg.object_id, 'toughness'))
+        self.assertIn('Defender', game.engine._effective_card_data(egg)['keywords'])
+        self.priority(game, 'A')
+        actions = game.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+        self.assertFalse(any(row['id'].startswith('activate:' + egg.ref + ':') for row in actions))
+
+        self.cast(game, 'B', removals[0], [original.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual('graveyard', game.state.cards[original.object_id].zone)
+        self.cast(game, 'B', removals[1], [egg.ref])
+        self.resolve_top(game)
+        trigger, = game.state.stack
+        self.assertEqual(egg.object_id, trigger.source_object_id)
+        self.assertTrue(all(obj.zone != 'battlefield'
+                            for obj in game.state.cards.values() if obj.object_kind == 'token'))
+        game = self.replay(game, load=True)
+        self.assertEqual(egg.object_id, game.state.stack[-1].source_object_id)
+        self.assertIsNone(self.resolve(game))
+
+        successor, = (obj for obj in game.state.cards.values()
+                   if obj.zone == 'battlefield' and obj.object_kind == 'token')
+        self.assertEqual('A', successor.controller)
+        self.assertNotEqual(egg.logical_object_id, successor.logical_object_id)
+        self.assertEqual(2, game.engine._numeric_stat(successor.object_id, 'power'))
+        self.assertEqual(3, game.engine._numeric_stat(successor.object_id, 'toughness'))
+        self.assertIn('Flying', game.engine._effective_card_data(successor)['keywords'])
+        self.priority(game, 'A')
+        actions = game.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+        activation, = (row for row in actions if row['id'].startswith('activate:' + successor.ref + ':ability:granted:'))
+        command = {'action_id': activation['id'], 'pay': 'auto'}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act('pilot:B', command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        accepted = game.act('pilot:A', command)
+        self.assertTrue(accepted.ok, accepted.summary)
+        self.assertEqual(0, game.state.players['A'].mana_pool.get('U', 0))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.engine._numeric_stat(successor.object_id, 'power'))
+        self.assertEqual(4, game.engine._numeric_stat(successor.object_id, 'toughness'))
+        self.replay(game, load=True)
 
     def test_original_wanted_scoundrels_recipient_chooses_replacement_and_owns_tokens(self):
         session = self.session(711010)
@@ -2384,6 +2446,179 @@ class FixedTokenCreatorRuntimeTests(InheritedNativeFixture, unittest.TestCase):
                     [(card.printed_name, card.owner, card.controller) for card in self.tokens(session)],
                 )
                 self.replay(session, load=True)
+
+
+
+class PaidEntrantArtifactCopyTests(InheritedNativeFixture, unittest.TestCase):
+    card_name = "Ultron, Artificial Malevolence"
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "paid-entrant-artifact-copy.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database(
+            [fixtures / "bound-effect-program-cards.json", fixtures / "paid-entrant-artifact-copy-cards.json"],
+            path,
+        )
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Paid entrant artifact copy",
+            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
+            ["Generic Bound Commander"],
+        )
+
+    def test_paid_entrant_copy_closes_exact_occurrence_price_and_animation(self):
+        from quorune.rules.paid_entrant_artifact_copy import entry_condition, payment_effect
+
+        card = self.db.lookup(self.card_name)
+        kwargs = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **kwargs)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        face, = ir.faces
+        node, = face.nodes
+        self.assertEqual("artifact.enter", node.event)
+        self.assertEqual(entry_condition(), node.event_condition)
+        self.assertEqual((payment_effect(),), node.effects)
+        self.assertIsNone(node.target_schema)
+        for old, new in (("another nontoken", "a"), ("you control enters", "an opponent controls enters"),
+                         ("{2}", "{3}"), ("2/2", "3/3"), ("its other types", "only Creature")):
+            with self.subTest(text=new):
+                mutant = replace(card, oracle_text=card.oracle_text.replace(old, new))
+                self.assertNotEqual("exact", compile_oracle_card(mutant, **kwargs).status)
+
+    def pay(self, game, actor, *, accept=True):
+        decision = self.resolve(game)
+        self.assertIsNotNone(decision)
+        self.assertEqual([actor], decision.actors)
+        self.assertEqual(["choose"], decision.allowed_actions)
+        other = "A" if actor == "B" else "B"
+        before = authoritative_state_hash(game.state)
+        denied = game.act("pilot:" + other, {"action_id": "choose", "pay": accept})
+        self.assertFalse(denied.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:" + actor, {"action_id": "choose", "pay": accept})
+        self.assertTrue(result.ok, result.summary)
+
+    def tokens(self, game, name):
+        return tuple(card for card in game.state.cards.values()
+                     if card.is_token and card.zone == "battlefield" and card.printed_name == name)
+
+    def assert_robot(self, game, token):
+        types, subtypes, _ = game.engine._type_parts(game.engine._effective_card_data(token)["type_line"])
+        self.assertEqual({"artifact", "creature"}, types)
+        self.assertTrue({"robot", "villain"} <= subtypes)
+        self.assertEqual((2, 2), tuple(game.engine._numeric_stat(token.object_id, key)
+                                       for key in ("power", "toughness")))
+        copiable_types = game.engine._type_parts(game.engine._copyable_characteristics(token)["type_line"])[0]
+        self.assertEqual({"artifact"}, copiable_types)
+
+    def test_actual_paid_artifact_uses_departed_entrant_for_original_and_copied_trigger(self):
+        from quorune.token_copy_references import COPY_REFERENCE_CONTEXT
+
+        game = self.session(7072111)
+        source = self.add(game.engine, self.card_name)
+        entrant = self.add(game.engine, "Sol Ring", zone="hand")
+        removal = self.add(game.engine, "Naturalize", seat="B", zone="hand")
+        favor = self.add(game.engine, "Return the Favor", seat="B", zone="hand")
+        doubler = self.add(game.engine, "Anointed Procession")
+        observer = self.add(game.engine, "Soul Warden")
+        for card in (source, entrant, removal, favor, doubler, observer):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 3})
+        game.state.players["B"].mana_pool.update({"C": 5, "G": 1, "R": 2})
+        self.checkpoint(game)
+        life = game.state.players["A"].life
+        self.cast_for(game, "A", entrant)
+        self.resolve_top(game)
+        original, = game.state.stack
+        self.assertEqual(("A", []), (original.controller, original.targets))
+        current = game.state.cards[entrant.object_id]
+        self.assertEqual(current.logical_object_id,
+                         original.context[COPY_REFERENCE_CONTEXT]["event_object"]["logical_object_id"])
+        self.cast_for(game, "B", removal, [current.ref])
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[entrant.object_id].zone)
+        self.priority(game, "B")
+        copied = game.act("pilot:B", {"action_id": "cast:" + favor.ref, "modes": ["mode_1"],
+                                      "targets": [original.ref], "pay": "auto"})
+        self.assertTrue(copied.ok, copied.summary)
+        self.resolve_top(game)
+        lower, upper = game.state.stack
+        self.assertEqual(("A", "B"), (lower.controller, upper.controller))
+        self.assertEqual(lower.context[COPY_REFERENCE_CONTEXT], upper.context[COPY_REFERENCE_CONTEXT])
+        game = self.replay(game, load=True)
+
+        self.pay(game, "B")
+        one, = self.tokens(game, "Sol Ring")
+        self.assertEqual("B", one.controller)
+        self.assert_robot(game, one)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.pay(game, "A")
+        tokens = self.tokens(game, "Sol Ring")
+        self.assertEqual(Counter({"A": 2, "B": 1}), Counter(card.controller for card in tokens))
+        for token in tokens:
+            self.assert_robot(game, token)
+        self.assertEqual(life, game.state.players["A"].life)
+        self.assertFalse(game.state.stack)
+        self.replay(game, load=True)
+
+    def test_actual_entrant_scope_decline_and_existing_artifact_creature_form(self):
+        game = self.session(7072112)
+        source = self.add(game.engine, self.card_name, zone="hand")
+        self.add(game.engine, "Vedalken Orrery", seat="B")
+        foreign = self.add(game.engine, "Sol Ring", seat="B", zone="hand", ref="foreign-ring")
+        token_spell = self.add(game.engine, "Strike It Rich", zone="hand")
+        creature = self.add(game.engine, "Ornithopter", zone="hand")
+        declined = self.add(game.engine, "Sol Ring", zone="hand", ref="declined-ring")
+        living_plane = self.add(game.engine, "Living Plane", zone="hand")
+        animated_land = self.add(game.engine, "Darksteel Citadel", zone="hand")
+        self.assert_closed(game, living_plane)
+        self.assert_closed(game, animated_land)
+        self.prepare(game, mana={"B": 4, "R": 4, "U": 4, "C": 15, "G": 2})
+        game.state.players["B"].mana_pool.update({"C": 1})
+        self.checkpoint(game)
+        for actor, card in (("A", source), ("B", foreign), ("A", token_spell)):
+            self.cast_for(game, actor, card)
+            self.resolve_top(game)
+            self.assertEqual(0, self.trigger_count(game, source))
+        self.cast_for(game, "A", creature)
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.pay(game, "A")
+        token, = self.tokens(game, "Ornithopter")
+        self.assertEqual((0, 2), tuple(game.engine._numeric_stat(token.object_id, key)
+                                       for key in ("power", "toughness")))
+        self.assertIn("flying", game.engine._combat_keywords(token))
+        subtypes = game.engine._type_parts(game.engine._effective_card_data(token)["type_line"])[1]
+        self.assertEqual({"thopter"}, subtypes)
+        self.cast_for(game, "A", declined)
+        self.resolve_top(game)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.pay(game, "A", accept=False)
+        self.assertEqual((), self.tokens(game, "Sol Ring"))
+
+        self.cast_for(game, "A", living_plane)
+        self.resolve_top(game)
+        land_play = game.act("pilot:A", {"action_id": f"play-land:{animated_land.ref}"})
+        self.assertTrue(land_play.ok, land_play.summary)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.pay(game, "A")
+        living_copy, = self.tokens(game, "Darksteel Citadel")
+        value = game.engine._effective_card_data(living_copy)
+        types, subtypes, _ = game.engine._type_parts(value["type_line"])
+        self.assertEqual({"artifact", "land", "creature"}, types)
+        self.assertFalse({"robot", "villain"} & subtypes)
+        self.assertEqual((1, 1), tuple(game.engine._numeric_stat(living_copy.object_id, key)
+                                       for key in ("power", "toughness")))
+        copied = game.engine._copyable_characteristics(living_copy)
+        self.assertEqual({"artifact", "land"}, game.engine._type_parts(copied["type_line"])[0])
+        self.replay(game, load=True)
 
 
 class TokenCopyRecipeModelTests(unittest.TestCase):
@@ -2623,6 +2858,26 @@ class TokenCopyRecipeModelTests(unittest.TestCase):
         self.assertEqual(["Flying"], result["keywords"])
         additive = apply_copy_exception(source, TokenCopyExceptionSpec(add_card_types=("artifact",)))
         self.assertEqual([definition], additive["ability_fragments"])
+
+    def test_signed_base_copy_outcome_keeps_negative_copiable_power_and_rejects_other_shapes(self):
+        from quorune.token_copy_recipes import (SIGNED_COPY_BASE_STATS_VERSION, TokenCopyExceptionSpec,
+            TokenCopyRecipeSpec, apply_copy_exception)
+
+        version = SIGNED_COPY_BASE_STATS_VERSION
+        exception = TokenCopyExceptionSpec(power=-1, toughness=3, schema_version=version)
+        raw = exception.to_dict()
+        self.assertEqual(exception, TokenCopyExceptionSpec.from_dict(raw))
+        original = {'name': 'Original', 'type_line': 'Creature — Elf', 'power': '2', 'toughness': '5',
+                    'keywords': ['Flying'], 'ability_fragments': []}
+        copied = apply_copy_exception(original, exception)
+        self.assertEqual(('-1', '3', ['Flying']), (copied['power'], copied['toughness'], copied['keywords']))
+        self.assertEqual(('2', '5'), (original['power'], original['toughness']))
+        for malformed in ({**raw, 'schema_version': 1}, {**raw, 'power': False},
+                          {**raw, 'remove_legendary': True}, {**raw, 'toughness': None}):
+            with self.assertRaises(ValueError):
+                TokenCopyExceptionSpec.from_dict(malformed)
+        with self.assertRaises(ValueError):
+            TokenCopyRecipeSpec(origin='target', exception=exception)
 
     def test_copy_recipe_codec_rejects_unknown_fields_booleans_and_open_values(self):
         from quorune.token_copy_recipes import TokenCopyExceptionSpec, TokenCopyRecipeSpec
@@ -2982,6 +3237,180 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
             restored.save(archive)
 
 
+class PostEntryCopyGrantTests(unittest.TestCase):
+    from test_linked_exile_return import LinkedExileReturnActionTests as _helpers
+
+    session = _helpers.session
+    add = _helpers.add
+    seal = _helpers.seal
+    cast = _helpers.cast
+    finish = _helpers.finish
+    replay = _helpers.replay
+    advance = TokenCopyCopiableBoundaryActionTests.advance
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "post-entry-copy.sqlite3"
+        build_fixture_database([
+            ROOT / "tests/fixtures/linked-exile-return-cards.json",
+            ROOT / "tests/fixtures/token-copy-recipe-cards.json",
+            ROOT / "tests/fixtures/token-copy-boundary-cards.json",
+            ROOT / "tests/fixtures/targeted-destroy-hasty-token-cleanup-cards.json",
+        ], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Post-entry copy grants", [
+            DeckEntry("Generic Blink Commander", 1, "commander"),
+            DeckEntry("Generic Blink Plains", 15),
+        ], ["Generic Blink Commander"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temporary.cleanup()
+
+    def create_session(self, seed, *names):
+        session = self.session(seed)
+        session.state.players["A"].mana_pool.update({"R": 8, "W": 4})
+        records = tuple(self.db.lookup(name) for name in ("Jaxis, the Troublemaker", *names))
+        register_generated_programs(
+            self.db, session.engine.semantics, records,
+            trust_level="trusted", capability_registry=self.registry, capability_profile="commander_review",
+            promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+            promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+        )
+        for record in records:
+            programs = session.engine.semantics.programs_for_oracle(record.oracle_id)
+            self.assertTrue(programs, record.name)
+            self.assertTrue(all(session.engine.semantic_program_is_current_trusted(p) for p in programs), record.name)
+        return session
+
+    def activate(self, session, source, model, discard, *, excluded=()):
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = (row for row in actions if row.get("source") == source.ref and row["id"].startswith("activate:"))
+        self.assertIn(model.ref, action["target_schema"]["legal_refs"])
+        self.assertTrue(set(excluded).isdisjoint(action["target_schema"]["legal_refs"]))
+        command = {"action_id": action["id"], "pay": "auto", "cost_cards": [discard.ref]}
+        for ref in excluded:
+            before = authoritative_state_hash(session.state)
+            result = session.act("pilot:A", {**command, "targets": [ref]})
+            self.assertFalse(result.ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        before = authoritative_state_hash(session.state)
+        rejected = session.act("pilot:A", {**command, "targets": [model.ref], "cost_cards": [model.ref]})
+        self.assertFalse(rejected.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+
+        mana_before = session.state.players["A"].mana_pool["R"]
+        result = session.act("pilot:A", {**command, "targets": [model.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(session.state.cards[source.object_id].tapped)
+        self.assertEqual("graveyard", session.state.cards[discard.object_id].zone)
+        self.assertEqual(mana_before - 1, session.state.players["A"].mana_pool["R"])
+
+    @staticmethod
+    def tokens(session):
+        return [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]
+
+    def test_actual_post_entry_copy_grants_replacement_members_and_draws_without_copying_grants(self):
+        from quorune.ability_fragments import GrantedTriggeredAbilitySpec
+
+        session = self.create_session(26112507, "Anointed Procession", "Generic Copy Creature Spell", "Generic Blink Destroy")
+        source = self.add(session, "Jaxis, the Troublemaker", "JAXIS", zone="battlefield")
+        model = self.add(session, "Generic Copiable Creature", "MODEL", zone="battlefield")
+        opponent = self.add(session, "Generic Copiable Creature", "OPPONENT", owner="B", zone="battlefield")
+        discard = self.add(session, "Generic Blink Plains", "DISCARD")
+        repeat = self.add(session, "Generic Copy Creature Spell", "REPEAT")
+        destroy = self.add(session, "Generic Blink Destroy", "DESTROY")
+        removal = self.add(session, "Generic Blink Destroy", "DESTROY-SOURCE")
+        self.add(session, "Anointed Procession", "DOUBLE", zone="battlefield")
+        model.tapped = True
+        model.counters["+1/+1"] = 1
+        self.seal(session)
+
+        original_source = source.logical_object_id
+        self.activate(session, source, model, discard, excluded=(source.ref, opponent.ref))
+        self.cast(session, removal, [source.ref])
+        self.finish(session)
+        self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
+        originals = self.tokens(session)
+        self.assertEqual(2, len(originals))
+        for card in originals:
+            self.assertEqual(session.engine._copyable_characteristics(model), session.engine._copyable_characteristics(card))
+            self.assertFalse(card.tapped)
+            self.assertEqual({}, card.counters)
+            self.assertIn("haste", session.engine._combat_keywords(card))
+            grant, = (fragment for fragment in session.engine._effective_ability_fragments(card)
+                      if isinstance(fragment, GrantedTriggeredAbilitySpec))
+            self.assertEqual("permanent.graveyard.self", grant.event)
+        cleanup, = [trigger for trigger in session.state.delayed_triggers if trigger.active]
+        self.assertEqual(original_source, cleanup.source_logical_object_id)
+
+        self.cast(session, repeat, [originals[0].ref])
+        self.finish(session)
+        second_generation = [card for card in self.tokens(session) if card not in originals]
+        self.assertEqual(2, len(second_generation))
+        for card in second_generation:
+            self.assertNotIn("haste", session.engine._combat_keywords(card))
+            self.assertFalse(any(isinstance(fragment, GrantedTriggeredAbilitySpec)
+                                for fragment in session.engine._effective_ability_fragments(card)))
+
+        self.cast(session, destroy, [originals[0].ref])
+        hand_before = len(session.state.players["A"].zones["hand"])
+        self.finish(session)
+        self.assertEqual(hand_before + 1, len(session.state.players["A"].zones["hand"]))
+        self.assertEqual("outside", session.state.cards[originals[0].object_id].zone)
+        self.advance(session, "ending", "end_step")
+        self.finish(session)
+        self.assertEqual(hand_before + 2, len(session.state.players["A"].zones["hand"]))
+        self.assertEqual("outside", session.state.cards[originals[1].object_id].zone)
+        self.assertEqual({card.object_id for card in second_generation}, {card.object_id for card in self.tokens(session)})
+        self.replay(session)
+
+    def test_actual_post_entry_copy_rejects_stale_target_after_paid_activation(self):
+        session = self.create_session(26112508, "Generic Immediate Blink")
+        source = self.add(session, "Jaxis, the Troublemaker", "JAXIS", zone="battlefield")
+        model = self.add(session, "Generic Copiable Creature", "MODEL", zone="battlefield")
+        blink = self.add(session, "Generic Immediate Blink", "BLINK")
+        discard = self.add(session, "Generic Blink Plains", "DISCARD")
+        self.seal(session)
+        self.activate(session, source, model, discard)
+        old_identity = model.logical_object_id
+        self.cast(session, blink, [model.ref])
+        self.finish(session)
+        self.assertNotEqual(old_identity, session.state.cards[model.object_id].logical_object_id)
+        self.assertFalse(self.tokens(session))
+        self.assertFalse(session.state.delayed_triggers)
+        self.assertTrue(session.state.cards[source.object_id].tapped)
+        self.assertEqual("graveyard", session.state.cards[discard.object_id].zone)
+        self.replay(session)
+
+    def test_actual_blitz_cast_retains_its_separate_death_draw_and_end_step(self):
+        session = self.create_session(26112509)
+        source = self.add(session, "Jaxis, the Troublemaker", "JAXIS")
+        self.seal(session)
+        action = next(row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                      if row["id"] == "cast:" + source.ref)
+        self.assertIn("blitz", {option["id"] for option in action["cost_options"]})
+        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto", "cost_option": "blitz"})
+        self.assertTrue(result.ok, result.summary)
+        self.finish(session)
+        vested = session.state.cards[source.object_id]
+        self.assertEqual("battlefield", vested.zone)
+        self.assertIn("haste", session.engine._combat_keywords(vested))
+        hand_before = len(session.state.players["A"].zones["hand"])
+        self.advance(session, "ending", "end_step")
+        self.finish(session)
+        self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
+        self.assertEqual(hand_before + 1, len(session.state.players["A"].zones["hand"]))
+        self.replay(session)
+
+
 class TokenCopyCopiableSubjectOwnerTests(unittest.TestCase):
     def test_copiable_subject_and_explicit_snapshot_kill_effective_type_mutation(self):
         import inspect
@@ -3000,14 +3429,161 @@ class TokenCopyCopiableSubjectOwnerTests(unittest.TestCase):
         snapshot = {"characteristics": {"type_line": "Enchantment — Aura"}}
         with patch.object(host, "_resolve_object", side_effect=AssertionError("Explicit snapshot must not read live source")):
             self.assertEqual(({"enchantment"}, {"aura"}), owner._creation_subject(host, "A", **args, copy_snapshot=snapshot)[:2])
-        source = inspect.getsource(owner._creation_subject)
-        expression = "host._copyable_characteristics(copied_source)"
+        source = inspect.getsource(owner._creation_type_line)
+        expression = "host._copyable_characteristics(source)"
         self.assertEqual(1, source.count(expression))
         namespace = dict(vars(owner))
-        exec(compile(source.replace(expression, "host._effective_card_data(copied_source)"),
+        exec(compile(source.replace(expression, "host._effective_card_data(source)"),
                      "<wrong-copy-replacement-characteristic-boundary>", "exec"), namespace)
-        with self.assertRaises(AssertionError):
-            self.assertEqual({"artifact"}, namespace["_creation_subject"](host, "A", **args)[0])
+        with patch.object(owner, "_creation_type_line", namespace["_creation_type_line"]):
+            with self.assertRaises(AssertionError):
+                self.assertEqual({"artifact"}, owner._creation_subject(host, "A", **args)[0])
+
+
+
+class MinstrelTownCombatTests(InheritedNativeFixture, unittest.TestCase):
+    card_name = "The Wandering Minstrel"
+    town_name = "Gohn, Town of Ruin"
+    colors = ["W", "U", "B", "R", "G"]
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "minstrel-town-combat.sqlite3"
+        fixtures = ROOT / "tests/fixtures"
+        build_fixture_database(
+            [fixtures / "bound-effect-program-cards.json", fixtures / "minstrel-town-combat-cards.json"],
+            path,
+        )
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Minstrel Town combat",
+            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
+            ["Generic Bound Commander"],
+        )
+
+    def test_all_colors_fixed_token_uses_closed_definition_and_distinct_scope(self):
+        from quorune.rules.token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+        text = "Create a 2/2 Elemental creature token that's all colors."
+        template = fixed_token_creation_effect_template(text)
+        self.assertEqual(self.colors, template.effect["characteristics"]["colors"])
+        self.assertEqual("2", template.effect["characteristics"]["power"])
+        self.assertEqual("2", template.effect["characteristics"]["toughness"])
+        self.assertEqual(template, fixed_token_creation_effect_template(text.replace("'", "’")))
+        for malformed in (text.replace("Elemental", "blue Elemental"), text.replace(" that's all colors", ""),
+                          text.replace("all colors", "four colors"), text + " Then draw a card."):
+            with self.subTest(text=malformed):
+                self.assertIsNone(fixed_token_creation_effect_template(malformed))
+        for colors in (self.colors[:-1], list(reversed(self.colors)), [*self.colors[:-1], "W"]):
+            with self.subTest(colors=colors):
+                effect = copy.deepcopy(template.effect)
+                effect["characteristics"]["colors"] = colors
+                self.assertEqual((), fixed_token_creation_node_capabilities(
+                    effects=(effect,), target_schema=None, mechanic_ids=set(template.mechanics),
+                ))
+
+    def scene(self, seed, *, town_count, reply=False):
+        game = self.session(seed)
+        source = self.add(game.engine, self.card_name)
+        towns = [self.add(game.engine, self.town_name, ref=f"minstrel-town-{index}")
+                 for index in range(town_count)]
+        self.add(game.engine, self.town_name, seat="B", ref="opposing-minstrel-town")
+        self.add(game.engine, "Generic Bound Plains", ref="a-minstrel-plains")
+        removal = None
+        if reply:
+            removal = self.add(game.engine, "Beast Within", seat="B", zone="hand")
+            for index in range(2):
+                self.add(game.engine, "Generic Bound Plains", seat="B", ref=f"b-minstrel-plains-{index}")
+            self.assert_closed(game, removal)
+        self.assert_closed(game, source)
+        return game, source, towns, removal
+
+    def beginning_combat(self, game, actor):
+        self.until(game, lambda item: item.state.step == "beginning_combat")
+        self.assertEqual(actor, game.state.active_player)
+
+    def elementals(self, game):
+        return [
+            card for card in game.state.cards.values()
+            if card.is_token and card.zone == "battlefield"
+            and "elemental" in game.engine._type_parts(game.engine._effective_card_data(card)["type_line"])[1]
+        ]
+
+    def test_minstrel_counts_only_current_own_towns_on_its_controllers_combat(self):
+        for active, count in (("A", 4), ("B", 5)):
+            with self.subTest(active=active, controlled_towns=count):
+                game, source, _, _ = self.scene(5071400 + count, town_count=count)
+                self.prepare(game, actor=active, active=active)
+                self.checkpoint(game)
+                self.beginning_combat(game, active)
+                self.assertEqual(0, self.trigger_count(game, source))
+                self.assertEqual([], self.elementals(game))
+
+    def test_minstrel_rechecks_live_towns_after_replayed_response(self):
+        game, source, towns, removal = self.scene(5071406, town_count=5, reply=True)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.beginning_combat(game, "A")
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.cast_for(game, "B", removal, [towns[0].ref])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[towns[0].object_id].zone)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.resolve_top(game)
+        self.assertEqual([], self.elementals(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_minstrel_preserves_entry_and_boost_then_creates_all_colors_after_departure(self):
+        game, source, _, removal = self.scene(5071407, town_count=4, reply=True)
+        land = self.add(game.engine, self.town_name, zone="hand", ref="fifth-minstrel-town")
+        recipient = self.add(game.engine, "Generic Bound Body", ref="minstrel-boost-recipient")
+        opposing = self.add(game.engine, "Generic Bound Body", seat="B", ref="minstrel-opposing-body")
+        self.prepare(game, mana={**dict.fromkeys(self.colors, 1), "C": 3})
+        self.checkpoint(game)
+        play = game.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
+        self.assertTrue(play.ok, play.summary)
+        decision = game.packet("pilot:A", full=True)["decision"]
+        self.assertEqual("replacement.order", decision["kind"])
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        own_replacement, = (option for option in decision["ctx"]["options"]
+                            if option["label"] == f"{land.ref}: enter tapped")
+        chosen = game.act("pilot:A", {"action_id": "choose", "replacement": own_replacement["id"]})
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.assertFalse(game.state.cards[land.object_id].tapped)
+        self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
+
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        boost, = (action for action in actions if action["id"].startswith(f"activate:{source.ref}:"))
+        activated = game.act("pilot:A", {"action_id": boost["id"], "pay": "auto"})
+        self.assertTrue(activated.ok, activated.summary)
+        self.resolve_top(game)
+        for card, expected_power in ((recipient, 7), (opposing, 2), (source, 1)):
+            self.assertEqual(expected_power, game.engine._numeric_stat(card.object_id, "power"))
+
+        self.beginning_combat(game, "A")
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertEqual("A", game.state.stack[-1].controller)
+        self.cast_for(game, "B", removal, [source.ref])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
+        self.resolve_top(game)
+        token, = self.elementals(game)
+        data = game.engine._effective_card_data(token)
+        self.assertEqual(("A", "A", False), (token.owner, token.controller, token.tapped))
+        self.assertEqual(self.colors, data["colors"])
+        self.assertEqual("", data["mana_cost"])
+        self.assertEqual((2, 2), tuple(game.engine._numeric_stat(token.object_id, stat) for stat in ("power", "toughness")))
+        self.assertEqual(7, game.engine._numeric_stat(recipient.object_id, "power"))
+        self.replay(game, load=True)
 
 
 if __name__ == "__main__":
@@ -3740,7 +4316,7 @@ class EnchantedCopyReferenceTests(unittest.TestCase):
             with patch("quorune.token_copy_references._snapshot",side_effect=self.snapshot):
                 self.assertEqual(second.logical_object_id,copy_reference_snapshot(host,item,recipe)["logical_object_id"])
         witness()
-        with patch("quorune.token_copy_references._attachment_identity",
+        with patch("quorune.token_copy_references.source_attachment_copy_identity",
                 return_value=(first.object_id,first.logical_object_id,"battlefield")):
             with self.assertRaises(AssertionError):witness()
 
@@ -4269,8 +4845,11 @@ class EventReferentCopyNativeTests(EventReferentCopyNativeFixture,unittest.TestC
         original = runtime.copy_reference_snapshot
         seen = []
 
-        def substitute(host, item, recipe, *, target_index=None, use_phased_lki=False):
-            bound = original(host, item, recipe, target_index=target_index, use_phased_lki=use_phased_lki)
+        def substitute(host, item, recipe, *, target_index=None, use_phased_lki=False, paid_attachment=False):
+            bound = original(
+                host, item, recipe, target_index=target_index,
+                use_phased_lki=use_phased_lki, paid_attachment=paid_attachment,
+            )
             if recipe.origin != "event_object":
                 return bound
             current = host.state.cards[bound["object_id"]]

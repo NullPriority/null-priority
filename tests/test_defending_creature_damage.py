@@ -22,6 +22,7 @@ from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.combat_player_creature_damage import COMBAT_PLAYER_CREATURE_DAMAGE_CAPABILITY
 from quorune.rules.defending_creature_damage import (
     DEFENDING_CREATURE_DAMAGE_CAPABILITY as CAPABILITY,
     defending_creature_damage_effect,
@@ -396,3 +397,183 @@ class DefendingCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
                 for name in (NAMES[0], "Grizzly Bears", "Shock"):
                     admitted, _ = register_card(self.db, registry, name)
                     self.assertEqual(name != NAMES[0], admitted["strict_capability_ready"], (name, admitted["blockers"]))
+
+
+class CombatPlayerCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "combat-player-creature-damage.sqlite3"
+        fixture = ROOT / "tests/fixtures/combat-player-creature-damage-cards.json"
+        build_fixture_database([fixture], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("The damaged player's current creatures", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def position(self, seed):
+        game = self.session(seed)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Balefire Dragon")
+        source.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.assertIn("flying", game.engine._combat_keywords(source))
+        return game, source
+
+    def end_blocks(self, game):
+        decision_kinds = {"combat.blockers", "combat.damage"}
+        self.until(game, lambda current: current.state.pending_decision.kind in decision_kinds
+                   or current.state.step == "combat_damage")
+        if game.state.pending_decision.kind == "combat.blockers":
+            block = game.act("pilot:B", {"action_id": "block", "blocks": {}})
+            self.assertTrue(block.ok, block.summary)
+        self.until(game, lambda current: current.state.step == "combat_damage"
+                   and current.state.pending_decision.kind == "priority")
+
+    def trigger(self, game, source, amount):
+        ability, = (item for item in game.state.stack
+                    if item.kind == "triggered_ability" and item.source_object_id == source.object_id)
+        actual = ability.context
+        self.assertEqual(("damage.dealt", "B", amount, True),
+                         (actual["event"], actual["target"], actual["amount"], actual["combat"]))
+        self.assertEqual([], ability.targets)
+        self.assertEqual("A", ability.controller)
+        return ability
+
+    def damage_set(self, game, source, incarnation, amount):
+        entry, = (event for event in game.state.events
+                  if event.code == "effect.damage.fixed_set" and event.details["source"] == source.ref)
+        self.assertEqual(amount, entry.details["assigned_amount"])
+        events = entry.details["damage_events"]
+        self.assertEqual(len(events), entry.details["recipient_count"])
+        self.assertTrue(all(event["combat"] is False and event["source_logical_object_id"] == incarnation
+                            and event["source_object_id"] == source.object_id for event in events))
+        return {event["target"]: event["amount"] for event in events}
+
+    def test_balefire_uses_committed_partial_damage_and_live_control_after_source_departure(self):
+        game, source = self.position(92805501)
+        second = self.add(game.engine, "Grizzly Bears", seat="B", ref="balefire-current-bear")
+        first = self.add(game.engine, "Wall of Omens", seat="B", ref="balefire-current-wall")
+        changed = self.add(game.engine, "Wall of Omens", seat="B", ref="balefire-stolen-wall")
+        foreign = self.add(game.engine, "Wall of Omens", seat="C", ref="balefire-other-wall")
+        hidden = self.add(game.engine, "Wall of Omens", seat="D", zone="hand", ref="balefire-private-wall")
+        shield = self.add(game.engine, "Mending Hands", seat="B", zone="hand")
+        theft = self.add(game.engine, "Word of Seizing", zone="hand")
+        removal = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+        for card in (shield, theft, removal):
+            self.assert_closed(game, card)
+        self.add(game.engine, "Plains", seat="B", ref="balefire-prevention-plains")
+        self.add(game.engine, "Island", seat="C")
+        for i in range(5):
+            self.add(game.engine, "Mountain", ref=f"balefire-theft-mountain-{i}")
+        incarnation = source.logical_object_id
+        self.prepare(game)
+        self.checkpoint(game)
+        self.cast_for(game, "B", shield, ["B"])
+        self.resolve_top(game)
+        self.attack(game, [(source, "B")])
+        self.end_blocks(game)
+        self.assertEqual(38, game.state.players["B"].life)
+        trigger = self.trigger(game, source, 2)
+        self.assertEqual((6, 4), (trigger.context["assigned_amount"], trigger.context["prevented_amount"]))
+        self.cast_for(game, "A", theft, [changed.ref])
+        self.resolve_top(game)
+        self.assertEqual("A", game.state.cards[changed.object_id].controller)
+        self.cast_for(game, "C", removal, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertNotEqual(incarnation, game.state.cards[source.object_id].logical_object_id)
+        trigger = self.trigger(game, source, 2)
+        self.assertEqual(incarnation, trigger.context["source_damage_snapshot"]["logical_object_id"])
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({first.ref: 2, second.ref: 2}, self.damage_set(game, source, incarnation, 2))
+        self.assertEqual("graveyard", game.state.cards[second.object_id].zone)
+        self.assertEqual((2, 0, 0), tuple(game.state.cards[card.object_id].marked_damage
+                                           for card in (first, changed, foreign)))
+        self.assertEqual(38, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_balefire_affected_player_orders_one_recipient_without_splitting_the_set(self):
+        game, source = self.position(92805502)
+        covered = self.add(game.engine, "Wall of Omens", seat="B", ref="balefire-warded-wall")
+        full = self.add(game.engine, "Wall of Omens", seat="B", ref="balefire-full-damage-wall")
+        shield = self.add(game.engine, "Mending Hands", seat="B", zone="hand")
+        furnace = self.add(game.engine, "Furnace of Rath", zone="hand")
+        timing = self.add(game.engine, "Vedalken Orrery")
+        for card in (shield, furnace, timing):
+            self.assert_closed(game, card)
+        self.add(game.engine, "Plains", seat="B")
+        for i in range(4):
+            self.add(game.engine, "Mountain", ref=f"balefire-furnace-mountain-{i}")
+        incarnation = source.logical_object_id
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+        self.end_blocks(game)
+        self.trigger(game, source, 6)
+        self.assertEqual(34, game.state.players["B"].life)
+        self.cast_for(game, "A", furnace)
+        self.resolve_top(game)
+        self.cast_for(game, "B", shield, [covered.ref])
+        self.resolve_top(game)
+        pending = self.resolve(game)
+        self.assertEqual(("replacement.order", ["B"]), (pending.kind, list(pending.actors)))
+        self.assertEqual((0, 0), (game.state.cards[covered.object_id].marked_damage,
+                                  game.state.cards[full.object_id].marked_damage))
+        game = self.replay(game, load=True)
+        options = game.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
+        prevent = next(option["id"] for option in options if ":" + furnace.ref + ":" not in option["id"])
+        command = {"action_id": "choose", "choices": {"replacement": prevent}}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        selected = game.act("pilot:B", command)
+        self.assertTrue(selected.ok, selected.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual({covered.ref: 4, full.ref: 12}, self.damage_set(game, source, incarnation, 6))
+        self.assertEqual(34, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_balefire_never_triggers_for_its_noncombat_or_fully_prevented_combat_damage(self):
+        game, source = self.position(92805503)
+        ignition = self.add(game.engine, "Chandra's Ignition", zone="hand")
+        fog = self.add(game.engine, "Fog", seat="B", zone="hand")
+        defender = self.add(game.engine, "Wall of Omens", seat="B")
+        self.add(game.engine, "Forest", seat="B")
+        for card in (ignition, fog):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"C": 3, "R": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", ignition, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 34, 34, 34], [game.state.players[p].life for p in "ABCD"])
+        self.assertEqual("graveyard", game.state.cards[defender.object_id].zone)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.attack(game, [(source, "B")])
+        self.cast_for(game, "B", fog)
+        self.resolve_top(game)
+        self.end_blocks(game)
+        self.assertEqual(34, game.state.players["B"].life)
+        self.assertEqual(0, self.trigger_count(game, source))
+        self.replay(game, load=True)
+
+    def test_balefire_binding_rejects_changed_amount_recipient_and_event_scope(self):
+        game, source = self.position(92805504)
+        program, = (program for program in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if COMBAT_PLAYER_CREATURE_DAMAGE_CAPABILITY in program.capability_dependencies)
+        effect, = program.effects
+        changed_group = {**effect["groups"][0], "player": "$controller"}
+        for changed in (
+            replace(program, effects=[{**effect, "groups": [changed_group]}]),
+            replace(program, effects=[{**effect, "amount": "$context.assigned_amount"}]),
+            replace(program, event_condition={"field": "combat", "op": "truthy", "value": True}),
+        ):
+            result = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(result["strict"], result)
+        card = self.db.lookup(source.printed_name)
+        mutated = replace(card, oracle_text=card.oracle_text.replace("that much damage", "twice that much damage"))
+        self.assertTrue(compile_oracle_card(mutated, capability_registry=self.registry).material_residuals)

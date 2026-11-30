@@ -22,6 +22,80 @@ from inherited_composition_fixture import InheritedNativeFixture
 
 
 class ResolutionPublicConditionCompilerTests(unittest.TestCase):
+    def test_artifact_threshold_tap_then_exile_closes_one_original_target(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.rules.resolution_condition_shapes import resolution_condition_node_capabilities
+        from test_bound_effect_programs import record
+
+        registry = load_default_capability_registry()
+        template = "Tap target creature.\nIf you control {count} or more artifacts, exile that creature."
+        for count in ("two", "three"):
+            material = template.format(count=count)
+            compiled = compile_oracle_card(record(material), capability_registry=registry)
+            self.assertEqual("exact", compiled.status, compiled.material_residuals)
+            node, = compiled.faces[0].nodes
+            self.assertEqual(material, node.text)
+            prefix, condition = node.effects
+            self.assertEqual({"op": "tap", "card": "$target.0"}, prefix)
+            self.assertEqual([{"op": "exile_permanent", "card": "$target.0"}], condition["effects"])
+            self.assertEqual(1, node.target_schema["count"])
+            forged = copy.deepcopy(condition)
+            forged["effects"][0]["card"] = "$target.1"
+            self.assertEqual((), resolution_condition_node_capabilities(
+                effects=(prefix, forged), target_schema=node.target_schema, mechanic_ids=node.mechanics,
+            ))
+            self.assertEqual((), resolution_condition_node_capabilities(
+                effects=(condition,), target_schema=node.target_schema, mechanic_ids=node.mechanics,
+            ))
+
+        for body in (
+            "Tap target creature. If you control three or more lands, exile that creature.",
+            "Tap target creature. If you control three or more artifacts, exile another target creature.",
+            "Tap target creature. If you control three or more artifacts, exile that creature. Rewrite history.",
+        ):
+            compiled = compile_oracle_card(record(body), capability_registry=registry)
+            self.assertNotEqual("exact", compiled.status)
+
+    def test_controlled_land_threshold_repeats_only_the_draw_and_tapped_entry(self):
+        from test_bound_effect_programs import record
+        from quorune.oracle_ir import compile_oracle_card
+
+        registry = load_default_capability_registry()
+        text = (
+            "{T}, Sacrifice another creature: Draw a card. "
+            "You may put a land card from your hand onto the battlefield tapped. "
+            "If you control six or more lands, repeat this process once."
+        )
+        ir = compile_oracle_card(
+            record(text, "Creature — Human"),
+            capability_registry=registry,
+            capability_profile="commander_review",
+        )
+        self.assertEqual("exact", ir.status, ir.to_dict())
+        node, = ir.faces[0].nodes
+        draw, entry, repeat = node.effects
+        self.assertEqual(("draw", "put_card_from_hand"), (draw["op"], entry["op"]))
+        self.assertEqual(1, draw["count"])
+        self.assertIs(entry["tapped"], True)
+        self.assertEqual("apply_if_public_condition", repeat["op"])
+        self.assertEqual(6, repeat["condition"]["amount"])
+        self.assertEqual([draw, entry], repeat["effects"])
+        self.assertTrue(node.cost["tap_source"])
+        self.assertEqual("sacrifice_one", node.cost["choices"][0]["k"])
+        for invalid in (
+            text.replace("repeat this process once", "repeat this process twice"),
+            text.replace("draw a card", "draw two cards").replace("Draw a card", "Draw two cards"),
+            text.replace("a land card", "a basic land card"),
+            text.replace("more lands", "more creatures"),
+        ):
+            with self.subTest(invalid=invalid):
+                unsupported = compile_oracle_card(
+                    record(invalid, "Creature — Human"),
+                    capability_registry=registry,
+                    capability_profile="commander_review",
+                )
+                self.assertTrue(unsupported.material_residuals)
+
     def test_public_alternative_preserves_prefix_and_validates_both_result_shapes(self):
         from quorune.resolution_conditions import RESOLUTION_ALTERNATIVE_SCHEMA_VERSION
         from quorune.rules.resolution_condition_shapes import resolution_condition_node_capabilities
@@ -961,6 +1035,8 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/resolution-public-condition-cards.json",
             ROOT / "tests/fixtures/public-condition-surface-cards.json",
+            ROOT / "tests/fixtures/public-condition-self-replacement-cards.json",
+            ROOT / "tests/fixtures/controlled-artifact-tap-exile-cards.json",
         ], path)
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
@@ -968,6 +1044,62 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Commander", 1, "commander"),
             DeckEntry("Generic Bound Plains", 32),
         ], ["Generic Bound Commander"])
+
+    def test_actual_dispatch_checks_the_current_controller_count_and_taps_before_exile(self):
+        # CR 109.5, 608.2b/c/h and the original ruling distinguish the locked
+        # target from the public artifact count read after the tap.
+        from quorune.zone_transitions import ZoneTransitionOwner
+
+        cases = (
+            ("two", 2, None, False, "battlefield", True),
+            ("three", 3, None, False, "exile", True),
+            ("already tapped", 3, None, True, "exile", False),
+            ("artifact removed", 3, "Disenchant", False, "battlefield", True),
+            ("target removed", 3, "Unsummon", False, "hand", False),
+        )
+        for i, (name, count, response_name, initially_tapped, destination, changed_tap) in enumerate(cases):
+            with self.subTest(name=name):
+                session = self.session(60823001 + i)
+                source = self.add(session.engine, "Dispatch", zone="hand")
+                target = self.add(session.engine, "Grizzly Bears", seat="C", ref="dispatch-target")
+                target.tapped = initially_tapped
+                artifacts = [self.add(session.engine, "Memnite", ref=f"dispatch-artifact-{j}")
+                             for j in range(count)]
+                self.add(session.engine, "Memnite", seat="D", ref="dispatch-foreign-artifact")
+                private = self.add(session.engine, "Generic Bound Growth", seat="D", zone="hand",
+                                   ref="dispatch-private-hand")
+                response = (self.add(session.engine, response_name, seat="B", zone="hand")
+                            if response_name else None)
+                self.assert_closed(session, source)
+                self.prepare(session, mana={"W": 1})
+                session.state.players["B"].mana_pool.update({"W": 1, "C": 1, "U": 1})
+                self.checkpoint(session)
+                self.cast(session, "A", source, [target.ref])
+                if response:
+                    self.assert_closed(session, response)
+                    subject = artifacts[-1] if response_name == "Disenchant" else target
+                    self.cast(session, "B", response, [subject.ref])
+                    self.resolve_top(session)
+                observed_tapped = []
+                move = ZoneTransitionOwner.move_card
+
+                def observe_exile(owner, object_id, next_zone, **kwargs):
+                    if object_id == target.object_id and next_zone == "exile":
+                        observed_tapped.append(owner.state.cards[object_id].tapped)
+                    return move(owner, object_id, next_zone, **kwargs)
+
+                with patch.object(ZoneTransitionOwner, "move_card", observe_exile):
+                    self.assertIsNone(self.resolve(session))
+                self.assertEqual([True] if destination == "exile" else [], observed_tapped)
+                self.assertEqual(destination, session.state.cards[target.object_id].zone)
+                if destination == "battlefield":
+                    self.assertTrue(session.state.cards[target.object_id].tapped)
+                target_events = [event.code for event in session.state.events
+                                 if target.object_id in event.changed_objects]
+                self.assertEqual(int(changed_tap), target_events.count("permanent.tap"))
+                for seat in "ABC":
+                    self.assertNotIn(private.ref, json.dumps(session.packet("pilot:" + seat, full=True)))
+                self.replay(session, load=True)
 
     def test_actual_cosmos_elixir_takes_only_one_branch_at_the_starting_life_boundary(self):
         for initial_life in (37, 38):
@@ -1230,6 +1362,7 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 
     def test_exact_fated_copy_prefix_closes_both_independent_results(self):
+        from quorune.oracle_ir import compile_oracle_card
         from quorune.token_copy_recipes import TokenCopyRecipeSpec
         from test_controller_creature_keyword_absence import register_card
 
@@ -1251,17 +1384,30 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue({"token.creation.fixed_copy", "library.scry.fixed_controller",
                          RESOLUTION_CONDITION_CAPABILITY, "target.revalidate_resolution"}
                         <= set(program.capability_dependencies))
+        variant = replace(
+            original,
+            oracle_id="fixture:bounded-copy-and-scry",
+            name="Bounded Copy and Scry",
+            oracle_text="Create two tokens that are copies of target creature you control. If it's your turn, scry 2.",
+        )
+        compiled = compile_oracle_card(variant, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", compiled.status, compiled.material_residuals)
+        copy_node, = compiled.faces[0].nodes
+        self.assertEqual(({**copy_token, "quantity": 2}, condition), copy_node.effects)
+        self.assertEqual(program.target_schema, copy_node.target_schema)
+
         for prefix in (
             {**copy_token, "copy_spec": TokenCopyRecipeSpec("source").to_dict()},
             {**copy_token, "quantity": True},
-            {**copy_token, "quantity": 2},
+            {**copy_token, "quantity": 6},
         ):
             with self.subTest(prefix=prefix):
                 self.assertFalse(capability_dependencies_for_node(
                     effects=(prefix, condition), target_schema=program.target_schema, mechanic_ids=program.coverage,
                 ))
-        with patch("quorune.rules.resolution_condition_shapes._plain_target_copy_token", return_value={}):
+        with patch("quorune.rules.token_creation_capability_shapes._copy_recipe_capabilities", return_value=()) as missing_copy:
             omitted, _ = register_card(self.db, self.registry, "Fated Infatuation")
+            missing_copy.assert_called()
             self.assertFalse(omitted["strict_capability_ready"], omitted)
 
     def test_actual_fated_creates_once_before_its_private_scry_and_replays(self):
@@ -1358,3 +1504,386 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TurnLifeGainDrawTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        sources = {
+            "bound-effect-program-cards.json": {"Generic Bound Commander", "Generic Bound Plains"},
+            "resolution-public-condition-cards.json": {"Haliya, Guided by Light"},
+            "life-gain-prohibition-cards.json": {"Boon Reflection", "Knight of Dusk's Shadow", "Revitalize"},
+            "activation-restriction-material-cards.json": {"Memnite", "Lightning Bolt", "Unsummon", "Island"},
+            "activation-result-views-cards.json": {"Mountain"},
+        }
+        for filename, names in sources.items():
+            data = json.loads((ROOT / "tests/fixtures" / filename).read_bytes())
+            cards = [row for row in data["cards"] if row["name"] in names]
+            assert {row["name"] for row in cards} == names, filename
+            identities = {row["oracle_id"] for row in cards}
+            selected = {**data, "cards": cards, "rulings": [row for row in data.get("rulings", ())
+                                                           if row["oracle_id"] in identities]}
+            (folder / filename).write_text(json.dumps(selected), encoding="utf-8")
+        db = folder / "turn-life-gain-draw.sqlite3"
+        build_fixture_database([folder / name for name in sources], db)
+        cls.db = CardDatabase(db)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Turn life-gain draw", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 32),
+        ], ["Generic Bound Commander"])
+
+    def mana(self, game, player, *lands):
+        self.priority(game, player)
+        for land in lands:
+            offers = game.packet("pilot:" + player, full=True)["decision"]["ctx"]["legal"]["actions"]
+            offer, = (row for row in offers if row["id"].startswith(f"activate:{land.ref}:"))
+            action = game.act("pilot:" + player, {"action_id": offer["id"], "pay": "auto"})
+            self.assertTrue(action.ok, action.summary)
+
+    def begin_end_step(self, game, source):
+        self.until(game, lambda session: session.state.step == "end_step" and (
+            any(item.source_object_id == source.object_id for item in session.state.stack)
+            or session.state.pending_decision is not None and session.state.pending_decision.kind == "trigger.order"
+        ))
+
+    def test_life_gain_draw_is_a_closed_result_after_an_unconditional_end_step_binding(self):
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.resolution_conditions import RESOLUTION_CONDITION_OPERATION
+
+        card = self.db.lookup("Haliya, Guided by Light", fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        entry, trigger, warp = ir.faces[0].nodes
+        self.assertEqual((1, 2, 3), tuple(node.span.line for node in (entry, trigger, warp)))
+        self.assertEqual("step.begin", trigger.event)
+        self.assertIsNone(trigger.target_schema)
+        self.assertEqual({"all": [{"field": "player", "op": "eq", "value": "$source.controller"},
+                                   {"field": "step", "op": "eq", "value": "end_step"}]}, trigger.event_condition)
+        self.assertNotIn("intervening_condition", trigger.runtime_coverage)
+        effect, = trigger.effects
+        self.assertEqual(RESOLUTION_CONDITION_OPERATION, effect["op"])
+        self.assertEqual(("controller_life_gained_this_turn", 3), (effect["condition"]["fact"], effect["condition"]["amount"]))
+        self.assertEqual([{"op": "draw", "player": "$controller", "count": 1, "private": True}], effect["effects"])
+        self.assertIn(RESOLUTION_CONDITION_CAPABILITY, trigger.capability_dependencies)
+        for equivalent in ("you have gained", "you gained", "you’ve gained"):
+            with self.subTest(equivalent=equivalent):
+                alternate = compile_oracle_card(replace(card, oracle_text=card.oracle_text.replace("you've gained", equivalent)), **options)
+                self.assertEqual("exact", alternate.status, alternate.material_residuals)
+                self.assertEqual(trigger.effects, alternate.faces[0].nodes[1].effects)
+        for unsupported in ("you've gained X or more life this turn", "you've gained 3 or more life last turn"):
+            with self.subTest(unsupported=unsupported):
+                alternate = replace(card, oracle_text=card.oracle_text.replace("you've gained 3 or more life this turn", unsupported))
+                self.assertTrue(compile_oracle_card(alternate, **options).material_residuals)
+        self.assertEqual("permanent.enter", entry.event)
+        self.assertIn("later_turn_exile_cast_permission", warp.runtime_coverage)
+
+    def test_actual_draw_uses_late_gain_after_source_departure_and_ignores_offsetting_loss(self):
+        game = self.session(5701)
+        source = self.add(game.engine, "Haliya, Guided by Light", ref="late-gain-source")
+        heal = self.add(game.engine, "Revitalize", zone="hand", ref="late-gain-response")
+        removal = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="late-gain-removal")
+        damage = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand", ref="offsetting-loss")
+        plains = tuple(self.add(game.engine, "Generic Bound Plains", ref=f"late-gain-plains-{index}") for index in range(2))
+        island = self.add(game.engine, "Island", seat="B", ref="removal-island")
+        mountain = self.add(game.engine, "Mountain", seat="B", ref="damage-mountain")
+        private = self.add(game.engine, "Generic Bound Plains", zone="library", ref="conditional-private-draw")
+        initial_draw = self.add(game.engine, "Generic Bound Plains", zone="library", ref="healing-private-draw")
+        for card in (source, heal, removal, damage):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+        life = game.state.players["A"].life
+        self.begin_end_step(game, source)
+        trigger, = game.state.stack
+        self.assertEqual(("A", []), (trigger.controller, trigger.targets))
+        self.assertEqual(life, game.state.players["A"].life)
+        self.assertFalse(game.engine._current_turn_history("player_gained_life"))
+        game = self.replay(game, load=True)
+        self.mana(game, "B", island)
+        self.cast_for(game, "B", removal, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.mana(game, "A", *plains)
+        self.cast_for(game, "A", heal)
+        self.resolve_top(game)
+        self.assertEqual((life + 3, "hand"), (game.state.players["A"].life, game.state.cards[initial_draw.object_id].zone))
+        self.mana(game, "B", mountain)
+        self.cast_for(game, "B", damage, ["A"])
+        self.resolve_top(game)
+        self.assertEqual(life, game.state.players["A"].life)
+        self.assertEqual([trigger.ref], [item.ref for item in game.state.stack])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[private.object_id].zone)
+        self.assertNotIn(private.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.replay(game, load=True)
+
+    def test_actual_prohibited_gain_and_opponents_gain_do_not_satisfy_the_original_draw(self):
+        game = self.session(5702)
+        source = self.add(game.engine, "Haliya, Guided by Light", ref="prohibited-gain-source")
+        prohibition = self.add(game.engine, "Knight of Dusk's Shadow", seat="B", ref="gain-prohibition")
+        heals = {seat: self.add(game.engine, "Revitalize", seat=seat, zone="hand", ref=f"gain-{seat}") for seat in "AB"}
+        mana = {seat: tuple(self.add(game.engine, "Generic Bound Plains", seat=seat, ref=f"gain-{seat}-{i}") for i in range(2))
+                for seat in "AB"}
+        for card in (source, prohibition, *heals.values()):
+            self.assert_closed(game, card)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.begin_end_step(game, source)
+        trigger, = game.state.stack
+        life = {seat: game.state.players[seat].life for seat in "AB"}
+        for seat in "AB":
+            self.mana(game, seat, *mana[seat])
+            self.cast_for(game, seat, heals[seat])
+            self.resolve_top(game)
+        self.assertEqual((life["A"], life["B"] + 3), tuple(game.state.players[seat].life for seat in "AB"))
+        self.assertEqual([("B", 3)], [(row.target, row.amount) for row in game.engine._current_turn_history("player_gained_life")])
+        self.assertEqual([trigger.ref], [item.ref for item in game.state.stack])
+        hand = tuple(game.state.players["A"].zones["hand"])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual(hand, tuple(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_actual_entry_union_and_warp_use_replaced_life_gain_for_the_draw(self):
+        game = self.session(5703)
+        source = self.add(game.engine, "Haliya, Guided by Light", zone="hand", ref="warped-life-source")
+        amplifier = self.add(game.engine, "Boon Reflection", ref="entry-gain-double")
+        entrant = self.add(game.engine, "Memnite", zone="hand", ref="artifact-creature-entry")
+        for card in (source, amplifier, entrant):
+            self.assert_closed(game, card)
+        self.prepare(game, mana={"W": 1})
+        self.checkpoint(game)
+        life = game.state.players["A"].life
+        action = self.action(game, "A", source)
+        result = game.act("pilot:A", {"action_id": action["id"], "cost_option": "warp", "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("battlefield", life + 2), (game.state.cards[source.object_id].zone, game.state.players["A"].life))
+        self.cast_for(game, "A", entrant)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(life + 4, game.state.players["A"].life)
+        self.assertEqual([2, 2], [row.amount for row in game.engine._current_turn_history("player_gained_life")])
+        self.begin_end_step(game, source)
+        self.assertEqual("trigger.order", game.state.pending_decision.kind)
+        draw, warp = sorted((item for batch in game.state.pending_trigger_batches for item in batch.items),
+                            key=lambda item: item.label.startswith("Warp"))
+        self.assertTrue(warp.label.startswith("Warp"))
+        result = game.act("pilot:A", {"action_id": "order", "triggers": [draw.ref, warp.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(warp.ref, game.state.stack[-1].ref)
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        exiled = game.state.cards[source.object_id]
+        self.assertEqual("exile", exiled.zone)
+        permission = exiled.annotations["temporary_play_permission"]
+        self.assertEqual(("until_used", game.state.turn_sequence + 1),
+                         (permission["duration"], permission["not_before_turn_sequence"]))
+        self.assertEqual([draw.ref], [item.ref for item in game.state.stack])
+        hand = len(game.state.players["A"].zones["hand"])
+        self.resolve_top(game)
+        self.assertEqual(hand + 1, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
+
+class EntryUntapSubtypeCounterTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        database = Path(cls.temporary.name) / "entry-untap.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/entry-untap-subtype-counter-cards.json"], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Entry untap", [DeckEntry(commander, 1, "commander"),
+                                               DeckEntry("Plains", 30)], [commander])
+
+    def start(self, seed, *, target_name="Grizzly Bears", tapped=True, stun=False, response=None):
+        game = self.session(seed)
+        bear = self.add(game.engine, "Little Bear", zone="hand")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="D", ref="foreign-bear")
+        artifact = self.add(game.engine, "Sol Ring", ref="noncreature")
+        target = self.add(game.engine, target_name, ref="chosen-creature") if target_name else None
+        if target is not None:
+            target.tapped = tapped
+            if stun:
+                target.counters["stun"] = 1
+        reply = None
+        if response == "Amoeboid Changeling":
+            reply = self.add(game.engine, response, seat="B")
+            reply.acquired_control_turn_count = -1
+        elif response is not None:
+            reply_seat = "A" if response == "Cloudshift" else "B"
+            reply = self.add(game.engine, response, seat=reply_seat, zone="hand")
+        if response == "Imprisoned in the Moon":
+            orrery = self.add(game.engine, "Vedalken Orrery", seat="B")
+            self.assert_closed(game, orrery)
+        self.assert_closed(game, bear)
+        if reply is not None:
+            self.assert_closed(game, reply)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, actor="A", active="B", mana={"C": 2, "G": 1, "W": 1})
+        game.state.players["B"].mana_pool.update({"C": 3, "U": 1, "R": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", bear, reserve={"W": 1})
+        self.resolve_top(game)
+        self.assertEqual("battlefield", game.state.cards[bear.object_id].zone)
+        if target is not None:
+            decision = game.state.pending_decision
+            self.assertEqual("semantic.target", decision.kind)
+            schema = decision.payload_by_actor["A"]["target_schema"]
+            self.assertEqual([target.ref], schema["groups"][0]["legal_refs"])
+            prior = authoritative_state_hash(game.state)
+            for rejected in (bear, foreign, artifact):
+                result = game.act("pilot:A", {"action_id": "choose", "targets": [rejected.ref]})
+                self.assertFalse(result.ok, result.summary)
+                self.assertEqual(prior, authoritative_state_hash(game.state))
+            self.target(game, "A", [target.ref])
+        return game, bear, target, reply
+
+    def test_legal_targets_and_ordered_counter_even_when_untap_does_not_change_state(self):
+        cases = (
+            ("Grizzly Bears", True, False, False, 1, ("permanent.untap", "counter.add")),
+            ("Grizzly Bears", False, False, False, 1, ("counter.add",)),
+            ("Grizzly Bears", True, True, True, 1, ("permanent.untap.replaced", "counter.add")),
+            ("Hill Giant", True, False, False, 0, ("permanent.untap",)),
+        )
+        for offset, (name, tapped, stun, final_tapped, counters, sequence) in enumerate(cases):
+            with self.subTest(name=name, tapped=tapped, stun=stun):
+                game, _, target, _ = self.start(950000 + offset, target_name=name, tapped=tapped, stun=stun)
+                if offset == 1:
+                    game = self.replay(game, load=True)
+                cutoff = game.state.event_sequence
+                self.resolve_top(game)
+                current = game.state.cards[target.object_id]
+                self.assertEqual(final_tapped, current.tapped)
+                self.assertEqual(0, current.counters.get("stun", 0))
+                self.assertEqual(counters, current.counters.get("+1/+1", 0))
+                events = tuple(event.code for event in game.state.events if event.event_id > cutoff
+                               and event.code in {"permanent.untap", "permanent.untap.replaced", "counter.add"})
+                self.assertEqual(sequence, events)
+                if offset in (1, 2):
+                    self.replay(game, load=True)
+
+        game, source, _, _ = self.start(950004, target_name=None)
+        self.assertFalse(self.trigger_count(game, source))
+        self.assertEqual("priority", game.state.pending_decision.kind)
+
+    def test_uses_the_current_subtype_and_survives_source_departure(self):
+        for offset, (gains_type, name) in enumerate(((True, "Hill Giant"), (False, "Grizzly Bears"))):
+            with self.subTest(gains_type=gains_type):
+                game, _, target, changer = self.start(950010 + offset, target_name=name, response="Amoeboid Changeling")
+                self.priority(game, "B")
+                wording = "gains all creature types" if gains_type else "loses all creature types"
+                ability, = (item for item in game.engine._activated_abilities(changer) if wording in item.effect_text.casefold())
+                result = game.act("pilot:B", {"action_id": f"activate:{changer.ref}:{ability.ability_id}",
+                                             "targets": [target.ref], "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                self.resolve_top(game)
+                self.resolve_top(game)
+                current = game.state.cards[target.object_id]
+                self.assertFalse(current.tapped)
+                self.assertEqual(int(gains_type), current.counters.get("+1/+1", 0))
+                if gains_type:
+                    self.replay(game, load=True)
+
+        game, source, target, response = self.start(950012, response="Unsummon")
+        self.cast_for(game, "B", response, [source.ref])
+        self.resolve_top(game)
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.resolve_top(game)
+        current = game.state.cards[target.object_id]
+        self.assertFalse(current.tapped)
+        self.assertEqual(1, current.counters.get("+1/+1", 0))
+        self.replay(game, load=True)
+
+    def test_illegal_target_suppresses_both_instructions_and_cannot_follow_reentry(self):
+        responses = (("B", "Act of Aggression"), ("A", "Cloudshift"), ("B", "Imprisoned in the Moon"))
+        for offset, (seat, response) in enumerate(responses):
+            with self.subTest(response=response):
+                game, source, target, reply = self.start(950020 + offset, response=response)
+                original = target.logical_object_id
+                if response == "Act of Aggression":
+                    self.priority(game, seat)
+                    offered = self.action(game, seat, reply)
+                    mana_only, = (option for option in offered["cost_options"] if not option.get("additional_life"))
+                    result = game.act(f"pilot:{seat}", {"action_id": offered["id"], "cost_option": mana_only["id"],
+                                                       "targets": [target.ref], "pay": "auto"})
+                    self.assertTrue(result.ok, result.summary)
+                else:
+                    self.cast_for(game, seat, reply, [target.ref])
+                self.resolve_top(game)
+                current = game.state.cards[target.object_id]
+                if response == "Cloudshift":
+                    self.assertNotEqual(original, current.logical_object_id)
+                elif response == "Act of Aggression":
+                    self.assertEqual("B", current.controller)
+                else:
+                    self.assertNotIn("creature", game.engine._effective_type_parts(current)[0])
+                if response == "Cloudshift":
+                    game = self.replay(game, load=True)
+                cutoff = game.state.event_sequence
+                self.resolve_top(game)
+                current = game.state.cards[target.object_id]
+                self.assertFalse(self.trigger_count(game, source))
+                self.assertEqual(0, current.counters.get("+1/+1", 0))
+                self.assertFalse(any(event.event_id > cutoff and event.code in {"permanent.untap", "counter.add"}
+                                     for event in game.state.events))
+                if response == "Cloudshift":
+                    self.replay(game, load=True)
+
+    def test_generated_branch_rejects_malformed_shape_and_wrong_trigger(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.replacement.immutable import thaw_value
+        from quorune.rules.conditional_artifact_results import BRANCH_CAPABILITY
+
+        record = self.db.lookup("Little Bear", fuzzy=False)
+        def compile_record(card):
+            return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
+
+        ir = compile_record(record)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = (node for node in ir.faces[0].nodes if node.kind == "triggered_ability")
+        self.assertEqual("self-entry-untap-subtype-counter-v1", node.template_id)
+        self.assertIn(BRANCH_CAPABILITY, node.capability_dependencies)
+        for old, new in (
+            ("is a Bear", "is a Spork"), ("on it", "on another target creature"),
+            ("you control", "an opponent controls"), ("a +1/+1", "two +1/+1"),
+        ):
+            with self.subTest(text=new):
+                changed = replace(record, oracle_text=record.oracle_text.replace(old, new))
+                self.assertTrue(compile_record(changed).material_residuals)
+
+        game = self.session(950030)
+        source = self.add(game.engine, "Little Bear", zone="hand")
+        program, = (item for item in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if item.event == "permanent.enter.self")
+        forged = thaw_value(program.effects)
+        forged[1]["effects"][0]["card"] = "$target.1"
+        remaining = tuple(cap for cap in program.capability_dependencies if cap != BRANCH_CAPABILITY)
+        for changed in (
+            replace(program, effects=tuple(forged)), replace(program, event="creature.dies.self"),
+            replace(program, capability_dependencies=remaining,
+                    capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict()),
+        ):
+            self.assertFalse(bind_semantic_program_runtime(
+                changed, capability_registry=self.registry, profile="commander_review",
+            )["strict"])
+
+
+    def test_omitting_the_subtype_test_mutation_is_killed(self):
+        def witness():
+            game, _, target, _ = self.start(950040, target_name="Hill Giant")
+            self.resolve_top(game)
+            current = game.state.cards[target.object_id]
+            self.assertFalse(current.tapped)
+            self.assertEqual(0, current.counters.get("+1/+1", 0))
+
+        witness()
+        with patch("quorune.rules.conditional_artifact_results.object_matches_query", return_value=True):
+            with self.assertRaisesRegex(AssertionError, r"^0 != 1$"):
+                witness()

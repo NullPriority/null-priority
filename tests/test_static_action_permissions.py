@@ -94,6 +94,108 @@ def _permanent(
     )
 
 
+class StaticActionPermissionDiscoveryTests(unittest.TestCase):
+    def test_current_permission_reads_share_inputs_without_skipping_source_validation(self):
+        from types import SimpleNamespace
+        from quorune.characteristic_read_frames import memoized_characteristic_read
+        from quorune.copiable_program_source import COPIABLE_ORACLE_FIELD
+        from quorune.semantics import SemanticRegistry
+
+        semantics = SemanticRegistry(include_builtin_packs=False)
+        one, two = (SimpleNamespace(zone="battlefield", phased_out=False, oracle_id="same-card", annotations={})
+                    for _ in range(2))
+        custom = SimpleNamespace(zone="battlefield", phased_out=False, oracle_id="custom-copy:fixture", annotations={})
+        reads = []
+        host = SimpleNamespace(active_seats=("A",), semantics=semantics,
+                               _semantic_event_sources=lambda **_: (one, two, custom))
+
+        def require_oracle_id(oracle_id):
+            def read():
+                reads.append(oracle_id)
+                if oracle_id != "same-card":
+                    raise KeyError(f"Unknown oracle_id: {oracle_id}")
+
+            memoized_characteristic_read(host, ("pinned-row", oracle_id), read)
+
+        host.card_db = SimpleNamespace(require_oracle_id=require_oracle_id)
+        host.card_record = mock.Mock(side_effect=AssertionError("An unrelated source needed a full record"))
+        with mock.patch("quorune.semantic_runtime.action_permissions.default_action_permission_registry"):
+            self.assertEqual((), controller_action_permissions(host, "A"))
+            self.assertEqual(["same-card"], reads)
+            self.assertEqual((), controller_action_permissions(host, "A"))
+            self.assertEqual(["same-card", "same-card"], reads)
+            two.annotations["copy_overrides"] = {COPIABLE_ORACLE_FIELD: "missing"}
+            with self.assertRaisesRegex(KeyError, "Unknown oracle_id: missing"):
+                controller_action_permissions(host, "A")
+            two.annotations["copy_overrides"] = {COPIABLE_ORACLE_FIELD: 0}
+            with self.assertRaisesRegex(ValueError, "Copiable program provenance"):
+                controller_action_permissions(host, "A")
+        host.card_record.assert_not_called()
+
+    def test_permission_candidates_use_current_copiable_oracle_and_face(self):
+        from types import SimpleNamespace
+
+        from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from quorune.copiable_program_source import COPIABLE_ORACLE_FIELD
+        from quorune.entry_copy import COPIABLE_FACE_FIELD
+        from quorune.semantics import SemanticProgram, SemanticRegistry
+
+        copied_record = _permanent(
+            "", suffix=116_300_080,
+            faces=({"name": "Front face"}, {"name": "Back face"}),
+        )
+        card = CardInstance("copy", "copy", "printed-oracle", "Printed", "A", "A", "battlefield")
+        card.annotations["copy_overrides"] = {
+            COPIABLE_ORACLE_FIELD: copied_record.oracle_id, COPIABLE_FACE_FIELD: "Front face",
+        }
+        kind = ActionPermissionKind.LAND_PLAY_FROM_OWN_GRAVEYARD
+        descriptor = {
+            "handler_id": LAND_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID,
+            "schema_version": 1, "event": ACTION_PERMISSION_EVENT, "permission": kind.value,
+        }
+        program = SemanticProgram(
+            key="copiable-permission", label="Current copiable permission", oracle_id=copied_record.oracle_id,
+            active_zone="battlefield", ability_id="static:back", event=ACTION_PERMISSION_EVENT,
+            provenance={"face_id": "back"}, handlers=[descriptor],
+            coverage=[CURRENT_ABILITY_FRAGMENT_COVERAGE],
+        )
+        semantics = SemanticRegistry(include_builtin_packs=False)
+        semantics.put(replace(program, key="printed-permission", oracle_id=card.oracle_id))
+        read_record = mock.Mock(return_value=copied_record)
+        require_oracle_id = mock.Mock()
+        trusted = mock.Mock(return_value=True)
+        host = SimpleNamespace(
+            active_seats=("A", "B", "C", "D"), semantics=semantics,
+            _semantic_event_sources=lambda **_options: (card,),
+            card_db=SimpleNamespace(require_oracle_id=require_oracle_id),
+            card_record=read_record,
+            semantic_program_is_current_trusted=trusted,
+            _effective_card_data=lambda source: {
+                "ability_fragments": () if source.face_down else (StaticComponentSpec(program.key),),
+            },
+        )
+
+        self.assertEqual((), controller_action_permissions(host, "A"))
+        require_oracle_id.assert_called_once_with(copied_record.oracle_id)
+        read_record.assert_not_called()
+
+        semantics.put(program)
+        self.assertEqual((), controller_action_permissions(host, "A"))
+        read_record.assert_called_once_with(card)
+        read_record.reset_mock()
+        card.annotations["copy_overrides"][COPIABLE_FACE_FIELD] = "Back face"
+        permission, = controller_action_permissions(host, "A")
+        self.assertEqual((kind, "A", card.ref, program.key),
+                         (permission.kind, permission.player, permission.source_ref, permission.source_semantic_key))
+        read_record.assert_called_once_with(card)
+        self.assertEqual((), controller_action_permissions(host, "B"))
+        card.face_down = True
+        self.assertEqual((), controller_action_permissions(host, "A"))
+        card.face_down = False
+        trusted.return_value = False
+        self.assertEqual((), controller_action_permissions(host, "A"))
+
+
 class StaticActionPermissionCompilerTests(unittest.TestCase):
     def setUp(self):
         self.capabilities = load_default_capability_registry()
@@ -876,10 +978,13 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
             top.ref,
             owner["state"]["players"]["B"]["known_top"][0]["id"],
         )
+        self.assertEqual(top.printed_name, owner["state"]["players"]["B"]["known_top"][0]["n"])
+        self.assertEqual(top.oracle_id[:8], owner["state"]["players"]["B"]["known_top"][0]["cid"])
         self.assertNotIn(
             "known_top",
             opponent["state"]["players"]["B"],
         )
+        self.assertNotIn("known_top", session.packet("spectator", full=True)["state"]["players"]["B"])
         actions = owner["decision"]["ctx"]["legal"]["actions"]
         cast = next(
             action
@@ -910,7 +1015,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         self.assertTrue(replay["ok"], replay)
 
         public_session = self.session(116_313_005)
-        self.add_card(
+        public_source = self.add_card(
             public_session,
             seat="C",
             name="Generic Library Reveal Permission",
@@ -924,12 +1029,18 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
             ref="A-public-top",
             zone="library",
         )
-        for principal in ("pilot:A", "pilot:B", "pilot:C", "pilot:D"):
+        principals = ("pilot:A", "pilot:B", "pilot:C", "pilot:D", "spectator")
+        for principal in principals:
             packet = public_session.packet(principal, full=True)
-            self.assertEqual(
-                public_top.ref,
-                packet["state"]["players"]["A"]["known_top"][0]["id"],
-            )
+            shown = packet["state"]["players"]["A"]["known_top"]
+            self.assertEqual(1, len(shown))
+            self.assertEqual(public_top.ref, shown[0]["id"])
+            self.assertEqual(public_top.printed_name, shown[0]["n"])
+            self.assertEqual(public_top.oracle_id[:8], shown[0]["cid"])
+        public_session.engine.move_card(public_source.object_id, "graveyard", log=False)
+        for principal in principals:
+            packet = public_session.packet(principal, full=True)
+            self.assertNotIn("known_top", packet["state"]["players"]["A"])
 
         land_session = self.session(116_313_006)
         self.add_card(

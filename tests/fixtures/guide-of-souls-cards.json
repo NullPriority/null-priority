@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "fixture_kind": "public_exact-list_card_data",
+  "source": "Pinned Guide of Souls Oracle and rulings",
+  "cards": [
+    {
+      "oracle_id": "b304ac72-7f40-40de-b8d6-6392909b6029",
+      "name": "Guide of Souls",
+      "mana_cost": "{W}",
+      "type_line": "Creature — Human Cleric",
+      "oracle_text": "Whenever another creature you control enters, you gain 1 life and get {E} (an energy counter).\nWhenever you attack, you may pay {E}{E}{E}. When you do, put two +1/+1 counters and a flying counter on target attacking creature. It becomes an Angel in addition to its other types.",
+      "power": "1",
+      "toughness": "2",
+      "loyalty": null,
+      "defense": null,
+      "colors": [
+        "W"
+      ],
+      "color_identity": [
+        "W"
+      ],
+      "keywords": [],
+      "produced_mana": [],
+      "layout": "normal",
+      "released_at": "2024-06-14",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "not_legal",
+        "commander": "legal",
+        "competitivebrawl": "not_legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "not_legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "not_legal",
+        "pioneer": "not_legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "cmc": 1.0
+    }
+  ],
+  "rulings": [
+    {
+      "oracle_id": "b304ac72-7f40-40de-b8d6-6392909b6029",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "If a spell or ability with one or more targets states that you \"may pay\" some amount of {E}, and each permanent that it targets has become an illegal target, the spell or ability won't resolve. You can't pay any {E} even if you want to."
+    },
+    {
+      "oracle_id": "b304ac72-7f40-40de-b8d6-6392909b6029",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "The type-changing effect of the reflexive triggered ability lasts indefinitely. It doesn't wear off during the cleanup step or when Guide of Souls leaves the battlefield."
+    },
+    {
+      "oracle_id": "b304ac72-7f40-40de-b8d6-6392909b6029",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "Some triggered abilities state that you \"may pay\" a certain amount of {E}. You can't pay that amount multiple times to multiply the effect. You simply choose whether or not to pay that amount of {E} as the ability resolves."
+    },
+    {
+      "oracle_id": "b304ac72-7f40-40de-b8d6-6392909b6029",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "If an effect says you get one or more {E}, you get that many energy counters. To pay one or more {E}, you lose that many energy counters. You can't pay more energy counters than you have. Any effects that interact with counters a player gets, has, or loses can interact with energy counters."
+    },
+    {
+      "oracle_id": "b304ac72-7f40-40de-b8d6-6392909b6029",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "Energy counters aren't mana. They don't go away as steps, phases, and turns end, and effects that add mana \"of any type\" can't give you energy counters."
+    },
+    {
+      "oracle_id": "b304ac72-7f40-40de-b8d6-6392909b6029",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "Some spells and abilities that give you {E} may require targets. If each target chosen is an illegal target as that spell or ability tries to resolve, it won't resolve. You won't get any {E}."
+    },
+    {
+      "oracle_id": "b304ac72-7f40-40de-b8d6-6392909b6029",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "Keep track of how many energy counters each player has. Potential ways to track this include writing theme down on paper or using dice, but any method that is clear and mutually agreeable is fine. (At higher levels of tournament play, dice may not be allowed for tracking counters that players have.)"
+    },
+    {
+      "oracle_id": "b304ac72-7f40-40de-b8d6-6392909b6029",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "Energy counters are a kind of counter that a player may have. They're not associated with any specific permanents."
+    },
+    {
+      "oracle_id": "b304ac72-7f40-40de-b8d6-6392909b6029",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "Some triggered abilities that state that you \"may pay\" a certain amount of {E} describe an effect that happens \"If you do.\" In that case, no player may take actions to try to stop the ability's effect after you make your choice. If the payment is followed by the phrase \"When you do,\" then you'll choose any targets for that reflexive triggered ability and put it on the stack before players can take actions."
+    },
+    {
+      "oracle_id": "b304ac72-7f40-40de-b8d6-6392909b6029",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "{E} is the energy symbol. It represents one energy counter."
+    },
+    {
+      "oracle_id": "b304ac72-7f40-40de-b8d6-6392909b6029",
+      "published_at": "2024-06-07",
+      "source": "wotc",
+      "comment": "You don't choose a target for Guide of Souls's last ability at the time it triggers. Rather, a second \"reflexive\" ability triggers when you pay {E}{E}{E} this way. You choose a target for that ability as it goes on the stack. Each player may respond to this triggered ability as normal."
+    }
+  ]
+}

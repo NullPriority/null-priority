@@ -1,0 +1,206 @@
+import { useState } from "react";
+import { api, type DeckCardSummary, type EditableDeckEntry, type WorkspaceDeck, type WorkspaceDeckOrigin } from "./api";
+import { printingLabel } from "./CardSurface";
+import { deckBoardLabels, deckEditorText } from "./DeckEditor";
+
+type ImportReview = { deck: WorkspaceDeck; card_details: Record<string, DeckCardSummary> };
+
+export function workspaceDeckOrigin(deck: WorkspaceDeck): WorkspaceDeckOrigin {
+  const source = typeof deck.source === "string" && /^https?:\/\//i.test(deck.source) ? deck.source : null;
+  return { source_url: source, format: typeof deck.metadata?.format === "string" ? deck.metadata.format : null };
+}
+
+function deckFromExport(text: string): WorkspaceDeck {
+  const parsed = JSON.parse(text);
+  const deck = parsed?.deck;
+  const boards = Object.keys(deckBoardLabels);
+  if (parsed?.format !== "quorune-deck" || parsed?.version !== 1 || typeof deck?.name !== "string"
+      || !Array.isArray(deck.entries) || !deck.entries.every((row: EditableDeckEntry) =>
+        row && typeof row.name === "string" && typeof row.quantity === "number"
+        && Number.isInteger(row.quantity) && row.quantity > 0 && boards.includes(row.board)
+        && Array.isArray(row.tags) && row.tags.every((tag) => typeof tag === "string"))) {
+    throw new Error("This file is not a supported Null Priority deck export.");
+  }
+  return deck;
+}
+
+function restorePrintedDetails(current: EditableDeckEntry[], incoming: EditableDeckEntry[]) {
+  const entryText = (entry: EditableDeckEntry) => deckEditorText([{ ...entry, quantity: 1, board: "mainboard" }]);
+  const byLine = new Map<string, EditableDeckEntry[]>();
+  for (const entry of current) {
+    const line = entryText(entry);
+    byLine.set(line, [...(byLine.get(line) ?? []), entry]);
+  }
+  return incoming.map((entry) => {
+    const matching = byLine.get(entryText(entry));
+    if (!matching?.length) return entry;
+    const exactSection = matching.findIndex((prior) => prior.board === entry.board);
+    const [prior] = matching.splice(exactSection < 0 ? 0 : exactSection, 1);
+    return { ...entry, tags: prior.tags, printing: prior.printing };
+  });
+}
+
+function replacementChanges(current: EditableDeckEntry[], incoming: EditableDeckEntry[]) {
+  const changes = new Map<string, { entry: EditableDeckEntry; quantity: number }>();
+  const update = (entry: EditableDeckEntry, delta: number) => {
+    const sortedPrinting = Object.entries(entry.printing ?? {}).sort(([left], [right]) => left.localeCompare(right));
+    const key = JSON.stringify([entry.name, entry.board, [...entry.tags].sort(), sortedPrinting]);
+    changes.set(key, { entry, quantity: (changes.get(key)?.quantity ?? 0) + delta });
+  };
+  current.forEach((entry) => update(entry, -entry.quantity));
+  incoming.forEach((entry) => update(entry, entry.quantity));
+  return [...changes.values()].filter(({ quantity }) => quantity !== 0);
+}
+
+export function DeckEntryChanges({ current, incoming, label, emptyMessage }: {
+  current: EditableDeckEntry[];
+  incoming: EditableDeckEntry[];
+  label?: string;
+  emptyMessage: string;
+}) {
+  const changes = replacementChanges(current, incoming);
+  return changes.length ? <ul aria-label={label}>{changes.map(({ entry, quantity }, index) => <li key={index}>
+    {quantity > 0 ? "+" : "−"}{Math.abs(quantity)} × {entry.name}
+    <small> {deckBoardLabels[entry.board]}{entry.printing && " · " + printingLabel({ printing: entry.printing })}
+      {entry.tags.length > 0 && " · " + entry.tags.join(", ")}</small>
+  </li>)}</ul> : <p>{emptyMessage}</p>;
+}
+
+export function DeckWorkspaceImport({ name, entries, origin, onImport }: {
+  name: string;
+  entries: EditableDeckEntry[];
+  origin?: WorkspaceDeckOrigin;
+  onImport: (review: ImportReview, replace: boolean) => void;
+}) {
+  const [mode, setMode] = useState<"text" | "url">("text");
+  const [text, setText] = useState("");
+  const [link, setLink] = useState("");
+  const [review, setReview] = useState<ImportReview>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [editingCurrentText, setEditingCurrentText] = useState(false);
+
+  async function inspect() {
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setMessage("");
+    setReview(undefined);
+    try {
+      const input = text.trim();
+      if (mode === "text" && input.startsWith("{")) {
+        const deck = deckFromExport(input);
+        setReview(await api.previewDeckImport({ name: deck.name, entries: deck.entries, origin: workspaceDeckOrigin(deck) }));
+      } else {
+        const incoming = await api.previewDeckImport({
+          name: name.trim() || "Imported deck",
+          ...(mode === "url" ? { source_url: link.trim() } : { text: input }),
+        });
+        if (mode === "text" && editingCurrentText) {
+          incoming.deck.entries = restorePrintedDetails(entries, incoming.deck.entries);
+          incoming.deck.source = origin?.source_url;
+          incoming.deck.metadata = { format: origin?.format ?? undefined };
+        }
+        setReview(incoming);
+      }
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Could not review the import.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function apply(replace: boolean) {
+    if (!review) return;
+    onImport(review, replace);
+    setMessage(replace ? "Draft contents replaced." : "Imported entries added.");
+    setReview(undefined);
+  }
+
+  function exportDeck() {
+    const payload = { format: "quorune-deck", version: 1, deck: {
+      name, entries, commanders: [...new Set(entries.filter(({ board }) => board === "commander").map(({ name }) => name))],
+      ...(origin?.source_url ? { source: origin.source_url } : {}),
+      ...(origin?.format ? { metadata: { format: origin.format } } : {}),
+    } };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2) + "\n"], { type: "application/json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = (name.trim().replace(/[^\w.-]+/g, "-") || "quorune-deck") + ".json";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  async function readDeckFile(file: File) {
+    setError("");
+    setBusy(true);
+    setEditingCurrentText(false);
+    setReview(undefined);
+    try {
+      if (file.size > 2_000_000) throw new Error("The deck file exceeds the supported import size.");
+      setText(await file.text());
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not read the deck file.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <section className="deck-workspace-transfer" aria-label="Import, edit text, and export">
+    <h3>Import and export</h3>
+    <div className="deck-workspace-tools">
+      <button type="button" className="secondary-button" disabled={busy} aria-pressed={mode === "text"}
+        onClick={() => { setMode("text"); setReview(undefined); }}>Deck text or JSON</button>
+      <button type="button" className="secondary-button" disabled={busy} aria-pressed={mode === "url"}
+        onClick={() => { setMode("url"); setReview(undefined); }}>Public deck link</button>
+      <button type="button" className="link-button" onClick={exportDeck}>Download Null Priority JSON</button>
+    </div>
+    {mode === "text" ? <>
+      <label>Open text or JSON file<input type="file" accept=".txt,.json,text/plain,application/json" disabled={busy}
+        onChange={(event) => {
+          const file = event.currentTarget.files?.[0];
+          event.currentTarget.value = "";
+          if (file) void readDeckFile(file);
+        }} /></label>
+      <label>Deck text or Null Priority JSON<textarea rows={10} value={text} onChange={(event) => {
+        setText(event.target.value);
+        setReview(undefined);
+      }} maxLength={2000000} disabled={busy} /></label>
+      <div className="deck-workspace-tools">
+        <button type="button" className="secondary-button" disabled={busy || entries.length === 0}
+          onClick={() => { setText(deckEditorText(entries)); setReview(undefined); setEditingCurrentText(true); }}>Edit current deck text</button>
+        <button type="button" className="link-button" disabled={entries.length === 0}
+          onClick={() => { void navigator.clipboard.writeText(deckEditorText(entries))
+            .then(() => { setMessage("Deck text copied."); setError(""); })
+            .catch(() => setError("Clipboard unavailable. Use Edit current deck text to copy the list.")); }}>
+          Copy deck text
+        </button>
+      </div>
+    </> : <label>Moxfield, Archidekt, or TappedOut link<input type="url" value={link} onChange={(event) => {
+      setLink(event.target.value);
+      setReview(undefined);
+    }} maxLength={500} disabled={busy} /></label>}
+    <button type="button" onClick={() => void inspect()} disabled={busy || !(mode === "url" ? link : text).trim()}>
+      {busy ? "Reading list…" : "Review import"}
+    </button>
+    {error && <p role="alert">{error}</p>}
+    {message && <p role="status">{message}</p>}
+    {review && <section className="deck-import-review" aria-label="Import review">
+      <h4>{review.deck.entries.reduce((total, entry) => total + entry.quantity, 0)} cards to import</h4>
+      <ul>{review.deck.entries.map((entry, index) => <li key={index}>
+        {entry.quantity} × {entry.name} <small>{deckBoardLabels[entry.board]}</small>
+      </li>)}</ul>
+      {entries.length > 0 && <details>
+        <summary>Changes if replaced</summary>
+        <DeckEntryChanges current={entries} incoming={review.deck.entries}
+          emptyMessage="This import has the same entries as the current draft." />
+      </details>}
+      <div className="deck-workspace-tools">
+        <button type="button" onClick={() => apply(false)}>Add to current draft</button>
+        <button type="button" className="secondary-button" onClick={() => apply(true)}>Replace draft contents</button>
+        <button type="button" className="link-button" onClick={() => setReview(undefined)}>Cancel import</button>
+      </div>
+    </section>}
+  </section>;
+}

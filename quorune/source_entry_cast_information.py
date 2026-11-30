@@ -7,27 +7,34 @@ from dataclasses import dataclass
 import re
 
 from .continuous_effect_model import ContinuousObjectIdentity
+from .spell_mana_counts import MANA_TYPES, SpellManaSpentCounts
 
 SOURCE_ENTRY_CAST_INFORMATION_FIELD='source_entry_cast_information'
+PAID_WHITE_ENTRY_TARGET_CAPABILITY = "counter.producer.paid_white_pairs_self_entry_targets"
+PAID_WHITE_ENTRY_TARGET_MECHANIC = "paid-white-pairs-self-entry-targets"
+PAID_WHITE_ENTRY_AMOUNT_KIND = "source_entry_paid_white_pairs"
 SOURCE_ENTRY_CAST_CONDITION='source_entry_cast_by_controller'
 SOURCE_ENTRY_CAST_COVERAGE='source_entry_cast_intervening'
 SOURCE_ENTRY_CAST_CAPABILITY='trigger.condition.source_entry_cast'
 SOURCE_ENTRY_CAST_MECHANIC='source-entry-cast-condition'
+SOURCE_ENTRY_ESCAPE_SACRIFICE_CAPABILITY='trigger.result.source_entry_escape_sacrifice'
 SOURCE_ENTRY_CAST_HAND_CAPABILITY='trigger.condition.source_entry_cast_hand'
 SOURCE_ENTRY_CAST_HAND_COVERAGE='source_entry_cast_hand_intervening'
 SOURCE_ENTRY_CAST_HAND_MECHANIC='source-entry-cast-hand-condition'
 _CAST_ORIGINS=frozenset({'hand','library','graveyard','exile','command','outside'})
 
 
-def source_entry_cast_condition(*,origin=None):
+def source_entry_cast_condition(*,origin=None,any_caster=False):
     value={'field':SOURCE_ENTRY_CAST_CONDITION,'op':'eq','value':True}
     if origin is not None:value['origin']=origin
+    if any_caster:value['caster']='any'
     validate_source_entry_cast_condition(value)
     return value
 
 
 def validate_source_entry_cast_condition(value):
-    if (not isinstance(value,Mapping) or set(value) not in ({'field','op','value'},{'field','op','value','origin'})
+    if (not isinstance(value,Mapping) or set(value) not in ({'field','op','value'},{'field','op','value','origin'},{'field','op','value','caster'})
+            or 'caster' in value and value['caster']!='any'
             or 'origin' in value and value['origin']!='hand'
             or value['field']!=SOURCE_ENTRY_CAST_CONDITION or value['op']!='eq' or value['value'] is not True):
         raise ValueError('Source-entry cast conditions have one closed controller-relative predicate')
@@ -72,9 +79,12 @@ class CastSpellReceipt:
     stack_ref: str
     stack_logical_object_id: str
     schema_version: int=1
+    escaped: bool=False
 
     def __post_init__(self):
-        if (type(self.schema_version) is not int or self.schema_version!=1
+        if (type(self.schema_version) is not int or self.schema_version not in (1,2)
+                or type(self.escaped) is not bool or (self.schema_version == 2) is not self.escaped
+                or self.escaped and self.origin != "graveyard"
                 or not all(_text(value) for value in
                     (self.caster,self.origin,self.origin_owner,self.stack_ref))
                 or self.origin not in _CAST_ORIGINS or not _logical_identity(self.stack_logical_object_id)):
@@ -83,12 +93,15 @@ class CastSpellReceipt:
     def to_dict(self):
         return {'schema_version':self.schema_version,'caster':self.caster,'origin':self.origin,
             'origin_owner':self.origin_owner,'stack_ref':self.stack_ref,
-            'stack_logical_object_id':self.stack_logical_object_id}
+            'stack_logical_object_id':self.stack_logical_object_id,
+            **({"escaped": True} if self.escaped else {})}
 
     @classmethod
     def from_dict(cls,value):
-        if not isinstance(value,Mapping) or set(value)!={'schema_version','caster','origin','origin_owner',
-                'stack_ref','stack_logical_object_id'}:
+        fields = {'schema_version','caster','origin','origin_owner','stack_ref','stack_logical_object_id'}
+        if isinstance(value, Mapping) and value.get("schema_version") == 2:
+            fields.add("escaped")
+        if not isinstance(value,Mapping) or set(value) != fields:
             raise ValueError('A cast receipt has a closed versioned wire shape')
         return cls(**dict(value))
 
@@ -98,14 +111,24 @@ class EntryCastInformation:
     source: ContinuousObjectIdentity
     cast: CastSpellReceipt | None
     schema_version: int=1
+    mana_spent_counts: SpellManaSpentCounts | None = None
 
     def __post_init__(self):
-        if (type(self.schema_version) is not int or self.schema_version!=1
+        if (type(self.schema_version) is not int or self.schema_version not in (1, 2)
                 or not isinstance(self.source,ContinuousObjectIdentity)
                 or not _text(self.source.object_id) or not _logical_identity(self.source.logical_object_id)
                 or self.source.logical_object_id.rsplit('@',1)[0]!=self.source.object_id
                 or self.cast is not None and not isinstance(self.cast,CastSpellReceipt)):
             raise ValueError('Entry information requires its original incarnation and an explicit cast/noncast fact')
+        payment = self.mana_spent_counts
+        if payment is not None and (
+            self.schema_version != 2 or not isinstance(payment, SpellManaSpentCounts)
+            or payment.object_id != self.source.object_id
+            or not _logical_identity(payment.logical_object_id)
+            or payment.logical_object_id.rsplit("@", 1)[0] != payment.object_id
+            or self.cast is not None and payment.logical_object_id != self.cast.stack_logical_object_id
+        ):
+            raise ValueError("Entry payment requires its original resolving spell incarnation")
 
     def was_cast_by(self,controller,*,source,origin=None):
         if not _text(controller) or not isinstance(source,ContinuousObjectIdentity) or source!=self.source:
@@ -115,15 +138,54 @@ class EntryCastInformation:
             origin is None or self.cast.origin==origin and self.cast.origin_owner==controller)
 
     def to_dict(self):
-        return {'schema_version':self.schema_version,'source':{'object_id':self.source.object_id,
+        value = {'schema_version':self.schema_version,'source':{'object_id':self.source.object_id,
             'logical_object_id':self.source.logical_object_id},'cast':self.cast.to_dict() if self.cast else None}
+        if self.schema_version == 2:
+            value["mana_spent_counts"] = self.mana_spent_counts.to_dict() if self.mana_spent_counts else None
+        return value
 
     @classmethod
     def from_dict(cls,value):
-        if (not isinstance(value,Mapping) or set(value)!={'schema_version','source','cast'}
-                or not isinstance(value['source'],Mapping)
-                or set(value['source'])!={'object_id','logical_object_id'}):
-            raise ValueError('Entry cast information has a closed versioned wire shape')
-        return cls(ContinuousObjectIdentity(**dict(value['source'])),
-            CastSpellReceipt.from_dict(value['cast']) if value['cast'] is not None else None,
-            value['schema_version'])
+        if not isinstance(value, Mapping):
+            raise ValueError("Entry cast information must be a mapping")
+        fields = {"schema_version", "source", "cast"}
+        if value.get("schema_version") == 2:
+            fields.add("mana_spent_counts")
+        if (set(value) != fields or not isinstance(value["source"], Mapping)
+                or set(value["source"]) != {"object_id", "logical_object_id"}):
+            raise ValueError("Entry cast information has a closed versioned wire shape")
+        payment = value.get("mana_spent_counts")
+        return cls(
+            ContinuousObjectIdentity(**dict(value["source"])),
+            CastSpellReceipt.from_dict(value["cast"]) if value["cast"] is not None else None,
+            value["schema_version"],
+            SpellManaSpentCounts.from_dict(payment) if payment is not None else None,
+        )
+
+
+def paid_white_entry_amount():
+    return {"kind": PAID_WHITE_ENTRY_AMOUNT_KIND, "schema_version": 1}
+
+
+def uses_paid_white_entry_amount(value):
+    return isinstance(value, Mapping) and value.get("kind") == PAID_WHITE_ENTRY_AMOUNT_KIND
+
+
+def validate_paid_white_entry_amount(value):
+    if (not uses_paid_white_entry_amount(value) or set(value) != {"kind", "schema_version"}
+            or type(value["schema_version"]) is not int or value["schema_version"] != 1):
+        raise ValueError("Expected the original versioned white entry payment amount")
+
+
+def original_entry_white_pairs(value, item):
+    validate_paid_white_entry_amount(value)
+    context = item.context
+    info = EntryCastInformation.from_dict(context.get(SOURCE_ENTRY_CAST_INFORMATION_FIELD))
+    if (context.get("event") != "permanent.enter" or info.source.object_id != item.source_object_id
+            or info.source.logical_object_id != context.get("card_object_identity")):
+        raise ValueError("Paid white pairs lost their original committed entry identity")
+    if info.mana_spent_counts is None:
+        return 0
+    # The occurrence owner has already matched the sealed spell receipt to its
+    # exact departure. This read must not consult a current battlefield object.
+    return info.mana_spent_counts.amounts[MANA_TYPES.index("W")] // 2

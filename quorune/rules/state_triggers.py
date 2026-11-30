@@ -4,12 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from ..state_trigger_model import (PublicStateTriggerSpec,STATE_TRIGGER_EVENT,STATE_TRIGGER_FIELD,
-    STATE_TRIGGER_CAPABILITY,STATE_TRIGGER_IDENTITY)
+    STATE_TRIGGER_CAPABILITY,STATE_TRIGGER_IDENTITY,SOURCE_COUNTER_EXILE_CAPABILITY,SOURCE_COUNTER_EXILE_VERSION)
 from ..source_maintenance import SourceMaintenanceSpec
 
 
+def source_counter_state_exile_effect():
+    return {"op": "exile_permanent", "card": "$source.zone_object"}
+
+
 def state_trigger_capabilities(spec):
-    return tuple(sorted({*spec.capabilities,*SourceMaintenanceSpec().capabilities}))
+    result = ({SOURCE_COUNTER_EXILE_CAPABILITY, "permanent.exile.effect"}
+              if spec.schema_version == SOURCE_COUNTER_EXILE_VERSION else set(SourceMaintenanceSpec().capabilities))
+    return tuple(sorted({*spec.capabilities, *result}))
 
 
 def state_trigger_runtime_dependencies(program):
@@ -18,8 +24,10 @@ def state_trigger_runtime_dependencies(program):
         if marked:raise ValueError('State subscription requires its state event')
         return ()
     spec=PublicStateTriggerSpec.from_condition(program.event_condition)
-    if program.active_zone!='battlefield' or program.target_schema is not None or tuple(program.effects)!=(SourceMaintenanceSpec().effect(),):
-        raise ValueError('State trigger requires its closed battlefield source-sacrifice result')
+    expected = (source_counter_state_exile_effect() if spec.schema_version == SOURCE_COUNTER_EXILE_VERSION
+                else SourceMaintenanceSpec().effect())
+    if program.active_zone != 'battlefield' or program.target_schema is not None or tuple(program.effects) != (expected,):
+        raise ValueError('State trigger requires its exact original battlefield result')
     return state_trigger_capabilities(spec)
 
 
@@ -45,10 +53,14 @@ def state_trigger_context(source,program):
     return {STATE_TRIGGER_IDENTITY:source.logical_object_id,'source_logical_object_id':source.logical_object_id} if program.event==STATE_TRIGGER_EVENT else {}
 
 
+def has_public_state_trigger_subscribers(host) -> bool:
+    registry = getattr(host, "semantics", None)
+    programs = getattr(registry, "programs_for_event", None)
+    return callable(programs) and bool(programs(STATE_TRIGGER_EVENT))
+
+
 def observe_public_state_triggers(host,*,trigger_batch=None):
-    registry=getattr(host,'semantics',None)
-    programs=getattr(registry,'programs_for_event',None)
-    if not callable(programs) or not programs(STATE_TRIGGER_EVENT):return []
+    if not has_public_state_trigger_subscribers(host):return []
     from ..cast_source_placement_model import cast_source_placement_version
     from ..errors import GameRuleError
     if cast_source_placement_version(getattr(host.state,'cast_source_placement_version',None))!=1:

@@ -53,17 +53,22 @@ def _exert_players(card: Any) -> list[str]:
     return value
 
 
-def exert_permanent(host: Any, card: Any, *, actor: str, linked_program: str,
-                    trigger_batch: list[Any]) -> None:
+def exert_permanent(host: Any, card: Any, *, actor: str, linked_program: str | None,
+                    trigger_batch: list[Any] | None) -> None:
     """Pay one CR 701.43 cost and publish its linked result before later costs."""
     if (card.zone != 'battlefield' or card.phased_out or actor not in host.active_seats
-            or type(linked_program) is not str or not linked_program):
+            or (linked_program is not None and (type(linked_program) is not str or not linked_program))):
         raise TapStateError('Exert requires a present permanent, acting player and linked cost')
+    from .turn_history import record_exert_occurrence
+
     prohibit_next_player_untap(host,card,actor=actor)
+    record_exert_occurrence(host, card, actor=actor)
     context = {'card': card.ref, 'player': actor, 'controller': card.controller,
                'object_id': card.object_id, 'logical_object_id': card.logical_object_id,
-               'linked_exert_program': linked_program}
-    host._log(actor, 'permanent.exerted', 'Permanent was exerted as an attack cost.',
+               **({'linked_exert_program': linked_program} if linked_program is not None else {})}
+    summary = ("Permanent was exerted as an attack cost." if linked_program is not None
+               else "Permanent was exerted as a mana ability cost.")
+    host._log(actor, 'permanent.exerted', summary,
               context, changed_objects=[card.object_id], changed_players=[actor])
     host._dispatch_semantic_event('permanent.exerted', context, trigger_batch=trigger_batch)
 
@@ -345,8 +350,15 @@ def set_permanent_tapped(
     semantic_events: bool = True,
     untap_cost: bool = False,
     untap_restraint: PendingSourceUntapRestraint | None = None,
+    activation_lock_source_id: str | None = None,
 ) -> str:
     """Commit one validated tap-state intent through authoritative state."""
+
+    if activation_lock_source_id is not None and (
+        type(activation_lock_source_id) is not str or not activation_lock_source_id
+        or tapped is not True or revert or untap_cost or untap_restraint is not None
+    ):
+        raise TapStateError("Activation lock requires a typed resolution tap instruction")
 
     if untap_restraint is not None and (
         not isinstance(untap_restraint, PendingSourceUntapRestraint)
@@ -374,7 +386,10 @@ def set_permanent_tapped(
         return card.ref
     if card.zone != "battlefield":
         return card.ref
-    subject = ContinuousObjectIdentity(card.object_id, card.logical_object_id) if untap_restraint is not None else None
+    subject = (
+        ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+        if untap_restraint is not None or activation_lock_source_id is not None else None
+    )
     previous_tapped = card.tapped
     if tapped:
         changed = not card.tapped
@@ -408,9 +423,12 @@ def set_permanent_tapped(
             importance=1,
             changed_objects=[card.object_id],
         )
-    if subject is not None:
+    if untap_restraint is not None:
         from .rules.untap_permissions import commit_source_untap_restraint
         commit_source_untap_restraint(host, untap_restraint, (subject,))
+    if activation_lock_source_id is not None:
+        from .continuous_effect_state import commit_resolved_activation_prohibition
+        commit_resolved_activation_prohibition(host, source_id=activation_lock_source_id, subject=subject)
     return card.ref
 
 
