@@ -161,8 +161,11 @@
   .deck-library-workspace { gap: .55rem; }
   .deck-workspace-mobile-navigation button { min-height: 2.6rem; }
   .deck-workspace-mobile-navigation button { transition: none; }
-  .deck-workspace-mobile-navigation button[aria-pressed="true"] {
+  .deck-library-workspace .deck-workspace-mobile-navigation button[aria-pressed="true"] {
+    color: var(--accent);
+    border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+    box-shadow: inset 0 -.1rem var(--accent);
   }
   .deck-revision-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

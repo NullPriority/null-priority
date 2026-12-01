@@ -274,7 +274,9 @@ test("@browser-lifecycle filters exact saved tag groups alongside board and text
   await search.fill("Ramp");
   await expect(mountain).toBeVisible();
   await expect(rampant).toHaveCount(0);
-  await tag.selectOption({ label: "All tags" });
+  await tagsDisclosure.click();
+  await rampOption.uncheck();
+  await tagsDisclosure.click();
   await expect(rampant).toBeVisible();
 });
 
@@ -286,6 +288,7 @@ test("@browser-lifecycle toggles quick tags without changing custom groups", asy
   await page.getByTestId("display-name").fill("Quick tags owner");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
+  await page.getByRole("button", { name: "Your decks", exact: true }).click();
   const library = page.getByRole("complementary", { name: "Your decks", exact: true });
   await library.getByRole("link", { name: "New deck", exact: true }).click();
 

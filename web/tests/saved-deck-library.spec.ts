@@ -152,6 +152,16 @@ test("@browser-lifecycle restores local drafts and keeps the focused grid select
   await visual.getByRole("button", { name: "Card grid", exact: true }).click();
   const entries = visual.getByRole("list", { name: "Deck entries" });
   await expect(entries.getByRole("listitem")).toHaveCount(3);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const firstTile = entries.getByRole("listitem").first();
+  const layout = await firstTile.evaluate((item) => {
+    const art = item.querySelector(".deck-editor-tile-art")!.getBoundingClientRect();
+    const label = item.querySelector(".deck-editor-card-label")!.getBoundingClientRect();
+    return label.width >= art.width * .9 && label.top >= art.bottom;
+  });
+  expect(layout).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.setViewportSize({ width: 1440, height: 880 });
   await visual.getByLabel("Order cards").selectOption("quantity");
   await expect(entries.getByRole("listitem").first()).toContainText("Mountain");
   await entries.getByRole("button", { name: /Sol Ring/ }).first().click();
