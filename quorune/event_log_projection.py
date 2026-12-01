@@ -188,10 +188,68 @@ def _look(event: Event, state: GameState, player: str) -> CardEventPresentation:
     return CardEventPresentation(event.code, viewer, text + cause + ".")
 
 
+
+def _protection_grant_card(card_db, event: Event) -> _NamedCard | None:
+    reason = event.details.get("reason")
+    if card_db is None or not isinstance(reason, str) or not reason:
+        return None
+    try:
+        card = card_db.lookup(reason, fuzzy=False)
+    except KeyError:
+        return None
+    return _NamedCard(card.name, card.oracle_id)
+
+
+def _preceding_protection_grant(state: GameState, event: Event, seat: str) -> Event | None:
+    index = bisect_left(state.events, event.event_id, key=lambda row: row.event_id)
+    for i in range(index - 1, -1, -1):
+        prior = state.events[i]
+        if prior.code == "turn.begin" and prior.actor == seat:
+            break
+        if prior.code == "player.protection" and prior.details.get("player") == seat and "spectator" in prior.visibility:
+            return prior
+    return None
+
+
+def _protection_event(state, card_db, event, definition, public_source):
+    target = event.details.get("player" if event.code == "player.protection" else "target")
+    if not isinstance(target, str):
+        return None
+    seat = target if target in state.players else None
+    if event.code == "player.protection":
+        if seat is None or (grant := _protection_grant_card(card_db, event)) is None:
+            return None
+        summary = f"{grant.name} gave Seat {seat} protection from everything until their next turn."
+        cards = _preview_cards(card_db, definition, event, (grant,))
+        return CardEventPresentation(event.code, seat, summary, cards)
+    source_id = event.details.get("source")
+    prevented = event.details.get("prevented")
+    if (not isinstance(source_id, str) or not source_id.startswith("rules:protection:")
+            or type(prevented) is not int or prevented <= 0):
+        return None
+    grant = None
+    if seat is not None and (prior := _preceding_protection_grant(state, event, seat)) is not None:
+        grant = _protection_grant_card(card_db, prior)
+    damage_ref = event.details.get("damage_source")
+    attacker = public_source(damage_ref) if isinstance(damage_ref, str) else None
+    permanent = public_source(target) if seat is None else None
+    recipient = f"Seat {seat}" if seat is not None else (permanent.printed_name if permanent else "a permanent")
+    attacker_phrase = f" from {attacker.printed_name}" if attacker else ""
+    effect = grant.name if grant else "Protection"
+    summary = f"{effect} stopped damage{attacker_phrase} to {recipient} ({prevented} prevented in total)."
+    cards = ((grant,) if grant else ()) + (
+        (_NamedCard(attacker.printed_name, attacker.oracle_id),) if attacker is not None else ()
+    )
+    return CardEventPresentation("effect.damage.prevented", seat, summary,
+                                 _preview_cards(card_db, definition, event, cards))
+
+
 def present_card_event(
     state: GameState, card_db: CardDatabase | None, event: Event, *,
     public: bool, public_source: Callable[[str], CardInstance | None], definition: Callable[[str], dict],
 ) -> CardEventPresentation | None:
+    if public and event.code in {"player.protection", "replacement.apply"}:
+        return _protection_event(state, card_db, event, definition, public_source)
     if event.code in {"zone.move", "zone.move.private", "card.discard", "card.discard.private"}:
         return _discard(event, state, card_db, definition, public)
     if event.code not in _REVEAL_EVENTS | {"hand.look", "library.look"}:

@@ -33188,7 +33188,7 @@
     {
       "file": "quorune/rules/linked_vehicle_token.py",
       "layer": "rules",
-      "owning_subsystem": "zone_transitions",
+      "owning_subsystem": "rules_capabilities",
       "allowed_dependency_layers": [
         "domain",
         "rules",
@@ -39080,7 +39080,7 @@
     {
       "file": "quorune/rules/vehicle_damage_land_play.py",
       "layer": "rules",
-      "owning_subsystem": "zone_transitions",
+      "owning_subsystem": "rules_capabilities",
       "allowed_dependency_layers": [
         "domain",
         "rules",
@@ -39108,7 +39108,7 @@
     {
       "file": "quorune/rules/voyage_exile.py",
       "layer": "rules",
-      "owning_subsystem": "zone_transitions",
+      "owning_subsystem": "rules_capabilities",
       "allowed_dependency_layers": [
         "domain",
         "rules",
@@ -51637,5 +51637,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "816fe1b4f3fa5a5801bc736225b634446d44b62f944ebbb0fea4f6c410996494"
+  "fingerprint": "696602d2f41f76ee8004adef065d10747da1ce7a22da3fbb6c5a79d890fed9a9"
 }
