@@ -3158,11 +3158,10 @@ class LoopShortcut:
             if execute_with_compact_known_top_turn(session, proposal, holds):
                 self._complete_prefix(session, proposal, proposal.completed_repeats)
                 return
-        if (isinstance(proposal.pattern, _ManaCycle) and proposal.pattern.paid_copy is not None
-                and proposal.responses and min(proposal.responses.values()) >= 3):
-            from .loop_paid_mana_copy_record import execute_with_compact_paid_mana_copy_record
+        if isinstance(proposal.pattern, _ManaCycle) and proposal.responses and min(proposal.responses.values()) >= 3:
+            from .loop_mana_record import execute_with_compact_mana_record
 
-            if execute_with_compact_paid_mana_copy_record(session, proposal, holds):
+            if execute_with_compact_mana_record(session, proposal, holds):
                 self._complete_prefix(session, proposal, proposal.completed_repeats)
                 return
         if isinstance(proposal.pattern, _DrawCycle) and proposal.responses and (

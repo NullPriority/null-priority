@@ -253,6 +253,36 @@ class SourceCounterPlacementGameplayTests(unittest.TestCase):
         self.assertEqual(["A", "B", "C", "D"], game.commands[start]["shortcut_priority"]["pass_order"])
         self.replay(game)
 
+    def test_compact_observed_mana_preserves_the_named_untap_hold(self):
+        from quorune.loop_shortcut import LoopShortcut, _actions
+
+        game, source = self.scene(618116, replacements=(("Vizier of Remedies", "A"),))
+        for _ in range(2):
+            self.activate(game, self.offer(game, source))
+            self.assertIsNone(self.resolve(game))
+            mana, = (row for row in _actions(game, "A") if row.get("source") == source.ref and row.get("mana_ability"))
+            self.assertTrue(game.act("pilot:A", {"action_id": mana["id"], "pay": "auto"}).ok)
+
+        shortcut = LoopShortcut()
+        offer = shortcut.view(game, "pilot:A")
+        window, = (step["window"] for step in offer["steps"] if step.get("window"))
+        key = {"id": offer["id"]}
+        proposal = shortcut.respond(game, "pilot:A", {**key, "repeat_count": 12})
+        self.assertIsNotNone(proposal)
+        shortcut.respond(game, "pilot:B", {**key, "pass_repeats": 10, "hold_step": window})
+        for seat in "CD":
+            shortcut.respond(game, f"pilot:{seat}", {**key, "pass_repeats": 12})
+        shortcut.execute_approved(game, proposal, {})
+
+        self.assertEqual((10, ("B",), window), (proposal.completed_repeats, proposal.held, proposal.reached_step))
+        compact, = [row for row in game.commands if row["action"] == "loop_shortcut"]
+        self.assertEqual(26, compact["payload"]["version"])
+        self.assertEqual(12, game.state.players["A"].mana_pool["G"])
+        self.assertEqual("B", game.state.priority_player)
+        self.assertEqual(source.object_id, game.state.stack[-1].source_object_id)
+        self.assertEqual({}, game.state.cards[source.object_id].counters)
+        self.replay(game, load=True)
+
     def test_wrong_actor_and_payment_object_cannot_change_state_and_failed_commit_rolls_back(self):
         game, source = self.scene(618117)
         offer = self.offer(game, source)
