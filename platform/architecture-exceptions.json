@@ -1597,6 +1597,26 @@
         "tests.test_spell_resolution_names.SpellResolutionNameNativeTests.test_native_choice_pause_keeps_original_first_fact_across_save_load_and_exact_replay",
         "tests.test_architecture_governance.ArchitectureGovernanceTests.test_exception_is_bound_to_exact_allowance_fingerprint"
       ]
+    },
+    {
+      "exception_id": "ARCH-EXC-0068",
+      "adr": "docs/adr/0179-bound-playtest-integration-owners.md",
+      "artifact": "platform/architecture-guard-baseline.json",
+      "allowance_fingerprint": "67c493ff3f13c33ffe2492e5a8a4cdbe695ab935a90a1b1cd130c27bcc725cd8",
+      "exact_allowance": "Only the additional exact logical-line ceilings for the playtest owners identified in the fingerprinted baseline.",
+      "rationale": "Keep loop verification, priority consent, durable replay and server authorization integrated with their current rules and persistence owners while extracting the next smaller components.",
+      "owner": "rules architecture maintainers",
+      "maximum_scope": "Named module and method ceilings only. All unrelated engine, operation, mutation and identity allowances are preserved.",
+      "removal_condition": "Remove each entry when its owner drops below the applicable review threshold.",
+      "target_milestone": "Extract intent verification, loop presentation, account routes and workspace services behind the existing typed owners.",
+      "replay_implications": "The existing validated Game Record readers and consented native replay remain the rules authority.",
+      "privacy_implications": "Retain principal-scoped records, private choices and moderator isolation.",
+      "security_implications": "No new capability or cross-layer mutation authority is conferred by size ceilings.",
+      "tests": [
+        "tests.test_architecture_governance.ArchitectureGovernanceTests.test_exception_is_bound_to_exact_allowance_fingerprint",
+        "tests.test_loop_shortcut.LoopShortcutTests.test_compact_public_recast_preserves_cast_count_and_the_named_response",
+        "tests.test_server_app.ServerApplicationTests.test_match_scoped_administration_and_session_revocation"
+      ]
     }
   ]
 }

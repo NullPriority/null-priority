@@ -1,5 +1,5 @@
 {
-  "baseline_commit": "8863afd31d2f9981190f528171117783ffd1f00f",
+  "baseline_commit": "cd6691eb38c846b510363094f13e009199347a50",
   "card_named_helpers": [
     {
       "file": "quorune/engine.py",
@@ -400,9 +400,9 @@
     },
     {
       "file": "quorune/spell_resolution_names.py",
-      "symbol": "_commit_ledger",
       "kind": "assignment",
-      "state_path": "spell_resolution_name_ledger"
+      "state_path": "spell_resolution_name_ledger",
+      "symbol": "_commit_ledger"
     },
     {
       "file": "quorune/trigger_processing.py",
@@ -1578,9 +1578,9 @@
     "physical_lines": 7062
   },
   "exception_binding": {
-    "exception_id": "ARCH-EXC-0067",
-    "adr": "docs/adr/0177-spell-resolution-name-history.md",
-    "allowance_fingerprint": "c9ab8baac970ca34fdc2d0f1095f64fccfaebaf0525e51d6fa99b0fe119602ba"
+    "adr": "docs/adr/0179-bound-playtest-integration-owners.md",
+    "allowance_fingerprint": "67c493ff3f13c33ffe2492e5a8a4cdbe695ab935a90a1b1cd130c27bcc725cd8",
+    "exception_id": "ARCH-EXC-0068"
   },
   "legacy_card_specific_operations": [
     "daretti_exchange",
@@ -1698,6 +1698,21 @@
       "symbol": "CommanderEngine._stabilize"
     },
     {
+      "file": "quorune/loop_shortcut.py",
+      "logical_lines": 173,
+      "symbol": "LoopShortcut._display_steps"
+    },
+    {
+      "file": "quorune/loop_shortcut.py",
+      "logical_lines": 354,
+      "symbol": "LoopShortcut._walk_next_repeat"
+    },
+    {
+      "file": "quorune/loop_shortcut.py",
+      "logical_lines": 242,
+      "symbol": "_replay_observed_priority_cycle"
+    },
+    {
       "file": "quorune/mana.py",
       "logical_lines": 168,
       "symbol": "extract_mana_modes"
@@ -1706,6 +1721,11 @@
       "file": "quorune/mechanic_contracts.py",
       "logical_lines": 197,
       "symbol": "validate_mechanic_contract"
+    },
+    {
+      "file": "quorune/model.py",
+      "logical_lines": 154,
+      "symbol": "GameState.to_dict"
     },
     {
       "file": "quorune/oracle_ir.py",
@@ -1728,6 +1748,11 @@
       "symbol": "derive_codex_arena_metadata"
     },
     {
+      "file": "quorune/record.py",
+      "logical_lines": 169,
+      "symbol": "write_record"
+    },
+    {
       "file": "quorune/report.py",
       "logical_lines": 233,
       "symbol": "_event_description"
@@ -1748,6 +1773,11 @@
       "symbol": "verify_rules_corpus"
     },
     {
+      "file": "quorune/runtime.py",
+      "logical_lines": 159,
+      "symbol": "GameActor._serve_mailbox"
+    },
+    {
       "file": "quorune/self_cast_reductions.py",
       "logical_lines": 208,
       "symbol": "CastReductionMetric.__post_init__"
@@ -1763,9 +1793,29 @@
       "symbol": "CommanderSession.act"
     },
     {
+      "file": "quorune/trigger_discovery.py",
+      "logical_lines": 157,
+      "symbol": "dispatch_semantic_event"
+    },
+    {
       "file": "server/app.py",
       "logical_lines": 718,
       "symbol": "create_app"
+    },
+    {
+      "file": "server/codex_seat_runner.py",
+      "logical_lines": 238,
+      "symbol": "run_codex_seats"
+    },
+    {
+      "file": "server/deck_workspace.py",
+      "logical_lines": 203,
+      "symbol": "register_deck_workspace_routes"
+    },
+    {
+      "file": "server/user_admin.py",
+      "logical_lines": 184,
+      "symbol": "register_user_admin_routes"
     }
   ],
   "oversized_modules": [
@@ -1778,12 +1828,40 @@
       "logical_lines": 6560
     },
     {
+      "file": "quorune/loop_shortcut.py",
+      "logical_lines": 3290
+    },
+    {
+      "file": "quorune/model.py",
+      "logical_lines": 1636
+    },
+    {
+      "file": "quorune/projection.py",
+      "logical_lines": 1524
+    },
+    {
       "file": "quorune/record.py",
       "logical_lines": 1589
     },
     {
       "file": "quorune/report.py",
       "logical_lines": 1699
+    },
+    {
+      "file": "quorune/trigger_discovery.py",
+      "logical_lines": 1517
+    },
+    {
+      "file": "quorune/zone_transitions.py",
+      "logical_lines": 1503
+    },
+    {
+      "file": "server/app.py",
+      "logical_lines": 1637
+    },
+    {
+      "file": "server/store.py",
+      "logical_lines": 1577
     },
     {
       "file": "web/src/App.tsx",
