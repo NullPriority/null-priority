@@ -174,6 +174,7 @@ function LibraryRail({ decks, followed, deckProblem, followedProblem, selected, 
   const [filters, setFilters] = useState(blankFilters);
   const [removing, setRemoving] = useState("");
   const [problem, setProblem] = useState("");
+  const [notice, setNotice] = useState("");
   const candidates = showFollowed
     ? (followed ?? []).flatMap((row) => row.deck ? [row.deck] : [])
     : (decks ?? []);
@@ -195,8 +196,10 @@ function LibraryRail({ decks, followed, deckProblem, followedProblem, selected, 
   async function removeFollow(id: string) {
     setRemoving(id);
     setProblem("");
+    setNotice("");
     try {
       await unfollow(id);
+      setNotice("Deck unfollowed.");
     } catch {
       setProblem("Couldn’t unfollow the deck.");
     } finally {
@@ -211,6 +214,7 @@ function LibraryRail({ decks, followed, deckProblem, followedProblem, selected, 
         aria-pressed={showFollowed === value} onClick={() => {
           if (showFollowed !== value) {
             setFilters(blankFilters);
+            setNotice("");
             setShowFollowed(value);
             if (value) showFollowedDecks();
           }
@@ -220,6 +224,7 @@ function LibraryRail({ decks, followed, deckProblem, followedProblem, selected, 
     <div className="deck-rail-scroll">
       {loadProblem && <p role="alert">{loadProblem}</p>}
       {problem && <p role="alert">{problem}</p>}
+      {notice && <p role="status">{notice}</p>}
       {!loaded && !loadProblem && <p role="status">Loading your decks…</p>}
       {loaded && !rows.length && !unavailable?.length && <p role="status">
         {candidates.length ? "No decks match your filters." : showFollowed ? "You aren’t following any decks yet." : "No saved decks yet."}

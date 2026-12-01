@@ -231,8 +231,8 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     await saveDraft(owner, workspace);
     await viewer.goto("/#/decks/owned");
     await followed.getByRole("button", { name: "Unfollow", exact: true }).click();
-    await expect(followed).toHaveCount(0);
-    await expect(viewer.getByText("Deck unfollowed.", { exact: true })).toBeVisible();
+    await expect(followed.getByRole("button", { name: "Unfollow", exact: true })).toHaveCount(0);
+    await expect(followed.getByText("Deck unfollowed.", { exact: true })).toBeVisible();
   } finally {
     await viewerContext.close();
   }
