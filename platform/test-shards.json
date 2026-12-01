@@ -1,18 +1,18 @@
 {
   "execution_order": [
     "generated-validation",
-    "functional-06",
-    "functional-08",
     "functional-03",
+    "functional-08",
+    "functional-06",
     "functional-04",
-    "functional-10",
-    "functional-09",
-    "functional-01",
-    "functional-02",
     "functional-07",
-    "functional-05",
     "functional-11",
-    "functional-12"
+    "functional-12",
+    "functional-10",
+    "functional-02",
+    "functional-01",
+    "functional-09",
+    "functional-05"
   ],
   "overlay_suites": {
     "casting-costs-mana": [
