@@ -1183,6 +1183,15 @@ class StateProjector:
         return ""
 
     def _event_summary(self, event: Event) -> str:
+        if event.code == "life.pay":
+            amount = event.details.get("amount")
+            player = event.details.get("player")
+            ref = event.details.get("source")
+            if type(amount) is int and isinstance(player, str) and isinstance(ref, str):
+                source = self._event_public_source(ref)
+                if source is not None:
+                    name = self._effective(source).get("name") or source.printed_name
+                    return f"{player} paid {amount} life for {name}."
         from .rules.secret_number_choices import REVEAL_EVENT, secret_number_reveal_summary
 
         if event.code == REVEAL_EVENT:

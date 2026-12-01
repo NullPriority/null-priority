@@ -294,7 +294,13 @@ export function CardTile({
   const plusBadge = plusCounters > 0 && <span id={counterDescription} className="plus-counters" data-testid="plus-counters"
     aria-label={plusCounters + " +1/+1 counters"}>{plusCounters} × +1/+1</span>;
   const loyaltyBadge = loyalty !== undefined
-    && <strong id={loyaltyDescription} data-testid="card-current-loyalty">{loyalty} loyalty</strong>;
+    && <strong id={loyaltyDescription} aria-label={loyalty + " loyalty"} data-testid="card-current-loyalty"
+      className={battlefield ? "battlefield-loyalty" : undefined}>
+      {battlefield ? <>
+        <i className="ms ms-loyalty-start" aria-hidden="true" data-value={loyalty} />
+        <span hidden>{loyalty} loyalty</span>
+      </> : <>{loyalty} loyalty</>}
+    </strong>;
   const statNumber = (value: string, name: string, delta: JsonValue | undefined) =>
     <span className="battlefield-stat-number" data-stat={name}
       data-direction={typeof delta !== "number" || delta === 0 ? undefined : delta > 0 ? "increase" : "decrease"}

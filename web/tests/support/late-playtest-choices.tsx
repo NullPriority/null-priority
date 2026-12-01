@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { AdaptiveDecisionSurface } from "../../src/AdaptiveDecisionSurface";
 import { ExileCastChoice } from "../../src/ExileCastChoice";
 import { ContextualDecision } from "../../src/ContextualDecision";
 import { ChoiceFormView } from "../../src/ChoiceForm";
@@ -7,7 +8,7 @@ import { initialChoices } from "../../src/choices";
 import type { ChoiceForm, Decision, LegalAction } from "../../src/generated/protocol";
 import type { ProjectedView } from "../../src/protocol";
 
-type Surface = "cascade" | "targeted-cascade" | "target" | "printing" | "commander";
+type Surface = "cascade" | "targeted-cascade" | "target" | "player-target" | "printing" | "commander";
 
 const targetField = {
   name: "targets", label: "Target artifact or enchantment", control: "targets",
@@ -30,6 +31,11 @@ function ChoiceSurface({ mode }: { mode: Surface }) {
     { name: "search_cards", label: "Search cards", control: "refs", minimum: 0, maximum: 1,
       options: [{ value: "forest", label: land.n }] },
   ] } : { v: 1, submit_label: "Choose targets", fields: [targetField] };
+  if (mode === "player-target") {
+    form.fields = [{ ...targetField, label: "Target player", schema: { groups: [
+      { id: "player", label: "Players", min: 1, max: 1, legal_refs: ["A", "B", "C", "D"] },
+    ] } }];
+  }
   const cast: LegalAction = { id: "cast", action: "choose", form: {
     v: 1, fields: [], variants: {
       field: "cost_option", default: "without_mana_cost",
@@ -37,7 +43,7 @@ function ChoiceSurface({ mode }: { mode: Surface }) {
     },
   } };
   const decision: Decision = {
-    id: "decision", kind: cascade ? "selection.exile_cast" : mode === "target" ? "semantic.target"
+    id: "decision", kind: cascade ? "selection.exile_cast" : mode === "target" || mode === "player-target" ? "semantic.target"
       : mode === "commander" ? "replacement.order" : "semantic.search",
     actor: "A", cap: "synthetic", allow: ["choose"],
     legal_actions: cascade ? [cast, { id: "decline", action: "choose" }] : [{ id: "choose", action: "choose", form }],
@@ -54,6 +60,17 @@ function ChoiceSurface({ mode }: { mode: Surface }) {
   const labels: Record<string, string> = { B1: "Sol Ring", C1: "Arcane Signet", C2: "Mishra’s Bauble" };
   const [review, setReview] = useState<LegalAction | null>(null);
   const [values, setValues] = useState(() => initialChoices(cast.form!));
+  if (mode === "player-target") {
+    return <main className="game-shell">
+      <AdaptiveDecisionSurface decisionKey={decision.id} mode="choice" label="Bojuka Bog targets">
+        {(presentation) => <section className="decision-panel">
+          <ContextualDecision action={decision.legal_actions[0]} view={view} disabled={false} submitting={false}
+            autoPass={false} presentation={presentation} labelFor={(ref) => `Seat ${ref}`}
+            onSubmit={(_, choices) => { document.body.dataset.answer = JSON.stringify(choices); }} />
+        </section>}
+      </AdaptiveDecisionSurface>
+    </main>;
+  }
   return <main className="game-shell">
     {cascade && !review ? <ExileCastChoice view={view} disabled={false} onInspect={() => undefined}
       onAnswer={(action, choices) => {

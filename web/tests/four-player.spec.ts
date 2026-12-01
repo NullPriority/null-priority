@@ -1032,6 +1032,7 @@ test("@browser-rules @turn-draw an isolated-context duel presents exact turn sta
     await host.getByLabel("Right rail first").selectOption("stack");
     await host.getByLabel("Board density").selectOption("compact");
     await host.getByTestId("open-game-menu").click();
+    await host.getByRole("button", { name: "Table settings", exact: true }).click();
     if (!(await sidebar.getByTestId("stack-panel").isVisible())) await host.getByTestId("stack-toggle").click();
     await expect(host.locator(".game-shell")).toHaveClass(/density-compact/);
     await expect(sidebar.locator(":scope > section").first()).toHaveAttribute("data-testid", "stack-panel");
@@ -1622,6 +1623,7 @@ test("@browser-soak @natural-winner @persistence a trusted browser duel reaches 
       await expect(tooltip).toHaveText("Yargle and Multani");
     }
     await openGameMenu(host);
+    await host.getByRole("button", { name: "Table settings", exact: true }).click();
     const tableSettings = host.getByTestId("table-settings");
     await tableSettings.locator("summary").first().click();
     await tableSettings.getByRole("checkbox", { name: "High-contrast seat patterns" }).check();

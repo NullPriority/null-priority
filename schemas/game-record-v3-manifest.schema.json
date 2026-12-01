@@ -128,12 +128,17 @@
           "const": 1,
           "type": "integer"
         },
+        "life_payment_log_version": {
+          "enum": [0, 1],
+          "type": "integer"
+        },
         "characteristic_query_boundary_version": {
           "enum": [
             0,
             1,
             2,
-            3
+            3,
+            4
           ],
           "type": "integer"
         },

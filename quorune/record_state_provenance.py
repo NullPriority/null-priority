@@ -203,6 +203,7 @@ def format_state_versions(state: Any) -> dict[str, int]:
         **({"saga_intrinsic_ability_version": state.saga_intrinsic_ability_version}
            if getattr(state, "saga_intrinsic_ability_version", None) is not None else {}),
         **({RAD_VERSION_FIELD: state.rad_trigger_version} if state.rad_trigger_version is not None else {}),
+        **({"life_payment_log_version": state.life_payment_log_version} if getattr(state, "life_payment_log_version", None) is not None else {}),
         **({'characteristic_query_boundary_version':state.characteristic_query_boundary_version} if getattr(state,'characteristic_query_boundary_version',None) is not None else {}),
         **({'token_copy_value_version':state.token_copy_value_version} if getattr(state,'token_copy_value_version',None) is not None else {}),
         **({"predefined_token_name_version": state.predefined_token_name_version}
@@ -443,6 +444,12 @@ def validate_state_versions(
         or saga_version != (saga_intrinsic_ability_version(getattr(state, "saga_intrinsic_ability_version", None)) or 0)
     ):
         raise ValueError("Saga intrinsic ability provenance does not match the initial checkpoint")
+    from .life_state import life_payment_log_version
+
+    payment_log = format_value.get("life_payment_log_version", 0)
+    if (type(payment_log) is not int
+            or payment_log != (life_payment_log_version(getattr(state, "life_payment_log_version", None)) or 0)):
+        raise ValueError("Life-payment log provenance does not match the initial checkpoint")
     boundary=format_value.get('characteristic_query_boundary_version',0)
     if (type(boundary) is not int
             or boundary!=(characteristic_query_boundary_version(getattr(state,'characteristic_query_boundary_version',None)) or 0)):

@@ -269,7 +269,7 @@ def _pay_life_additional_cost(
 ) -> None:
     amount = int(response.get("x", 0))
     try:
-        pay_life_cost(host, proposal.seat, amount)
+        pay_life_cost(host, proposal.seat, amount, recorded_by_caller=True)
     except LifeStateError as exc:
         raise CastProposalError(
             "The selected life payment is no longer payable",
@@ -298,7 +298,7 @@ def _pay_fixed_life_additional_cost(
     amount: int,
 ) -> None:
     try:
-        pay_life_cost(host, proposal.seat, amount)
+        pay_life_cost(host, proposal.seat, amount, recorded_by_caller=True)
     except LifeStateError as exc:
         raise CastProposalError(
             "The fixed life payment is no longer payable",

@@ -30,7 +30,7 @@ import {
   initialChoices,
 } from "./choices";
 import type { DecisionPacket, JsonValue, LegalAction } from "./generated/protocol";
-import { asList, asRecord, cardName, CardInspector, CardTile } from "./CardSurface";
+import { asList, asRecord, cardName, CardInspector, CardTile, FloatingTablePreview } from "./CardSurface";
 import { canFollowProjection, ingestPacket, type ProjectedView } from "./protocol";
 import { PRIORITY_STOPS, type PriorityStop } from "./tableAutomation";
 import { actionTitle, activationCostLabel, canMinimizeChoice, cardActionCost, choiceSubmitLabel, decisionDetail, decisionHeading, isRoutineCast, needsActivationConfirmation, orderedTableSeats, manaCostOptionLabels, publicEventSummary, visibleActionLabel } from "./tablePresentation";
@@ -154,7 +154,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const [detachedInspectionRef, setDetachedInspectionRef] = useState("");
   const boardsWindow = useCompanionWindow("Null Priority opponent boards", "width=1200,height=850");
   const [inspectedCard, setInspectedCard] = useState<JsonValue | null>(null);
-  const [choicePreview, setChoicePreview] = useState<{ decision: string; ref: string }>();
+  const [choicePreview, setChoicePreview] = useState<{ decision: string; ref: string; anchor?: HTMLElement }>();
   const { pinned: keyboardPinnedCard, close: closeKeyboardPinnedCard } = usePinnedTableViewer(view, visibleCards, inspectedCard);
   const [focusedStackId, setFocusedStackId] = useState("");
   const [traceStackId, setTraceStackId] = useState("");
@@ -884,13 +884,28 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     return refs.filter((ref) => publicSelection.refs.includes(ref)).length;
   }
   const arrowSeats = new Map<string, string>();
+  const combatObjects = new Set<string>();
   for (const [seat, player] of orderedPlayers) {
     arrowSeats.set(seat, seat);
-    for (const card of asList(asRecord(player).bf)) arrowSeats.set(String(asRecord(card).id), seat);
+    const zones = asRecord(player);
+    for (const zone of ["bf", "cmd", "hand", "gy", "ex", "known_top"]) {
+      for (const card of asList(zones[zone])) {
+        const ref = asRecord(card).id;
+        if (typeof ref !== "string") continue;
+        arrowSeats.set(ref, seat);
+        if (zone === "bf") combatObjects.add(ref);
+      }
+    }
+  }
+  for (const item of stack) {
+    const row = asRecord(item);
+    const seat = tableSeat(row.ctl);
+    if (typeof row.id === "string" && seat) arrowSeats.set(row.id, seat);
   }
   const stagedBlocks = !isSpectator && view.decision?.kind === "combat.blockers" && blockDraft?.decision === view.decision.id
     ? blockDraft.blocks : undefined;
-  const combatArrows = combatLinks(combat, battlefieldAttacks?.staged, stagedBlocks);
+  const combatArrows = combatLinks(combat, battlefieldAttacks?.staged, stagedBlocks)
+    .filter(({ from, to }) => combatObjects.has(from) && (combatObjects.has(to) || tableSeat(to)));
   const attackAim = battlefieldAttacks?.enabled && battlefieldAttacks.source ? {
     source: battlefieldAttacks.source,
     destinations: battlefieldAttacks.targets.filter(battlefieldAttacks.canChooseTarget),
@@ -1132,18 +1147,22 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     </div>
   );
 
+  function inspectChoice(card: JsonValue, anchor?: HTMLElement) {
+    const ref = asRecord(card).id;
+    if (typeof ref === "string" && currentView.decision) setChoicePreview({ decision: currentView.decision.id, ref, anchor });
+    setInspectedCard(card);
+  }
+
+  function clearChoicePreview() {
+    setChoicePreview(undefined);
+  }
+
   function renderStagedChoice(presentation?: DecisionPresentation) {
     if (!selectedAction || !showStagedForm) return null;
     const sourceRef = String(selectedAction.card ?? selectedAction.source ?? "");
     const sourceCard = visibleCards.get(sourceRef);
     const heading = minimizeInsteadOfCancel && currentView.decision
       ? decisionHeading(currentView.decision) : actionTitle(selectedAction);
-    const inspectChoice = (card: JsonValue) => {
-      const ref = asRecord(card).id;
-      if (typeof ref === "string" && currentView.decision) setChoicePreview({ decision: currentView.decision.id, ref });
-      setInspectedCard(card);
-    };
-    const clearPreview = () => setChoicePreview(undefined);
     return <form ref={presentation ? undefined : choiceDialogRef}
       className={presentation ? "choice-dialog adaptive-staged-choice" : "choice-dialog"}
       data-seat={decisionSeat} role={presentation ? undefined : "dialog"} aria-modal={presentation ? undefined : true}
@@ -1159,8 +1178,10 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
         <div>
           <SeatLabel seat={decisionSeat} />
           <h2 id="choice-dialog-title">{sourceCard ? <button type="button" className="choice-title-card"
-            onMouseEnter={() => inspectChoice(sourceCard)} onFocus={() => inspectChoice(sourceCard)}
-            onMouseLeave={clearPreview} onBlur={clearPreview} onClick={() => pinInspector(sourceCard)}>{heading}</button> : heading}</h2>
+            onMouseEnter={(event) => inspectChoice(sourceCard, event.currentTarget)}
+            onFocus={(event) => inspectChoice(sourceCard, event.currentTarget)}
+            onMouseLeave={clearChoicePreview} onBlur={clearChoicePreview}
+            onClick={() => { if (presentation?.expanded) presentation.toggle(); pinInspector(sourceCard); }}>{heading}</button> : heading}</h2>
           <p id="choice-dialog-description">{selectedAction.action === "activate" ? <ManaText text={activationCostLabel(selectedAction)} />
             : selectedAction.action === "concede" ? "Leave as a player and stay to watch the table."
               : selectedAction.action === "cast" ? <ManaText text={cardActionCost([selectedAction]) || "Review the spell’s choices."} />
@@ -1182,7 +1203,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
             labelFor={labelFor}
             view={currentView}
             onInspect={inspectChoice}
-            onEndInspection={clearPreview}
+            onEndInspection={clearChoicePreview}
             costLabels={manaCostOptionLabels(selectedAction)}
           />
         )}
@@ -1539,7 +1560,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           ) : showStagedForm && !confirmConcession ? renderStagedChoice(presentation) : contextualAction ? (
             <ContextualDecision key={view.decision?.id} action={contextualAction} view={view}
               autoPass={tablePreferences.autoPass} disabled={actionDisabled} submitting={submitting} labelFor={labelFor} presentation={presentation}
-              onInspect={setInspectedCard} onBlockDraft={(decision, blocks) => setBlockDraft({ decision, blocks })}
+              onInspect={inspectChoice} onEndInspection={clearChoicePreview}
+              onBlockDraft={(decision, blocks) => setBlockDraft({ decision, blocks })}
               onSubmit={(action, choices) => { void act(action, choices); }} />
           ) : view.decision ? (
             <>
@@ -1578,6 +1600,10 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
               </div>}
             </>
           ) : <div className="waiting-decision"><span className="status-dot muted" /><div><strong>Waiting for the table</strong><p>Waiting for another player’s decision.</p></div></div>}
+          {presentation.expanded && choiceCard && choicePreview?.anchor?.isConnected &&
+            <FloatingTablePreview anchor={choicePreview.anchor}>
+              <CardInspector value={choiceCard} view={view} previewOnly />
+            </FloatingTablePreview>}
         </section>}
       </AdaptiveDecisionSurface>}
       </div>

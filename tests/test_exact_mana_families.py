@@ -184,6 +184,11 @@ class ExactManaFamilyTests(unittest.TestCase):
         self.assertEqual(before_life - 1, engine.state.players["A"].life)
         self.assertEqual(1, engine.state.players["A"].mana_pool["G"])
         self.assertTrue(confluence.tapped)
+        payment, = [event for event in engine.state.events if event.code == "life.pay" and event.details.get("source") == confluence.ref]
+        self.assertEqual((1, before_life, before_life - 1),
+                         (payment.details["amount"], payment.details["before"], payment.details["after"]))
+        session.projector.state = engine.state
+        self.assertEqual("A paid 1 life for Mana Confluence.", session.projector._event_summary(payment))
 
     def test_fellwar_stone_and_exotic_orchard_use_live_opponent_land_colors(
         self,

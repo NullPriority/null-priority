@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from .characteristic_query_boundary_model import PRIVATE_HAND_ENTRY_FRONT_FACE_VERSION
+from .characteristic_query_boundary_model import private_hand_entry_front_faces_enabled
 from .errors import GameRuleError
 from .hand_entry_queries import LAND_COUNT_PERMANENT_HAND_KIND, decode_hand_entry_queries, hand_entry_matches
 from .object_query import object_query_result
@@ -13,7 +13,7 @@ from typing import Any, Mapping
 
 
 def private_hand_entry_characteristics(host, card):
-    if getattr(host.state, "characteristic_query_boundary_version", None) == PRIVATE_HAND_ENTRY_FRONT_FACE_VERSION:
+    if private_hand_entry_front_faces_enabled(getattr(host.state, "characteristic_query_boundary_version", None)):
         record = host.card_record(card)
         if record is not None and record.layout in {"modal_dfc", "transform"} and record.faces:
             card = replace(card, active_face=record.faces[0]["name"])

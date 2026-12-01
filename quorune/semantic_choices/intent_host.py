@@ -705,6 +705,7 @@ class SemanticChoiceIntentHostMixin:
                 self,
                 intent.player,
                 intent.amount,
+                recorded_by_caller=True,
             )
         except LifeStateError as exc:
             raise GameRuleError(str(exc)) from exc

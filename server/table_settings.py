@@ -13,7 +13,7 @@ from quorune.turn_priority_model import PRIORITY_STOP_IDS
 
 Seat = Literal["A", "B", "C", "D"]
 Zone = Literal["hand", "battlefield", "command", "graveyard", "exile", "library", "stack"]
-Lane = Literal["creatures", "lands", "support"]
+Lane = Literal["creatures", "planeswalkers", "lands", "support"]
 RailPanel = Literal["stack", "activity", "card"]
 Scale = Annotated[float, Field(ge=0.6, le=1.6, allow_inf_nan=False)]
 OpponentWidth = Annotated[float, Field(ge=50, le=200, allow_inf_nan=False)]

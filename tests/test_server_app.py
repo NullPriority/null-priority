@@ -40,6 +40,8 @@ class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
         runtime = ServerRuntime.__new__(ServerRuntime)
         runtime._game_loads = {}
         runtime._invalid_recovery = set()
+        runtime.rewinds = SimpleNamespace(public_state=lambda _: None)
+        runtime._prepared_loop_source = None
         runtime.persistence = None
         runtime.hub = SimpleNamespace(notify=lambda _: None)
         runtime.turn_clocks = SimpleNamespace(observe=lambda _: None)

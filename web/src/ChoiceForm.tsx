@@ -34,7 +34,7 @@ interface Props {
   labelFor: (value: string) => string;
   view?: ProjectedView;
   tableTargets?: { field: string; groupIds: ReadonlySet<string> };
-  onInspect?: (card: JsonValue) => void;
+  onInspect?: (card: JsonValue, anchor?: HTMLElement) => void;
   onEndInspection?: () => void;
   costLabels?: Readonly<Record<string, string>>;
 }
@@ -605,6 +605,7 @@ export function TargetControl({
         const id = text(group.id || "target");
         if (tableTargetGroups?.has(id)) return null;
         const selected = list(targets[id]).map(String);
+        const minimum = Number(group.min ?? 1);
         const maximum = Number(group.max ?? 1);
         const full = maximum === 0 || (maximum > 1 && selected.length >= maximum
           && (group.maximum_from === "x" || group.min === 0));
@@ -618,27 +619,29 @@ export function TargetControl({
         }
         return (
           <div key={id} className="target-group" role="group" aria-label={label}>
-            <strong>{label} ({text(group.min ?? 1)}–{text(group.max ?? 1)})</strong>
+            <strong>{label} · Choose {minimum === maximum ? maximum : `${minimum}–${maximum}`}</strong>
             {group.maximum_from === "x" && group.max === 0 && selected.length === 0
               && <p className="choice-help">Set X above 0 to select targets.</p>}
             <div className="seat-target-options">
               {[...bySeat].sort(([a], [b]) => a.localeCompare(b)).map(([seat, refs]) =>
                 <div key={seat} className="seat-target-group" role={seat ? "group" : undefined} data-seat={seat || undefined}
+                  data-player-only={refs.length === 1 && refs[0] === seat ? "" : undefined}
                   aria-label={seat ? `Seat ${seat} targets` : undefined}>
                   <SeatLabel seat={seat} />
                   {refs.map((ref) => {
                     const card = cards?.get(ref);
-                    const inspect = card !== undefined && onInspect ? () => onInspect(card) : undefined;
+                    const inspect = card !== undefined && onInspect
+                      ? (event: { currentTarget: HTMLLabelElement }) => onInspect(card, event.currentTarget) : undefined;
                     return <label key={ref} className="choice-option" onMouseEnter={inspect} onFocus={inspect}
                       onMouseLeave={inspect ? onEndInspection : undefined} onBlur={inspect ? onEndInspection : undefined}>
-                    <input
-                      type="checkbox"
-                      data-testid={`choice-target-${testValue(ref)}`}
-                      checked={selected.includes(ref)}
-                      disabled={full && !selected.includes(ref)}
-                      onChange={(event) => toggleTarget(group, ref, event.target.checked)}
-                    />
-                    <span>{labelFor(ref)}</span>
+                      <input
+                        type="checkbox"
+                        data-testid={`choice-target-${testValue(ref)}`}
+                        checked={selected.includes(ref)}
+                        disabled={full && !selected.includes(ref)}
+                        onChange={(event) => toggleTarget(group, ref, event.target.checked)}
+                      />
+                      <span>{labelFor(ref)}</span>
                     </label>;
                   })}
                 </div>)}

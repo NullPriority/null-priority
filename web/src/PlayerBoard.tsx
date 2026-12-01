@@ -9,7 +9,7 @@ import type { ProjectedView } from "./protocol";
 import type { TableObjectSelection } from "./PublicActionDraft";
 import type { BattlefieldAttackDraft } from "./BattlefieldAttacks";
 
-import type { BattlefieldLane } from "./tablePreferences";
+import { BATTLEFIELD_LANES, type BattlefieldLane } from "./tablePreferences";
 type BattlefieldStack = { key: string; cards: JsonValue[] };
 
 export function attachedBattlefieldCards(players: Record<string, JsonValue>) {
@@ -121,7 +121,7 @@ export function PlayerBoard({
       ? Object.fromEntries(Object.entries(prior).filter(([ref]) => current.has(ref))) : prior);
   }, [battlefieldRefs]);
   const groups = useMemo(() => {
-    const result: Record<BattlefieldLane, JsonValue[]> = { creatures: [], support: [], lands: [] };
+    const result: Record<BattlefieldLane, JsonValue[]> = { creatures: [], planeswalkers: [], support: [], lands: [] };
     const positions = new Map(arrangement.map((ref, index) => [ref, index]));
     const ranks = new Map<JsonValue, number>();
     const landMana = new Map<JsonValue, string>();
@@ -131,7 +131,8 @@ export function PlayerBoard({
       if (attachments.hiddenFromLanes.has(ref)) continue;
       const definition = view.definitions[String(data.cid ?? "")];
       const types = String(data.t ?? definition?.t ?? "").split(" — ")[0].split(" ");
-      const group = laneOverrides[ref] ?? (types.includes("Creature") ? "creatures" : types.includes("Land") ? "lands" : "support");
+      const group = laneOverrides[ref] ?? (types.includes("Planeswalker") ? "planeswalkers"
+        : types.includes("Creature") ? "creatures" : types.includes("Land") ? "lands" : "support");
       ranks.set(card, positions.get(ref) ?? Number.MAX_SAFE_INTEGER);
       if (group === "lands") landMana.set(card, [...new Set(asList(definition?.produced_mana).map(String))].sort().join(","));
       result[group].push(card);
@@ -254,7 +255,7 @@ export function PlayerBoard({
             aria-label={`Move ${cardName(card)} later`} onClick={() => moveInRow(row, index, 1)}>→</button>
           <select aria-label={`Lane for ${cardName(card)}`} value={group}
             onChange={(event) => setLaneOverrides((prior) => ({ ...prior, [ref]: event.target.value as BattlefieldLane }))}>
-            <option value="creatures">Creatures</option><option value="support">Other</option><option value="lands">Lands</option>
+            {BATTLEFIELD_LANES.map(([lane, label]) => <option key={lane} value={lane}>{label}</option>)}
           </select>
         </div>
         : null}
@@ -269,7 +270,8 @@ export function PlayerBoard({
     const items = expanded ? expanded.cards.map((card) => ({ key: String(asRecord(card).id), cards: [card] })) : [...stacks.values()];
     const hasAttachmentRails = cards.some((card) => attachments.byTarget.has(String(asRecord(card).id ?? "")));
     const rows = Math.min(3, Math.ceil(Math.max(1, items.length) / 5));
-    const laneWeight = group === "creatures" ? 2.35 + rows * 0.4
+    const attackable = group === "creatures" || group === "planeswalkers";
+    const laneWeight = attackable ? 2.35 + rows * 0.4
       : group === "lands" ? 0.82 + rows * 0.15 : 1.1 + rows * 0.19;
     const heading = expanded
       ? <button type="button" className="link-button" onClick={() => setExpandedGroup("")}>Back to {label.toLowerCase()}</button>
@@ -305,11 +307,11 @@ export function PlayerBoard({
         const staged = attack?.actor === seat && attack.isSource(ref) && Object.hasOwn(attack.staged, ref);
         return { tapped: Boolean(card.tap || staged), attached: attachments.byTarget.has(ref) };
       })}
-      preferredHeight={(group === "creatures" ? 190 : 154) * battlefieldScale * (battlefieldLaneScale?.[group] ?? 1)}
+      preferredHeight={(attackable ? 190 : 154) * battlefieldScale * (battlefieldLaneScale?.[group] ?? 1)}
       style={style} trackClassName={trackClass} focusKey={combatFocus} render={render} />;
   }
   const lands = lane("lands", "Lands");
-  const sideBySide = mine && groups.creatures.length > 0 && groups.creatures.length <= 4
+  const sideBySide = mine && groups.planeswalkers.length === 0 && groups.creatures.length > 0 && groups.creatures.length <= 4
     && groups.support.length > 0 && groups.support.length <= 3 && groups.lands.length > 0;
   return (
     <article className={`player-board${active ? " active-player" : ""}${priority ? " has-priority" : ""}${mine ? " own-board" : ""}`}
@@ -386,6 +388,7 @@ export function PlayerBoard({
         {battlefield.length ? <div className="battlefield-lanes" data-lane-layout={sideBySide ? "side-by-side" : undefined}>
           {!mine && lands}
           {lane("creatures", "Creatures")}
+          {lane("planeswalkers", "Planeswalkers")}
           {lane("support", "Other permanents")}
           {mine && lands}
         </div> : <em>{mine && dropEnabled ? "Drop a playable card here" : "Empty battlefield"}</em>}

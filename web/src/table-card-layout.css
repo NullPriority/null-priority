@@ -193,9 +193,24 @@
 }
 .card-choice-pages .card-choice-button small,
 .card-inspector-panel .printing-label { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
-.seat-target-options { display: grid; gap: .3rem; }
-.seat-target-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: .2rem; border-inline-start: 2px solid var(--seat-color, var(--line)); padding-inline-start: .35rem; }
-.seat-target-group .choice-option { min-width: 0; max-width: 100%; width: fit-content; overflow-wrap: anywhere; }
+.seat-target-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: start;
+  gap: .5rem;
+}
+.seat-target-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: .35rem;
+  border-inline-start: 2px solid var(--seat-color, var(--line));
+  padding-inline-start: .45rem;
+}
+.seat-target-group > .seat-label { flex: 0 0 100%; }
+.seat-target-group[data-player-only] > .seat-label { display: none; }
+.seat-target-group .choice-option { min-inline-size: 0; max-inline-size: 100%; inline-size: fit-content; overflow-wrap: anywhere; }
+.seat-target-group[data-player-only] > .choice-option { inline-size: 100%; }
 .seat-target-group .choice-option:has(:checked) { border-color: var(--seat-color, var(--table-highlight)); }
 .game-shell .boards-grid:not(.watching, .one-opponent) {
   grid-template-columns: var(--opponent-columns, repeat(3, minmax(0, 1fr)));

@@ -413,6 +413,11 @@ def build_card_database(
         type_line = str(card.get("type_line") or "")
         if not type_line and faces:
             type_line = " // ".join(str(face.get("type_line") or "") for face in faces)
+        if include_raw:
+            raw_fields = card
+        else:
+            token_parts = [part for part in (card.get("all_parts") or ()) if part.get("component") == "token"]
+            raw_fields = {"all_parts": token_parts} if token_parts else {}
         card_rows.append(
             (
                 oracle_id,
@@ -434,7 +439,7 @@ def build_card_database(
                 str(card.get("released_at") or ""),
                 stable_json(card.get("legalities") or {}),
                 stable_json(faces),
-                stable_json(card) if include_raw else "{}",
+                stable_json(raw_fields),
             )
         )
         alias_rows.append((normalize_card_name(name), name, oracle_id, 100))

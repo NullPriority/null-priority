@@ -50,7 +50,8 @@ type ContextualDecisionProps = {
   submitting: boolean;
   autoPass: boolean;
   labelFor: (ref: string) => string;
-  onInspect?: (card: JsonValue) => void;
+  onInspect?: (card: JsonValue, anchor?: HTMLElement) => void;
+  onEndInspection?: () => void;
   presentation?: DecisionPresentation;
   onSubmit: (action: LegalAction, choices: ChoiceValues) => void;
   onBlockDraft?: (decision: string, blocks: JsonValue | undefined) => void;
@@ -66,7 +67,7 @@ export function ContextualDecision(props: ContextualDecisionProps) {
 }
 
 function StandardDecision({
-  action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onBlockDraft, presentation,
+  action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onEndInspection, onBlockDraft, presentation,
 }: ContextualDecisionProps) {
   const decision = view.decision!;
   const form = action.form!;
@@ -181,7 +182,8 @@ function StandardDecision({
       <CardTile value={land} view={view} compact showPrintedCost={false} />
     </div>}
     {!minimized && !checkingLandEntry && !isOptional && !binary && <div className="contextual-fields">
-      <ChoiceFormView form={displayedForm} values={values} onChange={save} labelFor={labelFor} view={view} onInspect={onInspect} />
+      <ChoiceFormView form={displayedForm} values={values} onChange={save} labelFor={labelFor} view={view}
+        onInspect={onInspect} onEndInspection={onEndInspection} />
     </div>}
     {displayedErrors.length > 0 && <p className="choice-warning" role="alert">{displayedErrors.join(" ")}</p>}
     <footer>

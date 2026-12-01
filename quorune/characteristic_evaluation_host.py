@@ -1,5 +1,5 @@
 from __future__ import annotations
-from .characteristic_query_boundary_model import public_zone_front_faces_enabled
+from .characteristic_query_boundary_model import BATTLEFIELD_FRONT_FACE_VERSION, public_zone_front_faces_enabled
 from .entry_copy import copiable_oracle_id
 from .ring_effects import ring_legendary_effects
 from .ring_state import current_ring_rule_views
@@ -921,11 +921,12 @@ class CharacteristicEvaluationHostMixin:
         include_base_power: bool = False, _enforce_static_component_applicability: bool = True,
     ) -> tuple[dict[str, Any], dict[str, int | None] | None]:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
-        base = self._read_compiled_base(
-            card,
-            public_zone_front_faces=(card.zone in {"graveyard", "exile", "command"} and not printed_entry_characteristics
-                and public_zone_front_faces_enabled(getattr(self.state, "characteristic_query_boundary_version", None))),
-        )
+        boundary = getattr(self.state, "characteristic_query_boundary_version", None)
+        default_front = (
+            card.zone in {"graveyard", "exile", "command"} and not printed_entry_characteristics
+            and public_zone_front_faces_enabled(boundary)
+        ) or (boundary == BATTLEFIELD_FRONT_FACE_VERSION and card.zone == "battlefield" and not card.active_face)
+        base = self._read_compiled_base(card, public_zone_front_faces=default_front)
         static_component_key_map = (
             self._effective_static_component_key_map()
             if card.zone == "battlefield" and _enforce_static_component_applicability

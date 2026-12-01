@@ -361,7 +361,7 @@ def _commit_resource_costs(
     )
     if life_payment:
         try:
-            pay_life_cost(host, proposal.seat, life_payment)
+            pay_life_cost(host, proposal.seat, life_payment, source_ref=source.ref)
         except LifeStateError as exc:
             raise ActivationProposalError(
                 "Cannot pay more life than the player has",
