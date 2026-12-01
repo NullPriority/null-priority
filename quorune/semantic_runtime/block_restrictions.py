@@ -137,8 +137,7 @@ class BlockRestrictionHost(Protocol):
 def default_block_restriction_registry(
 ) -> RuntimeComponentRegistry[BlockRestrictionContext, BlockProhibition]:
     registry = RuntimeComponentRegistry((SelfCounterBlockRestrictionHandler(),))
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def current_self_block_prohibitions(

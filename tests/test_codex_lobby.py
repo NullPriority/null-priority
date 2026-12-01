@@ -38,6 +38,12 @@ class _Provider:
         self.catalog_calls += 1
         return [{"id": "gpt-6.2-sol", "label": "GPT-6.2 Sol", "reasoning_efforts": ["low", "high"], "ultrafast": True}]
 
+    def retire_game(self, game_id):
+        pass
+
+    def close(self):
+        pass
+
     def choose(self, **request):
         prompt = json.loads(request["prompt"].splitlines()[-1])
         self.calls.append((request, prompt))
@@ -96,17 +102,18 @@ class CodexLobbyTests(TestCase):
         payload = response.json()
         return "/api/v1/rooms/" + payload["room"]["room_id"], payload["invite_code"]
 
-    def connect(self, room):
-        response = self.client.post(room + "/codex-seats/authorize", headers=self.host, json={"code": _CODE})
-        self.assertEqual(200, response.status_code, response.text)
-        self.assertIn("HttpOnly", response.headers["set-cookie"])
-        self.assertIn("SameSite=strict", response.headers["set-cookie"])
-        self.assertEqual("no-store", response.headers["cache-control"])
-        self.assertNotIn(_CODE, response.text)
+    def grant_host_codex_access(self):
+        host_id = self.client.get("/api/v1/me", headers=self.host).json()["guest"]["guest_id"]
+        store = self.app.state.runtime.store
+        role_id = uuid4().hex
+        with store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?, ?, ?)",
+                       (role_id, "Codex host", json.dumps(["match.codex"])))
+            db.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)", (host_id, role_id))
 
     def start_bot_game(self):
         room, _ = self.room()
-        self.connect(room)
+        self.grant_host_codex_access()
         placed = self.client.put(room + "/codex-seats/B", headers=self.host, json=self.body)
         self.assertEqual(200, placed.status_code, placed.text)
         deck = self.client.put(room + "/deck", headers=self.host, json={
@@ -128,7 +135,7 @@ class CodexLobbyTests(TestCase):
             sleep(0.05)
         self.fail(f"The game did not reach its expected lifecycle: {game}")
 
-    def test_only_paired_host_can_assign_and_an_occupied_human_is_preserved(self):
+    def test_only_authorized_host_can_assign_and_an_occupied_human_is_preserved(self):
         watcher = self.guest("Invited watcher", "3" * 32)
         self.host["X-CSRF-Token"] = self.friend["X-CSRF-Token"] = watcher["X-CSRF-Token"]
         room, invite = self.room(4)
@@ -141,10 +148,11 @@ class CodexLobbyTests(TestCase):
         hidden = self.client.get(route, headers=self.friend)
         self.assertEqual(403, hidden.status_code)
         self.assertEqual(0, self.provider.catalog_calls)
-        bad = self.client.post(route + "/authorize", headers=self.host, json={"code": "@" + _CODE})
-        self.assertEqual(422, bad.status_code)
-        self.assertNotIn(_CODE, bad.text)
-        self.connect(room)
+        ungranted = self.client.get(route, headers=self.host)
+        self.assertFalse(ungranted.json()["enabled"])
+        self.assertNotIn(_CODE, ungranted.text)
+        self.assertNotIn("set-cookie", ungranted.headers)
+        self.grant_host_codex_access()
         rejected = self.client.put(route + "/B", headers=self.host, json=self.body)
         self.assertEqual(409, rejected.status_code)
         self.assertEqual(409, self.client.put(
@@ -196,7 +204,7 @@ class CodexLobbyTests(TestCase):
 
     def test_host_can_assign_only_an_owned_saved_deck_to_codex(self):
         room, _ = self.room()
-        self.connect(room)
+        self.grant_host_codex_access()
         store = self.app.state.runtime.store
 
         def save(headers, name):
@@ -231,7 +239,7 @@ class CodexLobbyTests(TestCase):
         room, invite = self.room(4, visibility="public")
         room_id = room.rsplit("/", 1)[-1]
         route = room + "/codex-seats"
-        self.connect(room)
+        self.grant_host_codex_access()
         self.assertEqual(409, self.client.put(route + "/A", headers=self.host, json=self.body).status_code)
         self.assertEqual(409, self.client.put(route + "/B", headers=self.host,
                                             json={**self.body, "replace_own_seat": True}).status_code)
@@ -334,6 +342,12 @@ class CodexLobbyTests(TestCase):
         old_id = self.provider.id
         new_id = "019b0000-0000-7000-8000-000000000007"
         _, used, _, generation = store.reserve_codex_call(game_id, "B")
+        with store._connection(write=True):
+            store.remember_codex_thread(game_id, "B", old_id, used, generation)
+            with self.assertRaises(StoreConflict):
+                store.remember_codex_thread(game_id, "B", new_id, used, generation)
+            with self.assertRaises(StoreConflict):
+                store.remember_codex_thread(game_id, "B", old_id, used - 1, generation)
         store.forget_codex_thread(game_id, "B", old_id, used - 1, generation)
         store.forget_codex_thread(game_id, "B", new_id, used, generation)
         self.assertEqual((old_id, used + 1, True, generation), store.reserve_codex_call(game_id, "B"))
@@ -410,7 +424,7 @@ class CodexLobbyTests(TestCase):
             "/api/v1/rooms/join", headers=self.friend, json={"invite_code": invite, "seat": "B"},
         )
         self.assertEqual(200, joined.status_code, joined.text)
-        self.connect(room)
+        self.grant_host_codex_access()
         placed = self.client.put(room + "/codex-seats/C", headers=self.host, json=self.body)
         self.assertEqual(200, placed.status_code, placed.text)
         for headers in (self.host, self.friend):

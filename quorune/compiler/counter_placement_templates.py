@@ -31,6 +31,7 @@ from .direct_target import (
     direct_permanent_target_spec,
 )
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+from .effect_template_result import EffectTemplate
 
 
 _COUNT = rf"(?:an|{FIXED_COUNT_PATTERN})"
@@ -61,7 +62,7 @@ class PlayerCounterPlacementSubject(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
-class FixedCounterPlacementTemplate:
+class FixedCounterPlacementTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """One mandatory fixed placement on the source or one direct target."""
 
     count: int
@@ -230,24 +231,9 @@ class FixedCounterPlacementTemplate:
             required_card_type=self.permanent_type,
         ).to_dict()
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class FixedCounterPlacementBatchTemplate:
+class FixedCounterPlacementBatchTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """Two or three fixed counter kinds placed on one shared subject."""
 
     placements: tuple[tuple[str, int], ...]
@@ -312,21 +298,6 @@ class FixedCounterPlacementBatchTemplate:
                 mechanics.append(keyword)
         return tuple(mechanics)
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
 class ExistingTargetCounterPlacementTemplate:
@@ -378,7 +349,7 @@ class ExistingTargetCounterPlacementTemplate:
 
 
 @dataclass(frozen=True, slots=True)
-class FixedCounterPlacementTargetSetTemplate:
+class FixedCounterPlacementTargetSetTemplate(EffectTemplate[Mapping[str, Any]]):
     """One fixed placement on each member of an optional target set."""
 
     count: int
@@ -471,24 +442,9 @@ class FixedCounterPlacementTargetSetTemplate:
             *((keyword,) if keyword is not None else ()),
         )
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any],
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class SupportCounterPlacementTemplate:
+class SupportCounterPlacementTemplate(EffectTemplate[Mapping[str, Any]]):
     """One fixed Support N instruction with source-context target semantics."""
 
     maximum_targets: int
@@ -537,24 +493,9 @@ class SupportCounterPlacementTemplate:
     def mechanics(self) -> tuple[str, ...]:
         return ("support", "cr-122-counters", "cr-115-targets")
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any],
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class FixedPlayerCounterPlacementTemplate:
+class FixedPlayerCounterPlacementTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """One mandatory fixed placement on a closed player relation."""
 
     count: int
@@ -635,24 +576,9 @@ class FixedPlayerCounterPlacementTemplate:
             else ("cr-122-counters",)
         )
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class FixedCounterPlacementSetTemplate:
+class FixedCounterPlacementSetTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """One mandatory fixed placement on one closed battlefield set."""
 
     count: int
@@ -726,21 +652,6 @@ class FixedCounterPlacementSetTemplate:
         )
         keyword = keyword_counter_mechanic(self.counter_name)
         return mechanics + ((keyword,) if keyword is not None else ())
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
 
 
 def fixed_counter_placement_effect_template(

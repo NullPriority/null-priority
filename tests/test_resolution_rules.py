@@ -4,7 +4,7 @@ import json
 import unittest
 from pathlib import Path
 
-from common import keep_all, load_assets, make_session
+from common import keep_all, load_assets, make_session, find_fixture_card
 from quorune.model import StackItem
 
 
@@ -33,13 +33,7 @@ class ResolutionRuleTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner
-            and card.is_card_object
-            and card.printed_name == name
-        )
+        return find_fixture_card(engine, owner, name)
 
     def put_spell_on_stack(
         self,

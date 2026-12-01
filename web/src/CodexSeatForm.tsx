@@ -7,22 +7,20 @@ const effortLabels = new Map([
   ["xhigh", "Extra high"], ["max", "Max"], ["ultra", "Ultra"],
 ]);
 
-export function CodexSeatForm({ roomId, openSeats, ownSeat, savedDecks, refreshConnection, disabled, onPaired, onAdded }: {
+export function CodexSeatForm({ roomId, openSeats, ownSeat, savedDecks, refreshConnection, disabled, onAdded }: {
   roomId: string;
   openSeats: string[];
   ownSeat?: string;
   savedDecks: SavedDeck[];
   refreshConnection: number;
   disabled: boolean;
-  onPaired: () => void;
   onAdded: (room: Room, seat: string) => void;
 }) {
   const panel = useRef<HTMLDetailsElement>(null);
-  const summary = openSeats.length || ownSeat ? "Add Codex seat" : "Codex seat connection";
+  const summary = openSeats.length || ownSeat ? "Add Codex seat" : "Codex seats";
   const [config, setConfig] = useState<CodexSeatConfiguration>();
   const [settingsAttempt, setSettingsAttempt] = useState(0);
   const [settingsState, setSettingsState] = useState<"unavailable" | "checking">();
-  const [code, setCode] = useState("");
   const [selectedSeat, setSelectedSeat] = useState("");
   const [replacementSeat, setReplacementSeat] = useState("");
   const [modelId, setModelId] = useState("");
@@ -35,7 +33,7 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, savedDecks, refreshC
   const [decklist, setDecklist] = useState("");
   const [sourceUrl, setSourceUrl] = useState("");
   const [instructions, setInstructions] = useState("");
-  const [pending, setPending] = useState<"pair" | "add">();
+  const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState("");
 
   useEffect(() => {
@@ -90,28 +88,10 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, savedDecks, refreshC
   const savedDeck = savedDecks.find((deck) => deck.id === savedDeckId) ?? savedDecks[0];
   const canAdd = seat && model && selectedEffort && (source === "saved" ? savedDeck : name.trim() && deckSource);
 
-  async function pair(event: FormEvent) {
-    event.preventDefault();
-    const pairingCode = code.trim();
-    if (locked || pairingCode.length < 32) return;
-    setCode("");
-    setProblem("");
-    setPending("pair");
-    try {
-      const result = await api.authorizeCodexSeats(roomId, pairingCode);
-      if (result.connected) onPaired();
-      checkSettings();
-    } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Couldn’t connect this browser to Codex.");
-    } finally {
-      setPending(undefined);
-    }
-  }
-
   async function add(event: FormEvent) {
     event.preventDefault();
     if (locked || !canAdd || !model || !seat || !selectedEffort) return;
-    setPending("add");
+    setPending(true);
     setProblem("");
     try {
       const result = await api.addCodexSeat(roomId, seat, {
@@ -137,11 +117,11 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, savedDecks, refreshC
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 403) {
         const updated = await api.codexSeats(roomId).catch(() => undefined);
-        if (updated?.enabled && !updated.connected) setConfig(updated);
+        if (updated) setConfig(updated);
       }
       setProblem(caught instanceof Error ? caught.message : "Couldn’t add a Codex player.");
     } finally {
-      setPending(undefined);
+      setPending(false);
     }
   }
 
@@ -150,21 +130,13 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, savedDecks, refreshC
     <div className="codex-seat-setup-body">
       <p>Codex uses the configured ChatGPT account’s allowance.</p>
       {problem && <p className="error-banner" role="alert">{problem}</p>}
-      {config.connected && ownSeat && (replacingOwnSeat ? <>
+      {ownSeat && (replacingOwnSeat ? <>
         <p>Codex will take your seat ({ownSeat}). You’ll watch the game and can still start it as host.</p>
         <button type="button" className="secondary-button" disabled={locked}
           onClick={() => setReplacementSeat("")}>Cancel seat replacement</button>
       </> : <button type="button" className="secondary-button" disabled={locked}
         onClick={() => setReplacementSeat(ownSeat)}>Use Codex for my seat</button>)}
-      {!config.connected ? <form onSubmit={pair} className="codex-seat-pair">
-        <label>Codex pairing code
-          <input type="password" autoComplete="off" spellCheck={false} minLength={32} maxLength={128}
-            value={code} disabled={locked} onChange={(event) => setCode(event.target.value)} />
-        </label>
-        <button type="submit" className="secondary-button" disabled={locked || code.trim().length < 32}>
-          {pending === "pair" ? "Connecting…" : "Pair Codex"}
-        </button>
-      </form> : !openSeats.length && !replacingOwnSeat ? <p>This browser is paired for Codex seats.</p>
+      {!openSeats.length && !replacingOwnSeat ? <p>No vacant seat is available.</p>
         : model ? <form onSubmit={add} className="codex-seat-editor">
         <fieldset disabled={locked}>
           <div className="codex-seat-fields">
@@ -238,7 +210,7 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, savedDecks, refreshC
             {replacingOwnSeat ? "Replace my seat with Codex" : "Add Codex player"}
           </button>
         </fieldset>
-        {pending === "add" && <p role="status">Checking the deck and adding the Codex player…</p>}
+        {pending && <p role="status">Checking the deck and adding the Codex player…</p>}
       </form> : <p>No Codex models are available.</p>}
     </div>
   </details>;

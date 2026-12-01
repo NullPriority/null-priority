@@ -255,3 +255,23 @@
     min-width: 0;
   }
 }
+
+.deck-hub {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 1rem;
+}
+.deck-hub > a {
+  display: grid;
+  align-content: start;
+  gap: .5rem;
+  text-decoration: none;
+}
+.deck-hub > a strong {
+  font-size: 1.2rem;
+  text-decoration: underline;
+  text-underline-offset: .24em;
+}
+.deck-hub > a span {
+  color: var(--muted);
+}

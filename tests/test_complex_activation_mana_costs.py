@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session, pass_current
+from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
 from quorune.activation_mana_cost import (
     ActivationManaCostOption,
     fixed_complex_activation_mana_options,
@@ -25,7 +25,6 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.deck import DeckLoader
 from quorune.mana import ManaPlanError, auto_plan_payment
 from quorune.mana_provenance import (
     add_mana,
@@ -287,17 +286,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls) -> None:

@@ -43,8 +43,7 @@ class FixedManaBestowRegistry(RuntimeComponentRegistry[object, FixedManaBestowSp
 @lru_cache(maxsize=1)
 def default_fixed_mana_bestow_registry() -> FixedManaBestowRegistry:
     registry = FixedManaBestowRegistry((FixedManaBestowHandler(),))
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 __all__ = ["FixedManaBestowHandler", "FixedManaBestowRegistry", "default_fixed_mana_bestow_registry"]

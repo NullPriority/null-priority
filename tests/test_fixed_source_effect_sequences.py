@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, make_rules_fixture_session, load_fixture_decks
 from quorune.abilities import parse_activated_abilities
 from quorune.activation_usage import (
     ActivationLimit,
@@ -412,17 +412,7 @@ class FixedSourceEffectSequenceRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod
@@ -431,23 +421,7 @@ class FixedSourceEffectSequenceRuntimeTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
 
     def add_permanent(self, session, *, seat: str, name: str, ref: str):
         engine = session.engine

@@ -52,55 +52,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "0f5b79ca-9f80-420b-a6c5-bb2a9a95c7e7",
-      "name": "Soul Summons",
-      "mana_cost": "{1}{W}",
-      "cmc": 2.0,
-      "type_line": "Sorcery",
-      "oracle_text": "Manifest the top card of your library. (Put it onto the battlefield face down as a 2/2 creature. Turn it face up any time for its mana cost if it's a creature card.)",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "W"
-      ],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [
-        "Manifest"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2015-01-23",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Soul Summons"},
     {
       "oracle_id": "16c293c8-bd1d-4db9-b197-da14f2f37cb1",
       "name": "Oathsworn Knight",
@@ -148,53 +100,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "1755b3d4-0e40-40c4-b913-0960d55d411b",
-      "name": "Phantom Tiger",
-      "mana_cost": "{2}{G}",
-      "type_line": "Creature \u2014 Cat Spirit",
-      "oracle_text": "This creature enters with two +1/+1 counters on it.\nIf damage would be dealt to this creature, prevent that damage. Remove a +1/+1 counter from this creature.",
-      "power": "1",
-      "toughness": "0",
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2017-11-17",
-      "cmc": 3.0,
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Phantom Tiger"},
     {
       "oracle_id": "9bb8c54b-1228-4b7c-8651-52cb5b0f6e72",
       "name": "Phantom Centaur",
@@ -291,53 +197,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "a9d288b8-cdc1-4e55-a0c9-d6edfc95e65d",
-      "name": "Shock",
-      "mana_cost": "{R}",
-      "cmc": 1.0,
-      "type_line": "Instant",
-      "oracle_text": "Shock deals 2 damage to any target.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "R"
-      ],
-      "color_identity": [
-        "R"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2026-06-26",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Shock"},
     {
       "oracle_id": "bcded242-6e54-416f-bdc8-093211c50e3f",
       "name": "Phantom Flock",
@@ -483,53 +343,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "e3886fe8-9b76-4613-8891-4ec74657c087",
-      "name": "Glorious Anthem",
-      "mana_cost": "{1}{W}{W}",
-      "cmc": 3.0,
-      "type_line": "Enchantment",
-      "oracle_text": "Creatures you control get +1/+1.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "W"
-      ],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2020-07-03",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Glorious Anthem"},
     {
       "oracle_id": "e43e06fb-52b7-4f38-8fac-f31973b043f7",
       "name": "Phantom Nishoba",
@@ -581,53 +395,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "ed7bdb3e-5c51-4547-9266-76a791e0b2b0",
-      "name": "Humility",
-      "mana_cost": "{2}{W}{W}",
-      "cmc": 4.0,
-      "type_line": "Enchantment",
-      "oracle_text": "All creatures lose all abilities and have base power and toughness 1/1.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "W"
-      ],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2015-05-06",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "banned",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      }
-    }
+    {"fixture_card": "Humility"}
   ],
   "rulings": [
     {

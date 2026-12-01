@@ -22,6 +22,7 @@ class _ResolutionCapture:
     owner: object
     stack_items: dict[str, Any]
     physical_cards: dict[str, Any]
+    parent: "_ResolutionCapture | None" = None
 
     def snapshot(self):
         return StackResolutionInputs(MappingProxyType(dict(self.stack_items)),
@@ -33,7 +34,11 @@ _current_capture = ContextVar('stack_resolution_capture', default=None)
 
 @contextmanager
 def capture_stack_resolutions(owner: object, initial: StackResolutionInputs):
-    capture = _ResolutionCapture(owner, dict(initial.stack_items), dict(initial.physical_cards))
+    enclosing = _current_capture.get()
+    capture = _ResolutionCapture(
+        owner, dict(initial.stack_items), dict(initial.physical_cards),
+        parent=enclosing if enclosing is not None and enclosing.owner is owner else None,
+    )
     token = _current_capture.set(capture)
     try:
         yield capture
@@ -43,8 +48,8 @@ def capture_stack_resolutions(owner: object, initial: StackResolutionInputs):
 
 def observe_stack_resolution(owner: object, item: Any, physical_card: Any) -> None:
     capture = _current_capture.get()
-    if capture is None or capture.owner is not owner:
-        return
-    capture.stack_items[item.ref] = item
-    if capture.physical_cards.get(item.ref) is None:
-        capture.physical_cards[item.ref] = physical_card
+    while capture is not None and capture.owner is owner:
+        capture.stack_items[item.ref] = item
+        if capture.physical_cards.get(item.ref) is None:
+            capture.physical_cards[item.ref] = physical_card
+        capture = capture.parent

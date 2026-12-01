@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
 import test_fixed_reveal_additional_costs as reveal
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
     ContinuousEffect,
@@ -289,17 +289,7 @@ class SuspendRuntimeTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls) -> None:

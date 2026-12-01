@@ -410,10 +410,13 @@ def event_outcome_runtime_dependencies(program):
 
     if required := attack_win_runtime_dependencies(program):
         return required
-    from .controlled_creature_main_combat import controlled_main_combat_runtime_dependencies
+    from .controlled_creature_main_combat import (
+        attacking_keywords_combat_runtime_dependencies, controlled_main_combat_runtime_dependencies,
+    )
     from .paid_attacking_extra_combat import paid_attacking_extra_combat_runtime_dependencies
 
-    if dependencies := (controlled_main_combat_runtime_dependencies(program)
+    if dependencies := (attacking_keywords_combat_runtime_dependencies(program)
+                        or controlled_main_combat_runtime_dependencies(program)
                         or paid_attacking_extra_combat_runtime_dependencies(program)):
         return dependencies
     from .apnap_library_reveals import library_reveal_round_program_dependencies

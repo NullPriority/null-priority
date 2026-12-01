@@ -174,53 +174,7 @@
       "toughness": null,
       "type_line": "Legendary Planeswalker \u2014 Jaya"
     },
-    {
-      "cmc": 4.0,
-      "color_identity": [
-        "R"
-      ],
-      "colors": [
-        "R"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{R}{R}{R}",
-      "name": "Torbran, Thane of Red Fell",
-      "oracle_id": "8c3495bf-02e7-4ad9-949d-92eb3d2b662a",
-      "oracle_text": "If a red source you control would deal damage to an opponent or a permanent an opponent controls, it deals that much damage plus 2 instead.",
-      "power": "2",
-      "produced_mana": [],
-      "released_at": "2019-10-04",
-      "toughness": "4",
-      "type_line": "Legendary Creature \u2014 Dwarf Noble"
-    }
+    {"fixture_card": "Torbran, Thane of Red Fell"}
   ],
   "rulings": [
     {

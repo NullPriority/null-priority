@@ -1,8 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { request, type DeckBoard, type DeckCardSummary, type DeckPrinting } from "./api";
+import { api, request, type DeckBoard, type DeckCardSummary, type DeckPrinting, type OpposingDeckPrimer } from "./api";
 import { asList, asRecord, cardImageUrl, printingLabel } from "./CardSurface";
 import { ManaText } from "./ManaText";
+import { DeckPrimerReader } from "./DeckPrimer";
 import type { ProjectedView } from "./protocol";
 import { useCompanionWindow } from "./useCompanionWindow";
 import "./submitted-deck-viewer.css";
@@ -23,6 +24,7 @@ type SubmittedDeckEntry = {
 export type SubmittedDeck = {
   deck: { name: string; commanders: string[]; entries: SubmittedDeckEntry[] };
   card_details: Readonly<Record<string, DeckCardSummary>>;
+  primer?: string;
 };
 
 function SelectedDeckCard({ entry, detail }: { entry: SubmittedDeckEntry; detail?: DeckCardSummary }) {
@@ -161,6 +163,7 @@ function SubmittedDeckContents({ gameId, titleId, view, seat, onClose, onPopout 
   const [result, setResult] = useState<SubmittedDeck>();
   const [failed, setFailed] = useState(false);
   const [startingDeck, setStartingDeck] = useState(false);
+  const [opposingPrimers, setOpposingPrimers] = useState<OpposingDeckPrimer[]>([]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -171,6 +174,9 @@ function SubmittedDeckContents({ gameId, titleId, view, seat, onClose, onPopout 
     }).catch(() => {
       if (!controller.signal.aborted) setFailed(true);
     });
+    void api.opposingDeckPrimers(gameId, controller.signal).then(({ primers }) => {
+      if (!controller.signal.aborted) setOpposingPrimers(primers);
+    }).catch(() => {});
     return () => controller.abort();
   }, [gameId]);
 
@@ -182,6 +188,14 @@ function SubmittedDeckContents({ gameId, titleId, view, seat, onClose, onPopout 
         <button type="button" className="secondary-button" onClick={onClose}>Close</button>
       </div>
     </header>
+    {result?.primer && <details className="deck-primer-panel">
+      <summary>Your deck primer</summary>
+      <DeckPrimerReader markdown={result.primer} />
+    </details>}
+    {opposingPrimers.map(({ seat, deck_name, markdown }) => <details key={seat} className="deck-primer-panel">
+      <summary>{deck_name} primer · Seat {seat}</summary>
+      <DeckPrimerReader markdown={markdown} />
+    </details>)}
     {result ? <>
       <label className="submitted-deck-mode">
         <input type="checkbox" checked={startingDeck} onChange={(event) => setStartingDeck(event.target.checked)} />

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Protocol
 import re
+from .keyword_capability_model import FIXED_KEYWORD_CAPABILITIES
 from .landwalk import QUALIFIED_LANDWALK_KEYWORDS
 from .qualified_hexproof import QUALIFIED_HEXPROOF_KEYWORDS,QUALIFIED_HEXPROOF_CAPABILITY
 
@@ -45,45 +46,8 @@ def triggered_keyword_grant(value: str):
     return label, ability_fragment_to_dict(fragment), TRIGGERED_KEYWORD_GRANT_CAPABILITIES[label]
 
 
-FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES: Mapping[
-    str, tuple[str, ...]
-] = {
-    "Banding": ("combat.banding",),
-    "Deathtouch": (
-        "combat.damage.assignment.deathtouch",
-        "damage.result.deathtouch",
-    ),
-    "Defender": ("combat.attack.defender",),
-    "Double Strike": ("combat.damage.participation.strike_steps",),
-    "Fear": ("combat.block.fear",),
-    "First Strike": ("combat.damage.participation.strike_steps",),
-    "Flying": ("combat.block.flying",),
-    "Haste": (
-        "activation.tap_untap_cost.haste",
-        "combat.attack.haste",
-    ),
-    "Hexproof": ("target.protection.hexproof_permanent",),
-    "Horsemanship": ("combat.block.horsemanship",),
-    "Plainswalk": ("combat.block.landwalk.basic_type",),
-    "Islandwalk": ("combat.block.landwalk.basic_type",),
-    "Swampwalk": ("combat.block.landwalk.basic_type",),
-    "Mountainwalk": ("combat.block.landwalk.basic_type",),
-    "Forestwalk": ("combat.block.landwalk.basic_type",),
-    "Indestructible": ("permanent.indestructible.ordinary",),
-    "Infect": ("damage.result.infect",),
-    "Intimidate": ("combat.block.intimidate",),
-    "Lifelink": ("damage.result.lifelink",),
-    "Menace": ("combat.block.menace",),
-    "Reach": ("combat.block.reach",),
-    "Shadow": ("combat.block.shadow",),
-    "Shroud": ("target.protection.shroud_permanent",),
-    "Skulk": ("combat.block.skulk",),
-    "Trample": ("combat.damage.assignment.trample",),
-    "Vigilance": ("combat.attack.vigilance",),
-    "Wither": ("damage.result.wither",),
-}
 FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES = {
-    **FIXED_CHARACTERISTIC_KEYWORD_CAPABILITIES,
+    **FIXED_KEYWORD_CAPABILITIES,
     **{keyword.title(): ("combat.block.landwalk.qualified_type",)
         for keyword in QUALIFIED_LANDWALK_KEYWORDS},
     **{keyword.title():(QUALIFIED_HEXPROOF_CAPABILITY,) for keyword in QUALIFIED_HEXPROOF_KEYWORDS},

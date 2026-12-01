@@ -621,6 +621,7 @@ class TargetSelectionOwnerMixin:
                 return False
         return True
 
+    @characteristic_read_method
     def _target_candidates(
         self,
         controller: str,
@@ -779,6 +780,7 @@ class TargetSelectionOwnerMixin:
             }
         return public
 
+    @characteristic_read_method
     def _public_target_schema(
         self,
         controller: str,
@@ -990,6 +992,7 @@ class TargetSelectionOwnerMixin:
             "{group, ref} target selections"
         )
 
+    @characteristic_read_method
     def _validate_semantic_targets(
         self,
         controller: str,

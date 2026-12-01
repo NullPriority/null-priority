@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, load_assets, make_session
+from common import ROOT, keep_all, load_assets, make_session, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
@@ -1469,17 +1469,7 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_query_characteristic_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod

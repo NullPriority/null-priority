@@ -104,6 +104,22 @@ def qualified_attack_binding_spec(text):
     match = re.fullmatch(r'(?:When|Whenever) (?P<subject>.+?) attacks(?P<alone> alone)?, (?P<body>.+)', text, re.I)
     if match is None: return None
     subject = match['subject']
+    any_subtype = re.fullmatch(r"an? ([a-z][a-z'-]*)", subject, re.I)
+    if any_subtype is not None and not match['alone'] and re.fullmatch(
+        r"You may have its controller create .+ tapped and attacking\.", match["body"], re.I,
+    ):
+        from ..creature_subtypes import canonical_creature_subtype
+        subtype = canonical_creature_subtype(any_subtype[1])
+        if subtype is not None:
+            condition = _all_conditions(
+                {"field": ATTACK_FACT_PREFIX + "version", "op": "eq", "value": 1},
+                {"field": ATTACK_FACT_PREFIX + "subtypes", "op": "contains_any", "value": [subtype]},
+            )
+            return _spec(
+                "creature.attacks", QUALIFIED_ATTACK_VARIANT, match["body"],
+                "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
+                condition=condition, capabilities=(QUALIFIED_ATTACK_CAPABILITY,),
+            )
     attachment = _ENCHANTED_OR_EQUIPPED.fullmatch(subject)
     equal_stats = _EQUAL_POWER_AND_TOUGHNESS.fullmatch(subject)
     closed_subject = attachment or equal_stats

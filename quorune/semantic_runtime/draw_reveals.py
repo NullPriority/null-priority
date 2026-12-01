@@ -287,10 +287,7 @@ class DrawRevealRegistry(
 @lru_cache(maxsize=1)
 def default_draw_reveal_registry() -> DrawRevealRegistry:
     registry = DrawRevealRegistry((DrawRevealFirstHandler(), MiracleIntrinsicRevealHandler(), MiracleCastTriggerHandler()))
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def collect_draw_reveal_policies(

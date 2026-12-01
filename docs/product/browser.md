@@ -2,7 +2,7 @@
 title: "Browser product"
 status: "current"
 authoritative_source: "web client, projected protocol, server application, and headless browser tests"
-verified: "2026-11-24"
+verified: "2026-12-01"
 audience: "local players, spectators, and product contributors"
 maintenance: "hand-maintained"
 concern: "browser-product"
@@ -67,6 +67,11 @@ is private to your account.
 Profiles are discoverable by default. Turn off **Make my profile discoverable**
 to hide your profile and recorded activity from other players.
 
+Open **Find players**, choose a profile, and select **Add friend**. Manage
+incoming requests, outgoing requests, and friendships in **Your profile**
+under **Friends**. A request becomes a friendship when the other player
+accepts it. Either friend can remove it.
+
 The account manager can open **Find players**, expand **Manage system accounts**,
 search by display name, and toggle **System account**. These accounts can
 still use tables and shared links. The player directory and online invite
@@ -79,19 +84,12 @@ spectator access to a public game. The host can share the link or code from
 the room header.
 
 Open **Invite an online player** in a table to find currently available players.
-The list refreshes while it is open. Active public profiles are available by
-default. Use **Available for invitations** under **Table invitations** to turn
+Available friends appear first. The list refreshes while it is open. Active
+public profiles are available by default. Use **Available for invitations** under **Table invitations** to turn
 availability off or opt in with a private profile. An invitation gives you
 **Accept** and **Decline** on the lobby, room, or game screen. Accept opens the
 invited table and keeps any seat you already hold. An invitation to watch
 opens spectator access.
-
-Choose **Clubs** for invite-only groups. Owners control membership and
-moderator access. Moderators can schedule, reschedule, or cancel online game
-nights. Members accept a club link before seeing its private schedule.
-In **Standings**, a club member can report a completed match from their
-history. A different club member who played in the match confirms the
-recorded result before it appears in the club standings.
 
 Open **Ready for a pod** under **Table invitations**. Choose a preferred
 format and session length, then select **Mark ready**. People inviting a
@@ -156,9 +154,9 @@ selected snapshot applies to the whole match and is pinned for replay.
 A four-seat room can start with three players. Every seated player must be
 ready, including the fourth player once they join. The owner can rotate the
 invite, remove a nonowner before start, or replace an unstarted room.
-When Codex seats are available, open **Add Codex seat** and pair this browser
-using the operator’s code. The next open seat is selected automatically. You
-can choose any other open seat. Select **Saved deck** under **Deck source**
+If your account has permission to configure Codex seats, open **Add Codex
+seat**. The next open seat is selected automatically. You can choose any
+other open seat. Select **Saved deck** under **Deck source**
 to use your own library. The host can also choose **Use Codex for my seat** and confirm **Replace my seat with Codex** after
 entering the deck and model settings. The host gives up that seat and watches
 the match. The host can still configure other open seats and start the game
@@ -168,17 +166,22 @@ The host can pick an occupied seat under **Starting player** or leave it on
 **Random**. Under **Advanced settings**, the host can set the starting life
 total for every player. The default is 40 life.
 
-Use **New deck** or **Edit deck** in **Saved decks** to open the deck
-workspace. Loaded decks open in the visual editor. Search the current catalog
+Under **Games**, choose **Play** to host or join a table and see **Recent games**.
+Match summaries appear first, with open actions added after the rules build
+check completes. **Public tables** lists open tables and visible games.
+
+## Build and save decks
+
+Open **Decks** to discover public lists, create a deck, or view saved and
+followed decks under **Your decks**. **Create a deck** starts with a link to a
+public Moxfield, Archidekt, or TappedOut deck. Select **Build from scratch** to
+open the editor with an empty list. Saved decks open in the same visual editor.
+Search the current catalog
 by card name or alternate face, choose
 the destination section, and adjust quantities from the list. The overview
 shows the starting count, commander, colors, nonland mana curve, and colored
 pips from catalog mana costs. The pip counts include each starting copy and
-group hybrid and Phyrexian pips by their printed symbols.
-
-Home loads **Saved decks** and **Recent games** independently. Match summaries
-appear first, with open actions added after the rules build check completes.
-The mana production section counts each starting copy once per possible output
+group hybrid and Phyrexian pips by their printed symbols. The mana production section counts each starting copy once per possible output
 listed in the catalog, including colorless mana. A card can appear under
 multiple colors and its abilities may require conditions.
 Open **Opening hand** to sample seven mainboard copies or see the odds of
@@ -198,12 +201,15 @@ and focus its exact printing in the editor. Editing the list clears its checks.
 opens a table and starts checking the selected revision as soon as the table
 opens. The ordinary deck checks and preview confirmations apply.
 
-Use **Text and import** to review a pasted list or a public Moxfield, Archidekt,
-or TappedOut deck before adding or replacing entries. Adding a public list to a
-new, empty draft records its source link. **Changes if replaced**
-shows additions and removals by section and printing. Download Null Priority JSON
+A public link import into an empty draft shows cards in the editor while
+Commander legality and rules coverage run. The draft keeps its source link.
+Use **Text and import** to add entries or preview a replacement. **Changes if
+replaced** shows additions and removals by section and printing. Confirm a full
+replacement to change the draft before saving. Download Null Priority JSON
 for a portable copy with quantities, sections, tags, printing details, and
 public import provenance. Use **Open text or JSON file** to reopen that copy.
+The **Tokens** section keeps listed token printings for reference outside the
+playable deck. Deck checks exclude those entries.
 Choose **Remove** in **Saved decks** or **Remove saved deck** in the editor.
 Choose **Remove** in the confirmation to remove the list from the library.
 **Cancel** keeps the draft open with your edits. Existing tables and rematches
@@ -216,7 +222,7 @@ and printing. Your working list stays open while you compare. Choose
 Commander legality** evaluates those saved versions against one current
 catalog and shows the check date.
 
-Open **Public decks** to search saved public lists by deck name or commander.
+Open **Decks → Discover decks** to search public lists by deck name or commander.
 Open a list to see its cards, printings, and follower count. **Follow deck**
 adds it to **Followed decks** in your library and keeps it current with the
 creator's public edits. You can view or submit a followed deck for play.
@@ -229,9 +235,21 @@ creator note. The public detail shows the saved revision date. Select
 **Download this revision** for a portable copy of that card list.
 
 New drafts start with **List in Public decks** checked in the editor. Clear it
-before saving to keep the draft out of the browser. You can update the setting
-and save at any time. Decks saved before this feature stay private until their
-owner turns the listing on.
+to save privately. You can update the setting and save at any time.
+
+Open **Deck primer** to write and save a Markdown guide. The reader keeps a table
+of contents beside the text, built from its headings. Primers on listed decks
+start public. Set **Primer visibility** to **Private** for owner-only access or
+**Followers only** for the players who follow that deck. A private deck keeps
+its primer visible only to the owner. During a game, open **Your library** to
+read the latest primer for your submitted deck and any opponents' primers you
+have access to.
+
+When granted access to **Codex deck tools**, you can supply an optional brief and
+request a review, a primer draft, or both, depending on your permissions. The
+review lists suggested additions and cuts with reasons. To keep a generated
+primer, open it in the editor, make any edits, and save it to your deck. Its
+visibility follows your deck and primer settings.
 
 **Share saved revision** creates a read-only link to the saved list. Anyone
 with the link can open the list or download its Null Priority JSON. The link
@@ -244,10 +262,8 @@ approved alternate. Save deck changes before managing artwork for the new
 revision.
 
 Open **Alternate artwork** on a saved deck to choose a card face and import an
-original PNG or generate an illustration. When the server offers Codex, enter
-the pairing code from your server operator and choose **Pair Codex**. Pairing
-lasts for your browser session. If the operator rotates the code, enter the
-new code when prompted. Save a deck theme, optionally describe the illustration,
+original PNG or generate an illustration. If your account has permission to
+use Codex artwork, save a deck theme, optionally describe the illustration,
 and choose **Generate with Codex**. The finished image opens in the candidate
 preview for review. On a server configured for API generation, the generation
 and retry buttons show that they use API credits.
@@ -670,6 +686,101 @@ immediately. Each repeated action uses a fresh offer and each other player
 retains their ordinary response windows. An observed response, changed offer,
 or required choice can interrupt playback.
 
+The table also detects the Walking Ballista, Carrion Feeder, and Mikaeus damage
+loop for human and Codex pilots after two matching sequences of actions and
+choices. Repeated targeted life triggers can also offer a shortcut after two
+matching cycles, including when auto-pass brings the game directly to the
+next target choice. The life shortcut stops before a repeat that would
+eliminate its target. A recurring public counter placement and token creation can also
+offer a shortcut, with a hold before either trigger resolves. A paired creature
+that returns, untaps lands, and restores its pair
+can also qualify as a mana loop. The shortcut repeats the demonstrated order
+of the public return triggers. A supported blink or token loop with a fixed
+entry-damage trigger shows its mana or token result alongside damage per repeat.
+The prompt lists the public actions in one repeat. Hover or focus a
+card name to read its rules, or select it to open the card viewer. The proposing pilot chooses a
+finite repeat count. Each opponent can pass the proposed iterations or hold
+before the first one or at a later iteration boundary. To respond within a
+repeat, choose how many full repeats to allow and select the ability under
+**Priority window**. The shortcut ends with that ability on the stack and
+normal priority at the requested seat. If the window changes, the table
+returns to ordinary priority before that partial repeat. The server runs only the
+agreed prefix, keeps any unaffected older stack items in place, and stops if
+an iteration changes. A Codex pilot names the card or ability it plans to use
+at its requested boundary. The rules engine verifies the offer there or
+during the next demonstrated repeat if the planned response needs the stack.
+A Codex hold without a verified offer counts as a pass. Human players can
+choose any available hold boundary.
+A demonstrated mill loop can include automatically passed empty priority
+windows. If every seat auto-passes into the optional life-drain choice, the
+table can still vote on the shortcut and hold before the mill resolves.
+A demonstrated draw-and-damage loop can offer at the next target choice.
+The repeat limit uses the drawing seat's library size and the target's life.
+Players can hold before damage or before the optional draw resolves. Drawn
+cards stay private to the drawing seat. The shortcut stops at the current
+decision if a draw changes the demonstrated sequence. For a Codex hold after
+later draws or mills, the server checks the named action at the real priority
+window after the approved prefix. If the action is unavailable, the repeat
+continues under the table's approvals.
+A counter-funded damage loop can repeat when lifelink causes a trigger to
+restore the spent counters. Players can hold before the damage or the
+counter placement resolves, including when the demonstration auto-passed an
+empty window. The shortcut stops before lethal damage to the chosen target.
+The server can group approved repeats when the active effects preserve the
+same result. The table displays the life change per repeat.
+A sacrifice loop can replace its creature token and restore its mana each
+repeat while leaving the targeted abilities on the stack. The demonstration can
+include auto-passed empty priority windows. Players can still hold before the
+token-creation trigger resolves. The shortcut follows the demonstrated mana
+payment, including an automatically spent Treasure.
+A spell-copy token loop can repeat a demonstrated copy that creates another
+token and triggers the same copy ability. The proposal shows whether the
+demonstration copies a fixed creature or the creature that produced the
+current trigger. Players can hold before the copying trigger or the copied spell
+resolves. Playback shows each token, and the spell's end-step cleanup still
+applies.
+An extra-turn copy loop can queue turns from repeated paid copies of the
+same spell. Its repeat limit uses the demonstrated mana payment. Players
+can hold before the copying ability or before the copied spell resolves.
+Playback counts the queued turns as it shows each approved repeat.
+A return-and-recast loop can repeat two demonstrated casts that return
+the same two permanents to hand. Players can hold before either return or
+before either spell resolves. The prompt shows net mana per repeat.
+A paid ability-copy loop can repeat a demonstrated untap sequence. Players
+can hold before the copy payment, before the copy resolves, or before the
+original ability resolves, including when the demonstration auto-passed a
+pass-only window. The prompt shows the copy cost and net mana gained per
+repeat.
+A linked-spell loop can cast a fresh copy of its exiled card and restore the
+mana sources. Its demonstration can include empty auto-passed windows in
+both priority rounds. Players can hold before the copying ability resolves
+or after the copy is cast, while it is still on the stack.
+A pilot can also choose the order of opponents in a
+single end-game proposal. Response boundaries count across the entire
+proposal. Approved passes run through the rules engine without issuing the
+usual individual prompts. Damage, replacements, and player eliminations are
+still resolved by the rules engine. After resolution, the battlefield plays
+back the life changes one repeat at a time. Mill playback also updates the
+library and graveyard piles for each completed repeat. Choose **Skip to result**
+to show the final state immediately.
+
+The same prompt appears for a demonstrated sequence of public activations that
+the rules engine verifies returns to the same priority window and only adds
+mana. Public mana triggers can contribute to that gain. The prompt shows the
+net mana gained per repeat after costs. The server checks each repeat and
+returns to ordinary priority if the sequence changes.
+
+A demonstrated sacrifice and recast can use the same prompt when the same
+public creature returns from the graveyard and the native sequence only adds
+the expected turn-history facts. An opponent can hold with the recast spell
+on the stack after the selected number of full repeats.
+
+The table also offers demonstrated sequences that only create public
+battlefield tokens. The prompt names the tokens produced each repeat.
+The engine checks the resulting tokens and any end-step cleanup tied to them
+before accepting each repeat. Playback shows the new tokens on the battlefield
+one repeat at a time.
+
 Combat forms use the current legal assignment maps. Damage shows the assigned
 and remaining amounts beside each source and its recipients. Use **Assign
 remaining attackers** beside a defender to set all remaining eligible
@@ -683,6 +794,26 @@ Choose **Start a new game** after the match to open the next room. The host
 can open it immediately. A remaining player can open it if the host has left.
 Players who stayed return to the room with their saved deck selected and
 readiness cleared. They can edit or change decks before readying up.
+
+## Account and match administration
+
+Open **Administration** in the lobby if your account has administrative
+permissions. In **Roles**, create a role and select its permissions. In
+**Accounts**, choose the user and role, then leave **Match ID** blank for a
+site-wide grant or enter one match ID. A match grant applies only to the
+role's match permissions. In **Permissions**, review what each permission
+allows. Revoke a grant to remove the permissions it supplies. Permissions
+supplied by another applicable grant still apply.
+
+Use **Matches** to pause, resume, or abandon an eligible match. A moderator's
+match controls give access to the lifecycle status. The ordinary membership
+rules still control what the moderator can see at the table. Abandoned matches
+stay in history and do not count as wins, losses, or draws.
+
+**Revoke all sessions** signs an account out on all devices. A Discord-linked
+user can sign in again with the same identity. A guest with no linked login
+loses access to that account. **Delete account** removes private account data
+and leaves a minimal anonymous identity in shared match history.
 
 ## Inspect, stop, and resume
 

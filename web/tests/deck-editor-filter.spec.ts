@@ -7,9 +7,11 @@ test("@browser-lifecycle filters editing to a visible row", async ({ page }) => 
   await page.goto("/");
   await page.getByTestId("display-name").fill("Deck filter reviewer");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  await page.getByRole("link", { name: /Create a deck/ }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace" });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill(
     "Commander:\n1 Yargle and Multani #lead-tag\nMainboard:\n99 Mountain #mana-tag",
   );

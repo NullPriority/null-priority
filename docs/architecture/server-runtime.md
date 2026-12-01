@@ -234,13 +234,38 @@ A missing or unrecognized signature triggers a refetch of the same image.
 The client cannot name an arbitrary upstream URL or enumerate the bulk
 database.
 
+## Account and match authorization
+
+The control-plane store owns role definitions and their grants. Each grant
+is system-wide or applies to one match. A match-scoped grant contributes only
+permissions marked for match scope. The configured bootstrap identity must
+be active, linked to Discord, and classified as a player. Ordinary users
+retain the actions allowed by account ownership, lobby membership, and seat
+capabilities. Administrative grants govern additional actions.
+
+Match moderation checks the caller's current credential and scope when the
+serialized actor handles the request. It can return lifecycle status without
+adding the user to the room or to a private state projection. Abandoning an
+active or paused game commits its aborted status and retains the record.
+Verified win, loss, and draw totals count completed games.
+
+Session revocation invalidates all active credentials and pending account-link
+attempts. Account deletion removes account-owned settings, social data, private
+deck data, and publication access. A minimal anonymous account row preserves
+historical references. Shared Game Records and the data required for their
+replay follow their own retention boundary.
+
+See [local configuration](../operations/local-app.md#configure-administration-and-codex)
+and [browser administration](../product/browser.md#account-and-match-administration).
+
 ## Optional Codex seats
 
 The Windows operator can enable Codex seats with the absolute
 `QUORUNE_CODEX_PILOT_EXECUTABLE` path and a protected
 `QUORUNE_CODEX_PILOT_PAIRING_CODE_FILE`. The local Codex runtime must be
-signed in to ChatGPT. The browser uses a paired session to assign an open
-seat and start its game. The host can explicitly hand their occupied seat
+signed in to ChatGPT. The server reads its private pairing file at startup.
+A host needs the live `match.codex` permission to configure and run those
+seats. The host can explicitly hand their occupied seat
 to Codex and watch as the room owner. The host's own room activity renews the
 lobby lease, and their ownership authorizes start, stop and resume while the
 game view remains a spectator projection. The account holder's Codex
@@ -257,10 +282,16 @@ projected state, enumerated legal offers, and the host's optional
 strategy instructions. Each seat uses its own Codex thread. New threads
 start in the **Null Priority Pilots** project. The project directory stays beside the
 absolute pairing-code file across releases. Legacy relative configuration
-uses a directory of the same name in the operator's home. Provider processes
-run in separate temporary directories. The model
-proposes a numbered offer and delegated choices. The actor checks the
-current revision and makes the normal durable command commit. The
+uses a directory of the same name in the operator's home. Provider processes run in separate temporary directories. A bounded pool
+reuses a worker for the same verified game, seat, thread generation, model,
+effort and speed. An idle worker reads from its pipe and sends no prompts.
+A reused worker rechecks the managed account and disabled-tool configuration
+when its next decision arrives. Timeouts or protocol failures discard the worker. The model
+proposes a numbered offer and delegated choices. The runner checks the
+same revision, decision and live capability through the actor mailbox
+without recalculating the seat projection. The host's permission is checked
+before dispatch and before accepting a result. The actor checks the command
+again and makes the normal durable commit. The
 provider only receives the assigned seat's view and the server retains
 capabilities and other game credentials.
 
@@ -299,6 +330,9 @@ explicit opt-out persists across account restarts and directory backfills.
 A system account flag excludes an account from discovery and the online
 invite picker. It is set for Codex seat identities and managed otherwise
 by the configured linked account operator. It grants no game authority.
+Friendship records keep a pending request or an accepted relationship between
+two accounts. Only participants see the relationship. Available friends sort
+first in the invite picker under the same presence and privacy checks.
 
 Open public lobbies allow an authenticated player to claim a vacant
 seat in a transaction. A signed-in visible tab checks its private invitation

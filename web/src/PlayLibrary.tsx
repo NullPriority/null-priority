@@ -5,44 +5,33 @@ import "./play-library.css";
 
 export type SavedDeckSelection = { id: string; name: string; edit?: boolean; submit?: boolean; followed?: boolean };
 
-const statuses: Record<RecentGame["status"], string> = {
-  active: "In progress",
-  paused: "Paused",
-  complete: "Complete",
-  aborted: "Ended",
-  waiting: "Delayed view warming",
-};
-
-export function PlayLibrary({
-  tableSize, onRoom, onGame,
+export function SavedDeckLibrary({
+  tableSize, onRoom, create = false,
 }: {
   tableSize: 2 | 4;
   onRoom: (room: Room, inviteCode?: string, selection?: SavedDeckSelection) => void;
-  onGame: (gameId: string) => void;
+  create?: boolean;
 }) {
   const [decks, setDecks] = useState<SavedDeck[]>([]);
   const [loadingDecks, setLoadingDecks] = useState(true);
   const [deckProblem, setDeckProblem] = useState("");
   const [followedDecks, setFollowedDecks] = useState<FollowedDeck[]>([]);
   const [followedProblem, setFollowedProblem] = useState("");
-  const [games, setGames] = useState<RecentGame[]>([]);
-  const [loadingGames, setLoadingGames] = useState(true);
-  const [gameAccessReady, setGameAccessReady] = useState(false);
-  const [gameProblem, setGameProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [removalMessage, setRemovalMessage] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [workspace, setWorkspace] = useState<SavedDeck | null>();
+  const [workspace, setWorkspace] = useState<SavedDeck>();
+  const activeWorkspace = create ? null : workspace;
   const pending = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusLibrary = useRef(false);
   useEffect(() => {
-    if (workspace === undefined && focusLibrary.current) {
+    if (activeWorkspace === undefined && focusLibrary.current) {
       focusLibrary.current = false;
       heading.current?.focus();
     }
-  }, [workspace]);
+  }, [activeWorkspace]);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -61,28 +50,6 @@ export function PlayLibrary({
       if (!signal.aborted) setFollowedProblem("Followed decks couldn’t be loaded.");
     });
 
-    async function loadRecentGames() {
-      let haveSummary = false;
-      try {
-        const { games: summary } = await api.recentGames(signal, "summary");
-        if (signal.aborted) return;
-        haveSummary = true;
-        setGames(summary);
-        setLoadingGames(false);
-        if (summary.length > 0) {
-          const { games: verified } = await api.recentGames(signal);
-          if (signal.aborted) return;
-          setGames(verified);
-        }
-        setGameAccessReady(true);
-      } catch {
-        if (!signal.aborted) setGameProblem(haveSummary
-          ? "Couldn’t check which games can be opened." : "Recent games couldn’t be loaded.");
-      } finally {
-        if (!signal.aborted) setLoadingGames(false);
-      }
-    }
-    void loadRecentGames();
     return () => controller.abort();
   }, []);
 
@@ -148,29 +115,16 @@ export function PlayLibrary({
     }
   }
 
-  async function openGame(game: RecentGame) {
-    if (pending.current) return;
-    pending.current = true;
-    setBusy(true);
-    setError("");
-    try {
-      const result = await api.room(game.room_id);
-      onRoom(result.room);
-      onGame(game.game_id);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Couldn't open the game.");
-    } finally {
-      pending.current = false;
-      setBusy(false);
-    }
-  }
-
-  if (workspace !== undefined) return <DeckWorkspace key={workspace?.id ?? "new"} initial={workspace} savedDecks={decks}
-    onBack={() => setWorkspace(undefined)}
+  if (activeWorkspace !== undefined) return <DeckWorkspace key={activeWorkspace?.id ?? "new"} initial={activeWorkspace} savedDecks={decks}
+    onBack={() => {
+      setWorkspace(undefined);
+      if (create) window.location.hash = "/decks/owned";
+    }}
     onRemove={async (deck) => {
       await removeSavedDeck(deck);
       focusLibrary.current = true;
       setWorkspace(undefined);
+      if (create) window.location.hash = "/decks/owned";
     }}
     onSaved={(deck, previous) => setDecks((current) => [deck, ...current.filter((row) =>
       row.id !== deck.id && (!previous?.draft || row.id !== previous.id))])}
@@ -180,9 +134,10 @@ export function PlayLibrary({
     }} />;
   return <div className="play-library">
     <section className="panel" aria-label="Saved decks">
+      <a className="deck-discovery-back" href="#/decks">Back to Decks</a>
       <div className="deck-library-heading">
         <h2 ref={heading} tabIndex={-1}>Saved decks</h2>
-        <button type="button" className="secondary-button" disabled={busy} onClick={() => setWorkspace(null)}>New deck</button>
+        <button type="button" className="secondary-button" disabled={busy} onClick={() => { window.location.hash = "/decks/new"; }}>New deck</button>
       </div>
       {removalMessage && <p role="status">{removalMessage}</p>}
       {loadingDecks && <p role="status">Loading saved decks…</p>}
@@ -240,6 +195,75 @@ export function PlayLibrary({
       </section>}
       {followedProblem && <p role="alert">{followedProblem}</p>}
     </section>
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
+const statuses: Record<RecentGame["status"], string> = {
+  active: "In progress",
+  paused: "Paused",
+  complete: "Complete",
+  aborted: "Abandoned",
+  waiting: "Delayed view warming",
+};
+
+export function RecentGames({ onRoom, onGame }: {
+  onRoom: (room: Room) => void;
+  onGame: (gameId: string) => void;
+}) {
+  const [games, setGames] = useState<RecentGame[]>([]);
+  const [loadingGames, setLoadingGames] = useState(true);
+  const [gameAccessReady, setGameAccessReady] = useState(false);
+  const [gameProblem, setGameProblem] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function loadRecentGames() {
+      let haveSummary = false;
+      try {
+        const { games: summary } = await api.recentGames(signal, "summary");
+        if (signal.aborted) return;
+        haveSummary = true;
+        setGames(summary);
+        setLoadingGames(false);
+        if (summary.length > 0) {
+          const { games: verified } = await api.recentGames(signal);
+          if (signal.aborted) return;
+          setGames(verified);
+        }
+        setGameAccessReady(true);
+      } catch {
+        if (!signal.aborted) setGameProblem(haveSummary
+          ? "Couldn’t check which games can be opened." : "Recent games couldn’t be loaded.");
+      } finally {
+        if (!signal.aborted) setLoadingGames(false);
+      }
+    }
+    void loadRecentGames();
+    return () => controller.abort();
+  }, []);
+
+  async function openGame(game: RecentGame) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api.room(game.room_id);
+      onRoom(result.room);
+      onGame(game.game_id);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Couldn't open the game.");
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <div className="play-library">
     <section className="panel" aria-label="Recent games">
       <h2>Recent games</h2>
       {loadingGames && <p role="status">Loading recent games…</p>}

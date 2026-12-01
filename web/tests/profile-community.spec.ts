@@ -9,6 +9,7 @@ test("private results, discoverability and public follows stay in their own view
   const peer: ProfileSummary = { id: "3".repeat(32), display_name: "Mora, Stormcaller", following: false };
   const gameId = "4".repeat(32);
   const privateDeck = "Private commander deck";
+  const friendshipId = "7".repeat(32);
   const activity: ProfileActivity = {
     totals: {
       combat_damage_dealt: 1234, commander_damage_dealt: 23, spells_cast: 72, lands_played: 38,
@@ -81,6 +82,16 @@ test("private results, discoverability and public follows stay in their own view
     if (path === "/api/v1/profiles/" + peer.id) {
       return route.fulfill({ json: { profile: peer, activity } });
     }
+    if (path === "/api/v1/profiles/" + peer.id + "/friend") {
+      expect(request.method()).toBe("PUT");
+      peer.friendship = { id: friendshipId, status: "sent" };
+      return route.fulfill({ json: { friendship: peer.friendship } });
+    }
+    if (path === "/api/v1/me/profile/friends/" + friendshipId) {
+      expect(request.method()).toBe("DELETE");
+      peer.friendship = null;
+      return route.fulfill({ json: { friendship: null } });
+    }
     if (path === "/api/v1/profiles/" + peer.id + "/follow") {
       writes.push(request.method());
       peer.following = request.method() === "PUT";
@@ -143,6 +154,10 @@ test("private results, discoverability and public follows stay in their own view
   await expect(publicProfile.getByRole("region", { name: "Combat" }).getByText("Incoming damage prevented", { exact: true })).toBeVisible();
   await expect(publicProfile.getByRole("region", { name: "Spells" }).getByText("Creatures cast")).toHaveCount(0);
   await expect(publicProfile.getByText(privateDeck)).toHaveCount(0);
+  await publicProfile.getByRole("button", { name: "Add friend", exact: true }).click();
+  await expect(publicProfile.getByText("Request sent", { exact: true })).toBeVisible();
+  await publicProfile.getByRole("button", { name: "Withdraw request", exact: true }).click();
+  await expect(publicProfile.getByRole("button", { name: "Add friend", exact: true })).toBeVisible();
   await publicProfile.getByRole("button", { name: "Follow", exact: true }).click();
   await expect(publicProfile.getByRole("button", { name: "Unfollow", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Your profile", exact: true }).click();

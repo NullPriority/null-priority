@@ -51,55 +51,7 @@
       "toughness": "10",
       "type_line": "Legendary Creature \u2014 Gamma Berserker Villain"
     },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "B"
-      ],
-      "colors": [
-        "B"
-      ],
-      "defense": null,
-      "keywords": [
-        "Shadow"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{B}{B}",
-      "name": "Dauthi Voidwalker",
-      "oracle_id": "f1c2dbe2-fbe0-4058-bdf1-91d1b1832786",
-      "oracle_text": "Shadow (This creature can block or be blocked by only creatures with shadow.)\nIf a card would be put into an opponent's graveyard from anywhere, instead exile it with a void counter on it.\n{T}, Sacrifice this creature: Choose an exiled card an opponent owns with a void counter on it. You may play it this turn without paying its mana cost.",
-      "power": "3",
-      "produced_mana": [],
-      "released_at": "2025-04-11",
-      "toughness": "2",
-      "type_line": "Creature \u2014 Dauthi Rogue"
-    },
+    {"fixture_card": "Dauthi Voidwalker"},
     {
       "cmc": 3.0,
       "color_identity": [
@@ -301,53 +253,7 @@
       "toughness": "4",
       "type_line": "Creature \u2014 Goblin Berserker Villain"
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "B"
-      ],
-      "colors": [
-        "B"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{B}",
-      "name": "Raise Dead",
-      "oracle_id": "cbc9c731-181a-4f00-a7b0-eb7e56eac2ea",
-      "oracle_text": "Return target creature card from your graveyard to your hand.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2017-04-15",
-      "toughness": null,
-      "type_line": "Sorcery"
-    },
+    {"fixture_card": "Raise Dead"},
     {
       "cmc": 4.0,
       "color_identity": [
@@ -497,53 +403,7 @@
       "toughness": "2",
       "type_line": "Legendary Creature \u2014 Insect Villain"
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}",
-      "name": "Unsummon",
-      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
-      "oracle_text": "Return target creature to its owner's hand.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2026-04-24",
-      "toughness": null,
-      "type_line": "Instant"
-    },
+    {"fixture_card": "Unsummon"},
     {
       "cmc": 0,
       "color_identity": [],

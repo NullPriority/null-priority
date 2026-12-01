@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from . import regex_working_set as re
 from typing import Any, Mapping
+from .effect_template_result import CompiledEffectTemplate
 
 
 SOURCE_ZONE_OBJECT = "$source.zone_object"
@@ -41,12 +42,6 @@ _ADMITTED_BINDINGS = frozenset(
     }
 )
 
-CompiledEffectTemplate = tuple[
-    str | None,
-    tuple[Mapping[str, Any], ...],
-    Mapping[str, Any] | None,
-    tuple[str, ...],
-]
 
 
 def fixed_source_combat_growth_effect_template(

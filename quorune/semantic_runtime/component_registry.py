@@ -107,6 +107,11 @@ class RuntimeComponentRegistry(Generic[ContextT, IntentT]):
                 + ", ".join(missing)
             )
 
+    def freeze_with_capabilities(self, capabilities: Any) -> Self:
+        """Validate capability references before publishing the registry."""
+        self.require_registered_capabilities(capabilities)
+        return self.freeze()
+
     def _handler(
         self, descriptor: Mapping[str, Any]
     ) -> RuntimeComponentHandler:
@@ -127,6 +132,17 @@ class RuntimeComponentRegistry(Generic[ContextT, IntentT]):
         context: ContextT,
     ) -> tuple[IntentT, ...]:
         return self._handler(descriptor).lower(descriptor, context)
+
+    def _compile_replacement_effect(
+        self, descriptor: Mapping[str, Any], context: ContextT,
+    ) -> IntentT:
+        handler = self._handler(descriptor)
+        compiler = getattr(handler, "replacement_effect", None)
+        if compiler is None:
+            raise SemanticNodeError(
+                f"Runtime handler {handler.handler_id} cannot compile a replacement effect"
+            )
+        return compiler(descriptor, context)
 
     def lower_registered(
         self, descriptors: Iterable[Mapping[str, Any]], context: ContextT,
@@ -179,6 +195,30 @@ def exact_fields(
         raise SemanticNodeError(
             f"{field} has unknown fields: {', '.join(unknown)}"
         )
+
+
+
+def validate_handler_envelope(
+    handler: RuntimeComponentHandler,
+    descriptor: Mapping[str, Any],
+    payload_fields: set[str],
+    *,
+    require_integer_version: bool = False,
+) -> Any:
+    """Validate the common fields before interpreting a handler's payload."""
+    exact_fields(
+        descriptor,
+        payload_fields | {"handler_id", "schema_version", "event"},
+        field="runtime handler",
+    )
+    if descriptor["handler_id"] != handler.handler_id:
+        raise SemanticNodeError("Runtime handler ID does not match registry")
+    version = descriptor["schema_version"]
+    if (require_integer_version and type(version) is not int) or version != handler.schema_version:
+        raise SemanticNodeError(f"Unsupported {handler.handler_id} schema version")
+    if descriptor["event"] != handler.event:
+        raise SemanticNodeError(f"{handler.handler_id} must handle {handler.event}")
+    return version
 
 
 def nonempty_strings(value: Any, *, field: str) -> tuple[str, ...]:

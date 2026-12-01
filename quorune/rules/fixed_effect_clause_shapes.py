@@ -634,6 +634,11 @@ def fixed_optional_effect_node_capabilities(
         target_schema=target_schema,
         mechanics=mechanics - {FIXED_OPTIONAL_EFFECT_MECHANIC},
     )
+    from .attacking_token_results import ATTACKER_CONTROLLER_TOKEN_VERSION, attacking_token_node_capabilities
+    if not dependencies and nested[0].get("token_entry_version") == ATTACKER_CONTROLLER_TOKEN_VERSION:
+        dependencies = attacking_token_node_capabilities(
+            effects=(nested[0],), target_schema=target_schema, mechanic_ids=mechanics,
+        )
     if not dependencies:
         return ()
     return tuple(

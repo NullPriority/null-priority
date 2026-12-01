@@ -682,6 +682,11 @@ def _apply_amount_operation(
     if isinstance(operation, AddAmount):
         _require_field(event, operation.field, _NUMERIC_FIELDS, operation="add")
         payload[operation.field] = int(payload.get(operation.field, 0)) + operation.amount
+        if (
+            event.kind == "counter.place" and operation.field == "amount"
+            and operation.amount < 0 and payload["amount"] == 0
+        ):
+            payload[COUNTER_PLACEMENT_ROUNDED_TO_ZERO_FIELD] = True
         return
     if isinstance(operation, MultiplyAmount):
         _require_field(event, operation.field, _NUMERIC_FIELDS, operation="multiply")

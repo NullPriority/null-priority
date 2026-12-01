@@ -7,14 +7,13 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.abilities import ActivatedAbility
 from quorune.carddb import CardDatabase
 from quorune.continuous_effect_state import (
     expire_end_of_turn_continuous_effects,
 )
 from quorune.continuous_effects import ContinuousEffectOrigin
-from quorune.deck import DeckLoader
 from quorune.entry_keyword_grants import (
     EntryKeywordGrant,
     EntryKeywordGrantError,
@@ -243,17 +242,7 @@ class RiotRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod

@@ -710,8 +710,7 @@ def default_cast_cost_component_registry() -> CastCostComponentRegistry:
             *(SpellPaymentGrantHandler(kind) for kind in SPELL_PAYMENT_GRANT_HANDLERS),
         )
     )
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def convoke_handler_descriptor() -> dict[str, Any]:

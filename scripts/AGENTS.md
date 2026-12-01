@@ -1,0 +1,19 @@
+---
+title: "Tooling instructions"
+status: "current"
+authoritative_source: "scoped tooling contribution and verification policy"
+verified: "2026-12-01"
+audience: "coding agents"
+maintenance: "hand-maintained"
+---
+
+# Tooling instructions
+
+Read the [agent development workflow](../docs/development/agent-workflow.md)
+and the [CI pipeline](../docs/development/ci-pipeline.md). Use
+[generated-artifacts policy](../platform/generated-artifacts.json) to find
+the owner, cache inputs, and generated-output contract. Use
+[change-impact policy](../platform/change-impact-policy.json) and the
+quick-gate dry run to find affected checks. Preserve fail-closed artifact
+validation and exact-source evidence. Use the canonical finalizer for writing
+and freshness checks.

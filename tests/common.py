@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import hashlib
 import os
 from pathlib import Path
+import tempfile
 
 from quorune import CardDatabase, CommanderSession, DeckLoader, GameConfig
 from quorune.counter_removal import (
@@ -12,7 +13,8 @@ from quorune.counter_removal import (
     CounterRemoval,
     plan_counter_removal_effect,
 )
-from quorune.model import TurnHistory
+from quorune.model import CardInstance, TurnHistory
+from quorune.record import authoritative_state_hash, replay_record
 from quorune.semantics import SemanticProgram
 from quorune.util import stable_json
 
@@ -70,11 +72,25 @@ def without_direct_resolution_compiler(name: str):
         yield
 
 
+def load_fixture_decks(db: CardDatabase):
+    loader = DeckLoader(db)
+    return (
+        loader.load(
+            ROOT / "examples" / "mishra-eminent-one.txt",
+            commander="Mishra, Eminent One",
+            deck_name="Mishra",
+        ),
+        loader.load(
+            ROOT / "examples" / "zimone-and-dina.txt",
+            commander="Zimone and Dina",
+            deck_name="Zimone",
+        ),
+    )
+
+
 def load_assets():
     db = CardDatabase(DB_PATH)
-    loader = DeckLoader(db)
-    mishra = loader.load(ROOT / "examples" / "mishra-eminent-one.txt", commander="Mishra, Eminent One", deck_name="Mishra")
-    zimone = loader.load(ROOT / "examples" / "zimone-and-dina.txt", commander="Zimone and Dina", deck_name="Zimone")
+    mishra, zimone = load_fixture_decks(db)
     return db, mishra, zimone
 
 
@@ -95,6 +111,90 @@ def keep_all(session):
         for principal in list(session.pending_principals()):
             result = session.act(principal, {"a": "keep"})
             assert result.ok, result.summary
+
+
+def make_rules_fixture_session(db, mishra, zimone, *, seed: int, players: int):
+    """Keep each opening hand and clear priority before placing test objects."""
+    session = make_session(
+        db, mishra, zimone, players=players, seed=seed, auto_pass_empty=False,
+    )
+    keep_all(session)
+    engine = session.engine
+    engine.permissions.invalidate_current()
+    engine.state.pending_decision = None
+    engine.state.priority_player = None
+    engine.state.priority_passes = []
+    session.commands.clear()
+    session.decisions.clear()
+    return session
+
+
+
+
+
+def find_fixture_card(engine, owner: str, name: str):
+    return next(
+        card
+        for card in engine.state.cards.values()
+        if card.owner == owner and card.is_card_object and card.printed_name == name
+    )
+
+
+def prepare_fixture_main_phase(session, seat: str) -> None:
+    engine = session.engine
+    engine.state.active_player = seat
+    engine.state.started = True
+    engine.state.phase = "precombat_main"
+    engine.state.step = "main"
+    engine.state.stack.clear()
+    engine.state.priority_passes = []
+    engine.state.pending_decision = None
+    engine.state.priority_player = None
+    engine.permissions.invalidate_current()
+    engine._grant_priority(seat)
+    engine.pump()
+
+
+def pass_fixture_stack(session):
+    while session.state.stack:
+        principals = session.pending_principals()
+        if not principals:
+            raise AssertionError("Stack resolution stopped without priority")
+        result = session.act(principals[0], {"action_id": "pass"})
+        if not result.ok:
+            raise AssertionError(result.summary)
+
+
+def assert_fixture_replays(test_case, session, db, label: str) -> None:
+    expected_hash = authoritative_state_hash(session.state)
+    with tempfile.TemporaryDirectory() as temporary:
+        record_dir = Path(temporary) / label
+        session.save(record_dir)
+        replay = replay_record(record_dir, db, verify=True)
+    test_case.assertTrue(replay["ok"], replay)
+    test_case.assertEqual(expected_hash, replay["final_state_hash"])
+
+
+def add_fixture_permanent(engine, db, *, seat: str, name: str, ref: str) -> CardInstance:
+    record = db.lookup(name)
+    register_current_fixture_programs(
+        db, engine.semantics, (record,), profile=engine.state.config.review_profile,
+    )
+    card = CardInstance(
+        object_id=f"fixture:{ref}",
+        ref=ref,
+        oracle_id=record.oracle_id,
+        printed_name=record.name,
+        owner=seat,
+        controller=seat,
+        zone="battlefield",
+        zone_timestamp=engine.state.event_sequence + 1,
+        known_to=list(engine.seats),
+        revealed_to=list(engine.seats),
+    )
+    engine.state.cards[card.object_id] = card
+    engine.state.players[seat].zones["battlefield"].append(card.object_id)
+    return card
 
 
 def pass_current(session, *, yield_mode=None):

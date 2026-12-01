@@ -12,12 +12,12 @@ from typing import Any, Callable, Iterable, Mapping
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition
 from quorune.record import database_fingerprint
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.evidence import _capability_validation_snapshot
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession, PreparedDeckRules, PreparedSessionRules
 from quorune.util import stable_json
 
+from .community_games import current_runtime_capability_fingerprints
 from .deck_readiness import assess_deck, has_integrity_blocker
 from .store import RoomStartSpec, ServerStore, StoreConflict, StoreForbidden, StoreNotFound
 
@@ -98,10 +98,9 @@ class RoomRulesWarmup:
         if (checked is None or checked.deck_hash != _deck_review_hash(deck)
                 or checked.catalog_pin != _catalog_file_pin(self._card_db)):
             return None
-        capabilities = load_default_capability_registry()
         if not checked.prepared.matches_runtime_inputs(
             self._card_db, database_fingerprint(self._card_db)["metadata_hash"], BROWSER_REVIEW_PROFILE,
-            (capabilities.fingerprint, capabilities.evidence_fingerprint), SemanticRegistry.builtin_pack_fingerprints(),
+            current_runtime_capability_fingerprints(), SemanticRegistry.builtin_pack_fingerprints(),
         ) or checked.catalog_pin != _catalog_file_pin(self._card_db):
             return None
         return deepcopy(checked.report), checked.prepared

@@ -3,6 +3,7 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ApiError, api, request, type DeckBoard, type PublicDeckDetailResponse, type PublicDeckSummary } from "./api";
 import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import type { ArtworkFrameSpec } from "./artwork-frame";
+import { DeckPrimerReader } from "./DeckPrimer";
 import "./deck-discovery.css";
 
 const boards: { id: DeckBoard; title: string }[] = [
@@ -11,6 +12,7 @@ const boards: { id: DeckBoard; title: string }[] = [
   { id: "sideboard", title: "Sideboard" },
   { id: "companion", title: "Companion" },
   { id: "maybeboard", title: "Maybeboard" },
+  { id: "tokens", title: "Tokens" },
 ];
 
 type SearchResult = { decks: PublicDeckSummary[]; has_more: boolean };
@@ -48,6 +50,7 @@ export function DeckDiscovery({ deckId }: { deckId?: string }) {
   if (deckId) return <PublicDeckDetail key={deckId} deckId={deckId} />;
 
   return <section className="panel deck-discovery" aria-labelledby="deck-discovery-title">
+    <a className="deck-discovery-back" href="#/decks">Back to Decks</a>
     <h2 id="deck-discovery-title">Public decks</h2>
     <form className="deck-discovery-search" onSubmit={search} role="search" aria-label="Public decks">
       <label>Deck name or commander
@@ -208,7 +211,7 @@ function PublicDeckDetail({ deckId }: { deckId: string }) {
   }
 
   return <section className="panel deck-discovery" aria-labelledby="public-deck-title">
-    <a className="deck-discovery-back" href="#/decks">Back to public decks</a>
+    <a className="deck-discovery-back" href="#/decks/discover">Back to public decks</a>
     <h2 id="public-deck-title">{deck?.name ?? "Public deck"}</h2>
     {problem && <p className="error-banner" role="alert">{problem}</p>}
     {!problem && !detail && <p role="status">Loading deck…</p>}
@@ -233,7 +236,7 @@ function PublicDeckDetail({ deckId }: { deckId: string }) {
       <button type="button" disabled={busy !== undefined || added} aria-describedby="public-deck-copy-help"
         onClick={() => void addCopy()}>{busy === "copy" ? "Adding deck…" : "Add to Saved decks"}</button>
       {added ? <p id="public-deck-copy-help" role="status">
-        Private copy added. <a href="#">Go to Saved decks</a>
+        Private copy added. <a href="#/decks/owned">Go to Saved decks</a>
       </p> : <p id="public-deck-copy-help">Saves an independent private copy you can edit.</p>}
     </div>}
     {deck && <>
@@ -241,6 +244,10 @@ function PublicDeckDetail({ deckId }: { deckId: string }) {
         <button type="button" className="secondary-button" disabled={busy !== undefined}
           onClick={() => void downloadRevision()}>{busy === "export" ? "Downloading…" : "Download this revision"}</button>
       </div>
+      {deck.primer && <details className="deck-primer-panel">
+        <summary>Deck primer</summary>
+        <DeckPrimerReader markdown={deck.primer} />
+      </details>}
       <PublicDeckArtwork key={deck.id} deckId={deck.id} />
       {deck.entries.length === 0 && <p>This draft has no cards yet.</p>}
       {boards.map(({ id, title }) => {

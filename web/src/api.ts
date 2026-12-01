@@ -144,11 +144,15 @@ export type ProfileActivity = DeckPerformance & {
   progression: { level: number; xp: number; level_start_xp: number; next_level_xp: number };
 };
 
+export type Friendship = { id: string; status: "sent" | "received" | "accepted" };
+export type ProfileFriend = Friendship & { display_name: string; profile_id: string | null };
+
 export type ProfileSummary = {
   id: string;
   display_name: string;
   following: boolean;
   mine?: boolean;
+  friendship?: Friendship | null;
 };
 
 export type ProfileVisibility = { id: string | null; display_name: string; public: boolean };
@@ -156,6 +160,7 @@ export type ProfileVisibility = { id: string | null; display_name: string; publi
 export type ProfileCommunity = {
   profile: ProfileVisibility;
   following: ProfileSummary[];
+  friends?: ProfileFriend[];
 };
 
 export type PlayerProfile = {
@@ -210,7 +215,7 @@ export type DeckPrinting = {
   language?: string; finish?: string; provider_id?: string; faces?: string[];
 };
 
-export type DeckBoard = "commander" | "mainboard" | "sideboard" | "companion" | "maybeboard";
+export type DeckBoard = "commander" | "mainboard" | "sideboard" | "companion" | "maybeboard" | "tokens";
 export type EditableDeckEntry = {
   name: string; quantity: number; board: DeckBoard; tags: string[]; printing?: DeckPrinting;
 };
@@ -222,7 +227,7 @@ export type PublicDeckEntry = Omit<EditableDeckEntry, "tags" | "printing"> & {
   printing?: Pick<DeckPrinting, "scryfall_id" | "set_code" | "collector_number" | "language" | "finish">;
 };
 export type PublicDeck = PublicDeckSummary & {
-  entries: PublicDeckEntry[]; saved_at: string; publication?: DeckPublication;
+  entries: PublicDeckEntry[]; saved_at: string; publication?: DeckPublication; primer?: string;
 };
 
 export type FollowedDeck = { id: string; deck: PublicDeckSummary | null };
@@ -268,6 +273,11 @@ export type WorkspaceDeckSave = WorkspaceDeckInput & {
   carry_artwork?: ArtworkCarrySelection; public?: boolean;
   publication?: { kind: DeckPublication["kind"] | null; note: string };
 };
+export type DeckPrimerVisibility = "public" | "private" | "followers";
+export type SavedDeckPrimer = { markdown: string; visibility: DeckPrimerVisibility };
+export type OpposingDeckPrimer = { seat: string; deck_name: string; markdown: string };
+export type CodexDeckReview = { summary: string; additions: string; cuts: string };
+type CodexDeckInput = WorkspaceDeckInput & { brief?: string };
 export type WorkspaceDeckCheck = {
   issues: string[];
   legality_issues: { message: string; confirmable: boolean }[];
@@ -426,7 +436,7 @@ export type PodReadiness = {
   expected_minutes: number;
 };
 
-export type OnlinePlayer = { id: string; display_name: string; pod_ready?: PodReadiness };
+export type OnlinePlayer = { id: string; display_name: string; friend?: boolean; pod_ready?: PodReadiness };
 
 export type StartingPlayer = "random" | "A" | "B" | "C" | "D";
 
@@ -442,6 +452,20 @@ export interface CodexSeatSpeed {
   ultrafast_available: boolean;
 }
 
+export interface LoopResult {
+  id: string;
+  selected: number;
+  completed: number;
+  reason: string | null;
+  playback?: readonly { seat: string; starting_life: number; repeats: number }[];
+  turn_playback?: { seat: string; per_repeat: number; advances?: boolean };
+  life_playback?: readonly { seat: string; starting_life: number; delta: number }[];
+  mana_playback?: { seat: string; gain: Record<string, number> };
+  token_playback?: { per_repeat: number; refs: readonly string[] };
+  counter_playback?: { target: string; counter: string };
+  mill_playback?: { seat: string; per_repeat: number; starting_library: number; starting_graveyard: number; refs: readonly string[] };
+}
+
 export interface GameLifecycle {
   practice?: { setup_id: string; name: string; blocked: boolean };
   codex_seats?: CodexSeatSpeed[];
@@ -453,6 +477,10 @@ export interface GameLifecycle {
   visibility?: TableVisibility;
   status: "active" | "paused" | "complete" | "aborted";
   state_revision: number;
+  loop_version?: number;
+  loop_pending?: boolean;
+  loop_holds?: string[];
+  loop_result?: LoopResult | null;
   format_profile: string;
   seat: string | null;
   spectator: boolean;
@@ -482,6 +510,42 @@ export interface GameLifecycle {
     last_derived_review_seconds: number | null;
   };
 }
+
+export interface DetectedLoop {
+  id: string;
+  revision: number;
+  proposer: string;
+  target: string | null;
+  kind?: "mana" | "tokens" | "recast" | "life" | "counter_tokens" | "combat" | "mill" | "sacrifice_tokens" | "draw" | "extra_turns";
+  mill_count?: number;
+  recast_card?: string;
+  life_loss?: number;
+  life_gain?: number;
+  draw_count?: number;
+  turns_per_repeat?: number;
+  advances_turns?: boolean;
+  mana_gain?: Record<string, number>;
+  entry_damage?: { source: string; amount: number; opponents: string[] };
+  casts_per_repeat?: number;
+  tokens?: string[];
+  max_repeats: number;
+  repeat_count: number | null;
+  eligible_targets?: string[];
+  segments?: { target: string; repeats: number }[];
+  steps?: { source: string; description: string; window?: string }[];
+  hold_steps?: Record<string, string>;
+  responses: Record<string, number>;
+  stage: "offer" | "consent" | "executing" | "finished";
+  held: string[];
+}
+
+export type LoopResponse =
+  | { id: string; repeat_count: number }
+  | { id: string; targets: string[] }
+  | { id: string; pass_repeats: number; hold_after?: true }
+  | { id: string; pass_repeats: number; hold_step: string }
+  | { id: string; cancel: true }
+  | { release_hold: true };
 
 export interface PublicGameEvent {
   id: number;
@@ -615,13 +679,32 @@ export const api = {
   updateDeckShare: (deckId: string, active: boolean) => request<{ active: boolean; path?: string }>(
     `/api/v1/me/deck-editor/share/${encodeURIComponent(deckId)}`, { method: active ? "POST" : "DELETE" },
   ),
+  deckPrimer: (deckId: string, signal?: AbortSignal) =>
+    request<SavedDeckPrimer>(`/api/v1/me/decks/${encodeURIComponent(deckId)}/primer`, { signal, cache: "no-store" }),
+  saveDeckPrimer: (deckId: string, primer: SavedDeckPrimer) =>
+    request<SavedDeckPrimer>(`/api/v1/me/decks/${encodeURIComponent(deckId)}/primer`, {
+      method: "PUT", body: JSON.stringify(primer),
+    }),
+  opposingDeckPrimers: (gameId: string, signal?: AbortSignal) =>
+    request<{ primers: OpposingDeckPrimer[] }>(`/api/v1/games/${encodeURIComponent(gameId)}/deck-primers`, { signal, cache: "no-store" }),
+  deckCodexAccess: (signal?: AbortSignal) =>
+    request<{ review: boolean; primer: boolean }>("/api/v1/me/deck-editor/codex", { signal, cache: "no-store" }),
+  requestDeckReview: (draft: CodexDeckInput, signal?: AbortSignal) =>
+    request<CodexDeckReview>("/api/v1/me/deck-editor/codex/review", {
+      method: "POST", body: JSON.stringify(draft), signal,
+    }),
+  generateDeckPrimer: (draft: CodexDeckInput, signal?: AbortSignal) =>
+    request<{ markdown: string }>("/api/v1/me/deck-editor/codex/primer", {
+      method: "POST", body: JSON.stringify(draft), signal,
+    }),
   previewDeckImport: (body: { name: string; text?: string; source_url?: string;
     entries?: EditableDeckEntry[]; origin?: WorkspaceDeckOrigin }) => request<{
     deck: WorkspaceDeck; card_details: Record<string, DeckCardSummary>;
   }>("/api/v1/me/deck-editor/import", { method: "POST", body: JSON.stringify(body) }),
-  checkWorkspaceDeck: (draft: WorkspaceDeckInput) => request<WorkspaceDeckCheck>("/api/v1/me/deck-editor/check", {
-    method: "POST", body: JSON.stringify(draft),
-  }),
+  checkWorkspaceDeck: (draft: WorkspaceDeckInput, signal?: AbortSignal, coverage = false) =>
+    request<WorkspaceDeckCheck>("/api/v1/me/deck-editor/check" + (coverage ? "?coverage=true" : ""), {
+      method: "POST", body: JSON.stringify(draft), signal,
+    }),
   deleteSavedDeck: (deckId: string) => request<{ deleted: boolean }>(
     `/api/v1/me/decks/${encodeURIComponent(deckId)}`, { method: "DELETE" },
   ),
@@ -655,6 +738,15 @@ export const api = {
     request<{ following: boolean }>("/api/v1/profiles/" + encodeURIComponent(id) + "/follow", {
       method: follow ? "PUT" : "DELETE",
     }),
+  requestFriend: (id: string) => request<{ friendship: Friendship }>(
+    "/api/v1/profiles/" + encodeURIComponent(id) + "/friend", { method: "PUT" },
+  ),
+  acceptFriend: (id: string) => request<{ friendship: Friendship }>(
+    "/api/v1/me/profile/friends/" + encodeURIComponent(id) + "/accept", { method: "PUT" },
+  ),
+  removeFriend: (id: string) => request<{ friendship: null }>(
+    "/api/v1/me/profile/friends/" + encodeURIComponent(id), { method: "DELETE" },
+  ),
   publicGames: (gameId?: string, signal?: AbortSignal, availability: "summary" | "verified" = "verified") => request<{ games: PublicGame[] }>(
     "/api/v1/public/games" + (gameId ? "/" + encodeURIComponent(gameId) : "")
       + (availability === "summary" ? "?availability=summary" : ""), { cache: "no-store", signal },
@@ -717,11 +809,6 @@ export const api = {
   ),
   codexSeats: (roomId: string, signal?: AbortSignal) =>
     request<CodexSeatConfiguration>(`/api/v1/rooms/${roomId}/codex-seats`, { cache: "no-store", signal }),
-  authorizeCodexSeats: (roomId: string, code: string) =>
-    request<{ connected: boolean }>(`/api/v1/rooms/${roomId}/codex-seats/authorize`, {
-      method: "POST",
-      body: JSON.stringify({ code }),
-    }),
   addCodexSeat: (roomId: string, seat: string, settings: CodexSeatInput) =>
     request<{ room: Room }>(`/api/v1/rooms/${roomId}/codex-seats/${seat}`, {
       method: "PUT",
@@ -828,6 +915,12 @@ export const api = {
   priorityHolds: (gameId: string, holds: { steps: string[]; preserve_empty: boolean }) =>
     request<{ holds: typeof holds }>(`/api/v1/games/${gameId}/priority-holds`, {
       method: "PUT", body: JSON.stringify(holds),
+    }),
+  detectedLoop: (gameId: string, signal?: AbortSignal) =>
+    request<{ loop: DetectedLoop | null }>(`/api/v1/games/${gameId}/loop-shortcut`, { cache: "no-store", signal }),
+  respondToLoop: (gameId: string, response: LoopResponse) =>
+    request<{ loop: DetectedLoop | null }>(`/api/v1/games/${gameId}/loop-shortcut`, {
+      method: "POST", body: JSON.stringify(response),
     }),
   command: (gameId: string, envelope: CommandEnvelope) =>
     request<{ receipt: CommandReceipt }>(`/api/v1/games/${gameId}/commands`, {

@@ -83,10 +83,7 @@ def default_fixed_counter_keyword_ability_registry(
     registry = FixedCounterKeywordAbilityRegistry(
         (FixedCounterKeywordAbilityHandler(),)
     )
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def fixed_counter_keyword_specs_from_descriptors(

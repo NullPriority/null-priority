@@ -211,6 +211,12 @@ class SunsetTurnStepTests(InheritedNativeFixture, unittest.TestCase):
         emblem, = [card for card in game.state.cards.values() if card.object_kind == "emblem"]
         refs = CompiledEmblemSpec.from_dict(emblem.annotations[EMBLEM_PROGRAM_ANNOTATION])
         self.assertEqual((UNTAP_EVENT, DRAW_EVENT), tuple(ability.event for ability in refs.abilities))
+        for principal in ("pilot:A", "spectator"):
+            projected, = [row for row in game.packet(principal, full=True)["state"]["players"]["A"]["cmd"]
+                          if row["id"] == emblem.ref]
+            self.assertEqual(emblem.ref, projected["id"])
+            self.assertEqual("Emblem", projected["t"])
+            self.assertEqual("\n".join(ability.text for ability in refs.abilities), projected["o"])
         observed = []
         collect = untap_step_coordination.collect_trigger_items
 

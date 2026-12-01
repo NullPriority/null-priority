@@ -78,10 +78,7 @@ class OrdinaryCrewAbilityRegistry(
 @lru_cache(maxsize=1)
 def default_ordinary_crew_ability_registry() -> OrdinaryCrewAbilityRegistry:
     registry = OrdinaryCrewAbilityRegistry((OrdinaryCrewAbilityHandler(),))
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def ordinary_crew_specs_from_descriptors(

@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.fixed_target_effect_sequences import (
@@ -24,7 +24,7 @@ from quorune.resolution_characteristic_model import (
 from quorune.continuous_effect_state import (
     expire_end_of_turn_continuous_effects,
 )
-from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, CombatState
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
@@ -850,17 +850,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
             database,
         )
         cls.db = CardDatabase(database)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod

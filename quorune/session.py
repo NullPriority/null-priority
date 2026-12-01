@@ -44,7 +44,11 @@ from .record import (
     write_record,
     write_record_privacy_audit,
 )
+from .record_checkpoint import VerifiedJournalWriter
+from .record_telemetry import RecordTelemetry
+from .sealed_journal import SealedJournal
 from .record_trust import (
+    VerifiedRecordRulesCache,
     capture_stack_resolution_inputs,
     command_card_program_fingerprints,
     resolved_semantic_execution_provenance_rows,
@@ -52,6 +56,7 @@ from .record_trust import (
     submit_with_resolution_capture,
     verified_replay_inputs,
 )
+from .shortcut_priority import SHORTCUT_PRIORITY_FIELD, ObservedPriorityScope, ShortcutPriorityScope, WitnessedAnnouncementPass, WitnessedPassRound
 from .turn_priority_model import PRIORITY_WINDOW_HOLDS_FIELD, PriorityWindowHolds
 from .review_artifacts import write_review_artifacts
 from .semantics import PreparedOraclePrograms, SemanticRegistry
@@ -191,8 +196,16 @@ class PreparedDeckRules:
         if len(rows) != len(names) or not capability_fingerprint or report.get("card_data_metadata") != card_db.metadata():
             return None
         oracle_ids = dict.fromkeys(row["oracle_id"] for row in rows)
+        from .meld_model import related_meld_records
         from .rules.named_card_copy import NAMES as NAMED_COPY_IDS, is_closed_named_copy_program
 
+        related = related_meld_records(card_db, (card_db.by_oracle_id(oid) for oid in oracle_ids))
+        meld_programs = {
+            oid: registry.card_program_for_oracle(oid)
+            for oid in dict.fromkeys(record.oracle_id for record in related)
+            if oid not in oracle_ids
+        }
+        oracle_ids.update(dict.fromkeys(meld_programs))
         named_programs = {}
         if any(is_closed_named_copy_program(program) for oid in oracle_ids
                for program in registry.programs_for_oracle(oid)):
@@ -200,6 +213,7 @@ class PreparedDeckRules:
             if any(program is None for program in named_programs.values()):
                 return None
             oracle_ids.update(dict.fromkeys(named_programs))
+        related_programs = meld_programs | named_programs
         return cls(
             card_db, database_fingerprint(card_db)["metadata_hash"], names, report["capability_profile"],
             (capability_fingerprint, report.get("capability_evidence_fingerprint")),
@@ -207,7 +221,7 @@ class PreparedDeckRules:
             {
                 oracle_id: PreparedOraclePrograms(
                     tuple(registry.programs_for_oracle(oracle_id)),
-                    checked_card_programs.get(oracle_id, named_programs.get(oracle_id)),
+                    checked_card_programs.get(oracle_id, related_programs.get(oracle_id)),
                 )
                 for oracle_id in oracle_ids
             },
@@ -311,6 +325,19 @@ class CommanderSession:
     arena_metadata: dict[str, Any] = field(default_factory=dict)
     record_status: str = "created"
     pause_reason: dict[str, Any] | None = None
+    _decision_journal_writer: VerifiedJournalWriter = field(
+        default_factory=VerifiedJournalWriter, init=False, repr=False, compare=False,
+    )
+    _command_journal_writer: VerifiedJournalWriter = field(
+        default_factory=VerifiedJournalWriter, init=False, repr=False, compare=False,
+    )
+    _event_journal_writer: VerifiedJournalWriter = field(
+        default_factory=VerifiedJournalWriter, init=False, repr=False, compare=False,
+    )
+    _opportunity_journal_writer: VerifiedJournalWriter = field(
+        default_factory=VerifiedJournalWriter, init=False, repr=False, compare=False,
+    )
+    _record_telemetry: RecordTelemetry = field(default_factory=RecordTelemetry, init=False, repr=False, compare=False)
     _record_semantic_provenance: tuple[bytes, tuple[str, dict[str, dict[str, Any]]]] | None = field(
         default=None, init=False, repr=False,
     )
@@ -536,7 +563,7 @@ class CommanderSession:
             planned.setdefault("automatic", True)
             planned.setdefault("reason", "Execute a still-legal action from the accepted ordered plan.")
             before_stack = tuple(item.ref for item in self.state.stack)
-            before_event = self.state.event_sequence
+            before_event_count = len(self.state.events)
             before_kind = (
                 self.state.pending_decision.kind
                 if self.state.pending_decision
@@ -546,11 +573,7 @@ class CommanderSession:
             if not result.ok:
                 self.plans.pop(principal, None)
                 return self.packet(principal, full=full)
-            new_events = [
-                event
-                for event in self.state.events
-                if event.event_id > before_event
-            ]
+            new_events = self.state.events[before_event_count:]
             expected_continuation = self._ordered_plan_continuation_allowed(
                 principal,
                 before_kind=before_kind,
@@ -822,6 +845,14 @@ class CommanderSession:
             )
         )
 
+    def _prior_rejected_attempts(self, decision_id: str | None, principal: str) -> int:
+        if type(self.decisions) is SealedJournal and self.decisions.shareable:
+            return self._record_telemetry.rejected_attempts(self.decisions, decision_id, principal)
+        return sum(
+            row.get("decision_id") == decision_id and row.get("principal") == principal and not row.get("accepted")
+            for row in self.decisions
+        )
+
     def act(
         self,
         principal: str,
@@ -829,6 +860,8 @@ class CommanderSession:
         *,
         client_command_id: str | None = None,
         priority_window_holds: Mapping[str, PriorityWindowHolds] | None = None,
+        shortcut_priority: ShortcutPriorityScope | ObservedPriorityScope | WitnessedPassRound | WitnessedAnnouncementPass | None = None,
+        _adjacent_state_hash: str | None = None,
     ) -> ActionResult:
         capability = self.engine.permissions.capability_for(principal)
         if capability is None:
@@ -845,12 +878,7 @@ class CommanderSession:
                 decision_context_for_capability(decision, capability) if decision else {}
             )
             current_hash = authoritative_state_hash(self.state)
-            retry_count = sum(
-                row.get("decision_id") == (decision.decision_id if decision else None)
-                and row.get("principal") == principal
-                and not row.get("accepted")
-                for row in self.decisions
-            )
+            retry_count = self._prior_rejected_attempts(decision.decision_id if decision else None, principal)
             reason = response.get("reason")
             self.decisions.append(
                 {
@@ -935,8 +963,11 @@ class CommanderSession:
         step = self.state.step
         cursor = self.cursors.get(principal)
         before_event_sequence = self.state.event_sequence
+        before_event_count = len(self.state.events)
         before_stack_items = capture_stack_resolution_inputs(self.state)
-        before_hash = authoritative_state_hash(self.state)
+        before_hash = (
+            authoritative_state_hash(self.state) if _adjacent_state_hash is None else _adjacent_state_hash
+        )
         before_shuffles = {
             seat: int(player.stats.get("shuffle_count", 0))
             for seat, player in self.state.players.items()
@@ -950,26 +981,22 @@ class CommanderSession:
             principal=principal,
             action=action,
             payload=payload,
-            priority_window_holds=priority_window_holds,
+            priority_window_holds=priority_window_holds, shortcut_priority=shortcut_priority,
         )
         after_hash = authoritative_state_hash(self.state)
         after_shuffles = {
             seat: int(player.stats.get("shuffle_count", 0))
             for seat, player in self.state.players.items()
         }
+        new_events = self.state.events[before_event_count:]
         programs_used = resolved_semantic_execution_provenance_rows(
-            self.engine, events=self.state.events, before_event_sequence=before_event_sequence,
+            self.engine, events=new_events, before_event_sequence=before_event_sequence,
             before_stack_items=resolution_inputs, capability_profile=self.state.config.review_profile,
         )
         card_programs_used = command_card_program_fingerprints(
             self.engine.semantics, (row["key"] for row in programs_used),
         )
-        retry_count = sum(
-            row.get("decision_id") == (decision.decision_id if decision else None)
-            and row.get("principal") == principal
-            and not row.get("accepted")
-            for row in self.decisions
-        )
+        retry_count = self._prior_rejected_attempts(decision.decision_id if decision else None, principal)
         reason = audit.get("reason")
         plan = audit.get("plan")
         decision_row = {
@@ -1084,6 +1111,7 @@ class CommanderSession:
                     "normalized_payload": copy.deepcopy(payload),
                     **({PRIORITY_WINDOW_HOLDS_FIELD: {seat: holds.to_dict() for seat, holds in priority_window_holds.items()}}
                         if priority_window_holds else {}),
+                    **({SHORTCUT_PRIORITY_FIELD: shortcut_priority.to_dict()} if shortcut_priority else {}),
                     "selected_object_refs": list(dict.fromkeys(selected_refs)),
                     "targets": copy.deepcopy(list(payload.get("targets") or [])),
                     "modes": copy.deepcopy(list(payload.get("modes") or [])),
@@ -1134,11 +1162,6 @@ class CommanderSession:
                     ),
                 }
             )
-            new_events = [
-                event
-                for event in self.state.events
-                if event.event_id > before_event_sequence
-            ]
             expected_continuation = (
                 self._ordered_plan_continuation_allowed(
                     principal,
@@ -1207,6 +1230,11 @@ class CommanderSession:
         saved_semantics = registry.save(return_payload=not reuse_semantic_snapshot, reuse_unchanged=reuse_semantic_snapshot)
         semantic_provenance = None
         if reuse_semantic_snapshot:
+            self.state.seal_journals()
+            if type(self.commands) is not SealedJournal:
+                self.commands = SealedJournal(self.commands)
+            if type(self.decisions) is not SealedJournal:
+                self.decisions = SealedJournal(self.decisions)
             digest = registry.record_snapshot_digest
             cached = self._record_semantic_provenance
             if digest is not None and cached is not None and cached[0] == digest:
@@ -1234,6 +1262,11 @@ class CommanderSession:
             saved_semantics_provenance=semantic_provenance,
             runtime_trust_snapshot=runtime_trust_snapshot,
             include_privacy_audit=False,
+            decision_writer=self._decision_journal_writer if reuse_semantic_snapshot else None,
+            command_writer=self._command_journal_writer if reuse_semantic_snapshot else None,
+            event_writer=self._event_journal_writer if reuse_semantic_snapshot else None,
+            opportunity_writer=self._opportunity_journal_writer if reuse_semantic_snapshot else None,
+            telemetry_cache=self._record_telemetry if reuse_semantic_snapshot else None,
         )
         self.arena_metadata = copy.deepcopy(
             dict(manifest.get("codex_arena") or {})
@@ -1323,6 +1356,7 @@ class CommanderSession:
         *,
         semantics_path: str | Path | None = None,
         verify_rules: bool = False,
+        rules_cache: VerifiedRecordRulesCache | None = None,
     ) -> "CommanderSession":
         directory = Path(directory)
         manifest_path = directory / "manifest.json"
@@ -1331,6 +1365,7 @@ class CommanderSession:
             manifest, semantics = verified_replay_inputs(
                 directory, semantics_path=semantics_path, record_schema=RECORD_SCHEMA_VERSION,
                 engine_version=ENGINE_VERSION, fingerprint_semantics=semantics_fingerprint,
+                rules_cache=rules_cache,
             )
         else:
             persisted_semantics = directory / "semantics.json"

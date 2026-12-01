@@ -95,102 +95,8 @@
       "toughness": null,
       "type_line": "Enchantment — Aura"
     },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [
-        "Mill"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{U}",
-      "name": "Folio of Fancies",
-      "oracle_id": "9030d508-5cfe-46ed-954b-21d970bc3b5a",
-      "oracle_text": "Players have no maximum hand size.\n{X}{X}, {T}: Each player draws X cards.\n{2}{U}, {T}: Each opponent mills cards equal to the number of cards in their hand.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2019-10-04",
-      "toughness": null,
-      "type_line": "Artifact — Book"
-    },
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Forest",
-      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
-      "oracle_text": "({T}: Add {G}.)",
-      "power": null,
-      "produced_mana": [
-        "G"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Forest"
-    },
+    {"fixture_card": "Folio of Fancies"},
+    {"fixture_card": "Forest"},
     {
       "oracle_id": "fixture:public-land-mill-entry",
       "name": "Generic Public Land Mill",
@@ -214,53 +120,7 @@
         "commander": "legal"
       }
     },
-    {
-      "oracle_id": "5748ebf1-24e3-499d-ab7c-c2cebd462a24",
-      "name": "Giant Growth",
-      "mana_cost": "{G}",
-      "cmc": 1.0,
-      "type_line": "Instant",
-      "oracle_text": "Target creature gets +3/+3 until end of turn.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2026-06-26",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Giant Growth"},
     {
       "cmc": 4.0,
       "color_identity": [
@@ -360,53 +220,7 @@
       "toughness": "4",
       "type_line": "Creature — Human Wizard"
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Island",
-      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
-      "oracle_text": "({T}: Add {U}.)",
-      "power": null,
-      "produced_mana": [
-        "U"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Island"
-    },
+    {"fixture_card": "Island"},
     {
       "cmc": 4.0,
       "color_identity": [
@@ -729,107 +543,8 @@
       "toughness": null,
       "type_line": "Artifact // Sorcery"
     },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [
-        "Exhaust",
-        "Mill"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{U}",
-      "name": "Riverchurn Monument",
-      "oracle_id": "71c714a2-baa9-4082-bc8e-ceadbea231e0",
-      "oracle_text": "{1}, {T}: Any number of target players each mill two cards. (Each of them puts the top two cards of their library into their graveyard.)\nExhaust — {2}{U}{U}, {T}: Any number of target players each mill cards equal to the number of cards in their graveyard. (Activate each exhaust ability only once.)",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2025-02-14",
-      "toughness": null,
-      "type_line": "Artifact"
-    },
-    {
-      "cmc": 4.0,
-      "color_identity": [
-        "U",
-        "W"
-      ],
-      "colors": [
-        "U",
-        "W"
-      ],
-      "defense": null,
-      "keywords": [
-        "Mill"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{2}{W}{U}",
-      "name": "Space-Time Anomaly",
-      "oracle_id": "241117a0-8305-48bb-9cb9-9b01e86e08f7",
-      "oracle_text": "Target player mills cards equal to your life total.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2025-08-01",
-      "toughness": null,
-      "type_line": "Sorcery"
-    },
+    {"fixture_card": "Riverchurn Monument"},
+    {"fixture_card": "Space-Time Anomaly"},
     {
       "cmc": 2.0,
       "color_identity": [
@@ -882,102 +597,8 @@
       "toughness": "8",
       "type_line": "Legendary Creature — Spirit God"
     },
-    {
-      "cmc": 4.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [
-        "Mill"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{2}{U}{U}",
-      "name": "The Water Crystal",
-      "oracle_id": "f8d2a94f-7be1-4b17-8556-398dde531360",
-      "oracle_text": "Blue spells you cast cost {1} less to cast.\nIf an opponent would mill one or more cards, they mill that many cards plus four instead.\n{4}{U}{U}, {T}: Each opponent mills cards equal to the number of cards in your hand.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2025-06-13",
-      "toughness": null,
-      "type_line": "Legendary Artifact"
-    },
-    {
-      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
-      "name": "Unsummon",
-      "mana_cost": "{U}",
-      "cmc": 1.0,
-      "type_line": "Instant",
-      "oracle_text": "Return target creature to its owner's hand.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "U"
-      ],
-      "color_identity": [
-        "U"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2026-04-24",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "The Water Crystal"},
+    {"fixture_card": "Unsummon"},
     {
       "cmc": 2.0,
       "color_identity": [
@@ -1075,49 +696,7 @@
       "toughness": "1",
       "type_line": "Creature — Zombie"
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{0}",
-      "name": "Zuran Orb",
-      "oracle_id": "08cb8a30-9cb4-4517-bee5-8848aa60d1a2",
-      "oracle_text": "Sacrifice a land: You gain 2 life.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2021-06-18",
-      "toughness": null,
-      "type_line": "Artifact"
-    }
+    {"fixture_card": "Zuran Orb"}
   ],
   "fixture_kind": "pinned_mill_wording_carriers_and_explicit_generic_quantity_controls",
   "rulings": [

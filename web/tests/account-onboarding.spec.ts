@@ -73,7 +73,8 @@ test("guest and Discord onboarding preserve the chosen identity and invite", asy
   const identity = page.locator(".lobby-identity");
   await expect(identity.getByText("Guest", { exact: true })).toBeVisible();
   await expect(page.getByTestId("invite-code")).toHaveValue(invite);
-  await page.getByRole("link", { name: "Tables", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  await page.getByRole("link", { name: /Your decks/ }).click();
   await expect(page.getByText(deck.name, { exact: true })).toBeVisible();
 
   nextCallback = "linked";
@@ -88,6 +89,8 @@ test("guest and Discord onboarding preserve the chosen identity and invite", asy
   await expect(guestButton).toBeDisabled();
   await discord.click();
   await expect(identity.getByText("Discord linked", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  await page.getByRole("link", { name: /Your decks/ }).click();
   await expect(page.getByText(deck.name, { exact: true })).toBeVisible();
   expect(requests).toEqual([
     { link_current: false }, { display_name: guest.display_name },

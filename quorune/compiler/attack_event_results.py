@@ -81,6 +81,42 @@ def _seal_attack_relative_amounts(effect):
 
 
 def qualified_attack_characteristic_result(binding,body,*,effect_template,card_name):
+    from .attacking_token_results import fixed_attacking_token_template
+    from ..rules.attacking_token_results import ATTACKER_CONTROLLER_TOKEN_VERSION
+    from .token_templates import fixed_token_creation_effect_template
+    from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC, FixedOptionalEffectTemplate
+
+    token = re.fullmatch(r"You may have its controller (create .+ tapped and attacking\.)", body, re.I)
+    if token is not None and binding.variant == QUALIFIED_ATTACK_VARIANT:
+        creation = fixed_attacking_token_template(
+            token[1], compile_fixed=fixed_token_creation_effect_template,
+        )
+        if creation is not None:
+            result = {**creation.effect, "player": "$context.controller", "token_entry_version": ATTACKER_CONTROLLER_TOKEN_VERSION}
+            return FixedOptionalEffectTemplate(
+                "optional-attacker-controller-token-v1", (result,), None,
+                (FIXED_OPTIONAL_EFFECT_MECHANIC, *creation.mechanics),
+            ).compiled(), True
+
+    from ..creature_subtypes import canonical_creature_subtype
+    from ..attack_batch_model import QUALIFIED_ATTACK_BATCH_VARIANT
+    from ..rules.creature_subtype_set_results import (
+        CreatureSubtypeSetResult, CREATURE_SUBTYPE_SET_RESULT_MECHANIC, grouped_player_attack_binding_is_closed,
+    )
+
+    becomes = re.fullmatch(r"Target creature that player controls becomes an? ([a-z][a-z'-]*)\.", body, re.I)
+    if (
+        becomes is not None and binding.variant == QUALIFIED_ATTACK_BATCH_VARIANT
+        and grouped_player_attack_binding_is_closed(binding.event.value, binding.event_condition)
+    ):
+        subtype = canonical_creature_subtype(becomes[1])
+        if subtype is not None:
+            result = CreatureSubtypeSetResult("attacked_player_creature", subtype)
+            return (
+                "fixed-defending-player-creature-permanent-subtype-v1", (result.to_instruction(),),
+                result.to_target_schema(), (CREATURE_SUBTYPE_SET_RESULT_MECHANIC, "cr-611-continuous-effects", "cr-115-targets"),
+            ), True
+
     if binding.event.value != 'creature.attacks' or not (
         binding.variant in {QUALIFIED_ATTACK_VARIANT, *ATTACHED_CREATURE_ATTACK_VARIANTS}
         or binding.variant.startswith('public_attack_')

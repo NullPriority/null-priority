@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from functools import lru_cache
+import json
 from typing import Any, Mapping
 
 from ..abilities import ActivatedAbility
@@ -14,6 +15,7 @@ from ..activation_cost_modifiers import (
 )
 from ..card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
 from ..replacement.immutable import thaw_value
+from ..util import is_exact_json_value, stable_json
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
 
@@ -439,6 +441,11 @@ def activated_ability_catalog_descriptor(
     }
 
 
+@lru_cache(maxsize=512)
+def _decode_catalog_activation(encoded: str) -> tuple[ActivatedAbility, ...]:
+    return default_activated_ability_catalog_registry().lower(json.loads(encoded), None)
+
+
 def activated_abilities_from_descriptors(
     descriptors: tuple[Mapping[str, Any], ...]
     | list[Mapping[str, Any]],
@@ -446,9 +453,10 @@ def activated_abilities_from_descriptors(
     registry = default_activated_ability_catalog_registry()
     abilities: list[ActivatedAbility] = []
     for descriptor in descriptors:
-        if registry.describe(str(descriptor.get("handler_id") or "")) is None:
-            continue
-        abilities.extend(registry.lower(descriptor, None))
+        if descriptor.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID and is_exact_json_value(descriptor):
+            abilities.extend(_decode_catalog_activation(stable_json(descriptor)))
+        else:
+            abilities.extend(registry.lower_registered((descriptor,), None))
     return tuple(abilities)
 
 

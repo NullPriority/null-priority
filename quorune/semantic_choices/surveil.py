@@ -13,11 +13,9 @@ from ..rules.library_surveillance import (
     SurveilObjectIdentity,
 )
 from ..rules.surveil_nonland_return import FIELD as RECOVERY_FIELD, is_recovery_surveil, validate_recovery_surveil
-from ..semantic_runtime.intents import (
-    RevealLibraryCardsIntent,
-    SurveilLibraryIntent,
-)
+from ..semantic_runtime.intents import SurveilLibraryIntent
 from .context import SemanticChoiceContext, SemanticChoiceQuery
+from .library_and_hand import looked_library_card, prepare_private_library_partition
 from .model import (
     AutoContinue,
     LibraryPartitionChoice,
@@ -25,11 +23,7 @@ from .model import (
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
-
-
-_LIBRARY_ZONE = "library"
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,11 +119,7 @@ class SurveilChoiceHandler:
         rows = []
         identities = []
         for ref in refs:
-            row = context.query.object(ref, zones=(_LIBRARY_ZONE,))
-            if row is None:
-                raise SemanticChoiceError(
-                    "A looked-at card is absent from the actor query"
-                )
+            row = looked_library_card(context, ref)
             rows.append(row)
             try:
                 identities.append(
@@ -141,60 +131,30 @@ class SurveilChoiceHandler:
                 )
             except SurveilError as exc:
                 raise SemanticChoiceError(str(exc)) from exc
-        continuation = FrozenMap(
-            {
-                **dict(effect),
-                "_choice_actor": context.actor,
-                "_looked_objects": [
-                    identity.to_dict() for identity in identities
-                ],
-                "_stack_label": context.stack_label,
-            }
-        )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Put any number of the looked-at cards into your "
-                    "graveyard and order the rest on top of your library."
-                ),
-                choice=LibraryPartitionChoice(
-                    field_name="cards",
-                    legal_refs=refs,
-                    partitions=FrozenMap(
-                        {
-                            "top": {
-                                "order": "top_to_bottom",
-                                "label": "Top of library",
-                            },
-                            "graveyard": {
-                                "order": "graveyard_top_to_bottom",
-                                "label": "Graveyard",
-                            },
-                        }
-                    ),
-                    legacy_destination=None,
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "objects": [
-                            {"id": row.ref, "name": row.printed_name}
-                            for row in rows
-                        ],
-                    }
-                ),
+        continuation = FrozenMap({
+            **dict(effect),
+            "_choice_actor": context.actor,
+            "_looked_objects": [identity.to_dict() for identity in identities],
+            "_stack_label": context.stack_label,
+        })
+        return prepare_private_library_partition(
+            context,
+            operation=self.operation,
+            prompt=(
+                "Put any number of the looked-at cards into your "
+                "graveyard and order the rest on top of your library."
             ),
-            continuation_effect=continuation,
-            preparation_intents=(
-                RevealLibraryCardsIntent(
-                    actor=context.stack_controller,
-                    player=context.actor,
-                    viewer=context.actor,
-                    refs_top_first=refs,
-                    reason=context.stack_label,
-                ),
+            choice=LibraryPartitionChoice(
+                field_name="cards",
+                legal_refs=refs,
+                partitions=FrozenMap({
+                    "top": {"order": "top_to_bottom", "label": "Top of library"},
+                    "graveyard": {"order": "graveyard_top_to_bottom", "label": "Graveyard"},
+                }),
+                legacy_destination=None,
             ),
+            rows=rows,
+            continuation=continuation,
         )
 
     def complete(

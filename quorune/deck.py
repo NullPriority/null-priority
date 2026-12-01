@@ -9,7 +9,7 @@ import urllib.error
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterable, Iterator, Literal
 
 from .carddb import CardDatabase, CardRecord
 from .card_printing import CardPrinting
@@ -28,6 +28,7 @@ SET_SUFFIX_RE = re.compile(
     r"\s+(?:\([A-Za-z0-9_]+\)|\[[A-Za-z0-9_]+\])(?:\s+[^#]+)?$"
 )
 TAG_RE = re.compile(r"\s+#[-\w]+")
+DeckBoard = Literal["commander", "mainboard", "sideboard", "companion", "maybeboard", "tokens"]
 
 
 @dataclass(slots=True)
@@ -172,6 +173,7 @@ def parse_deck_text(
         "maybeboard": "maybeboard",
         "considering": "maybeboard",
         "companion": "companion",
+        "tokens": "tokens",
     }
 
     for raw_line in text.splitlines():
@@ -567,9 +569,11 @@ class DeckLoader:
         return deck
 
     def resolve_names(self, deck: DeckDefinition) -> None:
-        """Canonicalize all card names against the local Oracle database."""
+        """Canonicalize card names while keeping accessory tokens as listed."""
         unresolved: list[str] = []
         for entry in deck.entries:
+            if entry.board == "tokens":
+                continue
             try:
                 card = self.card_db.lookup(entry.name)
             except KeyError:

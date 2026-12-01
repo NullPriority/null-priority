@@ -107,55 +107,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "751f22bc-bcea-4213-a37b-b5f72448a4c4",
-      "name": "The Reality Chip",
-      "mana_cost": "{1}{U}",
-      "cmc": 2.0,
-      "type_line": "Legendary Artifact Creature — Equipment Jellyfish",
-      "oracle_text": "You may look at the top card of your library any time.\nAs long as The Reality Chip is attached to a creature, you may play lands and cast spells from the top of your library.\nReconfigure {2}{U} ({2}{U}: Attach to target creature you control; or unattach from a creature. Reconfigure only as a sorcery. While attached, this isn't a creature.)",
-      "power": "0",
-      "toughness": "4",
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "U"
-      ],
-      "color_identity": [
-        "U"
-      ],
-      "keywords": [
-        "Reconfigure"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2022-02-18",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "The Reality Chip"},
     {
       "oracle_id": "a34a71eb-26a4-4e37-8d3c-a0352bea491b",
       "name": "Cloudsteel Kirin",
@@ -342,126 +294,9 @@
       },
       "cmc": 5.0
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Forest",
-      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
-      "oracle_text": "({T}: Add {G}.)",
-      "power": null,
-      "produced_mana": [
-        "G"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Forest"
-    },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}{U}",
-      "name": "Counterspell",
-      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
-      "oracle_text": "Counter target spell.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2024-09-27",
-      "toughness": null,
-      "type_line": "Instant"
-    },
-    {
-      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
-      "name": "Lightning Bolt",
-      "mana_cost": "{R}",
-      "cmc": 1.0,
-      "type_line": "Instant",
-      "oracle_text": "Lightning Bolt deals 3 damage to any target.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "R"
-      ],
-      "color_identity": [
-        "R"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2026-06-26",
-      "legalities": {
-        "commander": "legal",
-        "duel": "legal"
-      }
-    },
+    {"fixture_card": "Forest"},
+    {"fixture_card": "Counterspell"},
+    {"fixture_card": "Lightning Bolt"},
     {
       "oracle_id": "79441673-6e43-41bc-936c-958dbb9d92da",
       "name": "Civic Saber",
@@ -507,59 +342,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [
-        "G"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{G}",
-      "name": "Quirion Sentinel",
-      "oracle_id": "70bb2690-653b-4787-bdd1-d1739a8ae545",
-      "oracle_text": "When this creature enters, add one mana of any color.",
-      "power": "2",
-      "produced_mana": [
-        "B",
-        "G",
-        "R",
-        "U",
-        "W"
-      ],
-      "released_at": "2000-10-02",
-      "toughness": "1",
-      "type_line": "Creature — Elf Druid"
-    },
+    {"fixture_card": "Quirion Sentinel"},
     {
       "card_faces": [
         {

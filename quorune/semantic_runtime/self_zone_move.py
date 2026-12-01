@@ -68,8 +68,7 @@ class SelfZoneMoveAbilityRegistry(RuntimeComponentRegistry[object, SelfZoneMoveS
 @lru_cache(maxsize=1)
 def default_self_zone_move_ability_registry() -> SelfZoneMoveAbilityRegistry:
     registry = SelfZoneMoveAbilityRegistry((SelfZoneMoveAbilityHandler(),))
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def self_zone_move_specs_from_descriptors(

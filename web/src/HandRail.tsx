@@ -20,10 +20,25 @@ function HandResizeHandle({ onResize }: { onResize: (height: number) => void }) 
     onResize(height);
   }
   return <button type="button" className="hand-resize-handle" aria-label="Resize hand"
-    title="Drag up or down, or use the arrow keys"
+    title="Drag up or down. Double-click to fit the full-height cards."
+    onDoubleClick={(event) => {
+      const panel = event.currentTarget.closest<HTMLElement>(".hand-panel");
+      const track = panel?.querySelector<HTMLElement>('[data-testid="own-hand"]');
+      if (!panel || !track || !track.clientWidth) return;
+      const css = getComputedStyle(track);
+      const count = Math.max(1, Number(css.getPropertyValue("--hand-card-count")) || 1);
+      const number = (value: string) => Number.parseFloat(value) || 0;
+      const available = track.clientWidth - number(css.paddingInlineStart) - number(css.paddingInlineEnd);
+      const cardWidth = Math.max(0, (available - (count - 1) * number(css.columnGap)) / count);
+      const chrome = panel.getBoundingClientRect().height - track.clientHeight;
+      const cardFooter = 2.34 * number(getComputedStyle(document.documentElement).fontSize);
+      preview(panel, chrome + cardWidth * 88 / 63 + cardFooter);
+      commit(panel);
+    }}
     onPointerDown={(event) => {
       const panel = event.currentTarget.closest<HTMLElement>(".hand-panel");
       if (!panel || event.button !== 0 || drag.current) return;
+      event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
       drag.current = { panel, y: event.clientY, height: panel.getBoundingClientRect().height };
     }}
@@ -34,10 +49,11 @@ function HandResizeHandle({ onResize }: { onResize: (height: number) => void }) 
     }}
     onPointerUp={(event) => {
       if (!event.currentTarget.hasPointerCapture(event.pointerId) || !drag.current) return;
-      const { panel } = drag.current;
+      const { panel, y } = drag.current;
       drag.current = null;
       event.currentTarget.releasePointerCapture(event.pointerId);
-      commit(panel);
+      if (event.clientY !== y) commit(panel);
+      else panel.style.removeProperty(heightProperty);
     }}
     onLostPointerCapture={() => {
       drag.current?.panel.style.removeProperty(heightProperty);
@@ -53,9 +69,10 @@ function HandResizeHandle({ onResize }: { onResize: (height: number) => void }) 
     }} />;
 }
 
-export function HandWidthDivider({ width, onResize }: {
+export function HandWidthDivider({ width, onResize, onToggleFit }: {
   width: number;
   onResize: (width: number) => void;
+  onToggleFit: () => void;
 }) {
   const drag = useRef<{ dock: HTMLElement; startX: number; handWidth: number; width: number; value: number } | null>(null);
   const property = "--table-hand-manual-width";
@@ -67,7 +84,8 @@ export function HandWidthDivider({ width, onResize }: {
   return <div className="hand-width-divider" role="separator" tabIndex={0}
     aria-label="Resize hand and action panels" aria-orientation="vertical"
     aria-valuemin={35} aria-valuemax={76} aria-valuenow={width}
-    title="Drag left or right to resize the hand and action panels"
+    title="Drag to resize. Double-click to switch between fit and wide hand."
+    onDoubleClick={onToggleFit}
     onPointerDown={(event) => {
       const hand = event.currentTarget.parentElement;
       const dock = hand?.parentElement;

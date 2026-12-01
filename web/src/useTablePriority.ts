@@ -14,13 +14,15 @@ import {
 } from "./tableAutomation";
 import { priorityStopsForTurn, type TablePreferences } from "./tablePreferences";
 import { tableSeat } from "./SeatLabel";
+import { possiblePermanentProtection } from "./protectivePriority";
 
-export function useTablePriorityLoop({ observer, busy, ...table }: {
+export function useTablePriorityLoop({ observer, busy, shortcutHold = false, ...table }: {
   gameId: string;
   view: ProjectedView | null;
   active: boolean;
   online: boolean;
   busy: boolean;
+  shortcutHold?: boolean;
   preferences: TablePreferences;
   act: (action: LegalAction, choices?: ChoiceValues) => boolean;
   observer: RefObject<((result: ObservedTableAction) => void) | null>;
@@ -32,8 +34,8 @@ export function useTablePriorityLoop({ observer, busy, ...table }: {
   const priorityAutomation = useTablePriority({
     ...table,
     blocked: busy || (loop.loop.kind !== "off" && loop.loop.kind !== "held"),
-    externalHold: loop.loop.kind === "held",
-    preserveEmpty: loop.loop.kind !== "off",
+    externalHold: shortcutHold || loop.loop.kind === "held",
+    preserveEmpty: shortcutHold || loop.loop.kind !== "off",
   });
   priorityHeld.current = Boolean(priorityAutomation.held) && loop.loop.kind !== "held";
   holdsSynced.current = priorityAutomation.sync.synced;
@@ -194,7 +196,12 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
   const activityHold = priorityActivityHold(acknowledged.current ?? activity, activity, {
     stack: preferences.holdNewStack && !sourcePassing, graveyard: preferences.holdGraveyard,
   });
-  const configuredHold = (passingTurn && turnYield?.releasedPoint === stopPoint ? undefined : boundaryHold) ?? activityHold;
+  const protection = useMemo(() => passingTurn && priority && view && ownSeat && stack[0]
+    ? possiblePermanentProtection(view, ownSeat, stack[0], view.decision?.legal_actions ?? []) : undefined,
+  [passingTurn, priority, view, ownSeat, stack]);
+  const protectionHold = protection && turnYield?.releasedThreat !== protection.key ? protection : undefined;
+  const configuredHold = (passingTurn && turnYield?.releasedPoint === stopPoint ? undefined : boundaryHold) ?? activityHold
+    ?? (protectionHold ? `Possible response to protect ${protectionHold.name}` : undefined);
   const ordinaryHold = (returnedToPriority ? "Your turn" : undefined)
     ?? (holdAfterCancel ? "Pass turn canceled" : stackInterruption || sourcePause || priorityPause
       || (!resolvingStack && ownSpellResponseHold(stack[0], ownSeat, offers) ? "Response to your spell" : undefined));
@@ -312,7 +319,8 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
     } else if (ownSeat) {
       acknowledged.current = activity;
       setHoldAfterCancel(false);
-      setTurnYield({ gameId, seat: ownSeat, startedTurn: number, releasedPoint: stopPoint });
+      setTurnYield({ gameId, seat: ownSeat, startedTurn: number, releasedPoint: stopPoint,
+        releasedThreat: passingTurn ? protection?.key : undefined });
     }
   }
 
@@ -330,7 +338,8 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
 
   function acknowledgeManualPass() {
     if (holdingFirstMain) setFirstMainTurn(null);
-    if (turnYield) setTurnYield({ ...turnYield, releasedPoint: stopPoint });
+    if (turnYield) setTurnYield({ ...turnYield, releasedPoint: stopPoint,
+      releasedThreat: protection?.key ?? turnYield.releasedThreat });
     setReturned(null);
     setPriorityPause(null);
     acknowledged.current = activity;
@@ -363,7 +372,7 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
 
   return {
     armed, advancingToFirstMain, canAdvanceToFirstMain: beforeFirstMain && !advancingToFirstMain,
-    advanceToFirstMain, held, turnNumber: number, toggleTurnYield, acknowledgeManualPass, resetYield,
+    advanceToFirstMain, held, protectionHeld: Boolean(protectionHold), turnNumber: number, toggleTurnYield, acknowledgeManualPass, resetYield,
     canResolveStack, resolvingStack, toggleStackResolve,
     canArmPassTurn: Boolean(ownSeat && (!decision || priority || emptyAttack)),
     canYieldSource, sourceYieldEnabled: Boolean(selectedSourceScope), toggleSourceYield,

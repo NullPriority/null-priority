@@ -6,17 +6,12 @@ from copy import deepcopy
 from dataclasses import dataclass
 from . import regex_working_set as re
 from typing import Any, Callable, Mapping
+from .effect_template_result import CompiledEffectTemplate
 
 
 CLOSED_EFFECT_PROGRAM_MECHANIC = "closed-effect-program"
 CLOSED_EFFECT_PROGRAM_TEMPLATE_ID = "closed-effect-program-v1"
 
-CompiledEffectTemplate = tuple[
-    str | None,
-    tuple[Mapping[str, Any], ...],
-    Mapping[str, Any] | None,
-    tuple[str, ...],
-]
 ComponentCompiler = Callable[[str], CompiledEffectTemplate]
 
 _NESTED_SEQUENCE_MECHANICS = frozenset(

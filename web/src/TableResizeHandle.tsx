@@ -1,11 +1,12 @@
 import { useRef } from "react";
 
-export function TableResizeHandle({ label, axis, value, minimum, maximum, property, onResize }: {
+export function TableResizeHandle({ label, axis, value, minimum, maximum, reset, property, onResize }: {
   label: string;
   axis: "x" | "y";
   value: number;
   minimum: number;
   maximum: number;
+  reset: number;
   property: string;
   onResize: (size: number) => void;
 }) {
@@ -24,7 +25,9 @@ export function TableResizeHandle({ label, axis, value, minimum, maximum, proper
 
   return <div className={`table-resize-handle table-resize-${axis}`} role="separator" tabIndex={0}
     aria-label={label} aria-orientation={axis === "x" ? "vertical" : "horizontal"}
-    aria-valuemin={minimum} aria-valuemax={maximum} aria-valuenow={value} title={label}
+    aria-valuemin={minimum} aria-valuemax={maximum} aria-valuenow={value}
+    title={`${label}. Double-click to switch between default and maximum size.`}
+    onDoubleClick={() => onResize(value === maximum ? reset : maximum)}
     onPointerDown={(event) => {
       const element = event.currentTarget.parentElement;
       if (!element || event.button !== 0 || drag.current) return;

@@ -17,7 +17,6 @@ from .announced_x_ordered_modes import (
 ANNOUNCED_X_MODAL_MECHANIC = "announced-x-destroy-or-life-modal"
 ANNOUNCED_X_MODAL_CAPABILITY = "choice.modal.announced_x_destroy_or_life"
 COMMANDER_CAST_X_DRAW_MILL_CAPABILITY = "choice.modal.commander_cast_x_draw_or_mill"
-COMMANDER_CAST_X_DRAW_MILL_CAPABILITY = "choice.modal.commander_cast_x_draw_or_mill"
 DESTROY_MODE = "mode_1"
 LIFE_MODE = "mode_2"
 DEPENDENCIES = (
@@ -26,41 +25,6 @@ DEPENDENCIES = (
     "target.permanent.characteristic_predicate", "target.revalidate_resolution",
     DECLARED_AMOUNT_CAPABILITY, "life.change.effect",
 )
-
-
-def _commander_player_x_mode(mode_id: str, *, draw: bool) -> dict:
-    group = {"id": f"{mode_id}_target_1", "zones": ["player"], "categories": ["player"], "count": 1}
-    if draw:
-        group["player_relation"] = "any"
-    amount = CastXAmountSpec() if draw else CastXAmountSpec(coefficient=2, schema_version=2)
-    effect = {"op": "draw" if draw else "mill", "player": "$target.0", "count": amount.to_dict()}
-    if draw:
-        effect["private"] = True
-    mechanic = "cr-121-drawing-a-card" if draw else "mill"
-    return {"groups": [group], "effects": [effect], "mechanics": ["declared-effect-amount", mechanic, "cr-115-targets"]}
-
-
-def commander_cast_x_draw_mill_matches(schema):
-    """Require the two independent original target and signed-X branch descriptors."""
-    if not isinstance(schema, Mapping) or not commander_cast_mode_limit_matches(schema):
-        return False
-    expected = {
-        "mode_count": 1, "min_modes": 1, "max_modes": 2,
-        COMMANDER_CAST_MODE_LIMIT_FIELD: dict(COMMANDER_CAST_MODE_LIMIT),
-        "modes": {
-            "mode_1": _commander_player_x_mode("mode_1", draw=True),
-            "mode_2": _commander_player_x_mode("mode_2", draw=False),
-        },
-    }
-    if (FrozenMap(schema) != FrozenMap(expected) or tuple(schema["modes"]) != ("mode_1", "mode_2")
-            or any(type(schema[key]) is not int for key in ("mode_count", "min_modes", "max_modes"))
-            or schema["modes"]["mode_1"]["effects"][0]["private"] is not True
-            or any(type(mode["groups"][0]["count"]) is not int for mode in schema["modes"].values())):
-        return False
-    try:
-        return cast_x_runtime_dependencies(schema) == (DECLARED_AMOUNT_CAPABILITY,)
-    except (TypeError, ValueError):
-        return False
 
 
 def _commander_player_x_mode(mode_id: str, *, draw: bool) -> dict:

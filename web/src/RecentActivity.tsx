@@ -148,7 +148,7 @@ export function RecentActivity({ events, cards, describeEvent, seatTurns, latest
       </header>
       {!collapsed && !fullScreen && <>{filters}{feed}
         <TableResizeHandle label="Resize recent activity" axis="y" value={height ?? 260}
-          minimum={100} maximum={640} property="--activity-preview-height" onResize={setHeight} />
+          minimum={100} maximum={640} reset={260} property="--activity-preview-height" onResize={setHeight} />
       </>}
     </section>}
     {fullScreen && createPortal(<dialog ref={dialog} className="activity-fullscreen" aria-labelledby={titleId} data-testid="public-game-log"

@@ -16,7 +16,236 @@ from quorune import (
     PROTOCOL_VERSION,
     SqliteIdempotencyRepository,
 )
+from quorune.record_checkpoint import VerifiedJournalWriter, _atomic_jsonl
 from quorune.review_artifacts import write_review_artifacts
+
+
+class VerifiedJournalWriterTests(unittest.TestCase):
+    def test_unchanged_verified_journal_skips_writes_and_repairs_missing_file(self):
+        from quorune.sealed_journal import SealedJournal
+
+        writer = VerifiedJournalWriter()
+        rows = SealedJournal({"sequence": number} for number in range(128))
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "commands.jsonl"
+            writer.write(journal, rows)
+            committed = journal.read_bytes()
+            with mock.patch.object(writer, "_write_suffix", wraps=writer._write_suffix) as write_suffix:
+                writer.write(journal, rows)
+                write_suffix.assert_not_called()
+            self.assertEqual(committed, journal.read_bytes())
+            journal.unlink()
+            writer.write(journal, rows)
+            self.assertEqual(committed, journal.read_bytes())
+
+    def test_reuses_only_the_matching_canonical_prefix(self):
+        for name in ("decisions", "commands", "opportunities", "events"):
+            with self.subTest(name=name):
+                self.check_matching_prefix(name)
+
+    def check_matching_prefix(self, name):
+        writer = VerifiedJournalWriter()
+        rows = [{"sequence": number, "nested": {"name": "café", "value": 1}} for number in range(128)]
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / f"{name}.jsonl"
+            canonical = Path(tmp) / "expected.jsonl"
+            writer.write(journal, rows)
+            original = journal.read_bytes()
+            rows.append({"sequence": 128, "choice": [True, None, "new"]})
+            with mock.patch.object(writer, "_copy_prefix", wraps=writer._copy_prefix) as copy:
+                writer.write(journal, rows)
+                copy.assert_called_once()
+            _atomic_jsonl(canonical, rows)
+            self.assertTrue(journal.read_bytes().startswith(original))
+            self.assertEqual(canonical.read_bytes(), journal.read_bytes())
+
+            # A type change that compares equal in Python can change canonical JSON.
+            rows[0]["nested"]["value"] = True
+            writer.write(journal, rows)
+            _atomic_jsonl(canonical, rows)
+            self.assertEqual(canonical.read_bytes(), journal.read_bytes())
+
+            # A recovery or replacement changes the on-disk identity even if the in-memory rows match.
+            restored = Path(tmp) / "restored.jsonl"
+            restored.write_bytes(original)
+            restored.replace(journal)
+            writer.write(journal, rows)
+            self.assertEqual(canonical.read_bytes(), journal.read_bytes())
+
+
+    def test_owned_append_restores_committed_bytes_after_failed_save(self):
+        from quorune.persistence import _record_save_transaction
+
+        writer = VerifiedJournalWriter()
+        rows = [{"sequence": number} for number in range(128)]
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            journal = directory / "commands.jsonl"
+            (directory / "manifest.json").write_text(json.dumps({"game_id": directory.name}), encoding="utf-8")
+            (directory / "checkpoint.json").write_text("{}", encoding="utf-8")
+            writer.write(journal, rows)
+            committed = journal.read_bytes()
+            rows.append({"sequence": 128, "name": "café"})
+
+            with mock.patch.object(writer, "_copy_prefix", wraps=writer._copy_prefix) as copy:
+                with self.assertRaisesRegex(OSError, "failed after appending"):
+                    with _record_save_transaction(directory):
+                        writer.write(journal, rows)
+                        self.assertTrue(journal.read_bytes().startswith(committed))
+                        self.assertGreater(journal.stat().st_size, len(committed))
+                        raise OSError("failed after appending")
+                copy.assert_not_called()
+            self.assertEqual(committed, journal.read_bytes())
+
+            with _record_save_transaction(directory):
+                writer.write(journal, rows)
+            canonical = directory / "expected.jsonl"
+            _atomic_jsonl(canonical, rows)
+            self.assertEqual(canonical.read_bytes(), journal.read_bytes())
+
+    def test_finalized_opportunity_prefix_checks_only_new_rows(self):
+        from quorune.sealed_journal import OpportunityJournal, SealedJournalRow
+
+        writer = VerifiedJournalWriter()
+        rows = OpportunityJournal({"sequence": number} for number in range(128))
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "opportunities.jsonl"
+            writer.write(journal, rows)
+            rows.append({"sequence": 128})
+            original = SealedJournalRow.canonical_bytes
+            encoded = []
+
+            def observe(row):
+                encoded.append(row["sequence"])
+                return original(row)
+
+            with mock.patch.object(SealedJournalRow, "canonical_bytes", observe):
+                writer.write(journal, rows)
+            self.assertEqual([128], encoded)
+            self.assertEqual(list(rows), [json.loads(line) for line in journal.read_bytes().splitlines()])
+
+    def test_finalized_command_tail_rewrite_invalidates_the_saved_prefix(self):
+        from quorune.sealed_journal import SealedJournal, SealedJournalRow
+
+        writer = VerifiedJournalWriter()
+        rows = SealedJournal({"sequence": number} for number in range(128))
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "commands.jsonl"
+            writer.write(journal, rows)
+            rows.append({"sequence": 128})
+            rows[-1] = {**rows[-1], "client_receipt": {"ok": True}}
+            original = SealedJournalRow.canonical_bytes
+            encoded = []
+
+            def observe(row):
+                encoded.append(row["sequence"])
+                return original(row)
+
+            with mock.patch.object(SealedJournalRow, "canonical_bytes", observe):
+                writer.write(journal, rows)
+            self.assertEqual([128], encoded)
+            rows[127:] = [{"sequence": 127, "compacted": True}]
+            writer.write(journal, rows)
+            self.assertEqual(list(rows), [json.loads(line) for line in journal.read_bytes().splitlines()])
+            del rows[120:]
+            writer.write(journal, rows)
+            self.assertEqual(list(rows), [json.loads(line) for line in journal.read_bytes().splitlines()])
+
+    def test_finalized_events_reuse_the_filtered_projection_until_trace_changes(self):
+        from quorune.model import Event, EventJournal
+        from quorune.record import event_for_trace
+
+        def event(number, code="effect.damage"):
+            return Event(number, 1, 1, "A", "main", "main", "A", code, "Event")
+
+        events = EventJournal(event(number) for number in range(1, 129))
+        writer = VerifiedJournalWriter()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "events.jsonl"
+            standard = mock.Mock(side_effect=lambda row: event_for_trace(row, "standard"))
+            writer.write_events(path, events, "standard", standard)
+            standard.reset_mock()
+            events.append(event(129, "decision.response"))
+            latest = event(130)
+            latest.details["order"] = ("first", "second")
+            events.append(latest)
+            self.assertTrue(events.shareable)
+            writer.write_events(path, events, "standard", standard)
+            self.assertEqual([129, 130], [call.args[0].event_id for call in standard.call_args_list])
+            self.assertEqual(129, len(path.read_bytes().splitlines()))
+            debug = mock.Mock(side_effect=lambda row: event_for_trace(row, "debug"))
+            writer.write_events(path, events, "debug", debug)
+            self.assertEqual(130, debug.call_count)
+            self.assertEqual(130, len(path.read_bytes().splitlines()))
+
+
+class RecordTelemetryTests(unittest.TestCase):
+    def test_sealed_prefix_accumulates_retries_and_rebuilds_after_a_rewrite(self):
+        from quorune.record import derive_codex_arena_metadata
+        from quorune.record_telemetry import RecordTelemetry, _Decisions
+        from quorune.sealed_journal import SealedJournal
+
+        first = {
+            "role": "pilot", "principal": "pilot:A", "decision_id": "D1",
+            "provider_invoked": True, "accepted": False, "thread_id": "thread",
+            "provider": "codex_subagent", "invoked_at": "2026-12-01T10:03:00Z",
+        }
+        decisions = SealedJournal([first])
+        commands = SealedJournal()
+        cache = RecordTelemetry()
+        cache.update(decisions, commands)
+        decisions.append({**first, "accepted": True, "plan": ["one", "two"],
+                          "invoked_at": "2026-12-01T10:01:00Z"})
+        commands.append({"execution": "planned_automatic"})
+        observed = []
+        add = _Decisions.add
+
+        def observe(stats, row):
+            observed.append(row)
+            add(stats, row)
+
+        with mock.patch.object(_Decisions, "add", observe):
+            cache.update(decisions, commands)
+        self.assertEqual([decisions[-1]], observed)
+        summary = derive_codex_arena_metadata(decisions, commands, ["A"], _telemetry=cache)
+        self.assertEqual(1, summary["telemetry"]["retry_provider_calls"])
+        self.assertEqual(1, summary["telemetry"]["ordered_plans_submitted"])
+        self.assertEqual(1, summary["telemetry"]["automatic_decisions"])
+        self.assertEqual(1, cache.rejected_attempts(decisions, "D1", "pilot:A"))
+        self.assertEqual("2026-12-01T10:01:00Z", summary["threads"][0]["first_provider_call_at"])
+        decisions[0] = {**first, "decision_id": "D2"}
+        del commands[:]
+        cache.update(decisions, commands)
+        rewritten = derive_codex_arena_metadata(decisions, commands, ["A"], _telemetry=cache)
+        self.assertEqual(0, rewritten["telemetry"]["retry_provider_calls"])
+        self.assertEqual(0, rewritten["telemetry"]["automatic_decisions"])
+        self.assertEqual(0, cache.rejected_attempts(decisions, "D1", "pilot:A"))
+        self.assertEqual(1, cache.rejected_attempts(decisions, "D2", "pilot:A"))
+        self.assertTrue(rewritten["persistent_threads_reused"])
+        self.assertEqual(derive_codex_arena_metadata(list(decisions), list(commands), ["A"]), rewritten)
+
+
+class SqliteReceiptBatchTests(unittest.TestCase):
+    def test_batch_recovery_keeps_principals_distinct_and_rolls_back_conflicts(self):
+        from quorune.service import CommandReceipt, IdempotencyRecord
+
+        game_id = "saved-playtest"
+        receipt = CommandReceipt(True, "ok", "accepted", game_id, "move", None, 5, True)
+        original = IdempotencyRecord("original", receipt)
+        other = IdempotencyRecord("other", receipt)
+        with tempfile.TemporaryDirectory() as temporary:
+            repository = SqliteIdempotencyRepository(Path(temporary) / "server.sqlite3")
+            repository.put_many(game_id, (
+                ("pilot:A", "move", original), ("pilot:B", "move", other),
+            ))
+            repository.put_many(game_id, (("pilot:A", "move", original),))
+            with self.assertRaisesRegex(RuntimeError, "changed after commit"):
+                repository.put_many(game_id, (
+                    ("pilot:C", "move", original), ("pilot:A", "move", other),
+                ))
+            self.assertIsNone(repository.get(game_id, "pilot:C", "move"))
+            self.assertEqual(original, repository.get(game_id, "pilot:A", "move"))
+            self.assertEqual(other, repository.get(game_id, "pilot:B", "move"))
 
 
 class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
@@ -171,7 +400,7 @@ class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(runtime, json.loads(manifest_path.read_bytes())["runtime_trust"])
 
     async def test_semantic_snapshot_rechecks_nested_content_and_restored_file(self):
-        from quorune import record
+        from quorune.record_checkpoint import VerifiedJournalWriter
 
         session = self.make_session(33009)
         card = session.engine.semantics.card_programs()[0]
@@ -186,15 +415,15 @@ class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
             original_manifest = (directory / "manifest.json").read_bytes()
 
             card.provenance["save_probe"]["note"] = "updated in place"
-            write_journal = record._atomic_jsonl
+            write_journal = VerifiedJournalWriter.write
 
-            def fail_after_snapshot(path, rows):
+            def fail_after_snapshot(writer, path, rows):
                 if path.name == "commands.jsonl":
                     self.assertNotEqual(original, snapshot.read_bytes())
                     raise OSError("Interrupted after writing the new semantic snapshot")
-                return write_journal(path, rows)
+                return write_journal(writer, path, rows)
 
-            with mock.patch.object(record, "_atomic_jsonl", fail_after_snapshot):
+            with mock.patch.object(VerifiedJournalWriter, "write", fail_after_snapshot):
                 with self.assertRaisesRegex(OSError, "Interrupted after writing"):
                     persistence.save(service)
             self.assertEqual(original, snapshot.read_bytes())

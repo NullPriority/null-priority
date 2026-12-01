@@ -52,6 +52,12 @@ the stream with `game_access_lost` and close code `4401`.
 clears its matching browser cookies. Cookie-authenticated callers submit the
 normal CSRF header. Logout preserves the player's identity and owned records.
 
+`GET /api/v1/me/permissions` describes the caller's effective permissions.
+An optional match ID adds the relevant match-scoped grants to the result.
+Administrative role writes and account actions recheck the current credential
+and permission. Scoped match operations can return status to a moderator
+without granting any seat, spectator membership, or projected data.
+
 Matches that require a different saved rules build return HTTP `409` with
 `game_rules_build_required`. The stream sends the same code in a terminal
 message, and the browser offers a return to the lobby.
@@ -224,7 +230,7 @@ one immutable artwork revision from the finished batch and retains existing
 approved faces. All write routes require the current saved deck digest and
 normal request authorization. Generation sends the theme and original art
 direction based on the printed card name, type, and role to the configured
-provider. Codex requires the usual browser pairing.
+provider. Codex generation also checks the caller's live artwork permission.
 
 The owner can post to `/candidates/adjustment` with a current saved deck digest,
 an exact face, a candidate or artwork revision, and the source image hash.
@@ -519,14 +525,31 @@ automatic pass still submits the ordinary server-issued `pass` action, and
 automatic mana still selects from authoritative mana modes. The engine
 revalidates the result; presentation code never predicts legality.
 
+## Primer and friendship visibility
+
+Owners manage a deck primer on its saved lineage. Public deck detail can
+include the primer only with an active public revision and access to the
+primer's visibility setting. `followers` requires a follow on that deck.
+The seated player's submitted-deck view resolves their own latest primer.
+The game's opponent primer response is restricted to seated readers and
+resolves each eligible submitted source through its current public revision.
+The response exposes the seat, deck name, and visible primer text.
+
+The profile community response lists the caller's friends and pending
+requests. Public profile detail includes a relationship only for its viewer.
+An invite candidate can carry a `friend` marker for an accepted friendship.
+That marker affects ordering only after admission and availability checks.
+
 ## Lifecycle and public history
 
 Safe game inspection, administrative stop/resume, command submission,
 projection reads, public-event pagination, and streaming all cross the same
 per-game actor. An accepted mutation is persisted before acknowledgement.
 Paused, corrupt, aborted, and complete games expose no reusable player action.
-Administrative resume can clear only its own stop reason; it cannot override a
-rules, fidelity, corruption, or terminal boundary.
+Administrative resume handles resumable pause reasons. Rules, fidelity,
+corruption, and terminal boundaries remain blocked. A match moderator can
+force-abandon an active or paused game. The actor persists its aborted status
+without recording a win, loss, or draw.
 
 The WebSocket event tail is bounded delivery context. The paginated public log
 returns spectator-filtered event descriptions and, when available, compact

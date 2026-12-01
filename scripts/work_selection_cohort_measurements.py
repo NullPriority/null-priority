@@ -676,6 +676,47 @@ _FIXED_TARGET_SET_COMPOSITION_MECHANICS = {
 }
 
 
+
+def _additional_blocker_counts(cards: Mapping[str, int]) -> tuple[int, int]:
+    return (
+        sum(count == 1 for count in cards.values()),
+        sum(count == 2 for count in cards.values()),
+    )
+
+
+def _cohort_measurement_row(
+    bundle_id: str,
+    probe_id: str,
+    cohort_fingerprint: str,
+    *,
+    affected_cards: int,
+    complete_gain: int,
+    blocker_counts: tuple[int, int],
+    ability_gain: int,
+    residual_reduction: int,
+    reaches_floor: bool,
+    candidate_accounting: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    one_additional, two_additional = blocker_counts
+    row = {
+        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
+        "bundle_id": bundle_id,
+        "probe_id": probe_id,
+        "cohort_fingerprint": cohort_fingerprint,
+        "affected_commander_cards": affected_cards,
+        "complete_card_gain": complete_gain,
+        "one_additional_blocker_cards": one_additional,
+        "two_additional_blocker_cards": two_additional,
+        "exact_ability_gain": ability_gain,
+        "material_residual_reduction": residual_reduction,
+        "decision": "bounded_executable" if reaches_floor else "retired_below_harvest_floor",
+        "grants_gameplay_trust": False,
+    }
+    if candidate_accounting is not None:
+        row["candidate_accounting"] = candidate_accounting
+    return row
+
+
 def _source_line(card_record: Any, ability: Mapping[str, Any]) -> str:
     faces = {
         "front": str(card_record.oracle_text),
@@ -2042,28 +2083,15 @@ def _public_static_action_legality_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+    )
 
 
 _FIXED_ALL_DAMAGE_PREVENTION_FAMILIES = frozenset(
@@ -2259,24 +2287,15 @@ def _fixed_all_damage_prevention_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_by_card),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": affected_carriers,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_by_card),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=affected_carriers,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": affected_carriers,
             "existing_exact_sibling_nodes": exact_siblings,
             "remaining_residual_sibling_nodes": remaining_sibling_nodes,
@@ -2290,7 +2309,7 @@ def _fixed_all_damage_prevention_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 
 def _attached_quoted_ability_grant_measurement(
@@ -2458,24 +2477,15 @@ def _attached_quoted_ability_grant_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_by_card),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": exact_node_gain,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_by_card),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=exact_node_gain,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": affected_carriers,
             "existing_exact_sibling_nodes": exact_siblings,
             "remaining_residual_sibling_nodes": remaining_sibling_nodes,
@@ -2499,7 +2509,7 @@ def _attached_quoted_ability_grant_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 
 def _source_combat_growth_trigger_measurement(
@@ -2640,24 +2650,15 @@ def _source_combat_growth_trigger_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(represented_by_card),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": affected_carriers,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(represented_by_card),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=affected_carriers,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": affected_carriers,
             "existing_exact_sibling_nodes": exact_siblings,
             "remaining_residual_sibling_nodes": remaining_sibling_nodes,
@@ -2677,7 +2678,7 @@ def _source_combat_growth_trigger_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 
 def _fixed_entry_return_requirement_measurement(
@@ -2805,22 +2806,15 @@ def _fixed_entry_return_requirement_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(represented_by_card),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": affected_carriers,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable" if reaches_floor else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(represented_by_card),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=affected_carriers,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": affected_carriers,
             "existing_exact_sibling_nodes": exact_siblings,
             "remaining_residual_sibling_nodes": remaining_siblings,
@@ -2834,7 +2828,7 @@ def _fixed_entry_return_requirement_measurement(
                 broad_cards - set(represented_by_card)
             ),
         },
-    }
+    )
 
 
 def _self_spell_cost_reduction_measurement(
@@ -2910,28 +2904,15 @@ def _self_spell_cost_reduction_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_nodes,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_nodes,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _public_cast_cost_modifier_closure_measurement(
@@ -3022,26 +3003,15 @@ def _public_cast_cost_modifier_closure_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable" if reaches_floor else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": matched_abilities,
             "existing_exact_sibling_nodes": exact_siblings,
             "remaining_residual_sibling_nodes": residual_siblings,
@@ -3055,7 +3025,7 @@ def _public_cast_cost_modifier_closure_measurement(
             ),
             "cards_excluded_by_unsupported_grammar": 0,
         },
-    }
+    )
 
 
 def _public_event_binding_closure_measurement(
@@ -3183,24 +3153,15 @@ def _public_event_binding_closure_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=exact_ability_gain,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_siblings,
             "remaining_residual_sibling_nodes": remaining_residual_siblings,
@@ -3220,7 +3181,7 @@ def _public_event_binding_closure_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 
 def _trigger_ability_word_carrier_measurement(
@@ -3290,28 +3251,15 @@ def _trigger_ability_word_carrier_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _fixed_activation_zone_change_predicate_measurement(
@@ -3406,26 +3354,15 @@ def _fixed_activation_zone_change_predicate_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable" if reaches_floor else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _ordinary_saga_chapter_program_measurement(
@@ -3520,26 +3457,15 @@ def _ordinary_saga_chapter_program_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable" if reaches_floor else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _fixed_suspend_lifecycle_measurement(
@@ -3795,24 +3721,15 @@ def _fixed_zone_cast_lifecycle_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=exact_ability_gain,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_sibling_nodes,
             "remaining_residual_sibling_nodes": remaining_residual_sibling_nodes,
@@ -3824,7 +3741,7 @@ def _fixed_zone_cast_lifecycle_measurement(
             "cards_excluded_by_unsupported_sibling": unsupported_sibling_cards,
             "cards_excluded_by_unsupported_grammar": len(unsupported_grammar_cards),
         },
-    }
+    )
 
 
 def _fixed_source_characteristic_measurement(
@@ -4098,24 +4015,15 @@ def _characteristic_target_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=exact_ability_gain,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_sibling_nodes,
             "remaining_residual_sibling_nodes": remaining_residual_sibling_nodes,
@@ -4129,7 +4037,7 @@ def _characteristic_target_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 def _fixed_single_object_reanimation_measurement(
     *,
@@ -4245,24 +4153,15 @@ def _fixed_single_object_reanimation_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=exact_ability_gain,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_sibling_nodes,
             "remaining_residual_sibling_nodes": remaining_residual_sibling_nodes,
@@ -4276,7 +4175,7 @@ def _fixed_single_object_reanimation_measurement(
             "cards_excluded_by_unsupported_sibling": unsupported_sibling_cards,
             "cards_excluded_by_unsupported_grammar": 0,
         },
-    }
+    )
 
 
 def _fixed_creature_power_damage_measurement(
@@ -4361,20 +4260,15 @@ def _fixed_creature_power_damage_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": residual_reduction,
-        "decision": "bounded_executable" if reaches_floor else "retired_below_harvest_floor",
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=exact_ability_gain,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_siblings,
             "remaining_residual_sibling_nodes": remaining_residual_siblings,
@@ -4386,7 +4280,7 @@ def _fixed_creature_power_damage_measurement(
             "cards_excluded_by_unsupported_sibling": len(matched_cards) - complete_cards,
             "cards_excluded_by_unsupported_grammar": 0,
         },
-    }
+    )
 
 
 def _fixed_public_damage_predicate_measurement(
@@ -4474,22 +4368,15 @@ def _fixed_public_damage_predicate_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable" if reaches_floor else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=exact_ability_gain,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_siblings,
             "remaining_residual_sibling_nodes": remaining_residual_siblings,
@@ -4507,7 +4394,7 @@ def _fixed_public_damage_predicate_measurement(
                 broad_cards - set(matched_cards)
             ),
         },
-    }
+    )
 
 
 def _fixed_public_alternative_cost_measurement(
@@ -4599,22 +4486,15 @@ def _fixed_public_alternative_cost_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable" if reaches_floor else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=exact_ability_gain,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_siblings,
             "remaining_residual_sibling_nodes": remaining_residual_siblings,
@@ -4628,7 +4508,7 @@ def _fixed_public_alternative_cost_measurement(
             ),
             "cards_excluded_by_unsupported_grammar": 0,
         },
-    }
+    )
 
 
 def _fixed_restrictive_library_search_measurement(
@@ -4715,24 +4595,15 @@ def _fixed_restrictive_library_search_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=exact_ability_gain,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_siblings,
             "remaining_residual_sibling_nodes": remaining_residual_siblings,
@@ -4748,7 +4619,7 @@ def _fixed_restrictive_library_search_measurement(
             ),
             "cards_excluded_by_unsupported_grammar": 0,
         },
-    }
+    )
 
 
 def _fixed_constrained_mana_measurement(
@@ -4851,24 +4722,15 @@ def _fixed_constrained_mana_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=exact_ability_gain,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_siblings,
             "remaining_residual_sibling_nodes": remaining_residual_siblings,
@@ -4886,7 +4748,7 @@ def _fixed_constrained_mana_measurement(
                 broad_cards - set(matched_cards)
             ),
         },
-    }
+    )
 
 
 def _dynamic_self_entry_counter_measurement(
@@ -4986,24 +4848,15 @@ def _dynamic_self_entry_counter_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=exact_ability_gain,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_siblings,
             "remaining_residual_sibling_nodes": remaining_residual_siblings,
@@ -5021,7 +4874,7 @@ def _dynamic_self_entry_counter_measurement(
                 broad_cards - set(matched_cards)
             ),
         },
-    }
+    )
 
 
 def _fixed_public_declaration_condition_measurement(
@@ -5124,24 +4977,15 @@ def _fixed_public_declaration_condition_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor and complete_cards > 0
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=exact_ability_gain,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor and complete_cards > 0,
+        candidate_accounting={
             "affected_oracle_carriers": sum(matched_cards.values()),
             "existing_exact_sibling_nodes": existing_exact_siblings,
             "remaining_residual_sibling_nodes": remaining_residual_siblings,
@@ -5159,7 +5003,7 @@ def _fixed_public_declaration_condition_measurement(
                 broad_cards - set(matched_cards)
             ),
         },
-    }
+    )
 
 
 def _typed_ward_closure_measurement(
@@ -5262,28 +5106,15 @@ def _typed_ward_closure_measurement(
         or matched_residuals
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_residuals,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_residuals,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": matched_abilities,
             "existing_exact_sibling_nodes": existing_exact_siblings,
             "remaining_residual_sibling_nodes": sum(
@@ -5303,7 +5134,7 @@ def _typed_ward_closure_measurement(
                 broad_cards - set(matched_cards)
             ),
         },
-    }
+    )
 
 
 def _typed_token_ability_program_measurement(
@@ -5408,28 +5239,15 @@ def _typed_token_ability_program_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": len(matched_cards),
             "existing_exact_sibling_nodes": existing_exact_siblings,
             "remaining_residual_sibling_nodes": sum(matched_cards.values()),
@@ -5447,7 +5265,7 @@ def _typed_token_ability_program_measurement(
                 broad_cards - set(matched_cards)
             ),
         },
-    }
+    )
 
 
 def _measurement(
@@ -6117,26 +5935,15 @@ def _measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable" if reaches_floor else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _fixed_casting_surface_measurement(
@@ -6243,24 +6050,15 @@ def _fixed_casting_surface_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": one_additional,
-        "two_additional_blocker_cards": two_additional,
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=(one_additional, two_additional),
+        ability_gain=matched_abilities,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": matched_abilities,
             "existing_exact_sibling_nodes": existing_exact_sibling_nodes,
             "remaining_residual_sibling_nodes": (
@@ -6284,7 +6082,7 @@ def _fixed_casting_surface_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 
 def _target_group_mappings(
@@ -6419,28 +6217,15 @@ def _fixed_public_numeric_damage_target_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_sibling_nodes,
             "remaining_residual_sibling_nodes": (
@@ -6464,7 +6249,7 @@ def _fixed_public_numeric_damage_target_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 
 def _typed_leveler_band_measurement(
@@ -6560,28 +6345,15 @@ def _typed_leveler_band_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_sibling_nodes,
             "remaining_residual_sibling_nodes": (
@@ -6605,7 +6377,7 @@ def _typed_leveler_band_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 
 def _ordinary_class_lifecycle_measurement(
@@ -6706,28 +6478,15 @@ def _ordinary_class_lifecycle_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_sibling_nodes,
             "remaining_residual_sibling_nodes": (
@@ -6749,7 +6508,7 @@ def _ordinary_class_lifecycle_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 
 def _spell_history_transformation_measurement(
@@ -6834,28 +6593,15 @@ def _spell_history_transformation_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": complete_cards,
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=complete_cards,
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_sibling_nodes,
             "remaining_residual_sibling_nodes": (
@@ -6879,7 +6625,7 @@ def _spell_history_transformation_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 
 def _fixed_token_production_measurement(
@@ -6962,28 +6708,15 @@ def _fixed_token_production_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_sibling_nodes,
             "remaining_residual_sibling_nodes": (
@@ -7007,7 +6740,7 @@ def _fixed_token_production_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 
 def _typed_quoted_ability_grant_measurement(
@@ -7126,28 +6859,15 @@ def _typed_quoted_ability_grant_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": affected_carriers,
             "existing_exact_sibling_nodes": existing_exact_sibling_nodes,
             "remaining_residual_sibling_nodes": (
@@ -7171,7 +6891,7 @@ def _typed_quoted_ability_grant_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 
 def _partner_with_measurement(
@@ -7290,28 +7010,15 @@ def _partner_with_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": affected_carriers,
             "existing_exact_sibling_nodes": existing_exact_sibling_nodes,
             "remaining_residual_sibling_nodes": (
@@ -7335,7 +7042,7 @@ def _partner_with_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 
 def _fixed_mana_madness_measurement(
@@ -7464,28 +7171,15 @@ def _fixed_mana_madness_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": affected_carriers,
             "existing_exact_sibling_nodes": existing_exact_sibling_nodes,
             "remaining_residual_sibling_nodes": (
@@ -7505,7 +7199,7 @@ def _fixed_mana_madness_measurement(
                 unsupported_grammar_cards
             ),
         },
-    }
+    )
 
 
 def _fixed_battlefield_query_characteristic_measurement(
@@ -7594,28 +7288,15 @@ def _fixed_battlefield_query_characteristic_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _attached_characteristic_closure_measurement(
@@ -7700,28 +7381,15 @@ def _attached_characteristic_closure_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _fixed_face_down_lifecycle_measurement(
@@ -7815,28 +7483,15 @@ def _fixed_face_down_lifecycle_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _fixed_source_pronoun_damage_trigger_measurement(
@@ -7931,28 +7586,15 @@ def _fixed_source_pronoun_damage_trigger_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _fixed_optional_mana_payment_measurement(
@@ -8033,28 +7675,15 @@ def _fixed_optional_mana_payment_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _target_group_maximum(node: Any) -> int:
@@ -8150,28 +7779,15 @@ def _fixed_library_selection_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _contains_fixed_hand_inspection(value: Any) -> bool:
@@ -8271,28 +7887,15 @@ def _fixed_hand_inspection_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _bound_effect_program_measurement(
@@ -8413,17 +8016,15 @@ def _bound_effect_program_measurement(
         or abilities >= int(coverage["minimum_exact_ability_gain"])
         or residuals >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id, "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint, "affected_commander_cards": len(remaining),
-        "complete_card_gain": len(complete),
-        "one_additional_blocker_cards": sum(count == 1 for count in remaining.values()),
-        "two_additional_blocker_cards": sum(count == 2 for count in remaining.values()),
-        "exact_ability_gain": abilities, "material_residual_reduction": residuals,
-        "decision": "bounded_executable" if reaches_floor else "retired_below_harvest_floor",
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(remaining),
+        complete_gain=len(complete),
+        blocker_counts=_additional_blocker_counts(remaining),
+        ability_gain=abilities,
+        residual_reduction=residuals,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _temporary_target_interaction_measurement(
@@ -8473,18 +8074,15 @@ def _temporary_target_interaction_measurement(
         or abilities >= int(coverage["minimum_exact_ability_gain"])
         or residuals >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id, "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(remaining_by_card),
-        "complete_card_gain": len(complete),
-        "one_additional_blocker_cards": sum(count == 1 for count in remaining_by_card.values()),
-        "two_additional_blocker_cards": sum(count == 2 for count in remaining_by_card.values()),
-        "exact_ability_gain": abilities, "material_residual_reduction": residuals,
-        "decision": "bounded_executable" if reaches_floor else "retired_below_harvest_floor",
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(remaining_by_card),
+        complete_gain=len(complete),
+        blocker_counts=_additional_blocker_counts(remaining_by_card),
+        ability_gain=abilities,
+        residual_reduction=residuals,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _fixed_homogeneous_target_set_measurement(
@@ -8574,28 +8172,15 @@ def _fixed_homogeneous_target_set_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _could_be_fixed_controlled_characteristic(source: str) -> bool:
@@ -8699,28 +8284,15 @@ def _fixed_controlled_characteristic_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 _FIXED_PUBLIC_CHARACTERISTIC_SCOPE = re.compile(
@@ -8819,28 +8391,15 @@ def _fixed_public_characteristic_set_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 _PUBLIC_QUERY_EFFECT_AMOUNT_LINE = re.compile(
@@ -8967,28 +8526,15 @@ def _public_query_effect_amount_measurement(
         or matched_residuals
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_residuals,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_residuals,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _contains_public_query_characteristic_modifier(value: Any) -> bool:
@@ -9106,28 +8652,15 @@ def _public_query_characteristic_modifier_measurement(
         or matched_residuals
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_residuals,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_residuals,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _public_activation_condition_measurement(
@@ -9240,28 +8773,15 @@ def _public_activation_condition_measurement(
         or matched_residuals
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_residuals,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_residuals,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _complex_activation_mana_measurement(
@@ -9368,28 +8888,15 @@ def _complex_activation_mana_measurement(
         or matched_residuals
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_residuals,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_residuals,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": matched_abilities,
             "existing_exact_sibling_nodes": sum(
                 ability.get("status") == "exact"
@@ -9414,7 +8921,7 @@ def _complex_activation_mana_measurement(
                 broad_complex_cards - set(matched_cards)
             ),
         },
-    }
+    )
 
 
 def _public_static_condition_closure_candidate(
@@ -9524,28 +9031,15 @@ def _fixed_public_state_characteristic_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _public_static_condition_closure_measurement(
@@ -9643,28 +9137,15 @@ def _public_static_condition_closure_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": len(matched_cards),
             "existing_exact_sibling_nodes": existing_exact_siblings,
             "remaining_residual_sibling_nodes": sum(matched_cards.values()),
@@ -9682,7 +9163,7 @@ def _public_static_condition_closure_measurement(
                 broad_cards - set(matched_cards)
             ),
         },
-    }
+    )
 
 
 def _public_intervening_if_trigger_candidate(
@@ -9806,28 +9287,15 @@ def _public_intervening_if_trigger_closure_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": len(matched_cards),
             "existing_exact_sibling_nodes": existing_exact_siblings,
             "remaining_residual_sibling_nodes": sum(matched_cards.values()),
@@ -9846,7 +9314,7 @@ def _public_intervening_if_trigger_closure_measurement(
                 len(broad_cards) - len(matched_cards),
             ),
         },
-    }
+    )
 
 
 def _fixed_static_declaration_composition_measurement(
@@ -9942,28 +9410,15 @@ def _fixed_static_declaration_composition_measurement(
         or matched_residuals
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_residuals,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_residuals,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _is_fixed_targeted_return_candidate(text: str) -> bool:
@@ -10057,28 +9512,15 @@ def _fixed_targeted_return_closure_measurement(
         or matched_residuals
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_residuals,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_residuals,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _is_fixed_owner_zone_move_candidate(text: str) -> bool:
@@ -10168,28 +9610,15 @@ def _fixed_owner_zone_move_measurement(
         or expected_residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": expected_residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=expected_residual_reduction,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _is_public_object_movement_candidate(text: str) -> bool:
@@ -10308,28 +9737,15 @@ def _public_object_movement_closure_measurement(
         or residual_reduction
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": exact_ability_gain,
-        "material_residual_reduction": residual_reduction,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-        "candidate_accounting": {
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=exact_ability_gain,
+        residual_reduction=residual_reduction,
+        reaches_floor=reaches_floor,
+        candidate_accounting={
             "affected_oracle_carriers": exact_ability_gain,
             "existing_exact_sibling_nodes": existing_exact_siblings,
             "remaining_residual_sibling_nodes": sum(
@@ -10349,7 +9765,7 @@ def _public_object_movement_closure_measurement(
                 broad_cards - set(matched_cards)
             ),
         },
-    }
+    )
 
 
 def _shared_public_battlefield_query_measurement(
@@ -10455,28 +9871,15 @@ def _shared_public_battlefield_query_measurement(
         or matched_residuals
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_residuals,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_residuals,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _typed_public_state_characteristic_query_measurement(
@@ -10552,28 +9955,15 @@ def _typed_public_state_characteristic_query_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 def _typed_query_self_characteristic_measurement(
@@ -10650,28 +10040,15 @@ def _typed_query_self_characteristic_measurement(
         or matched_abilities
         >= int(coverage["minimum_material_residual_reduction"])
     )
-    return {
-        "measurement_id": "measurement:" + bundle_id.split(":", 1)[-1],
-        "bundle_id": bundle_id,
-        "probe_id": probe_id,
-        "cohort_fingerprint": cohort_fingerprint,
-        "affected_commander_cards": len(matched_cards),
-        "complete_card_gain": len(complete_cards),
-        "one_additional_blocker_cards": sum(
-            count == 1 for count in matched_cards.values()
-        ),
-        "two_additional_blocker_cards": sum(
-            count == 2 for count in matched_cards.values()
-        ),
-        "exact_ability_gain": matched_abilities,
-        "material_residual_reduction": matched_abilities,
-        "decision": (
-            "bounded_executable"
-            if reaches_floor
-            else "retired_below_harvest_floor"
-        ),
-        "grants_gameplay_trust": False,
-    }
+    return _cohort_measurement_row(
+        bundle_id, probe_id, cohort_fingerprint,
+        affected_cards=len(matched_cards),
+        complete_gain=len(complete_cards),
+        blocker_counts=_additional_blocker_counts(matched_cards),
+        ability_gain=matched_abilities,
+        residual_reduction=matched_abilities,
+        reaches_floor=reaches_floor,
+    )
 
 
 @cohort_compilation_snapshot()

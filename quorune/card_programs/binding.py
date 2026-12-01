@@ -3,8 +3,9 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
+import marshal
 from typing import Any, Mapping
 
 from ..semantic_runtime import (
@@ -27,6 +28,9 @@ class _DeckComponentInventory:
     handlers: dict[str, dict[str, Any]] | None = None
     fingerprint: str | None = None
     semantic_handler_fingerprint: tuple[SemanticHandlerRegistry, str] | None = None
+    execution_bindings: dict[tuple[bytes, str, str | None, str, SemanticHandlerRegistry], dict[str, Any]] = field(
+        default_factory=dict,
+    )
 
 
 _DECK_COMPONENT_INVENTORY: ContextVar[_DeckComponentInventory | None] = ContextVar(
@@ -36,7 +40,7 @@ _DECK_COMPONENT_INVENTORY: ContextVar[_DeckComponentInventory | None] = ContextV
 
 @contextmanager
 def deck_component_binding_snapshot():
-    """Reuse default runtime inventory evidence within one deck review."""
+    """Reuse runtime inventory evidence within one synchronous validation scope."""
 
     token = _DECK_COMPONENT_INVENTORY.set(_DeckComponentInventory())
     try:
@@ -467,6 +471,33 @@ def bind_card_program_runtime(
     return result
 
 
+def _execution_runtime_binding(program, capability_registry, profile):
+    from ..rules.capabilities import CapabilityRegistry
+    from ..semantics import SemanticProgram
+
+    snapshot = _DECK_COMPONENT_INVENTORY.get()
+    cache_key = None
+    if snapshot is not None and type(program) is SemanticProgram and type(capability_registry) is CapabilityRegistry:
+        handlers = default_semantic_handler_registry()
+        if type(handlers) is SemanticHandlerRegistry and handlers._frozen:
+            try:
+                # Preserve nested types and ordering. A caller can edit a
+                # program in place without replacing the registry entry.
+                inputs = marshal.dumps(program.to_dict(), 2)
+            except ValueError:
+                pass
+            else:
+                cache_key = (inputs, capability_registry.fingerprint, capability_registry.evidence_fingerprint,
+                             profile, handlers)
+                cached = snapshot.execution_bindings.get(cache_key)
+                if cached is not None:
+                    return cached
+    binding = bind_semantic_program_runtime(program, capability_registry=capability_registry, profile=profile)
+    if cache_key is not None:
+        snapshot.execution_bindings[cache_key] = binding
+    return binding
+
+
 def semantic_program_execution_provenance(
     program: Any,
     card_program: Any | None,
@@ -476,11 +507,7 @@ def semantic_program_execution_provenance(
 ) -> dict[str, Any]:
     """Return the compact, replay-verifiable runtime binding for one ability."""
 
-    binding = bind_semantic_program_runtime(
-        program,
-        capability_registry=capability_registry,
-        profile=profile,
-    )
+    binding = _execution_runtime_binding(program, capability_registry, profile)
     closure = binding.get("capability_closure")
     return {
         "card_program_fingerprint": (

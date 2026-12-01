@@ -2,15 +2,18 @@ from __future__ import annotations
 
 """Text-only Codex Desktop transport for a host-authorized game pilot."""
 
-from contextlib import contextmanager
+from collections import OrderedDict
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
+from hashlib import sha256
 import json
+import logging
 import os
 from pathlib import Path
 import re
 import subprocess
 from tempfile import TemporaryDirectory
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from time import monotonic
 
 from .codex_artwork_provider import (
@@ -21,7 +24,9 @@ from .openai_artwork_provider import ArtworkGenerationError
 
 
 _DEADLINE_SECONDS = 75.0
-_PROMPT_WIRE_LIMIT = 56 * 1024
+_MAX_IDLE_WORKERS = 4
+_MAX_WORKER_TURNS = 24
+_WORKER_IDLE_SECONDS = 300
 _FINAL_LIMIT = 16 * 1024
 _ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}")
 _TOOL_FEATURES = (
@@ -36,6 +41,9 @@ _TEXT_DELTAS = frozenset({
     "item/reasoning/textDelta",
 })
 _SCALAR_TYPES = {"integer": int, "string": str, "boolean": bool, "null": type(None)}
+PilotConversation = tuple[str, str, int]
+_LOG = logging.getLogger(__name__)
+
 _INSTRUCTIONS = "Choose one game action using only the provided seat view. Return only the required JSON object. Use no tools."
 
 
@@ -288,6 +296,42 @@ def _completed_text(app: _AppServer, early: list[dict], thread_id: str, turn_id:
     raise CodexPilotProviderError("The Codex pilot did not return a completed turn.")
 
 
+def _verified_account_and_config(
+    app: _AppServer, project: Path, *, idle_identity: str | None = None,
+) -> bytes:
+    idle_events: list[dict] | None = [] if idle_identity is not None else None
+    account = app.request("account/read", {"refreshToken": False}, events=idle_events).get("account")
+    if not isinstance(account, dict) or account.get("type") != "chatgpt":
+        raise CodexPilotProviderError("A managed ChatGPT sign-in is required for Codex pilots.")
+    config = app.request("config/read", {"cwd": str(project), "includeLayers": False}, events=idle_events)
+    _check_settings(_object(config.get("config")))
+    for event in idle_events or ():
+        method = event.get("method")
+        if method == "account/rateLimits/updated":
+            continue
+        if (method in {"thread/status/changed", "thread/tokenUsage/updated"}
+                and _object(event.get("params")).get("threadId") == idle_identity):
+            continue
+        raise CodexPilotProviderError("Codex returned an unexpected event between pilot turns.")
+    return sha256(json.dumps(account, sort_keys=True, ensure_ascii=True).encode("ascii")).digest()
+
+
+@dataclass(slots=True)
+class _PilotWorker:
+    scope: ExitStack
+    app: _AppServer
+    project: Path
+    home: Path
+    account: bytes
+    identity: str
+    model: str
+    effort: str
+    ultrafast: bool
+    tier: str
+    expires: float
+    turns: int
+
+
 class CodexPilotProvider:
     def __init__(self, binary: Path, *, project_parent: Path | None = None):
         if not isinstance(binary, Path) or not binary.is_absolute() or binary.name.casefold() != "codex.exe":
@@ -297,11 +341,71 @@ class CodexPilotProvider:
         self.binary = binary
         self.project_dir = (project_parent or Path.home()) / "Null Priority Pilots"
         self.slots = BoundedSemaphore(2)
+        self._lock = Lock()
+        self._idle: OrderedDict[PilotConversation, _PilotWorker] = OrderedDict()
+        self._leases: dict[object, str] = {}
+        self._closed = False
+
+    @contextmanager
+    def _request_slot(self, conversation: PilotConversation | None = None):
+        if not self.slots.acquire(blocking=False):
+            raise CodexPilotProviderError("Codex pilot capacity is busy.")
+        lease = object()
+        try:
+            with self._lock:
+                if self._closed:
+                    raise CodexPilotProviderError("Codex pilots are shutting down.")
+                if conversation is not None:
+                    self._leases[lease] = conversation[0]
+            yield lease
+        finally:
+            with self._lock:
+                self._leases.pop(lease, None)
+            self.slots.release()
+
+    @staticmethod
+    def _dispose(workers: list[_PilotWorker]) -> None:
+        for worker in workers:
+            with suppress(CodexPilotProviderError):
+                worker.scope.close()
+
+    def retire_game(self, game_id: str) -> None:
+        with self._lock:
+            for lease, owner in tuple(self._leases.items()):
+                if owner == game_id:
+                    del self._leases[lease]
+            workers = [self._idle.pop(key) for key in tuple(self._idle) if key[0] == game_id]
+        self._dispose(workers)
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            workers = list(self._idle.values())
+            self._idle.clear()
+        self._dispose(workers)
+
+    def _take_worker(self, conversation: PilotConversation | None) -> _PilotWorker | None:
+        with self._lock:
+            now = monotonic()
+            expired = [self._idle.pop(key) for key, worker in tuple(self._idle.items()) if worker.expires <= now]
+            worker = self._idle.pop(conversation, None) if conversation is not None else None
+        self._dispose(expired)
+        return worker
+
+    def _park_worker(self, conversation: PilotConversation, lease: object, worker: _PilotWorker) -> None:
+        with self._lock:
+            if self._closed or lease not in self._leases:
+                discard = [worker]
+            else:
+                prior = self._idle.pop(conversation, None)
+                discard = [prior] if prior is not None else []
+                self._idle[conversation] = worker
+                if len(self._idle) > _MAX_IDLE_WORKERS:
+                    discard.append(self._idle.popitem(last=False)[1])
+        self._dispose(discard)
 
     @contextmanager
     def _session(self):
-        if not self.slots.acquire(blocking=False):
-            raise CodexPilotProviderError("Codex pilot capacity is busy.")
         try:
             deadline = monotonic() + _DEADLINE_SECONDS
             home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve(strict=True)
@@ -316,18 +420,14 @@ class CodexPilotProvider:
                     cwd=scratch, env=_child_environment(home), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                 )
-                app = _AppServer(process, deadline)
+                app = _AppServer(process, deadline, max_request_bytes=None)
                 try:
                     app.start()
                     app.request("initialize", {"clientInfo": {"name": "null_priority_pilot", "version": "1.0.0"},
                                                "capabilities": {"experimentalApi": False}})
                     app.send("initialized")
-                    account = app.request("account/read", {"refreshToken": False}).get("account")
-                    if not isinstance(account, dict) or account.get("type") != "chatgpt":
-                        raise CodexPilotProviderError("A managed ChatGPT sign-in is required for Codex pilots.")
-                    config = app.request("config/read", {"cwd": str(project), "includeLayers": False})
-                    _check_settings(_object(config.get("config")))
-                    yield app, project
+                    account = _verified_account_and_config(app, project)
+                    yield app, project, home, account
                 finally:
                     app.close()
         except TimeoutError:
@@ -336,18 +436,19 @@ class CodexPilotProvider:
             raise CodexPilotProviderError(
                 "The Codex pilot transport could not complete the request.", kind="transport",
             ) from None
-        finally:
-            self.slots.release()
-
     def catalog(self) -> list[dict]:
-        with self._session() as (app, _project):
+        with self._request_slot(), self._session() as (app, _project, _home, _account):
             return [model.public_row() for model in _models(app).values()]
 
     def choose(self, *, prompt: str, schema: dict, model: str, reasoning_effort: str, ultrafast: bool,
-               thread_id: str | None) -> tuple[dict, str]:
+               thread_id: str | None, conversation: PilotConversation | None = None) -> tuple[dict, str]:
         fields = _response_fields(schema)
-        if type(prompt) is not str or not prompt.strip() or len(json.dumps(prompt).encode("utf-8")) > _PROMPT_WIRE_LIMIT:
-            raise CodexPilotProviderError("The Codex pilot prompt exceeds the supported text bounds.")
+        if type(prompt) is not str or not prompt.strip():
+            raise CodexPilotProviderError("The Codex pilot requires a nonempty text decision.", stage="input")
+        try:
+            prompt.encode("utf-8")
+        except UnicodeError:
+            raise CodexPilotProviderError("The Codex pilot decision text is invalid.", stage="input") from None
         if (type(model) is not str or not _ID.fullmatch(model) or type(reasoning_effort) is not str
                 or not _ID.fullmatch(reasoning_effort) or type(ultrafast) is not bool):
             raise CodexPilotProviderError("Invalid Codex pilot model, effort or speed.")
@@ -356,23 +457,54 @@ class CodexPilotProvider:
                 _identifier(thread_id)
             except (ArtworkGenerationError, ValueError):
                 raise CodexPilotProviderError("Invalid Codex pilot thread identifier.") from None
-        with self._session() as (app, project):
-            with _at_stage("model/list"):
-                entry = _models(app).get(model)
-                if entry is None or reasoning_effort not in entry.efforts or ultrafast and entry.ultrafast_tier is None:
-                    raise CodexPilotProviderError("Codex does not advertise the requested model, effort or Ultrafast tier.")
-            tier = entry.ultrafast_tier if ultrafast else entry.normal_tier
-            resuming = thread_id is not None
-            with _at_stage("thread/resume" if resuming else "thread/start"):
-                identity = _open_thread(app, project, model, reasoning_effort, tier, thread_id)
-            early = []
-            with _at_stage("turn/start"):
-                started = app.request("turn/start", {
-                    "threadId": identity, "model": model, "effort": reasoning_effort, "serviceTier": tier,
-                    "input": [{"type": "text", "text": prompt, "text_elements": []}], "outputSchema": schema,
-                }, events=early)
-                turn_id = _identifier(_object(started.get("turn")).get("id"))
-            with _at_stage("turn/completed"):
-                text = _completed_text(app, early, identity, turn_id)
-            with _at_stage("response"):
-                return _structured_response(text, fields), identity
+        started_at = monotonic()
+        with self._request_slot(conversation) as lease:
+            worker = self._take_worker(conversation)
+            if worker is not None and (
+                (worker.identity, worker.model, worker.effort, worker.ultrafast)
+                != (thread_id, model, reasoning_effort, ultrafast)
+                or not worker.app.begin_attempt(monotonic() + _DEADLINE_SECONDS)
+            ):
+                self._dispose([worker])
+                worker = None
+            scope = worker.scope if worker is not None else ExitStack()
+            with scope:
+                if worker is None:
+                    app, project, home, account = scope.enter_context(self._session())
+                    with _at_stage("model/list"):
+                        entry = _models(app).get(model)
+                        if entry is None or reasoning_effort not in entry.efforts or ultrafast and entry.ultrafast_tier is None:
+                            raise CodexPilotProviderError("Codex does not advertise the requested model, effort or Ultrafast tier.")
+                    tier = entry.ultrafast_tier if ultrafast else entry.normal_tier
+                    with _at_stage("thread/resume" if thread_id is not None else "thread/start"):
+                        identity = _open_thread(app, project, model, reasoning_effort, tier, thread_id)
+                    turns = 0
+                else:
+                    app, project, home, account = worker.app, worker.project, worker.home, worker.account
+                    with _at_stage("connect"):
+                        if (self.project_dir.is_symlink() or self.project_dir.is_junction()
+                                or self.project_dir.resolve(strict=True) != project
+                                or Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve(strict=True) != home
+                                or _verified_account_and_config(app, project, idle_identity=worker.identity) != account):
+                            raise CodexPilotProviderError("The verified Codex pilot environment changed.")
+                    identity, tier, turns = worker.identity, worker.tier, worker.turns
+                ready_at = monotonic()
+                early: list[dict] = []
+                with _at_stage("turn/start"):
+                    started = app.request("turn/start", {
+                        "threadId": identity, "model": model, "effort": reasoning_effort, "serviceTier": tier,
+                        "input": [{"type": "text", "text": prompt, "text_elements": []}], "outputSchema": schema,
+                    }, events=early)
+                    turn_id = _identifier(_object(started.get("turn")).get("id"))
+                with _at_stage("turn/completed"):
+                    text = _completed_text(app, early, identity, turn_id)
+                with _at_stage("response"):
+                    response = _structured_response(text, fields)
+                if conversation is not None and turns + 1 < _MAX_WORKER_TURNS:
+                    self._park_worker(conversation, lease, _PilotWorker(
+                        scope.pop_all(), app, project, home, account, identity, model, reasoning_effort, ultrafast,
+                        tier, monotonic() + _WORKER_IDLE_SECONDS, turns + 1,
+                    ))
+                _LOG.debug("Codex pilot backend reused=%s setup_ms=%.1f turn_ms=%.1f",
+                           worker is not None, (ready_at - started_at) * 1000, (monotonic() - ready_at) * 1000)
+                return response, identity

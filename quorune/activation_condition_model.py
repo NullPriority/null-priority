@@ -482,6 +482,15 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
     """Parse one complete activation restriction without interpreting an effect."""
 
     normalized = " ".join(text.casefold().rstrip(".").split())
+    if normalized == "during combat":
+        from .continuous_conditions import FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact
+        return ActivationRestrictionSpec(conditions=(ActivationCondition(
+            ActivationConditionKind.FIXED_PUBLIC_STATE,
+            public_state=FixedPublicStateConditionSpec(
+                FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST, amount=1,
+                fact=FixedPublicStateFact.CURRENT_COMBAT, schema_version=4,
+            ),
+        ),))
     if normalized == "during combat after blockers are declared":
         from .continuous_conditions import block_declaration_timing_condition
 

@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from ..ability_fragments import ability_fragment_from_dict
 from ..continuous_effect_model import ContinuousEffectOrigin, ContinuousEffectRelation, ContinuousObjectIdentity
+from ..granted_activation_model import GrantedActivatedAbilitySpec
 from ..object_predicate import ObjectQuerySpec
 from ..soulbond_model import SOULBOND_GRANT_HANDLER, SOULBOND_GRANT_CAPABILITY
 from .attached_continuous import AttachedFixedCharacteristicsHandler, ATTACHED_FIXED_CHARACTERISTICS_HANDLER_ID
@@ -30,6 +32,17 @@ class SoulbondPairedGrantHandler:
                 or node.base_power is not None or node.quantity is not None):
             raise SemanticNodeError('Paired grants require a closed keyword, typed ability or additive P/T modifier')
         return node
+
+    def may_affect_static_components(self, descriptor) -> bool:
+        if self.schema_version != 1 or type(self).lower is not SoulbondPairedGrantHandler.lower:
+            return True
+        node = self.validate(descriptor)
+        # A pure activated grant cannot add or remove static source components.
+        # The ordinary layer-six evaluation still applies the grant.
+        return not node.add_ability_fragments or any(
+            not isinstance(ability_fragment_from_dict(fragment), GrantedActivatedAbilitySpec)
+            for fragment in node.add_ability_fragments
+        )
 
     def lower(self, descriptor, context):
         node = self.validate(descriptor)

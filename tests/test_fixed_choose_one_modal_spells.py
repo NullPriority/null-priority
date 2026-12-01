@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session, pass_current
+from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
+from common import assert_fixture_replays
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.carddb import CardDatabase, CardRecord
@@ -15,13 +16,8 @@ from quorune.compiler.modal_templates import (
     FIXED_CHOOSE_ONE_MODAL_MECHANIC,
     fixed_choose_one_modal_spell_template,
 )
-from quorune.deck import DeckLoader
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import (
-    authoritative_state_hash,
-    checkpoint_envelope,
-    replay_record,
-)
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import (
     capability_dependencies_for_node,
     load_default_capability_registry,
@@ -253,17 +249,7 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls):
@@ -337,13 +323,7 @@ class FixedChooseOneModalRuntimeTests(unittest.TestCase):
             pass_current(session)
 
     def assert_replays(self, session, label: str):
-        expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / label
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
-        self.assertEqual(expected_hash, replay["final_state_hash"])
+        assert_fixture_replays(self, session, self.db, label)
 
     def test_compiled_modal_choice_resolves_only_selected_mode_and_replays(self):
         session = self.session_with_modal_spell(seed=811701)

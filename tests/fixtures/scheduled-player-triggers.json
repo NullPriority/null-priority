@@ -118,53 +118,7 @@
         "commander": "legal"
       }
     },
-    {
-      "cmc": 3.0,
-      "color_identity": [
-        "R"
-      ],
-      "colors": [
-        "R"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{2}{R}",
-      "name": "Act of Treason",
-      "oracle_id": "9d08af23-9f4a-4097-9abc-3b17475ab744",
-      "oracle_text": "Gain control of target creature until end of turn. Untap that creature. It gains haste until end of turn. (It can attack and {T} this turn.)",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2024-01-12",
-      "toughness": null,
-      "type_line": "Sorcery"
-    },
+    {"fixture_card": "Act of Treason"},
     {
       "cmc": 3.0,
       "color_identity": [

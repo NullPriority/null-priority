@@ -22,6 +22,27 @@ from inherited_composition_fixture import InheritedNativeFixture
 
 
 class ResolutionPublicConditionCompilerTests(unittest.TestCase):
+    def test_empty_observer_scan_checks_independent_self_subscriptions(self):
+        from types import SimpleNamespace
+        from quorune.characteristic_read_frames import pinned_oracle_program_reads
+        from quorune.rules.event_subscriptions import FixedEventSubscription, FixedEventSubscriptionSet
+        from quorune.trigger_discovery import _no_registered_observers
+
+        program = SimpleNamespace(event="spell.cast", event_condition=None)
+        host = SimpleNamespace(semantics=SimpleNamespace(
+            runtime_handler_compatibility_enabled=False, programs=lambda: [program],
+            _oracle_lookup_identity=object(),
+        ))
+        self.assertFalse(_no_registered_observers(host, "creature.enter", ()))
+        with pinned_oracle_program_reads(host.semantics):
+            self.assertTrue(_no_registered_observers(host, "creature.enter", ()))
+            program.event_condition = FixedEventSubscriptionSet((
+                FixedEventSubscription("spell.cast"),
+                FixedEventSubscription("creature.enter.self"),
+            )).to_condition()
+            host.semantics._oracle_lookup_identity = object()
+            self.assertFalse(_no_registered_observers(host, "creature.enter", ()))
+
     def test_artifact_threshold_tap_then_exile_closes_one_original_target(self):
         from quorune.oracle_ir import compile_oracle_card
         from quorune.rules.resolution_condition_shapes import resolution_condition_node_capabilities

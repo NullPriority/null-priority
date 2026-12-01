@@ -10,21 +10,25 @@ from enum import StrEnum
 from functools import partial
 import json
 import logging
-from typing import Any, Awaitable, Callable, Mapping, Protocol
+from time import perf_counter, time_ns
+from typing import Any, Awaitable, Callable, Iterable, Mapping, Protocol
 from uuid import uuid4
 
 from quorune.choice_forms import delegated_choice_fields
+from quorune.loop_shortcut import LoopIntervention
 from quorune.protocol import PROTOCOL_VERSION
 from quorune.runtime import GameActor, GameActorClosed, GameActorUnavailable, GameLifecycleConflict
 from quorune.service import CommandEnvelope
 
-from .codex_pilot_provider import CodexPilotProviderError
+from .codex_pilot_provider import CodexPilotProviderError, PilotConversation
 from .codex_seat_config import CodexCallReservation
+from .store import StoreForbidden
 
 
 _logger = logging.getLogger(__name__)
 _PROVIDER_PAUSE_REASONS = {
     "connect": "Codex could not connect",
+    "input": "Codex received invalid decision text",
     "model/list": "Codex could not confirm the selected model",
     "thread/start": "Codex could not open a pilot chat",
     "thread/resume": "Codex could not resume its pilot chat",
@@ -34,7 +38,7 @@ _PROVIDER_PAUSE_REASONS = {
 }
 
 PROMPT_VERSION = 2
-_MAX_PROMPT_WIRE_BYTES = 52 * 1024
+_PREFERRED_PROMPT_WIRE_BYTES = 52 * 1024
 _MAX_CHOICES_BYTES = 24 * 1024
 _QUEUE_TIMEOUT = 30
 _CHOOSE_TIMEOUT = 82
@@ -70,6 +74,7 @@ class CodexSeatProvider(Protocol):
     def choose(
         self, *, prompt: str, schema: dict[str, Any], model: str,
         reasoning_effort: str, ultrafast: bool, thread_id: str | None,
+        conversation: PilotConversation | None = None,
     ) -> tuple[dict[str, Any], str]: ...
 
 
@@ -194,6 +199,16 @@ def _collect_visible_cids(value: Any, result: set[str]) -> None:
             _collect_visible_cids(child, result)
 
 
+def _matches_projected_stack(summary: Any, visible: Any) -> bool:
+    if not isinstance(summary, list) or not isinstance(visible, list) or len(summary) != len(visible):
+        return False
+    return all(
+        isinstance(row, Mapping) and {"id", "ctl", "label"} <= row.keys()
+        and summary_row == {"id": row["id"], "controller": row["ctl"], "label": row["label"]}
+        for summary_row, row in zip(summary, visible)
+    )
+
+
 def _decision_prompt(
     seat: str,
     packet: Mapping[str, Any],
@@ -205,12 +220,24 @@ def _decision_prompt(
 ) -> str:
     state = packet["state"]
     game = {key: state[key] for key in ("turn", "players", "stack", "combat", "assist_cast") if key in state}
+    if isinstance(game.get("stack"), list):
+        # Timeline traces can repeat setup and payment history for every item.
+        # The pilot still gets the whole ordered stack and every live target.
+        game["stack"] = [
+            {key: value for key, value in item.items() if key != "trace"}
+            if isinstance(item, Mapping) else item
+            for item in game["stack"]
+        ]
     if isinstance(state.get("game"), Mapping):
         game["game"] = {key: value for key, value in state["game"].items() if key != "id"}
     context = {
         key: value for key, value in decision.context.items()
         if key not in {"legal", "legal_actions"}
     }
+    # Priority also carries a short summary of the displayed stack. Omit it
+    # when the ordered rows contain exactly the same information.
+    if decision.kind == "priority" and _matches_projected_stack(context.get("stack"), game.get("stack")):
+        del context["stack"]
     offers = [
         {**{key: value for key, value in action.items() if key != "id"}, "action_index": index}
         for index, action in enumerate(decision.actions)
@@ -237,9 +264,12 @@ def _decision_prompt(
             "definitions": _prompt_value(defs),
         }
         prompt = _PROMPT + json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
-        if len(json.dumps(prompt).encode("utf-8")) <= _MAX_PROMPT_WIRE_BYTES:
+        wire_bytes = len(json.dumps(prompt).encode("utf-8"))
+        if wire_bytes <= _PREFERRED_PROMPT_WIRE_BYTES:
             return prompt
-    raise _SeatPause("the current decision exceeds the Codex input limit")
+    # The preferred budget controls optional material. Send the essential
+    # snapshot and every legal form even when the decision needs more room.
+    return prompt
 
 
 def _response_schema() -> dict[str, Any]:
@@ -292,11 +322,29 @@ def _validate_response(answer: Any, decision: _Decision) -> tuple[str, dict[str,
     if not isinstance(choices, dict):
         raise _UnusableReply(_RetryFeedback.CHOICES)
     action = decision.actions[index]
-    if set(choices) - delegated_choice_fields(action, decision_kind=decision.kind, context=decision.context):
-        raise _UnusableReply(_RetryFeedback.CHOICES)
     form = action.get("form")
+    if decision.kind == "loop.shortcut":
+        fields = {field["name"] for field in form["fields"]} if form else set()
+    else:
+        fields = delegated_choice_fields(action, decision_kind=decision.kind, context=decision.context)
+    if set(choices) - fields:
+        raise _UnusableReply(_RetryFeedback.CHOICES)
     if isinstance(form, Mapping):
-        _require_fields(form.get("fields", []), choices)
+        fields = form.get("fields", [])
+        _require_fields(fields, choices)
+        if decision.kind == "loop.shortcut":
+            for field in fields:
+                value = choices.get(field["name"])
+                if field["control"] == "number" and (
+                    type(value) is not int or not field["minimum"] <= value <= field["maximum"]
+                ):
+                    raise _UnusableReply(_RetryFeedback.CHOICES)
+                if field["control"] == "text" and field["name"] in choices and (
+                    type(value) is not str or not 1 <= len(value) <= 200
+                ):
+                    raise _UnusableReply(_RetryFeedback.CHOICES)
+                if field["control"] == "select" and field["name"] in choices and value not in field["options"]:
+                    raise _UnusableReply(_RetryFeedback.CHOICES)
         variants = form.get("variants")
         if isinstance(variants, Mapping):
             field = variants["field"]
@@ -329,21 +377,15 @@ def _forced_action(decision: _Decision) -> str | None:
 
 
 async def _is_current(
-    actor: GameActor, hub: _Hub, version: int, principal: str, seat: str, cursor: str, expected: _Decision,
-    definitions: dict[str, Mapping[str, Any]],
+    actor: GameActor, hub: _Hub, version: int, principal: str, expected: _Decision,
 ) -> bool:
     if hub.version(actor.game_id) != version:
         return False
-    capture = await actor.observe(principal, full=False, cursor_key=cursor, include_lifecycle=True)
-    packet = capture["packet"]
-    if (hub.version(actor.game_id) != version or capture["lifecycle"]["status"] != "active"
-            or packet.get("principal") != principal):
-        return False
-    _remember_definitions(packet, definitions)
-    try:
-        return _read_decision(packet, seat).identity == expected.identity
-    except _DecisionUnavailable:
-        return False
+    current = await actor.pilot_decision_is_current(
+        principal, revision=expected.revision, decision_id=expected.decision_id,
+        kind=expected.kind, capability=expected.capability,
+    )
+    return current and hub.version(actor.game_id) == version
 
 
 def _remember_definitions(packet: Mapping[str, Any], known: dict[str, Mapping[str, Any]]) -> None:
@@ -467,6 +509,8 @@ async def _submit_current_choice(
     action_id: str, choices: Mapping[str, Any], is_current: Callable[[], Awaitable[bool]],
     binding: CodexCallReservation | None, retries: _Retries,
     forget_thread: Callable[[str, str, str, int, int], None] | None,
+    provider_timing: tuple[float, float, float] | None = None,
+    admission: dict[str, Callable[[], None]] | None = None,
 ) -> bool:
     if not await is_current():
         return False
@@ -475,7 +519,24 @@ async def _submit_current_choice(
         decision_id=decision.decision_id, action_id=action_id, capability=decision.capability,
         expected_view_revision=decision.revision, choices=choices,
     )
-    receipt = await actor.command(f"pilot:{seat}", envelope)
+    principal = f"pilot:{seat}"
+    submitted_at = perf_counter()
+    receipt = await actor.command(principal, envelope, **(admission or {}))
+    if provider_timing is not None:
+        provider_done, recheck_done, thread_store_done = provider_timing
+        timing = actor.progress_snapshot(principal)["last_command"] or {}
+        action = next((row["action"] for row in decision.actions if row["id"] == action_id), "")
+        action_family = action if action in {
+            "pass", "cast", "activate", "choose", "land", "attack", "block", "keep", "mulligan", "concede",
+        } else "other"
+        _logger.debug(
+            "Codex submit ok=%s utc_ms=%d revision=%d action=%s recheck_ms=%.1f thread_store_ms=%.1f prepare_ms=%.1f "
+            "submit_ms=%.1f actor_queue_ms=%s actor_execution_ms=%s actor_persistence_ms=%s actor_ms=%s",
+            receipt.ok, time_ns() // 1_000_000, receipt.state_revision, action_family,
+            (recheck_done - provider_done) * 1000, (thread_store_done - recheck_done) * 1000,
+            (submitted_at - thread_store_done) * 1000, (perf_counter() - submitted_at) * 1000,
+            timing.get("queue_ms"), timing.get("execution_ms"), timing.get("persistence_ms"), timing.get("actor_ms"),
+        )
     if (receipt.ok and receipt.state_changed) or not await is_current():
         return False
     feedback = _RetryFeedback.REJECTED if receipt.code in {"invalid_choices", "action_rejected"} else None
@@ -486,6 +547,118 @@ async def _submit_current_choice(
     return reason is not None and await _pause_current(
         actor, hub, seat, decision.revision, decision.decision_id, reason,
     )
+
+
+def _shortcut_decision(shortcut: Mapping[str, Any], seat: str) -> _Decision | None:
+    stage = shortcut["stage"]
+    if stage == "offer" and seat == shortcut["proposer"]:
+        count_field, maximum = "repeat_count", shortcut["max_repeats"]
+        title, fallback = "Present a loop shortcut", "Continue playing normally"
+        minimum, actions = 1, ("repeat", "cancel")
+    elif (stage == "consent" and seat in shortcut["opponents"]
+          and seat not in shortcut["responses"]):
+        count_field, maximum = "pass_repeats", shortcut["repeat_count"]
+        title, fallback = "Pass the agreed repeats, then hold", "Pass every proposed repeat"
+        minimum, actions = 0, ("hold", "pass")
+    else:
+        return None
+    combo = (
+        "The demonstrated native action sequence adds the listed mana each repeat."
+        if shortcut.get("kind") == "mana"
+        else "The demonstrated native action sequence creates the listed tokens each repeat."
+        if shortcut.get("kind") == "tokens"
+        else "The demonstrated sequence places a +1/+1 counter and creates one token each repeat."
+        if shortcut.get("kind") == "counter_tokens"
+        else "The demonstrated sequence sacrifices and recasts the same public creature each repeat."
+        if shortcut.get("kind") == "recast"
+        else f"The target loses {shortcut['life_loss']} life and the proposer gains {shortcut['life_gain']} life each repeat."
+        if shortcut.get("kind") == "life"
+        else f"Seat {shortcut['target']} takes {shortcut['life_loss']} combat damage in each extra combat."
+        if shortcut.get("kind") == "combat"
+        else f"Seat {shortcut['target']} mills {shortcut['mill_count']} cards and loses {shortcut['life_loss']} life each repeat."
+        if shortcut.get("kind") == "mill"
+        else "Each repeat replaces the sacrificed creature and restores the mana. The targeted ability stays on the stack."
+        if shortcut.get("kind") == "sacrifice_tokens"
+        else "Mikaeus returns Walking Ballista after Carrion Feeder sacrifices it. "
+             "Each repeat deals one damage to the named seat and adds one counter to Carrion Feeder."
+    )
+    fields = [{"name": count_field, "control": "number", "required": True,
+               "minimum": minimum, "maximum": maximum}]
+    if stage == "consent":
+        fields += [
+            {"name": "intervention_ref", "control": "text", "label": "Visible card or ability source reference"},
+            {"name": "intervention_action_id", "control": "text", "label": "Exact offer ID if the source is ambiguous"},
+            {"name": "intervention_window", "control": "select", "options": ["boundary", "next_repeat"],
+             "label": "Use next_repeat for a response that depends on the next repeat putting an object on the stack"},
+        ]
+        windows = [step["window"] for step in shortcut.get("steps", []) if step.get("window")]
+        if windows:
+            fields.append({"name": "intervention_step", "control": "select", "options": windows,
+                           "label": "Named priority window if you need to wait for a specific ability"})
+    return _Decision(
+        shortcut["revision"], shortcut["id"], "", "loop.shortcut",
+        {
+            "combo": combo, "mana_gain": shortcut.get("mana_gain"), "tokens": shortcut.get("tokens"),
+            "proposer": shortcut["proposer"], "target": shortcut["target"],
+            "repeats": maximum, "segments": shortcut.get("segments", []),
+            "steps": shortcut.get("steps", []),
+            "instruction": "Offer a repeat count, or continue using normal actions." if stage == "offer"
+                           else "Hold only if you plan to use a legal action at that repeat boundary. "
+                                "Send intervention_ref from your projected game and intervention_action_id if needed. "
+                                "If you have no concrete action, pass.",
+        },
+        (
+            {"id": actions[0], "action": actions[0], "label": title,
+             "form": {"fields": fields}},
+            {"id": actions[1], "action": actions[1], "label": fallback},
+        ),
+    )
+
+
+async def _available_shortcut(actor: GameActor, seats: Iterable[str]) -> Mapping[str, Any] | None:
+    get_shortcut = getattr(actor, "loop_shortcut", None)
+    if get_shortcut is not None:
+        for seat in seats:
+            shortcut = await get_shortcut(f"pilot:{seat}")
+            if shortcut is not None and shortcut["stage"] in {"offer", "consent", "executing"}:
+                return shortcut
+    return None
+
+
+async def _shortcut_current(actor: GameActor, principal: str, decision: _Decision) -> bool:
+    shortcut = await actor.loop_shortcut(principal)
+    return (shortcut is not None and shortcut["id"] == decision.decision_id
+            and _shortcut_decision(shortcut, principal.removeprefix("pilot:")) == decision)
+
+
+async def _answer_shortcut(
+    actor: GameActor, principal: str, decision: _Decision, action: str, choices: Mapping[str, Any],
+    admission: dict[str, Callable[[], None]],
+) -> None:
+    response = {"id": decision.decision_id}
+    if action == "cancel":
+        response["cancel"] = True
+    elif action == "repeat":
+        response["repeat_count"] = choices.get("repeat_count")
+    elif action == "hold":
+        response["pass_repeats"] = choices.get("pass_repeats")
+        if choices.get("intervention_step") is not None:
+            response["hold_step"] = choices["intervention_step"]
+        else:
+            response["hold_after"] = True
+    else:
+        response["pass_repeats"] = decision.context["repeats"]
+    try:
+        if action == "hold":
+            await actor.loop_shortcut(principal, response, intervention=LoopIntervention(
+                choices.get("intervention_ref"), choices.get("intervention_action_id"),
+                choices.get("intervention_window") == "next_repeat",
+            ), **admission)
+        else:
+            await actor.loop_shortcut(principal, response, **admission)
+    except ValueError:
+        if await _shortcut_current(actor, principal, decision):
+            await actor.fail_loop_ballot(principal, decision.decision_id, **admission)
 
 
 async def run_codex_seats(
@@ -501,6 +674,7 @@ async def run_codex_seats(
     forget_thread: Callable[[str, str, str, int, int], None] | None = None,
     provider_slots: asyncio.Semaphore | None = None,
     game_slot: asyncio.Semaphore | None = None,
+    authorize: Callable[[], None] | None = None,
 ) -> None:
     """Run the server-owned task for a game until it finishes or needs a person."""
     if actor.game_id != game_id or any(
@@ -515,6 +689,13 @@ async def run_codex_seats(
     public_activity: deque[Mapping[str, Any]] = deque(maxlen=48)
     retries = _Retries()
     watch_ready = asyncio.Event()
+    admission = {"admit": authorize} if authorize is not None else {}
+
+    def choose(**inputs):
+        if authorize is not None:
+            authorize()
+        return provider.choose(**inputs)
+
     watch = asyncio.create_task(_watch_public_activity(actor, hub, public_activity, watch_ready))
     try:
         await watch_ready.wait()
@@ -523,9 +704,63 @@ async def run_codex_seats(
             lifecycle = await actor.inspect()
             if lifecycle["status"] != "active":
                 return
+            if authorize is not None:
+                await asyncio.to_thread(authorize)
             pending = lifecycle["pending_principals"]
             seat = next((seat for seat in cursors if f"pilot:{seat}" in pending), None)
-            if seat is None:
+            loop_watch_seats = cursors if lifecycle.get("loop_pending") else (() if seat is None else (seat,))
+            shortcut = await _available_shortcut(actor, loop_watch_seats)
+            if shortcut is not None:
+                stage = shortcut["stage"]
+                if stage == "offer" and shortcut["proposer"] in cursors and shortcut.get("kind") is None:
+                    # Present a proven sequence without asking the proposer to
+                    # choose between the shortcut and replaying the same moves.
+                    try:
+                        proposer = f"pilot:{shortcut['proposer']}"
+                        targets = shortcut.get("eligible_targets", [])
+                        original = shortcut["target"]
+                        preferred = shortcut.get("prepared_targets")
+                        ordered = (
+                            preferred if isinstance(preferred, list) and len(preferred) == len(targets)
+                            and set(preferred) == set(targets)
+                            else [original, *(target for target in targets if target != original)]
+                        )
+                        if len(targets) > 1 and original in targets:
+                            try:
+                                submitted = await actor.loop_shortcut(proposer, {"id": shortcut["id"], "targets": ordered}, **admission)
+                            except ValueError:
+                                submitted = await actor.loop_shortcut(proposer, {
+                                    "id": shortcut["id"], "repeat_count": shortcut["max_repeats"],
+                                }, **admission)
+                        else:
+                            submitted = await actor.loop_shortcut(proposer, {
+                                "id": shortcut["id"], "repeat_count": shortcut["max_repeats"],
+                            }, **admission)
+                    except ValueError:
+                        pass  # A normal move can retire the offer concurrently.
+                    else:
+                        _logger.debug(
+                            "Codex opened loop shortcut revision=%d repeats=%d",
+                            shortcut["revision"], (submitted or shortcut).get("repeat_count"),
+                        )
+                    continue
+                if stage == "consent" and any(
+                    opponent not in cursors and opponent not in shortcut["responses"]
+                    for opponent in shortcut["opponents"]
+                ):
+                    # Give connected people the prompt before a model can end
+                    # the proposal by requesting immediate interaction.
+                    with suppress(TimeoutError):
+                        await hub.wait(game_id, version, timeout=_QUIET_CHECK_SECONDS)
+                    continue
+            shortcut_decision = None
+            if shortcut is not None:
+                for candidate_seat in cursors:
+                    shortcut_decision = _shortcut_decision(shortcut, candidate_seat)
+                    if shortcut_decision is not None:
+                        seat = candidate_seat
+                        break
+            if seat is None or (shortcut is not None and shortcut_decision is None):
                 with suppress(TimeoutError):
                     await hub.wait(game_id, version, timeout=_QUIET_CHECK_SECONDS)
                 continue
@@ -536,24 +771,31 @@ async def run_codex_seats(
             life = capture["lifecycle"]
             if life["status"] != "active":
                 return
-            if hub.version(game_id) != version or principal not in life["pending_principals"]:
-                continue
             packet = capture["packet"]
-            try:
-                decision = _read_decision(packet, seat)
-            except _DecisionUnavailable:
-                revision = life["state_revision"]
-                retries.select((seat, revision, None))
-                reason = retries.failure("its current decision could not be read safely")
-                if reason and await _pause_current(actor, hub, seat, revision, None, reason):
-                    return
-                continue
+            if shortcut_decision is not None:
+                decision = shortcut_decision
+                is_current = partial(_shortcut_current, actor, principal, decision)
+                if not await is_current():
+                    continue
+            else:
+                if hub.version(game_id) != version or principal not in life["pending_principals"]:
+                    continue
+                try:
+                    decision = _read_decision(packet, seat)
+                except _DecisionUnavailable:
+                    revision = life["state_revision"]
+                    retries.select((seat, revision, None))
+                    reason = retries.failure("its current decision could not be read safely")
+                    if reason and await _pause_current(actor, hub, seat, revision, None, reason):
+                        return
+                    continue
+                is_current = partial(_is_current, actor, hub, version, principal, decision)
             retries.select((seat, decision.revision, decision.decision_id))
-            is_current = partial(_is_current, actor, hub, version, principal, seat, cursor, decision, known)
             _remember_definitions(packet, known)
             action_id = _forced_action(decision)
             choices: dict[str, Any] = {}
             binding = None
+            provider_timing = None
             if action_id is None:
                 profile = seats[seat]
                 claimed_slots: list[asyncio.Semaphore] = []
@@ -570,6 +812,8 @@ async def run_codex_seats(
                         continue
                     binding = await _reserve(reserve_call, release_call, game_id, seat)
                     if binding is None:
+                        if authorize is not None:
+                            await asyncio.to_thread(authorize)
                         raise _SeatPause("its current seat reservation was unavailable")
                     thread_id, used, ultrafast, generation = binding
                     unstarted_reservation = (used, generation)
@@ -581,13 +825,17 @@ async def run_codex_seats(
                     ):
                         raise _SeatPause("its Codex thread identity could not be verified")
                     worker = asyncio.create_task(asyncio.to_thread(
-                        provider.choose, prompt=prompt, schema=_response_schema(), model=profile.model,
+                        choose, prompt=prompt, schema=_response_schema(), model=profile.model,
                         reasoning_effort=profile.reasoning_effort, ultrafast=ultrafast, thread_id=thread_id,
+                        conversation=(game_id, seat, generation),
                     ))
                     worker.add_done_callback(lambda finished, slots=tuple(claimed_slots): _release_worker(finished, slots))
                     unstarted_reservation = None
                     claimed_slots.clear()
                     answer, returned_thread = await asyncio.wait_for(asyncio.shield(worker), timeout=_CHOOSE_TIMEOUT)
+                    provider_done = perf_counter() if _logger.isEnabledFor(logging.DEBUG) else None
+                    if authorize is not None:
+                        await asyncio.to_thread(authorize)
                     if (not isinstance(returned_thread, str) or not returned_thread or len(returned_thread) > 128
                             or returned_thread == retries.replaced_thread
                             or thread_id is not None and returned_thread != thread_id
@@ -595,18 +843,36 @@ async def run_codex_seats(
                         raise _SeatPause("its Codex thread identity could not be verified")
                     if not await is_current():
                         continue
+                    recheck_done = perf_counter() if provider_done is not None else None
                     await asyncio.to_thread(remember_thread, game_id, seat, returned_thread, used, generation)
+                    if provider_done is not None and recheck_done is not None:
+                        provider_timing = (provider_done, recheck_done, perf_counter())
                     binding = (returned_thread, used, ultrafast, generation)
                     action_id, choices = _validate_response(answer, decision)
-                except _SERVICE_ERRORS:
+                except (*_SERVICE_ERRORS, StoreForbidden):
                     raise
                 except Exception as exc:
                     if not await is_current():
+                        continue
+                    if (shortcut_decision is not None and isinstance(exc, CodexPilotProviderError)
+                            and exc.stage == "connect"
+                            and any(row["action"] == "pass" for row in decision.actions)):
+                        _logger.info(
+                            "Codex defaulted to passing the loop after a connection failure (seat=%s revision=%d)",
+                            seat, decision.revision,
+                        )
+                        await _answer_shortcut(actor, principal, decision, "pass", {}, admission)
                         continue
                     reason = await _failed_attempt_reason(
                         exc, game_id=game_id, seat=seat, decision=decision, retries=retries,
                         binding=binding, forget_thread=forget_thread,
                     )
+                    if shortcut_decision is not None:
+                        if reason is not None:
+                            _logger.info("Codex shortcut ballot unavailable (seat=%s revision=%d kind=%s)",
+                                         seat, decision.revision, type(exc).__name__)
+                            await actor.fail_loop_ballot(principal, decision.decision_id, **admission)
+                        continue
                     if reason and await _pause_current(actor, hub, seat, decision.revision, decision.decision_id, reason):
                         return
                     continue
@@ -616,11 +882,21 @@ async def run_codex_seats(
                             await asyncio.to_thread(release_call, game_id, seat, *unstarted_reservation)
                     for slot in claimed_slots:
                         slot.release()
+            if shortcut_decision is not None:
+                if await is_current():
+                    await _answer_shortcut(actor, principal, decision, action_id, choices, admission)
+                continue
             if await _submit_current_choice(
                 actor, hub, seat=seat, decision=decision, action_id=action_id, choices=choices,
                 is_current=is_current, binding=binding, retries=retries, forget_thread=forget_thread,
+                provider_timing=provider_timing, admission=admission,
             ):
                 return
+    except StoreForbidden:
+        with suppress(*_SERVICE_ERRORS, GameLifecycleConflict):
+            result = await actor.pause("The host’s Codex seat access was revoked.")
+            if result["changed"]:
+                hub.notify(game_id)
     except _SERVICE_ERRORS:
         return
     finally:

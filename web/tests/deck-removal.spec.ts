@@ -7,6 +7,8 @@ test("@browser-lifecycle removes the current saved deck from its editor", async 
   await page.goto("/");
   await page.getByTestId("display-name").fill("Saved deck removal reviewer");
   await page.getByTestId("create-guest").click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  await page.getByRole("link", { name: /Your decks/ }).click();
   const library = page.getByRole("region", { name: "Saved decks", exact: true });
   await library.getByRole("button", { name: "New deck", exact: true }).click();
 
@@ -16,6 +18,7 @@ test("@browser-lifecycle removes the current saved deck from its editor", async 
   const name = workspace.getByLabel("Deck name", { exact: true });
   await name.fill("First saved revision");
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill("Mainboard:\n1 Mountain");
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();

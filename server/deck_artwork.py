@@ -202,6 +202,36 @@ CREATE TABLE IF NOT EXISTS art_revision_face_pins (
 """
 
 
+def erase_account_artwork(connection: sqlite3.Connection, owner: str) -> None:
+    """Erase account-owned work in the caller's attached artwork transaction."""
+    params = (owner,)
+    connection.execute("""
+        UPDATE deck_artwork.match_artwork_state SET epoch = epoch + 1
+        WHERE game IN (
+            SELECT m.game FROM deck_artwork.match_artwork_choices m
+            JOIN deck_artwork.art_revisions r ON r.id = m.revision WHERE r.owner = ?
+        )
+    """, params)
+    connection.execute("""
+        DELETE FROM deck_artwork.match_artwork_choices
+        WHERE revision IN (SELECT id FROM deck_artwork.art_revisions WHERE owner = ?)
+    """, params)
+    connection.execute("""
+        DELETE FROM deck_artwork.art_revision_faces
+        WHERE revision IN (SELECT id FROM deck_artwork.art_revisions WHERE owner = ?)
+    """, params)
+    for table in ("art_deck_batches", "art_candidates", "art_revisions", "art_profiles"):
+        connection.execute(f"DELETE FROM deck_artwork.{table} WHERE owner = ?", params)
+    connection.execute("""
+        DELETE FROM deck_artwork.art_assets WHERE NOT EXISTS (
+            SELECT 1 FROM deck_artwork.art_candidates WHERE asset = art_assets.hash
+            UNION ALL SELECT 1 FROM deck_artwork.art_revision_faces WHERE asset = art_assets.hash
+            UNION ALL SELECT 1 FROM deck_artwork.art_theme_direction WHERE asset = art_assets.hash
+            UNION ALL SELECT 1 FROM deck_artwork.art_candidate_presentations WHERE reviewed_asset = art_assets.hash
+        )
+    """)
+
+
 class ArtworkStore:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)

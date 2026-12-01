@@ -20,15 +20,18 @@ const faces = [
     o: "Westvale Cult Leader's power and toughness are each equal to the number of creatures you control." },
 ];
 
-export function mountCardConditionSurface(mode: "viewer" | "hover" | "face-down" | "printing" | "loyalty") {
+export function mountCardConditionSurface(mode: "viewer" | "hover" | "face-down" | "printing" | "loyalty" | "emblem") {
   const value = mode === "face-down" ? { id: "A1", cid: card.cid, n: "?", fd: true, p: 2, q: 2,
     ctr: { vigilance: 1 } } : mode === "printing"
       ? { ...card, printing: { set_code: "soi", collector_number: "21", language: "en", finish: "foil" } }
-      : mode === "loyalty" ? {
+      : mode === "emblem" ? { id: "E1", n: "Emblem", kind: "emblem" } : mode === "loyalty" ? {
         id: "A2", n: "Test planeswalker", t: "Legendary Planeswalker",
         o: "+1: Untap target land. / 0: Add {U}. / −7: Create an emblem.",
       } : card;
-  const view = { definitions: { "2d8eba16": { faces } } } as unknown as ProjectedView;
+  const view = { definitions: { "2d8eba16": { faces } }, events: mode === "emblem" ? [
+    { c: "emblem.create", pub: false, d: { object: "E1", abilities: ["Hidden event text."] } },
+    { c: "emblem.create", pub: true, d: { object: "E1", abilities: ["Untap your permanents.", "Draw a card."] } },
+  ] : [] } as unknown as ProjectedView;
   const node = document.createElement("div");
   document.body.appendChild(node);
   document.getElementById("root")?.setAttribute("hidden", "");

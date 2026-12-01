@@ -5,8 +5,9 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 from pathlib import Path
+from unittest.mock import patch
 
-from common import keep_all, load_assets, make_session
+from common import keep_all, load_assets, make_session, find_fixture_card
 from quorune.abilities import parse_activated_abilities
 from quorune.card_programs import compile_card_program
 from quorune.mana_undo import (
@@ -44,13 +45,7 @@ class ManaAbilityRuleTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner
-            and card.is_card_object
-            and card.printed_name == name
-        )
+        return find_fixture_card(engine, owner, name)
 
     @staticmethod
     def prepare_main(engine, seat: str = "A") -> None:
@@ -61,6 +56,17 @@ class ManaAbilityRuleTests(unittest.TestCase):
         engine.state.priority_player = seat
         engine.state.priority_passes = []
         engine.state.pending_decision = None
+
+    def test_automatic_pool_payment_preserves_reserved_and_snow_mana_without_discovery(self):
+        engine = self.make_engine(71005090)
+        engine._add_mana_to_pool("A", {"U": 2})
+        engine._add_mana_to_pool("A", {"U": 1}, snow_source=True)
+        with patch.object(engine, "available_mana_sources", side_effect=AssertionError("unused source discovery")):
+            payment = engine._pay_for_cost("A", {"U": 1}, {"pay": "auto", "reserve": {"U": 1}}, snow_required=1)
+        self.assertEqual([], payment.activations)
+        self.assertEqual(2, payment.spent["U"])
+        self.assertEqual(1, engine.state.players["A"].mana_pool["U"])
+        self.assertEqual(0, engine._snow_mana_pool("A", None)["U"])
 
     def test_contract_traces_every_cr_605_rule(self):
         root = Path(__file__).resolve().parents[1]

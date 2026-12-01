@@ -4,6 +4,7 @@ from collections.abc import Mapping
 ATTACKING_TOKEN_OPERATION = 'choose_fixed_attacking_token_destinations'
 ATTACKING_TOKEN_CAPABILITY = 'token.creation.fixed_attacking_definition'
 ATTACKING_TOKEN_MECHANIC = 'fixed-attacking-token-result'
+ATTACKER_CONTROLLER_TOKEN_VERSION = 6
 
 
 def attacking_token_result_closure(effect):
@@ -21,6 +22,10 @@ def attacking_token_result_closure(effect):
     if type(version) is int and version == 3:
         from .per_opponent_attacking_tokens import per_opponent_attacking_token_closure
         return per_opponent_attacking_token_closure(effect)
+    if type(version) is int and version == ATTACKER_CONTROLLER_TOKEN_VERSION:
+        if effect.get("player") != "$context.controller" or effect.get("quantity") != 1 or effect.get("tapped") is not True:
+            raise ValueError("The declared attacker controls its single tapped token")
+        return attacking_token_result_closure({**effect, "player": "$controller", "token_entry_version": 1})
     expected = {'op', 'player', 'quantity', 'name', 'characteristics', 'tapped', 'token_entry_version'} | ({'token_cleanup'} if version == 2 else set())
     if (not isinstance(effect, Mapping) or set(effect) != expected
             or effect.get('op') != ATTACKING_TOKEN_OPERATION

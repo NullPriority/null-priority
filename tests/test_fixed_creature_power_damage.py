@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
 from damage_replacement_support import quantity_descriptor
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
@@ -24,7 +24,7 @@ from quorune.creature_power_damage_model import (
     CREATURE_POWER_DAMAGE_OPERATION,
     OCCURRENCE_POWER_DAMAGE_CONTEXT,
 )
-from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.damage_modifier_state import DamagePreventionScope
 from quorune.damage_prevention import (
     DamageModifierDuration,
@@ -460,17 +460,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
             database,
         )
         cls.db = CardDatabase(database)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls) -> None:

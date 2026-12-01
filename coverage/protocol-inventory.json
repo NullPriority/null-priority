@@ -3,6 +3,93 @@
   "http_routes": [
     {
       "method": "GET",
+      "operation_id": "administration_api_v1_admin_get",
+      "path": "/api/v1/admin",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Administration"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_grants_api_v1_admin_accounts__account_id__grants_get",
+      "path": "/api/v1/admin/accounts/{account_id}/grants",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Grants"
+    },
+    {
+      "method": "POST",
+      "operation_id": "administer_account_api_v1_admin_accounts__account_id___action__post",
+      "path": "/api/v1/admin/accounts/{account_id}/{action}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Administer Account"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "edit_grant_api_v1_admin_grants_put",
+      "path": "/api/v1/admin/grants",
+      "request_schema": "#/components/schemas/GrantEdit",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Edit Grant"
+    },
+    {
+      "method": "GET",
+      "operation_id": "matches_api_v1_admin_matches_get",
+      "path": "/api/v1/admin/matches",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Matches"
+    },
+    {
+      "method": "GET",
+      "operation_id": "read_match_api_v1_admin_matches__game_id__get",
+      "path": "/api/v1/admin/matches/{game_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Read Match"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "remove_role_api_v1_admin_roles__role_id__delete",
+      "path": "/api/v1/admin/roles/{role_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Remove Role"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "edit_role_api_v1_admin_roles__role_id__put",
+      "path": "/api/v1/admin/roles/{role_id}",
+      "request_schema": "#/components/schemas/RoleEdit",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Edit Role"
+    },
+    {
+      "method": "GET",
       "operation_id": "ai_games_api_v1_ai_games_get",
       "path": "/api/v1/ai-games",
       "request_schema": null,
@@ -66,171 +153,6 @@
       "summary": "Card Image"
     },
     {
-      "method": "POST",
-      "operation_id": "accept_api_v1_club_invites_accept_post",
-      "path": "/api/v1/club-invites/accept",
-      "request_schema": "#/components/schemas/_InviteCode",
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Accept"
-    },
-    {
-      "method": "POST",
-      "operation_id": "inspect_invite_api_v1_club_invites_preview_post",
-      "path": "/api/v1/club-invites/preview",
-      "request_schema": "#/components/schemas/_InviteCode",
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Inspect Invite"
-    },
-    {
-      "method": "POST",
-      "operation_id": "create_api_v1_clubs_post",
-      "path": "/api/v1/clubs",
-      "request_schema": "#/components/schemas/_CreateClub",
-      "response_statuses": [
-        "201",
-        "422"
-      ],
-      "summary": "Create"
-    },
-    {
-      "method": "GET",
-      "operation_id": "detail_api_v1_clubs__club_id__get",
-      "path": "/api/v1/clubs/{club_id}",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Detail"
-    },
-    {
-      "method": "DELETE",
-      "operation_id": "withdraw_invite_api_v1_clubs__club_id__invite_delete",
-      "path": "/api/v1/clubs/{club_id}/invite",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Withdraw Invite"
-    },
-    {
-      "method": "POST",
-      "operation_id": "invite_api_v1_clubs__club_id__invite_post",
-      "path": "/api/v1/clubs/{club_id}/invite",
-      "request_schema": null,
-      "response_statuses": [
-        "201",
-        "422"
-      ],
-      "summary": "Invite"
-    },
-    {
-      "method": "POST",
-      "operation_id": "report_api_v1_clubs__club_id__matches_post",
-      "path": "/api/v1/clubs/{club_id}/matches",
-      "request_schema": "#/components/schemas/_ReportMatch",
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Report"
-    },
-    {
-      "method": "POST",
-      "operation_id": "confirm_api_v1_clubs__club_id__matches__report_id__confirm_post",
-      "path": "/api/v1/clubs/{club_id}/matches/{report_id}/confirm",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Confirm"
-    },
-    {
-      "method": "DELETE",
-      "operation_id": "remove_api_v1_clubs__club_id__members__member_id__delete",
-      "path": "/api/v1/clubs/{club_id}/members/{member_id}",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Remove"
-    },
-    {
-      "method": "PUT",
-      "operation_id": "member_role_api_v1_clubs__club_id__members__member_id__put",
-      "path": "/api/v1/clubs/{club_id}/members/{member_id}",
-      "request_schema": "#/components/schemas/_MemberRole",
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Member Role"
-    },
-    {
-      "method": "DELETE",
-      "operation_id": "leave_api_v1_clubs__club_id__membership_delete",
-      "path": "/api/v1/clubs/{club_id}/membership",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Leave"
-    },
-    {
-      "method": "POST",
-      "operation_id": "schedule_api_v1_clubs__club_id__nights_post",
-      "path": "/api/v1/clubs/{club_id}/nights",
-      "request_schema": "#/components/schemas/_GameNight",
-      "response_statuses": [
-        "201",
-        "422"
-      ],
-      "summary": "Schedule"
-    },
-    {
-      "method": "DELETE",
-      "operation_id": "cancel_api_v1_clubs__club_id__nights__night_id__delete",
-      "path": "/api/v1/clubs/{club_id}/nights/{night_id}",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Cancel"
-    },
-    {
-      "method": "PUT",
-      "operation_id": "reschedule_api_v1_clubs__club_id__nights__night_id__put",
-      "path": "/api/v1/clubs/{club_id}/nights/{night_id}",
-      "request_schema": "#/components/schemas/_GameNight",
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Reschedule"
-    },
-    {
-      "method": "GET",
-      "operation_id": "read_api_v1_clubs__club_id__standings_get",
-      "path": "/api/v1/clubs/{club_id}/standings",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Read"
-    },
-    {
       "method": "GET",
       "operation_id": "inspect_game_api_v1_games__game_id__get",
       "path": "/api/v1/games/{game_id}",
@@ -240,6 +162,17 @@
         "422"
       ],
       "summary": "Inspect Game"
+    },
+    {
+      "method": "POST",
+      "operation_id": "abandon_game_api_v1_games__game_id__abandon_post",
+      "path": "/api/v1/games/{game_id}/abandon",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Abandon Game"
     },
     {
       "method": "GET",
@@ -320,6 +253,17 @@
     },
     {
       "method": "GET",
+      "operation_id": "game_deck_primers_api_v1_games__game_id__deck_primers_get",
+      "path": "/api/v1/games/{game_id}/deck-primers",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Game Deck Primers"
+    },
+    {
+      "method": "GET",
       "operation_id": "table_emotes_api_v1_games__game_id__emotes_get",
       "path": "/api/v1/games/{game_id}/emotes",
       "request_schema": null,
@@ -361,6 +305,28 @@
         "422"
       ],
       "summary": "Public Game Event History"
+    },
+    {
+      "method": "GET",
+      "operation_id": "loop_shortcut_status_api_v1_games__game_id__loop_shortcut_get",
+      "path": "/api/v1/games/{game_id}/loop-shortcut",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Loop Shortcut Status"
+    },
+    {
+      "method": "POST",
+      "operation_id": "respond_to_loop_shortcut_api_v1_games__game_id__loop_shortcut_post",
+      "path": "/api/v1/games/{game_id}/loop-shortcut",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Respond To Loop Shortcut"
     },
     {
       "method": "GET",
@@ -659,16 +625,6 @@
     },
     {
       "method": "GET",
-      "operation_id": "my_clubs_api_v1_me_clubs_get",
-      "path": "/api/v1/me/clubs",
-      "request_schema": null,
-      "response_statuses": [
-        "200"
-      ],
-      "summary": "My Clubs"
-    },
-    {
-      "method": "GET",
       "operation_id": "my_decision_bookmarks_api_v1_me_decision_bookmarks_get",
       "path": "/api/v1/me/decision-bookmarks",
       "request_schema": null,
@@ -687,6 +643,27 @@
         "422"
       ],
       "summary": "Check List"
+    },
+    {
+      "method": "GET",
+      "operation_id": "codex_options_api_v1_me_deck_editor_codex_get",
+      "path": "/api/v1/me/deck-editor/codex",
+      "request_schema": null,
+      "response_statuses": [
+        "200"
+      ],
+      "summary": "Codex Options"
+    },
+    {
+      "method": "POST",
+      "operation_id": "codex_advice_api_v1_me_deck_editor_codex__purpose__post",
+      "path": "/api/v1/me/deck-editor/codex/{purpose}",
+      "request_schema": "#/components/schemas/WorkspaceCodexRequest",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Codex Advice"
     },
     {
       "method": "POST",
@@ -1006,17 +983,6 @@
       "summary": "Generation Status"
     },
     {
-      "method": "POST",
-      "operation_id": "authorize_codex_api_v1_me_decks__deck_id__artwork_codex_authorize_post",
-      "path": "/api/v1/me/decks/{deck_id}/artwork/codex/authorize",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Authorize Codex"
-    },
-    {
       "method": "GET",
       "operation_id": "read_face_api_v1_me_decks__deck_id__artwork_faces__oracle___face__get",
       "path": "/api/v1/me/decks/{deck_id}/artwork/faces/{oracle}/{face}",
@@ -1183,6 +1149,28 @@
     },
     {
       "method": "GET",
+      "operation_id": "saved_primer_api_v1_me_decks__deck_id__primer_get",
+      "path": "/api/v1/me/decks/{deck_id}/primer",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Saved Primer"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "save_primer_api_v1_me_decks__deck_id__primer_put",
+      "path": "/api/v1/me/decks/{deck_id}/primer",
+      "request_schema": "#/components/schemas/WorkspacePrimerUpdate",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Save Primer"
+    },
+    {
+      "method": "GET",
       "operation_id": "recent_games_api_v1_me_games_get",
       "path": "/api/v1/me/games",
       "request_schema": null,
@@ -1213,6 +1201,17 @@
         "422"
       ],
       "summary": "Accept Invite"
+    },
+    {
+      "method": "GET",
+      "operation_id": "my_permissions_api_v1_me_permissions_get",
+      "path": "/api/v1/me/permissions",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "My Permissions"
     },
     {
       "method": "GET",
@@ -1277,6 +1276,28 @@
         "200"
       ],
       "summary": "Community"
+    },
+    {
+      "method": "DELETE",
+      "operation_id": "remove_friend_api_v1_me_profile_friends__friendship_id__delete",
+      "path": "/api/v1/me/profile/friends/{friendship_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Remove Friend"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "accept_friend_api_v1_me_profile_friends__friendship_id__accept_put",
+      "path": "/api/v1/me/profile/friends/{friendship_id}/accept",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Accept Friend"
     },
     {
       "method": "PATCH",
@@ -1471,6 +1492,17 @@
         "422"
       ],
       "summary": "Follow"
+    },
+    {
+      "method": "PUT",
+      "operation_id": "request_friend_api_v1_profiles__profile_id__friend_put",
+      "path": "/api/v1/profiles/{profile_id}/friend",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Request Friend"
     },
     {
       "method": "GET",
@@ -1712,17 +1744,6 @@
         "422"
       ],
       "summary": "Options"
-    },
-    {
-      "method": "POST",
-      "operation_id": "authorize_api_v1_rooms__room_id__codex_seats_authorize_post",
-      "path": "/api/v1/rooms/{room_id}/codex-seats/authorize",
-      "request_schema": null,
-      "response_statuses": [
-        "200",
-        "422"
-      ],
-      "summary": "Authorize"
     },
     {
       "method": "PUT",
@@ -2007,6 +2028,7 @@
       "properties": [
         "active_capabilities",
         "kind",
+        "opportunity_journal_rows",
         "schema_version",
         "state",
         "state_hash"
@@ -2049,6 +2071,7 @@
         "semantics",
         "semantics_fingerprint",
         "sequence",
+        "shortcut_priority",
         "targets",
         "x"
       ],
@@ -2536,7 +2559,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "9071412db5e5c41e485864fa8ec7965c976a42e4a70a1b261ce92a940d949f7e",
+  "source_fingerprint": "fe6c8fcb701e9f84d9a3e12a881e1ddd2fb694b2784dd958a8123a81fd8d81ba",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

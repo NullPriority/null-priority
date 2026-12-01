@@ -13,19 +13,15 @@ async function owned(page: Page, url: string) {
   }, url);
 }
 
-test("pairs Codex and returns generated artwork to the saved card face", async ({ page, context }) => {
+test("uses a live Codex grant to generate artwork for the saved card face", async ({ page, context }) => {
   const canonical = "Yargle and Multani";
   const deckName = "Codex artwork fixture";
-  const pairingCode = "fixture-valid";
-  const wrongCode = "fixture-invalid";
-  const denial = "The Codex pairing code is invalid or expired.";
-  const pairingRequired = "Connect this browser to Codex artwork first.";
+  const accessDenied = "Permission required: deck.codex_artwork";
   const apiDenial = "Artwork access denied.";
-  const cookie = "quorune_fixture_codex=connected";
   const candidate = "01010101010101010101010101010101";
   const requests: string[] = [];
   let generated = false;
-  let pairingInvalidated = false;
+  let granted = true;
   let workspaceReads = 0;
   let provider: "codex" | "openai" = "codex";
 
@@ -34,10 +30,12 @@ test("pairs Codex and returns generated artwork to the saved card face", async (
   await page.goto("/");
   await page.getByTestId("display-name").fill("Codex artwork reviewer");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  await page.getByRole("link", { name: /Create a deck/ }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON")
     .fill("Commander:\n1 " + canonical + "\nMainboard:\n99 Swamp");
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
@@ -67,8 +65,6 @@ test("pairs Codex and returns generated artwork to the saved card face", async (
   await page.route((url) => url.pathname.startsWith(base), async (route) => {
     const request = route.request();
     const suffix = new URL(request.url()).pathname.slice(base.length);
-    const headers = await request.allHeaders();
-    const paired = !pairingInvalidated && (headers.cookie?.split("; ").includes(cookie) ?? false);
     if (!suffix) {
       workspaceReads++;
       const original = await route.fetch();
@@ -76,27 +72,12 @@ test("pairs Codex and returns generated artwork to the saved card face", async (
       return route.fulfill({ response: original, json: {
         ...body,
         generation_provider: provider,
-        generation_available: provider === "openai" || paired,
-        codex_pairing_required: provider === "codex" && !paired,
+        generation_available: provider === "openai" || granted,
         candidates: generated ? [...body.candidates, {
           id: candidate, oracle, face: 0, origin: "generation", status: "ready",
           attempt: 1, approved: false, kind: "illustration",
         }] : body.candidates,
       } });
-    }
-    if (suffix === "/codex/authorize") {
-      requests.push(suffix);
-      expect(request.method()).toBe("POST");
-      expect(headers["x-csrf-token"]).toBeTruthy();
-      const body = request.postDataJSON();
-      const valid = requests.length !== 1;
-      expect(body).toEqual({ code: valid ? pairingCode : wrongCode, deck_revision: deckRevision });
-      if (!valid) return route.fulfill({ status: 403, json: { detail: denial } });
-      pairingInvalidated = false;
-      return route.fulfill({
-        headers: { "Set-Cookie": cookie + "; HttpOnly; SameSite=Strict; Path=/" },
-        json: { connected: true },
-      });
     }
     if (suffix === "/candidates/generate" || suffix === "/candidates/" + candidate + "/retry") {
       requests.push(suffix);
@@ -105,12 +86,11 @@ test("pairs Codex and returns generated artwork to the saved card face", async (
         deck_revision: deckRevision, oracle, face: 0, kind: "illustration", subject: "A bronze lantern", display_name: null,
       } : { deck_revision: deckRevision });
       if (provider === "openai") return route.fulfill({ status: 403, json: { detail: apiDenial } });
-      if (!paired) return route.fulfill({ status: 403, json: { detail: pairingRequired } });
+      if (!granted) return route.fulfill({ status: 403, json: { detail: accessDenied } });
       generated = true;
       return route.fulfill({ json: { candidate, status: "ready" } });
     }
     if (suffix === "/candidates/" + candidate + "/image") {
-      expect(paired).toBe(true);
       return route.fulfill({ json: { png, card: exactFace.body.card } });
     }
     return route.continue();
@@ -121,20 +101,9 @@ test("pairs Codex and returns generated artwork to the saved card face", async (
   const code = panel.getByLabel("Codex pairing code");
   const generate = panel.getByRole("button", { name: "Generate with Codex", exact: true });
   const retry = panel.getByRole("button", { name: "Retry with Codex", exact: true });
-  const pair = panel.getByRole("button", { name: "Pair Codex", exact: true });
-  await expect(generate).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Import candidate", exact: true })).toBeVisible();
-  await expect(pair).toBeDisabled();
-  await expect(code).toHaveAttribute("type", "password");
-  await code.fill(wrongCode);
-  await code.press("Enter");
-  await expect(panel.getByRole("alert")).toHaveText(denial);
-  await expect(code).toHaveValue("");
-
-  await panel.getByLabel("Art direction", { exact: true }).fill("A bronze lantern");
-  await code.fill(pairingCode);
-  await pair.click();
   await expect(code).toHaveCount(0);
+  await panel.getByLabel("Art direction", { exact: true }).fill("A bronze lantern");
   await expect(generate).toBeDisabled();
   await panel.getByLabel("Theme brief", { exact: true }).fill("Moonlit lanterns");
   await panel.getByRole("button", { name: "Save theme", exact: true }).click();
@@ -146,24 +115,21 @@ test("pairs Codex and returns generated artwork to the saved card face", async (
   await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(180);
   const ready = panel.getByText("Generated · Ready for review", { exact: true });
   await expect(ready).toBeVisible();
-  pairingInvalidated = true;
+  granted = false;
   await retry.click();
-  await expect(panel.getByRole("alert")).toHaveText(pairingRequired);
-  await expect(code).toHaveValue("");
+  await expect(panel.getByRole("alert")).toHaveText(accessDenied);
+  await expect(code).toHaveCount(0);
   await expect(ready).toBeVisible();
   await expect(retry).toHaveCount(0);
-  await code.fill(pairingCode);
-  await pair.click();
-  await expect(code).toHaveCount(0);
+  granted = true;
+  await panel.getByRole("button", { name: "Back to card row" }).click();
+  await artwork.click();
   await retry.click();
   await expect(image).toBeVisible();
   await expect(retry).toBeEnabled();
   expect(requests).toEqual([
-    "/codex/authorize", "/codex/authorize", "/candidates/generate", "/candidates/" + candidate + "/retry",
-    "/codex/authorize", "/candidates/" + candidate + "/retry",
+    "/candidates/generate", "/candidates/" + candidate + "/retry", "/candidates/" + candidate + "/retry",
   ]);
-  const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
-  expect(stored.includes(pairingCode) || stored.includes(wrongCode)).toBe(false);
   expect(context.pages()).toHaveLength(1);
 
   provider = "openai";
@@ -195,10 +161,12 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   await page.goto("/");
   await page.getByTestId("display-name").fill("Saved artwork reviewer");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  await page.getByRole("link", { name: /Create a deck/ }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON")
     .fill("Commander:\n1 " + entry + "\nMainboard:\n99 " + otherCard);
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
@@ -417,12 +385,14 @@ test("@browser-lifecycle cancels remaining deck artwork and resumes with the app
   await page.goto("/");
   await page.getByTestId("display-name").fill("Themed artwork owner");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  await page.getByRole("link", { name: /Create a deck/ }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace" });
   const deckName = "The observatory draft";
   const name = "Krenko, Tin Street Kingpin";
   await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill(
     "Commander:\n1 Krenko, Tin Street Kingpin\nMainboard:\n98 Mountain\n1 Valakut Awakening // Valakut Stoneforge",
   );
@@ -553,13 +523,15 @@ test("@browser-lifecycle uses the theme example and revises the commander sample
   await page.goto("/");
   await page.getByTestId("display-name").fill("Named sample playtester");
   await page.getByTestId("create-guest").click();
-  await page.getByRole("button", { name: "New deck", exact: true }).click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  await page.getByRole("link", { name: /Create a deck/ }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   const name = "Zimone and Dina";
   const deckName = "Woodland sample revision";
   await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
   await workspace.getByLabel("List in Public decks", { exact: true }).uncheck();
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
   await workspace.getByLabel("Deck text or Null Priority JSON").fill(`Commander:\n1 ${name}\nMainboard:\n99 Forest`);
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
@@ -857,7 +829,8 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
     await visitor.goto("/");
     await visitor.getByTestId("display-name").fill("Artwork gallery viewer");
     await visitor.getByTestId("create-guest").click();
-    await visitor.getByRole("link", { name: "Public decks", exact: true }).click();
+    await visitor.getByRole("link", { name: "Decks", exact: true }).click();
+    await visitor.getByRole("link", { name: /Discover decks/ }).click();
     await visitor.getByRole("link", { name: deckName, exact: true }).click();
     await visitor.getByText("Shared artwork (1)", { exact: true }).click();
     const shared = visitor.getByTestId("artwork-card-face");

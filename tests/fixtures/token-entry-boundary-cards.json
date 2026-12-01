@@ -4,22 +4,8 @@
   "source": "Generic token entry sequencing regressions",
   "rulings": [],
   "cards": [
-    {
-      "oracle_id": "25400000-0000-4000-8000-000000000001",
-      "name": "Generic Entry Two Copies",
-      "mana_cost": "{W}", "cmc": 1, "type_line": "Instant",
-      "oracle_text": "Create two tokens that are copies of target creature you control.",
-      "colors": ["W"], "color_identity": ["W"], "keywords": [],
-      "layout": "normal", "released_at": "2026-01-01", "legalities": {"commander": "legal"}
-    },
-    {
-      "oracle_id": "25400000-0000-4000-8000-000000000002",
-      "name": "Generic Entry One Copy",
-      "mana_cost": "{W}", "cmc": 1, "type_line": "Instant",
-      "oracle_text": "Create a token that's a copy of target creature you control.",
-      "colors": ["W"], "color_identity": ["W"], "keywords": [],
-      "layout": "normal", "released_at": "2026-01-01", "legalities": {"commander": "legal"}
-    },
+    {"fixture_card": "Generic Entry Two Copies"},
+    {"fixture_card": "Generic Entry One Copy"},
     {
       "oracle_id": "25400000-0000-4000-8000-000000000003",
       "name": "Generic Entry Copy Exception",

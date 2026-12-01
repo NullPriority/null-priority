@@ -235,6 +235,8 @@ class _FixedPublicStateSnapshotResolver:
         fact = condition.fact
         if not isinstance(fact, FixedPublicStateFact):
             return None
+        if fact is FixedPublicStateFact.CURRENT_COMBAT:
+            return int(self.state.phase == "combat")
         if fact is FixedPublicStateFact.CURRENT_COMBAT_BEFORE_BLOCKERS:
             return int(self.state.phase == "combat"
                        and self.state.step in {"beginning_combat", "declare_attackers"})

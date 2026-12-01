@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from contextlib import contextmanager
 from copy import deepcopy
 import json
@@ -12,7 +13,11 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 from typing import Any
 
-from .record_trust import runtime_trust_provenance
+from .record import authoritative_state_hash, write_record_privacy_audit
+from .record_checkpoint import RECORD_JOURNALS, recoverable_journal_appends
+from .record_trust import VerifiedRecordRulesCache, runtime_trust_provenance
+from .review_artifacts import write_review_artifacts
+from .rules.evidence import _capability_validation_snapshot
 
 from .carddb import CardDatabase
 from .service import (
@@ -27,13 +32,13 @@ from .session import CommanderSession
 GAME_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$")
 
 _SAVE_RECOVERY_DIRECTORY = ".record-save-pending"
-# The journal, checkpoint, semantic registry, and review writers replace files
-# rather than changing their contents in place. Their previous inodes can be
-# retained without copying the full record on every move.
+_JOURNAL_RECOVERY_SIZES = "journal-prefix-sizes.json"
+_TERMINAL_REVIEW_PENDING = "pending-terminal-review.json"
+# Replaced components retain their previous inode. Verified journal appends
+# also save the original length so recovery can truncate a shared inode.
 _REPLACED_RECORD_FILES = (
-    "manifest.json", "checkpoint.json", "initial-checkpoint.json.gz", "commands.jsonl",
-    "events.jsonl", "decisions.jsonl", "opportunities.jsonl", "semantics.json",
-    "call-benchmark.json", "hidden-information-audit.json", "review.json", "review.md",
+    "manifest.json", "checkpoint.json", "initial-checkpoint.json.gz", *RECORD_JOURNALS, "semantics.json",
+    "call-benchmark.json", "hidden-information-audit.json", "review.json", "review.md", _TERMINAL_REVIEW_PENDING,
 )
 _IN_PLACE_RECORD_FILES = ("cursors.json", "pilot-profiles.json", "plans.json")
 _SAVED_RECORD_FILES = (*_REPLACED_RECORD_FILES, *_IN_PLACE_RECORD_FILES)
@@ -56,6 +61,23 @@ def _restore_interrupted_record(directory: Path) -> None:
     metadata = json.loads(manifest.read_text(encoding="utf-8"))
     if not isinstance(metadata, dict) or metadata.get("game_id") != directory.name:
         raise ValueError("Interrupted record backup belongs to a different game")
+    journal_sizes_path = pending / _JOURNAL_RECOVERY_SIZES
+    if journal_sizes_path.is_file():
+        journal_sizes = json.loads(journal_sizes_path.read_bytes())
+        if not isinstance(journal_sizes, dict) or any(
+            name not in RECORD_JOURNALS or type(size) is not int or size < 0
+            for name, size in journal_sizes.items()
+        ):
+            raise ValueError("Interrupted journal backup has invalid prefix lengths")
+        for name, size in journal_sizes.items():
+            with (pending / name).open("r+b") as journal:
+                available = os.fstat(journal.fileno()).st_size
+                if available < size:
+                    raise ValueError("Interrupted journal backup is missing committed bytes")
+                if available > size:
+                    journal.truncate(size)
+                    journal.flush()
+                    os.fsync(journal.fileno())
     with TemporaryDirectory(prefix=".record-restore-", dir=directory, ignore_cleanup_errors=True) as scratch:
         staging = Path(scratch)
         for name in _SAVED_RECORD_FILES:
@@ -89,9 +111,15 @@ def _record_save_transaction(directory: Path):
             current = directory / name
             if current.is_file():
                 copyfile(current, before / name)
+        journal_sizes = {name: (before / name).stat().st_size for name in RECORD_JOURNALS if (before / name).is_file()}
+        with (before / _JOURNAL_RECOVERY_SIZES).open("w", encoding="utf-8") as journal_prefixes:
+            json.dump(journal_sizes, journal_prefixes)
+            journal_prefixes.flush()
+            os.fsync(journal_prefixes.fileno())
         before.rename(pending)
         try:
-            yield
+            with recoverable_journal_appends(directory):
+                yield
         except BaseException as exc:
             try:
                 _restore_interrupted_record(directory)
@@ -462,44 +490,42 @@ class SqliteIdempotencyRepository(IdempotencyRepository):
         command_id: str,
         record: IdempotencyRecord,
     ) -> None:
-        receipt_json = json.dumps(
-            record.receipt.to_dict(),
-            ensure_ascii=False,
-            sort_keys=True,
-            separators=(",", ":"),
-        )
+        self.put_many(game_id, ((principal, command_id, record),))
+
+    def put_many(
+        self, game_id: str, records: Iterable[tuple[str, str, IdempotencyRecord]],
+    ) -> None:
+        """Restore a verified game's receipts in one database transaction."""
+        rows = [
+            (principal, command_id, record.request_fingerprint,
+             json.dumps(record.receipt.to_dict(), ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+            for principal, command_id, record in records
+        ]
+        if not rows:
+            return
         connection = sqlite3.connect(self.path)
         try:
             connection.execute("BEGIN IMMEDIATE")
-            existing = connection.execute(
-                """
-                SELECT request_fingerprint, receipt_json
-                FROM idempotency_records
-                WHERE game_id = ? AND principal = ? AND command_id = ?
-                """,
-                (game_id, principal, command_id),
-            ).fetchone()
-            if existing is None:
-                connection.execute(
+            for principal, command_id, fingerprint, receipt_json in rows:
+                existing = connection.execute(
                     """
-                    INSERT INTO idempotency_records(
-                        game_id, principal, command_id,
-                        request_fingerprint, receipt_json
-                    ) VALUES (?, ?, ?, ?, ?)
+                    SELECT request_fingerprint, receipt_json
+                    FROM idempotency_records
+                    WHERE game_id = ? AND principal = ? AND command_id = ?
                     """,
-                    (
-                        game_id,
-                        principal,
-                        command_id,
-                        record.request_fingerprint,
-                        receipt_json,
-                    ),
-                )
-            elif (
-                str(existing[0]) != record.request_fingerprint
-                or str(existing[1]) != receipt_json
-            ):
-                raise RuntimeError("Idempotency record changed after commit")
+                    (game_id, principal, command_id),
+                ).fetchone()
+                if existing is None:
+                    connection.execute(
+                        """
+                        INSERT INTO idempotency_records(
+                            game_id, principal, command_id, request_fingerprint, receipt_json
+                        ) VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (game_id, principal, command_id, fingerprint, receipt_json),
+                    )
+                elif str(existing[0]) != fingerprint or str(existing[1]) != receipt_json:
+                    raise RuntimeError("Idempotency record changed after commit")
             connection.commit()
         finally:
             connection.close()
@@ -521,6 +547,7 @@ class DirectoryGamePersistence:
         self._trust_lock = Lock()
         self._runtime_trust: dict[str, Any] | None = None
         self._record_locks = {}
+        self.rules_cache = VerifiedRecordRulesCache()
 
     def _record_lock(self, game_id: str):
         with self._trust_lock:
@@ -534,8 +561,10 @@ class DirectoryGamePersistence:
             raise ValueError("Game path escaped the persistence root")
         return target
 
-    def save(self, service: GameService) -> dict[str, float]:
+    def save(self, service: GameService, *, defer_terminal_review: bool = False) -> dict[str, float]:
         session = service.session
+        if defer_terminal_review and (not session.state.game_over or session.record_status != "complete"):
+            raise ValueError("Only an immutable terminal shortcut can defer its review.")
         # Server deployments use an immutable code revision for the lifetime of the writer.
         with self._trust_lock:
             if self._runtime_trust is None:
@@ -544,15 +573,95 @@ class DirectoryGamePersistence:
         game_id = session.state.game_id
         directory = self.game_directory(game_id)
         with self._record_lock(game_id), _record_save_transaction(directory):
-            return session.save(
+            timing = session.save(
                 directory,
                 runtime_trust_snapshot=trust,
                 reuse_semantic_snapshot=True,
-                include_review=(
-                    session.state.game_over
-                    or session.record_status not in {"created", "in_progress"}
+                include_review=not defer_terminal_review and (
+                    session.state.game_over or session.record_status not in {"created", "in_progress"}
                 ),
             )
+            marker = directory / _TERMINAL_REVIEW_PENDING
+            if defer_terminal_review:
+                manifest = json.loads((directory / "manifest.json").read_bytes())
+                temporary = marker.with_suffix(".tmp")
+                temporary.write_text(json.dumps({
+                    "v": 1, "game_id": game_id, "revision": session.state.revision,
+                    "final_state_hash": manifest["final_state_hash"],
+                }), encoding="utf-8")
+                temporary.replace(marker)
+            else:
+                marker.unlink(missing_ok=True)
+            return timing
+
+    def save_shortcut_terminal(self, service: GameService) -> dict[str, float]:
+        return self.save(service, defer_terminal_review=True)
+
+    def pending_terminal_review_game_ids(self) -> tuple[str, ...]:
+        return tuple(sorted(
+            marker.parent.name for marker in self.root.glob(f"*/{_TERMINAL_REVIEW_PENDING}")
+            if GAME_ID_RE.fullmatch(marker.parent.name) and marker.is_file() and not marker.is_symlink()
+        ))
+
+    @_capability_validation_snapshot()
+    def finish_shortcut_review(self, service: GameService) -> None:
+        """Derive reports without blocking normal readers of the committed game."""
+        session = service.session
+        if not session.state.game_over or session.record_status != "complete":
+            raise ValueError("A shortcut review requires a complete game.")
+        game_id = session.state.game_id
+        directory = self.game_directory(game_id)
+        marker_path = directory / _TERMINAL_REVIEW_PENDING
+        state_hash = authoritative_state_hash(session.state)
+        expected = {"v": 1, "game_id": game_id, "revision": session.state.revision, "final_state_hash": state_hash}
+        derived = ("review.json", "review.md", "hidden-information-audit.json")
+        lock = self._record_lock(game_id)
+
+        def committed_manifest():
+            _restore_interrupted_record(directory)
+            if not marker_path.is_file():
+                return None
+            marker = json.loads(marker_path.read_bytes())
+            manifest = json.loads((directory / "manifest.json").read_bytes())
+            if (manifest.get("game_id") != game_id or manifest.get("status") != "complete"
+                    or manifest.get("final_state_hash") != state_hash or marker != expected):
+                raise ValueError("The terminal review no longer identifies the committed game.")
+            return manifest
+
+        with TemporaryDirectory(prefix=".shortcut-review-", dir=directory, ignore_cleanup_errors=True) as temporary:
+            staged = Path(temporary)
+            with lock:
+                manifest = committed_manifest()
+                if manifest is None:
+                    return
+                for name in _REPLACED_RECORD_FILES:
+                    current = directory / name
+                    if name not in (*derived, _TERMINAL_REVIEW_PENDING) and current.is_file():
+                        _retain_replaced_file(current, staged / name)
+                for name in _IN_PLACE_RECORD_FILES:
+                    current = directory / name
+                    if current.is_file():
+                        copyfile(current, staged / name)
+
+            write_record_privacy_audit(staged, session.decisions)
+            write_review_artifacts(staged, session.engine, decisions=session.decisions, manifest=manifest)
+            staged_manifest = staged / "manifest.json"
+            updated = json.loads(staged_manifest.read_bytes())
+            review = updated.get("review")
+            if (not isinstance(review, dict) or set(review) != {"classification", "eligible", "matchup_evidence"}
+                    or {key: value for key, value in updated.items() if key != "review"}
+                    != {key: value for key, value in manifest.items() if key != "review"}):
+                raise ValueError("Derived review generation changed authoritative manifest data.")
+            with lock:
+                current = committed_manifest()
+                if current is None:
+                    return
+                if current != manifest:
+                    raise ValueError("The committed game metadata changed during review generation.")
+                for name in derived:
+                    (staged / name).replace(directory / name)
+                staged_manifest.replace(directory / "manifest.json")
+                marker_path.unlink()
 
     def recover_interrupted_save(self, game_id: str) -> None:
         directory = self.game_directory(game_id)
@@ -576,7 +685,9 @@ class DirectoryGamePersistence:
             _restore_interrupted_record(directory)
             if not (directory / "manifest.json").is_file():
                 raise KeyError(f"Unknown persisted game {game_id}")
-            session = CommanderSession.load(card_db, directory, verify_rules=verify_rules)
+            session = CommanderSession.load(
+                card_db, directory, verify_rules=verify_rules, rules_cache=self.rules_cache,
+            )
         if session.state.game_id != game_id:
             raise ValueError("Persisted game id does not match its directory")
         if session._verified_runtime_trust is not None:

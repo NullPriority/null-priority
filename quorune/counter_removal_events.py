@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Sequence
 
 from .ability_fragments import ability_fragment_to_dict, canonical_ability_fragments
+from .characteristic_read_frames import characteristic_read_method
 from .counter_state import CounterTransition
 from .replacement.immutable import FrozenMap, thaw_value
 from .trigger_processing import enqueue_trigger_batch
@@ -23,6 +24,7 @@ class CounterRemovalEventBatch:
     source_characteristics: FrozenMap
 
 
+@characteristic_read_method
 def capture_counter_removal_events(
     host: Any, transitions: Sequence[CounterTransition],
 ) -> CounterRemovalEventBatch | None:

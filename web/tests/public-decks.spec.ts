@@ -5,7 +5,7 @@ async function join(page: Page, name: string) {
   await page.goto("/");
   await page.getByTestId("display-name").fill(name);
   await page.getByTestId("create-guest").click();
-  await expect(page.getByRole("link", { name: "Public decks", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Decks", exact: true })).toBeVisible();
 }
 
 async function saveDraft(page: Page, workspace: Locator) {
@@ -26,6 +26,8 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
       await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
     }
     await join(owner, "Discovery deck publisher");
+    await owner.getByRole("link", { name: "Decks", exact: true }).click();
+    await owner.getByRole("link", { name: /Your decks/ }).click();
     const library = owner.getByRole("region", { name: "Saved decks", exact: true });
     const workspace = owner.getByRole("region", { name: "Deck workspace", exact: true });
     const visibility = workspace.getByRole("checkbox", { name: "List in Public decks" });
@@ -52,6 +54,7 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     await library.getByRole("button", { name: "New deck", exact: true }).click();
     await expect(visibility).toBeChecked();
     await workspace.getByLabel("Deck name", { exact: true }).fill(publicName);
+    await workspace.getByRole("button", { name: "Build from scratch", exact: true }).click();
     await workspace.getByLabel("Add to section").selectOption("commander");
     await workspace.getByRole("searchbox", { name: "Find a card" }).fill("Tin Street Kingpin");
     await workspace.getByRole("button", { name: "Add " + commander + " to Commander", exact: true }).click();
@@ -64,7 +67,8 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
       await releaseSearch.promise;
       await route.continue();
     }, { times: 1 });
-    await viewer.getByRole("link", { name: "Public decks", exact: true }).click();
+    await viewer.getByRole("link", { name: "Decks", exact: true }).click();
+    await viewer.getByRole("link", { name: /Discover decks/ }).click();
     const results = viewer.getByRole("region", { name: "Public decks", exact: true });
     try {
       await expect(results.getByRole("status")).toHaveText("Loading public decks…");
@@ -109,7 +113,7 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     await expect(viewer.getByRole("alert")).toContainText("This deck is no longer public.");
     await viewer.reload();
     await expect(viewer.getByRole("alert")).toContainText("This deck is no longer public.");
-    await viewer.getByRole("link", { name: "Tables", exact: true }).click();
+    await viewer.goto("/#/decks/owned");
     const copies = viewer.getByRole("region", { name: "Saved decks", exact: true });
     await expect(copies.getByRole("button", { name: "Edit Edited Discovery Copy", exact: true })).toBeVisible();
     await expect(copies.getByRole("button", { name: "Edit " + publicName, exact: true })).toHaveCount(0);
@@ -134,9 +138,11 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     const visibility = workspace.getByRole("checkbox", { name: "List in Public decks" });
     const name = workspace.getByLabel("Deck name", { exact: true });
 
-    await owner.getByRole("button", { name: "New deck", exact: true }).click();
+    await owner.getByRole("link", { name: "Decks", exact: true }).click();
+    await owner.getByRole("link", { name: /Create a deck/ }).click();
     await name.fill(initialName);
     await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+    await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
     await workspace.getByLabel("Deck text or Null Priority JSON").fill(
       "Commander:\n1 Krenko, Tin Street Kingpin\nMainboard:\n99 Mountain",
     );
@@ -161,20 +167,20 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     await owner.reload();
     await expect(ownDetail.getByText("1 follower · 1 unique viewer", { exact: true })).toBeVisible();
 
-    await owner.goto("/");
+    await owner.goto("/#/decks/owned");
     await owner.getByRole("button", { name: "Edit " + initialName, exact: true }).click();
     await expect(name).toHaveValue(initialName);
     await name.fill(latestName);
     const latest = await saveDraft(owner, workspace);
     expect(latest.id).not.toBe(original.id);
-    await viewer.goto("/");
+    await viewer.goto("/#/decks/owned");
     const followed = viewer.getByRole("region", { name: "Followed decks", exact: true });
     await expect(followed.getByText(latestName, { exact: true })).toBeVisible();
     await expect(followed.getByRole("button", { name: "Edit " + latestName, exact: true })).toHaveCount(0);
     await followed.getByRole("link", { name: "View " + latestName, exact: true }).click();
     await expect(viewer.getByRole("region", { name: latestName, exact: true })).toBeVisible();
 
-    await viewer.goto("/");
+    await viewer.goto("/#/decks/owned");
     await followed.getByRole("button", { name: `Use ${latestName} in a new table`, exact: true }).click();
     const picker = viewer.getByRole("region", { name: "Validate your deck", exact: true });
     await expect(picker.getByLabel("Select saved deck")).toHaveValue("followed:" + original.id);
@@ -197,6 +203,7 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     const hidden = await saveDraft(owner, workspace);
     expect(hidden.public).toBe(false);
     await viewer.getByRole("button", { name: "Home", exact: true }).click();
+    await viewer.goto("/#/decks/owned");
     await expect(followed.getByText("Unavailable deck", { exact: true })).toBeVisible();
     await expect(followed.getByText(privateName, { exact: true })).toHaveCount(0);
     await expect(followed.getByRole("button", { name: "Unfollow unavailable deck", exact: true })).toBeVisible();
@@ -206,7 +213,7 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     await expect(unavailable.getByText(privateName, { exact: true })).toHaveCount(0);
     await unavailable.getByRole("button", { name: "Unfollow", exact: true }).click();
     await expect(unavailable.getByRole("button", { name: "Unfollow", exact: true })).toHaveCount(0);
-    await viewer.getByRole("link", { name: "Tables", exact: true }).click();
+    await viewer.goto("/#/decks/owned");
     await expect(followed).toHaveCount(0);
     await expect(viewer.getByRole("button", { name: "Edit " + latestName, exact: true })).toHaveCount(0);
 
@@ -218,7 +225,7 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     await expect(viewer.getByRole("button", { name: "Unfollow", exact: true })).toBeVisible();
     await visibility.uncheck();
     await saveDraft(owner, workspace);
-    await viewer.getByRole("link", { name: "Tables", exact: true }).click();
+    await viewer.goto("/#/decks/owned");
     await followed.getByRole("button", { name: "Unfollow unavailable deck", exact: true }).click();
     await expect(followed).toHaveCount(0);
     await expect(viewer.getByText("Deck unfollowed.", { exact: true })).toBeVisible();
@@ -236,7 +243,8 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
       await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
     }
     await join(owner, "Challenge list creator");
-    await owner.getByRole("button", { name: "New deck", exact: true }).click();
+    await owner.getByRole("link", { name: "Decks", exact: true }).click();
+    await owner.getByRole("link", { name: /Create a deck/ }).click();
     const workspace = owner.getByRole("region", { name: "Deck workspace", exact: true });
     const firstTitle = "A library shelf challenge";
     const secondTitle = "Library shelf challenge updated";
@@ -248,6 +256,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     await workspace.getByRole("combobox", { name: "Public deck type", exact: true }).selectOption({ label: "Challenge list" });
     await workspace.getByLabel("Creator note").fill(note);
     await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
+    await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
     await workspace.getByLabel("Deck text or Null Priority JSON").fill(
       "Commander:\n1 Krenko, Tin Street Kingpin\nMainboard:\n99 Mountain #private-shelf",
     );
@@ -261,7 +270,8 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     await visibility.check();
     const published = await saveDraft(owner, workspace);
     expect(published.id).toBe(privateDraft.id);
-    await viewer.getByRole("link", { name: "Public decks", exact: true }).click();
+    await viewer.getByRole("link", { name: "Decks", exact: true }).click();
+    await viewer.getByRole("link", { name: /Discover decks/ }).click();
     const row = viewer.getByRole("region", { name: "Public decks", exact: true })
       .getByRole("listitem").filter({ hasText: firstTitle });
     await expect(row.getByText("Challenge list", { exact: true })).toBeVisible();
@@ -295,7 +305,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     expect((await stale).status()).toBe(404);
     await expect(detail.getByRole("alert")).toContainText("This deck revision is no longer public.");
 
-    await viewer.getByRole("link", { name: "Tables", exact: true }).click();
+    await viewer.goto("/#/decks/owned");
     const followed = viewer.getByRole("region", { name: "Followed decks", exact: true });
     await followed.getByRole("link", { name: "View " + secondTitle, exact: true }).click();
     const latest = viewer.getByRole("region", { name: secondTitle, exact: true });
@@ -303,10 +313,12 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     expect(await latest.locator("time").getAttribute("datetime")).not.toBe(firstTimestamp);
     await expect(latest.getByRole("region", { name: "Creator notes" })).toContainText(note);
 
-    await viewer.getByRole("link", { name: "Tables", exact: true }).click();
-    await viewer.getByRole("button", { name: "New deck", exact: true }).click();
+    await viewer.goto("/#/decks/owned");
+    await viewer.getByRole("link", { name: "Decks", exact: true }).click();
+    await viewer.getByRole("link", { name: /Create a deck/ }).click();
     const imported = viewer.getByRole("region", { name: "Deck workspace", exact: true });
     await imported.getByRole("button", { name: "Text and import", exact: true }).click();
+    await imported.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
     await imported.getByLabel("Open text or JSON file").setInputFiles({
       name: downloaded.suggestedFilename(), mimeType: "application/json", buffer: bytes,
     });

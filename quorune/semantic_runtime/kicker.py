@@ -86,8 +86,7 @@ class FixedManaKickerRegistry(RuntimeComponentRegistry[object, FixedManaKickerSp
 def default_fixed_mana_kicker_registry() -> FixedManaKickerRegistry:
     from .nonmana_kicker import FixedNonmanaKickerHandler
     registry = FixedManaKickerRegistry((FixedManaKickerHandler(),FixedNonmanaKickerHandler()))
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 @dataclass(frozen=True, slots=True)

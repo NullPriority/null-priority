@@ -7,7 +7,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import DB_PATH, ROOT, change_permanent_counter, keep_all, make_session
+from common import DB_PATH, ROOT, change_permanent_counter, make_rules_fixture_session
+from common import add_fixture_permanent
+from common import load_fixture_decks
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.fixed_target_effect_sequences import (
     FIXED_TARGET_CHARACTERISTIC_KEYWORDS,
@@ -29,7 +31,6 @@ from quorune.compiler.target_effect_corpus_assurance import (
     synthetic_target_effect_contract,
     validate_target_effect_assurance,
 )
-from quorune.deck import DeckLoader
 from quorune.model import CardInstance, StackItem
 from quorune.keyword_counters import (
     KEYWORD_COUNTER_MECHANICS,
@@ -952,17 +953,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls):
@@ -970,23 +961,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
 
     def add_permanent(
         self,
@@ -996,25 +971,7 @@ class FixedTargetEffectSequenceRuntimeTests(unittest.TestCase):
         name: str,
         ref: str,
     ) -> CardInstance:
-        record = self.db.lookup(name)
-        from common import register_current_fixture_programs
-        register_current_fixture_programs(self.db, engine.semantics, (record,),
-                                          profile=engine.state.config.review_profile)
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone="battlefield",
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
-        )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones["battlefield"].append(card.object_id)
-        return card
+        return add_fixture_permanent(engine, self.db, seat=seat, name=name, ref=ref)
 
     def stage_sequence(
         self,

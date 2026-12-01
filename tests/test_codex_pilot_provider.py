@@ -63,7 +63,7 @@ class CodexPilotProviderTests(unittest.TestCase):
 
         @contextmanager
         def session():
-            yield app, project
+            yield app, project, self.work, b"test-account"
 
         self.provider._session = session
         return app
@@ -149,6 +149,81 @@ class CodexPilotProviderTests(unittest.TestCase):
             ])
         self.assertEqual(_THREAD, applications[-1].calls[-2][1]["threadId"])
         self.assertEqual([], list(project.iterdir()))
+
+    def test_verified_worker_reuses_only_one_conversation_and_retires_idle(self):
+        project = self.provider.project_dir
+        self.provider.binary.touch()
+        app = Transcript(project)
+        app.start = Mock()
+        app.send = Mock()
+        app.close = Mock()
+        app.begin_attempt = Mock(return_value=True)
+        original = app.request
+        account = {"type": "chatgpt", "email": "isolated@example.invalid"}
+
+        def request(method, params, *, events=None):
+            if method not in {"initialize", "account/read", "config/read"}:
+                return original(method, params, events=events)
+            app.calls.append((method, params))
+            if method == "initialize":
+                return {}
+            if method == "account/read":
+                return {"account": account}
+            return {"config": {"model_provider": "openai", "web_search": "disabled", "features": {
+                name: False for name in (*owner._DISABLED_FEATURES, *owner._TOOL_FEATURES)
+            }}}
+
+        app.request = request
+        key = ("game-1", "A", 0)
+        with (patch.object(owner.subprocess, "Popen") as launch,
+              patch.object(owner, "_AppServer", return_value=app),
+              patch.dict(owner.os.environ, {"CODEX_HOME": str(self.work)})):
+            self.choose(conversation=key)
+            first = len(app.calls)
+            app.close.assert_not_called()
+            self.choose(thread_id=_THREAD, conversation=key)
+            self.assertEqual(["account/read", "config/read", "turn/start"], [call[0] for call in app.calls[first:]])
+            launch.assert_called_once()
+            app.begin_attempt.assert_called_once()
+            app.close.assert_not_called()
+
+            with self.assertRaisesRegex(owner.CodexPilotProviderError, "environment changed"):
+                account["email"] = "different@example.invalid"
+                self.choose(thread_id=_THREAD, conversation=key)
+            self.assertEqual(2, sum(call[0] == "turn/start" for call in app.calls))
+            app.close.assert_called_once()
+
+            self.choose(thread_id=_THREAD, conversation=("game-2", "B", 1))
+            self.assertEqual(2, launch.call_count)
+            self.provider.retire_game("game-2")
+            self.assertEqual(2, app.close.call_count)
+        self.provider.close()
+
+    def test_unexpected_idle_turn_event_discards_worker_before_next_prompt(self):
+        self.provider.project_dir.mkdir()
+        app = self.use()
+        app.begin_attempt = Mock(return_value=True)
+        original = app.request
+
+        def request(method, params, *, events=None):
+            if method == "account/read":
+                events.append({"method": "item/started", "params": {
+                    "threadId": _THREAD, "turnId": _TURN, "item": {"type": "commandExecution"},
+                }})
+                return {"account": {"type": "chatgpt"}}
+            if method == "config/read":
+                return {"config": {"model_provider": "openai", "web_search": "disabled", "features": {
+                    name: False for name in (*owner._DISABLED_FEATURES, *owner._TOOL_FEATURES)
+                }}}
+            return original(method, params, events=events)
+
+        app.request = request
+        with patch.dict(owner.os.environ, {"CODEX_HOME": str(self.work)}):
+            self.choose(conversation=("isolated-game", "A", 0))
+            with self.assertRaisesRegex(owner.CodexPilotProviderError, "unexpected event"):
+                self.choose(thread_id=_THREAD, conversation=("isolated-game", "A", 0))
+        self.assertEqual(1, sum(call[0] == "turn/start" for call in app.calls))
+        self.provider.close()
 
     def test_invalid_availability_never_starts_a_turn(self):
         for settings in ({"ultrafast": True}, {"reasoning_effort": "maximum"}, {"model": "other-model"}):
@@ -249,15 +324,42 @@ class CodexPilotProviderTests(unittest.TestCase):
                 with self.assertRaises(owner.CodexPilotProviderError):
                     self.choose()
 
-    def test_closed_schema_and_prompt_bound_are_validated_before_opening_transport(self):
+    def test_closed_schema_and_valid_text_are_required_before_opening_transport(self):
         app = self.use()
         for settings in ({"schema": {**_SCHEMA, "additionalProperties": True}},
                          {"schema": {**_SCHEMA, "required": ["action_index"]}},
-                         {"prompt": "\u2603" * 10_000}, {"thread_id": "not-an-id"}):
+                         {"prompt": " "}, {"prompt": "\ud800"}, {"thread_id": "not-an-id"}):
             with self.subTest(settings=list(settings)):
                 with self.assertRaises(owner.CodexPilotProviderError):
                     self.choose(**settings)
         self.assertEqual([], app.calls)
+
+    def test_large_pilot_rpc_bypasses_only_the_artwork_request_cap(self):
+        from server.codex_artwork_provider import _AppServer
+        from server.openai_artwork_provider import ArtworkGenerationError
+
+        class Delivered:
+            def put(self, packet, *, timeout):
+                self.body, delivered = packet
+                delivered.set_result(None)
+
+        params = {"input": [{"type": "text", "text": "x" * 75_000}]}
+        deadline = owner.monotonic() + 5
+        artwork_app = _AppServer(Mock(), deadline)
+        with self.assertRaisesRegex(ArtworkGenerationError, "supported size"):
+            artwork_app.send("turn/start", params)
+        pilot_app = _AppServer(Mock(), deadline, max_request_bytes=None)
+        pilot_app.outgoing = Delivered()
+        pilot_app.send("turn/start", params, request_id=1)
+        self.assertEqual(params, owner.json.loads(pilot_app.outgoing.body)["params"])
+
+    def test_large_decision_reaches_the_verified_transport(self):
+        app = self.use()
+        # The escaped JSON wire form is over the old 56 KiB guard.
+        prompt = "☺" * 10_000
+        self.choose(prompt=prompt)
+        request = next(args for method, args in app.calls if method == "turn/start")
+        self.assertEqual(prompt, request["input"][0]["text"])
 
     def test_child_arguments_managed_configuration_and_environment(self):
         (self.work / "config.toml").write_text("[mcp_servers.fixture]\ncommand='unused'\n", encoding="utf-8")

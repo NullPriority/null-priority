@@ -1,0 +1,31 @@
+.administration-dialog {
+  width: min(48rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  background: #101a14;
+  color: #ecf5ee;
+  border: 1px solid #4d6958;
+  border-radius: 1rem;
+  padding: 1.25rem;
+  overflow: auto;
+}
+.administration-dialog::backdrop { background: #030704b8; }
+.administration-dialog header, .administration-dialog nav,
+.administration-dialog form, .administration-results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .65rem;
+  margin-bottom: 1rem;
+}
+.administration-dialog header { align-items: center; justify-content: space-between; }
+.administration-dialog h2 { margin: 0; }
+.administration-dialog label { display: grid; gap: .25rem; }
+.administration-dialog fieldset { display: grid; gap: .55rem; flex-basis: 100%; }
+.administration-dialog fieldset label { display: flex; align-items: center; }
+.administration-dialog table { width: 100%; text-align: left; }
+.administration-dialog th, .administration-dialog td { padding: .45rem; border-bottom: 1px solid #345043; }
+.administration-dialog button[aria-pressed="true"] { border-color: #a6eb76; }
+.administration-dialog li button { margin-inline-start: .5rem; }
+.administration-confirm { border: 1px solid #ab9056; padding: .75rem; margin-bottom: 1rem; }
+.administration-confirm p { margin-top: 0; }
+.administration-confirm button + button { margin-inline-start: .5rem; }

@@ -5,6 +5,7 @@ from __future__ import annotations
 from ...activation_usage import ActivationUsageError, activation_usage_verdict, commit_activation_usage
 from ...errors import GameRuleError
 from ...paid_activation_card_types import has_bounded_sacrifice
+from ..action_proposals import thaw_json
 
 
 def commit_activation_payments(host, proposal, source, ability, response, mana_option):
@@ -103,7 +104,9 @@ def announce_targeted_activation(host,proposal,source,ability,response,attachmen
             or complete_ability_source_information(host.state)):return None
     from .commit import _activation_stack_item
     from ...target_source import capture_targeting_source, TARGETING_SOURCE_CONTEXT
+    prepared_source = thaw_json(proposal.details).get("builtin_context", {}).get(TARGETING_SOURCE_CONTEXT)
+    targeting_source = prepared_source if prepared_source is not None else capture_targeting_source(host, source).to_dict()
     frame=_activation_stack_item(host,proposal,source,source.logical_object_id,ability,response,(),attachment_snapshot,None,
-        {**dict(source_context or {}),TARGETING_SOURCE_CONTEXT:capture_targeting_source(host,source).to_dict()})
+        {**dict(source_context or {}),TARGETING_SOURCE_CONTEXT:targeting_source})
     host.state.stack.append(frame)
     return frame

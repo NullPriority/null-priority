@@ -17,6 +17,7 @@ from ..rules.modal_selection import (
 )
 from .declared_effect_amounts import contains_declared_effect_amount
 from .linked_exile_return_templates import scope_linked_return_bindings
+from .effect_template_result import CompiledEffectTemplate, EffectTemplate
 
 
 FIXED_CHOOSE_ONE_MODAL_MECHANIC = "fixed-choose-one-modal-spell"
@@ -24,12 +25,6 @@ FIXED_CHOOSE_ONE_MODAL_CAPABILITY = "choice.modal.fixed_one"
 FIXED_NONREPEATING_MODAL_MECHANIC = "fixed-nonrepeating-modal"
 FIXED_NONREPEATING_MODAL_CAPABILITY = "choice.modal.fixed_nonrepeating"
 
-CompiledEffectTemplate = tuple[
-    str | None,
-    tuple[Mapping[str, Any], ...],
-    Mapping[str, Any] | None,
-    tuple[str, ...],
-]
 EffectCompiler = Callable[[str], CompiledEffectTemplate]
 MaterialRow = tuple[str, str, Any]
 
@@ -53,7 +48,7 @@ _NAMED_MODE = re.compile(
 
 
 @dataclass(frozen=True, slots=True)
-class FixedChooseOneModalSpellTemplate:
+class FixedChooseOneModalSpellTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """One mandatory choice among two or three independently closed modes."""
 
     component_template_ids: tuple[str, ...]
@@ -103,17 +98,9 @@ class FixedChooseOneModalSpellTemplate:
     def mechanics(self) -> tuple[str, ...]:
         return self.mechanic_ids
 
-    def compiled(self) -> CompiledEffectTemplate:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class FixedNonrepeatingModalTemplate:
+class FixedNonrepeatingModalTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """One bounded ordered selection among independently closed modes."""
 
     component_template_ids: tuple[str, ...]
@@ -192,14 +179,6 @@ class FixedNonrepeatingModalTemplate:
     @property
     def mechanics(self) -> tuple[str, ...]:
         return self.mechanic_ids
-
-    def compiled(self) -> CompiledEffectTemplate:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
 
 
 def _mode_body(material_line: str) -> str | None:

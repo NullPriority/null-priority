@@ -404,6 +404,44 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
 
 
 class OrderedHybridManaPlannerTests(unittest.TestCase):
+    def test_single_unit_sources_keep_native_minimum_and_tie_breaks(self):
+        from itertools import product
+
+        from quorune.mana import ManaMode, ManaPlanError, ManaSource, auto_plan_payment
+
+        def plan(requirements, sources, reserve, pool):
+            try:
+                return auto_plan_payment(requirements, sources, reserve=reserve, starting_pool=pool)
+            except ManaPlanError as error:
+                return str(error)
+
+        for colors in product("WU", repeat=4):
+            sources = [ManaSource(str(i), f"S{i}", f"Source {i}", (ManaMode({color: 1}),))
+                       for i, color in enumerate(colors)]
+            for white, blue, generic, have_white, keep_blue in product(range(3), range(3), range(4), range(2), range(2)):
+                cost = {"W": white, "U": blue, "GENERIC": generic}
+                reserve, pool = {"U": keep_blue}, {"W": have_white}
+                actual = plan(cost, sources, reserve, pool)
+                with patch("quorune.mana._unit_mana_colors", return_value=None):
+                    native = plan(cost, sources, reserve, pool)
+                self.assertEqual(native, actual, (colors, cost, reserve, pool))
+
+    def test_equivalent_search_states_preserve_first_tie_and_allow_lower_life_plan(self):
+        from quorune.mana import ManaMode, ManaSource, auto_plan_payment
+
+        sources = (
+            ManaSource("pain", "A", "Pain", (ManaMode({"U": 2}, side_effects=({"op": "damage_self", "amount": 1},)),)),
+            ManaSource("free", "B", "Free", (ManaMode({"U": 2}),)),
+            ManaSource("white", "C", "White", (ManaMode({"W": 1}),)),
+        )
+        cost = {"W": 1, "U": 2}
+        earlier = auto_plan_payment(cost, sources)
+        cheaper = auto_plan_payment(cost, sources, prefer_lower_life_cost=True)
+
+        self.assertEqual(["pain", "white"], [step["source"] for step in earlier.activations])
+        self.assertEqual(["free", "white"], [step["source"] for step in cheaper.activations])
+        self.assertEqual(earlier.payment, cheaper.payment)
+
     def test_filter_input_uses_its_own_spending_context_and_consumes_snow_provenance(self):
         from quorune.activation_mana_cost import ActivationManaCostOption
         from quorune.mana import ManaMode, ManaModePrice, ManaPlanError, ManaSource, auto_plan_payment

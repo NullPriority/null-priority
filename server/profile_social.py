@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Discoverable profiles with explicit opt-out and viewer-private following."""
+"""Discoverable profiles and viewer-private social relationships."""
 
 import asyncio
 from collections.abc import Collection, Mapping
@@ -9,17 +9,18 @@ import sqlite3
 from typing import Annotated, Any, Protocol
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from .request_auth import RequestRuntime, StrictModel, _csrf, _guest, _runtime
-from .store import ServerStore
+from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime
+from .store import ServerStore, StoreForbidden, require_session, utc_now
 
 
 _PUBLIC_ID = re.compile(r"[0-9a-f]{32}")
 _SEARCH_LIMIT = 24
 _FOLLOWING_LIMIT = 100
+_FRIEND_LIMIT = 100
 _COVERAGE_KEYS = ("analyzed_games", "pending_games", "unavailable_games")
 _PROGRESSION_KEYS = ("level", "xp", "level_start_xp", "next_level_xp")
 
@@ -49,6 +50,20 @@ def initialize_profile_social(connection: sqlite3.Connection) -> None:
             CHECK (follower_guest_id != followed_guest_id)
         )
     """)
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS profile_friendships (
+            friendship_id TEXT PRIMARY KEY,
+            first_guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+            second_guest_id TEXT NOT NULL REFERENCES guest_sessions(guest_id) ON DELETE CASCADE,
+            requester_guest_id TEXT NOT NULL,
+            requested_at TEXT NOT NULL,
+            accepted_at TEXT,
+            UNIQUE (first_guest_id, second_guest_id),
+            CHECK (first_guest_id < second_guest_id),
+            CHECK (requester_guest_id IN (first_guest_id, second_guest_id))
+        )
+    """)
+    connection.execute("CREATE INDEX IF NOT EXISTS profile_friendships_second ON profile_friendships(second_guest_id)")
     connection.execute("CREATE INDEX IF NOT EXISTS profile_public_directory ON profile_social(public_id) WHERE is_public = 1")
     connection.execute("CREATE INDEX IF NOT EXISTS profile_follows_target ON profile_follows(followed_guest_id)")
     connection.execute("""
@@ -118,6 +133,80 @@ def _own_profile(connection: sqlite3.Connection, viewer: str) -> dict:
     }
 
 
+def _friend_view(row: sqlite3.Row, viewer: str) -> dict:
+    return {
+        "id": row["friendship_id"],
+        "status": "accepted" if row["accepted_at"] else "sent" if row["requester_guest_id"] == viewer else "received",
+    }
+
+
+def _friendship_for(connection: sqlite3.Connection, viewer: str, target: str) -> sqlite3.Row | None:
+    return connection.execute("""
+        SELECT * FROM profile_friendships WHERE first_guest_id = ? AND second_guest_id = ?
+    """, tuple(sorted((viewer, target)))).fetchone()
+
+
+def _friends(connection: sqlite3.Connection, viewer: str) -> list[dict]:
+    rows = connection.execute("""
+        SELECT f.*, g.display_name, CASE WHEN p.is_public = 1 THEN p.public_id END AS public_id
+        FROM profile_friendships f
+        JOIN guest_sessions g ON g.guest_id = CASE WHEN f.first_guest_id = :viewer
+                                                   THEN f.second_guest_id ELSE f.first_guest_id END
+        LEFT JOIN profile_social p ON p.guest_id = g.guest_id
+        WHERE (f.first_guest_id = :viewer OR f.second_guest_id = :viewer)
+          AND g.revoked_at IS NULL AND g.is_system_account = 0
+        ORDER BY (f.accepted_at IS NULL AND f.requester_guest_id <> :viewer) DESC,
+                 (f.accepted_at IS NOT NULL) DESC, g.display_name COLLATE NOCASE, f.friendship_id
+        LIMIT :limit
+    """, {"viewer": viewer, "limit": _FRIEND_LIMIT}).fetchall()
+    return [{**_friend_view(row, viewer), "display_name": row["display_name"], "profile_id": row["public_id"]}
+            for row in rows]
+
+
+def _require_friend_session(connection: sqlite3.Connection, viewer: str, token: str) -> None:
+    try:
+        require_session(connection, viewer, token)
+    except StoreForbidden as exc:
+        raise HTTPException(401, str(exc)) from exc
+
+
+def _request_friend(store: ServerStore, viewer: str, token: str, profile_id: str) -> dict:
+    with store._connection(write=True) as connection:
+        _require_friend_session(connection, viewer, token)
+        target = _public_row(connection, viewer, profile_id)["guest_id"]
+        if viewer == target:
+            raise HTTPException(409, "You cannot send yourself a friend request.")
+        first, second = sorted((viewer, target))
+        connection.execute("""
+            INSERT INTO profile_friendships
+                (friendship_id, first_guest_id, second_guest_id, requester_guest_id, requested_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(first_guest_id, second_guest_id) DO NOTHING
+        """, (uuid4().hex, first, second, viewer, utc_now()))
+        row = _friendship_for(connection, viewer, target)
+        assert row is not None
+        return _friend_view(row, viewer)
+
+
+def _change_friend(store: ServerStore, viewer: str, token: str, friendship_id: str, accept: bool) -> dict:
+    with store._connection(write=True) as connection:
+        _require_friend_session(connection, viewer, token)
+        row = connection.execute("""
+            SELECT * FROM profile_friendships WHERE friendship_id = ? AND ? IN (first_guest_id, second_guest_id)
+        """, (friendship_id, viewer)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Friendship unavailable.")
+        if not accept:
+            connection.execute("DELETE FROM profile_friendships WHERE friendship_id = ?", (friendship_id,))
+            return {"friendship": None}
+        if row["requester_guest_id"] == viewer:
+            raise HTTPException(403, "Only the recipient can accept this request.")
+        connection.execute("""
+            UPDATE profile_friendships SET accepted_at = COALESCE(accepted_at, ?) WHERE friendship_id = ?
+        """, (utc_now(), friendship_id))
+        return {"friendship": {"id": friendship_id, "status": "accepted"}}
+
+
 def _community(store: ServerStore, viewer: str) -> dict:
     with store._connection() as connection:
         profile = _own_profile(connection, viewer)
@@ -128,7 +217,8 @@ def _community(store: ServerStore, viewer: str) -> dict:
             WHERE f.follower_guest_id = ? AND p.is_public = 1 AND g.revoked_at IS NULL AND g.is_system_account = 0
             ORDER BY g.display_name COLLATE NOCASE, g.guest_id LIMIT ?
         """, (viewer, _FOLLOWING_LIMIT)).fetchall()
-    return {"profile": profile, "following": [_summary(row, viewer) for row in rows]}
+        friends = _friends(connection, viewer)
+    return {"profile": profile, "following": [_summary(row, viewer) for row in rows], "friends": friends}
 
 
 def _change_visibility(store: ServerStore, viewer: str, public: bool) -> dict:
@@ -201,7 +291,11 @@ def _detail(runtime: _Runtime, viewer: str, profile_id: str, metric_keys: Collec
         row = _public_row(connection, viewer, profile_id)
         if row["guest_id"] != owner:
             raise _not_found()
-    return {"profile": _summary(row, viewer), "activity": activity}
+        friendship = _friendship_for(connection, viewer, owner)
+    profile = _summary(row, viewer)
+    if friendship is not None:
+        profile["friendship"] = _friend_view(friendship, viewer)
+    return {"profile": profile, "activity": activity}
 
 
 def register_profile_social_routes(app: FastAPI, *, metric_keys: Collection[str] = ()) -> None:
@@ -248,5 +342,30 @@ def register_profile_social_routes(app: FastAPI, *, metric_keys: Collection[str]
     ) -> JSONResponse:
         await asyncio.to_thread(_change_follow, runtime.store, guest["guest_id"], profile_id, False)
         return _private({"following": False})
+
+    @router.put("/profiles/{profile_id}/friend", dependencies=write)
+    async def request_friend(
+        profile_id: str, request: Request, guest: dict = Depends(_guest), runtime: _Runtime = Depends(_runtime),
+    ) -> JSONResponse:
+        friendship = await asyncio.to_thread(
+            _request_friend, runtime.store, guest["guest_id"], _bearer(request) or "", profile_id,
+        )
+        return _private({"friendship": friendship})
+
+    @router.put("/me/profile/friends/{friendship_id}/accept", dependencies=write)
+    async def accept_friend(
+        friendship_id: str, request: Request, guest: dict = Depends(_guest), runtime: _Runtime = Depends(_runtime),
+    ) -> JSONResponse:
+        return _private(await asyncio.to_thread(
+            _change_friend, runtime.store, guest["guest_id"], _bearer(request) or "", friendship_id, True,
+        ))
+
+    @router.delete("/me/profile/friends/{friendship_id}", dependencies=write)
+    async def remove_friend(
+        friendship_id: str, request: Request, guest: dict = Depends(_guest), runtime: _Runtime = Depends(_runtime),
+    ) -> JSONResponse:
+        return _private(await asyncio.to_thread(
+            _change_friend, runtime.store, guest["guest_id"], _bearer(request) or "", friendship_id, False,
+        ))
 
     app.include_router(router)

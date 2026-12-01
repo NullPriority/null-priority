@@ -332,8 +332,17 @@ def _activation_effect_context(
     from ...scalar_effect_amounts import scalar_source_context
     from ...token_copy_references import copy_source_context
     from ..stack_damage_sources import fixed_damage_source_context
+    from ..token_creation_reflexive import REFLEXIVE_OTHER_COLOR_FIELD
+    from ...reflexive_trigger_model import bound_reflexive_has_targets
+    from ...target_source import BOUND_TARGETING_SOURCE_VERSION, TARGETING_SOURCE_CONTEXT, capture_targeting_source
+
+    reflexive_target = {
+        TARGETING_SOURCE_CONTEXT: capture_targeting_source(
+            host, source, schema_version=BOUND_TARGETING_SOURCE_VERSION,
+        ).to_dict(),
+    } if any(REFLEXIVE_OTHER_COLOR_FIELD in effect for effect in program.effects) and bound_reflexive_has_targets(program.effects) else {}
     return (
-        allocation
+        allocation | reflexive_target
         | scalar_source_context(host, source, program.effects)
         | copy_source_context(host, source, program.effects)
         | fixed_damage_source_context(host, source, (program.effects, program.target_schema))

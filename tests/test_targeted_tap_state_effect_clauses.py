@@ -8,7 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
+from common import assert_fixture_replays, pass_fixture_stack
 from quorune.attachment_references import (
     AttachmentReferenceKind,
     SourceAttachmentSnapshot,
@@ -27,17 +28,12 @@ from quorune.oracle_ir import (
     compile_oracle_card,
     register_generated_programs,
 )
-from quorune.record import (
-    authoritative_state_hash,
-    checkpoint_envelope,
-    replay_record,
-)
+from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     capability_dependencies_for_node,
     load_default_capability_registry,
 )
-from quorune.deck import DeckLoader
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 
@@ -540,17 +536,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls):
@@ -582,13 +568,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_stack(session):
-        while session.state.stack:
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Stack resolution stopped without priority")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
+        pass_fixture_stack(session)
 
     @staticmethod
     def pass_until_choice(session, *, limit: int = 24):
@@ -613,13 +593,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         raise AssertionError("Resolution did not reach the semantic choice")
 
     def assert_replays(self, session, label: str):
-        expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / label
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
-        self.assertEqual(expected_hash, replay["final_state_hash"])
+        assert_fixture_replays(self, session, self.db, label)
 
     @staticmethod
     def stage_activation(

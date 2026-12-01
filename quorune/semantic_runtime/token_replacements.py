@@ -34,6 +34,7 @@ from .component_registry import (
     RuntimeComponentRegistry,
     exact_fields,
     nonempty_strings,
+    validate_handler_envelope,
 )
 from .context import SemanticNodeError
 from ..standard_token_abilities import (
@@ -345,28 +346,7 @@ class AdditionalTokenReplacementHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> AdditionalTokenReplacementNode:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "quantity",
-                "token",
-            },
-            field="runtime handler",
-        )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Runtime handler ID does not match registry")
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                f"{self.handler_id} must handle {self.event}"
-            )
+        validate_handler_envelope(self, descriptor, {"condition", "quantity", "token"})
         condition = descriptor["condition"]
         if not isinstance(condition, Mapping):
             raise SemanticNodeError("runtime handler condition must be an object")
@@ -496,28 +476,9 @@ class GenericAdditionalTokenReplacementHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> AdditionalTokenReplacementNode:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "quantity",
-                "token",
-            },
-            field="runtime handler",
+        validate_handler_envelope(
+            self, descriptor, {"condition", "quantity", "token"}, require_integer_version=True,
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Runtime handler ID does not match registry")
-        if type(descriptor["schema_version"]) is not int or descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                f"{self.handler_id} must handle {self.event}"
-            )
         condition = descriptor["condition"]
         if not isinstance(condition, Mapping):
             raise SemanticNodeError("runtime handler condition must be an object")
@@ -684,25 +645,9 @@ class TokenQuantityReplacementHandler:
     controller_scoped: bool = True
 
     def validate(self, descriptor: Mapping[str, Any]) -> int:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "multiplier",
-            },
-            field="runtime handler",
+        validate_handler_envelope(
+            self, descriptor, {"condition", "multiplier"}, require_integer_version=True,
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Runtime handler ID does not match registry")
-        if type(descriptor["schema_version"]) is not int or descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(f"{self.handler_id} must handle {self.event}")
         condition = descriptor["condition"]
         if not isinstance(condition, Mapping):
             raise SemanticNodeError("runtime handler condition must be an object")
@@ -881,14 +826,7 @@ class TokenCreationReplacementRegistry(
         descriptor: Mapping[str, Any],
         context: TokenCreationReplacementContext,
     ) -> ReplacementEffect:
-        handler = self._handler(descriptor)
-        compiler = getattr(handler, "replacement_effect", None)
-        if compiler is None:
-            raise SemanticNodeError(
-                f"Runtime handler {handler.handler_id} cannot compile a "
-                "replacement effect"
-            )
-        return compiler(descriptor, context)
+        return self._compile_replacement_effect(descriptor, context)
 
 
 @lru_cache(maxsize=1)
@@ -909,7 +847,4 @@ def default_token_creation_replacement_registry(
             PredefinedArtifactTokenSetReplacementHandler(),
         )
     )
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())

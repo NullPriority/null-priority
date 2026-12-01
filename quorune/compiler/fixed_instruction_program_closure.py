@@ -169,6 +169,7 @@ def _is_closed_typed_instruction_family(program):
     from ..rules.fame_fortune_choices import is_closed_fame_fortune_program
     from ..rules.shared_type_sacrifice import is_closed_shared_type_sacrifice_program
     from ..rules.linked_death_token_copy import is_closed_linked_death_copy_program
+    from ..rules.controlled_creature_main_combat import is_closed_attacking_keywords_combat_program
     return any(recognizer(program) for recognizer in (
         is_closed_shared_type_sacrifice_program,
         is_closed_event_optional_draw_program,
@@ -202,6 +203,7 @@ def _is_closed_typed_instruction_family(program):
         is_closed_opponent_discard_program,
         is_closed_fame_fortune_program,
         is_closed_linked_death_copy_program,
+        is_closed_attacking_keywords_combat_program,
         is_closed_artifact_sacrifice_return_program,
         is_closed_created_token_counter_program,
         is_closed_token_creation_reflexive_program, is_closed_empower_jace_program,

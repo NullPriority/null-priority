@@ -1069,6 +1069,21 @@ class HiddenSearchOwnerMixin:
                 return move_counted_public_search_batch(
                     owner, seat, selected_cards, destination, item, reveal, replacement_selections,
                 )
+        from ..rules.paid_creature_library_search import COUNTER_ENTRY_FIELD, is_paid_creature_search
+        if is_paid_creature_search(effect) and effect.get(COUNTER_ENTRY_FIELD) is True:
+            from ..entry_counter_model import EffectEntryCounter
+
+            if destination != "battlefield":
+                raise GameRuleError("Paid creature search changed its battlefield destination")
+            counter = EffectEntryCounter("+1/+1", 1, seat, item.ref, "614.1c", additional=True)
+            return owner.move_cards_simultaneously(
+                tuple((card.object_id, destination) for card in selected_cards),
+                destination_controllers={card.object_id: seat for card in selected_cards},
+                putting_players={card.object_id: seat for card in selected_cards},
+                effect_entry_counters={card.object_id: (counter,) for card in selected_cards},
+                reason=f"{item.label} search", log=False, replacement_selections=replacement_selections,
+            )
+
         tapped_land_batch = effect.get("schema_version") == ANY_NUMBER_TAPPED_LAND_TYPE_VERSION
         if is_up_to_two_forest_search(effect) or tapped_land_batch:
             from .forest_search_entry import move_up_to_two_forests

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, make_rules_fixture_session, load_fixture_decks
 from scripts.build_test_database import build_fixture_database
 from quorune.card_programs import CardProgram
 from quorune.card_programs.adapters import compile_card_program
@@ -25,7 +25,6 @@ from quorune.continuous_effect_model import (
     Layer,
 )
 from quorune.continuous_effect_state import commit_continuous_effect
-from quorune.deck import DeckLoader
 from quorune.engine import TURN_STEPS
 from quorune.errors import GameRuleError
 from quorune.entry_counter_model import (
@@ -105,17 +104,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
         )
         cls.db = CardDatabase(database)
         cls.capabilities = load_default_capability_registry()
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls):
@@ -123,23 +112,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
 
     @staticmethod
     def card(engine, owner: str, name: str) -> CardInstance:

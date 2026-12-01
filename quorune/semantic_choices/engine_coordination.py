@@ -12,6 +12,7 @@ from ..ring_state import materialized_ring_choice_plans
 from dataclasses import replace
 from typing import Any, Mapping, Sequence
 
+from ..characteristic_read_frames import characteristic_read_method
 from ..errors import GameRuleError
 from ..hand_entry_move import private_hand_entry_characteristics
 from ..private_hand_entry_model import PRIVATE_HAND_COLLECTION_OPERATION
@@ -77,6 +78,7 @@ from .targeted_exile_land_entry import exile_land_entry_life_facts
 
 
 class SemanticChoiceCoordinationMixin:
+    @characteristic_read_method
     def _semantic_choice_object_rows(
         self,
         actor: str,

@@ -3,25 +3,7 @@
   "fixture_kind": "public_fixed_mana_bestow_card_data",
   "source": "Scryfall Oracle subset for typed Bestow tests",
   "cards": [
-    {
-      "oracle_id": "01914751-af8e-4aea-a254-6fa4f9fd3457",
-      "name": "Leafcrown Dryad",
-      "mana_cost": "{1}{G}",
-      "cmc": 2.0,
-      "type_line": "Enchantment Creature — Nymph Dryad",
-      "oracle_text": "Bestow {3}{G} (If you cast this card for its bestow cost, it's an Aura spell with enchant creature. It becomes a creature again if it's not attached.)\nReach\nEnchanted creature gets +2/+2 and has reach.",
-      "power": "2",
-      "toughness": "2",
-      "loyalty": null,
-      "defense": null,
-      "colors": ["G"],
-      "color_identity": ["G"],
-      "keywords": ["Reach", "Bestow"],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2013-09-27",
-      "legalities": {"commander": "legal", "duel": "legal"}
-    },
+    {"fixture_card": "Leafcrown Dryad"},
     {
       "oracle_id": "4d1b655f-05b8-4b82-9cb9-67660f570a9b",
       "name": "Nyxborn Hydra",

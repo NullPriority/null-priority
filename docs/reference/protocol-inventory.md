@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "9a7a8d2ccb01f2a92540d3c94eb69f8007f926906f4f58aebe57e5cb34c7706c"
+verified: "57732539f0e1c1aa91c4de8bf2ece5be7c7ce50dd5439d4816dd5dcefabb851f"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `9071412db5e5c41e485864fa8ec7965c976a42e4a70a1b261ce92a940d949f7e`
+Source fingerprint: `fe6c8fcb701e9f84d9a3e12a881e1ddd2fb694b2784dd958a8123a81fd8d81ba`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `174`
+- HTTP operations: `176`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -29,28 +29,22 @@ Source fingerprint: `9071412db5e5c41e485864fa8ec7965c976a42e4a70a1b261ce92a940d9
 
 | Method | Path | Operation ID |
 | --- | --- | --- |
+| `GET` | `/api/v1/admin` | `administration_api_v1_admin_get` |
+| `GET` | `/api/v1/admin/accounts/{account_id}/grants` | `read_grants_api_v1_admin_accounts__account_id__grants_get` |
+| `POST` | `/api/v1/admin/accounts/{account_id}/{action}` | `administer_account_api_v1_admin_accounts__account_id___action__post` |
+| `PUT` | `/api/v1/admin/grants` | `edit_grant_api_v1_admin_grants_put` |
+| `GET` | `/api/v1/admin/matches` | `matches_api_v1_admin_matches_get` |
+| `GET` | `/api/v1/admin/matches/{game_id}` | `read_match_api_v1_admin_matches__game_id__get` |
+| `DELETE` | `/api/v1/admin/roles/{role_id}` | `remove_role_api_v1_admin_roles__role_id__delete` |
+| `PUT` | `/api/v1/admin/roles/{role_id}` | `edit_role_api_v1_admin_roles__role_id__put` |
 | `GET` | `/api/v1/ai-games` | `ai_games_api_v1_ai_games_get` |
 | `GET` | `/api/v1/auth/discord/callback` | `complete_discord_sign_in_api_v1_auth_discord_callback_get` |
 | `POST` | `/api/v1/auth/discord/start` | `begin_discord_sign_in_api_v1_auth_discord_start_post` |
 | `POST` | `/api/v1/auth/logout` | `sign_out_api_v1_auth_logout_post` |
 | `GET` | `/api/v1/auth/providers` | `authentication_providers_api_v1_auth_providers_get` |
 | `GET` | `/api/v1/cards/{oracle_prefix}/image` | `card_image_api_v1_cards__oracle_prefix__image_get` |
-| `POST` | `/api/v1/club-invites/accept` | `accept_api_v1_club_invites_accept_post` |
-| `POST` | `/api/v1/club-invites/preview` | `inspect_invite_api_v1_club_invites_preview_post` |
-| `POST` | `/api/v1/clubs` | `create_api_v1_clubs_post` |
-| `GET` | `/api/v1/clubs/{club_id}` | `detail_api_v1_clubs__club_id__get` |
-| `DELETE` | `/api/v1/clubs/{club_id}/invite` | `withdraw_invite_api_v1_clubs__club_id__invite_delete` |
-| `POST` | `/api/v1/clubs/{club_id}/invite` | `invite_api_v1_clubs__club_id__invite_post` |
-| `POST` | `/api/v1/clubs/{club_id}/matches` | `report_api_v1_clubs__club_id__matches_post` |
-| `POST` | `/api/v1/clubs/{club_id}/matches/{report_id}/confirm` | `confirm_api_v1_clubs__club_id__matches__report_id__confirm_post` |
-| `DELETE` | `/api/v1/clubs/{club_id}/members/{member_id}` | `remove_api_v1_clubs__club_id__members__member_id__delete` |
-| `PUT` | `/api/v1/clubs/{club_id}/members/{member_id}` | `member_role_api_v1_clubs__club_id__members__member_id__put` |
-| `DELETE` | `/api/v1/clubs/{club_id}/membership` | `leave_api_v1_clubs__club_id__membership_delete` |
-| `POST` | `/api/v1/clubs/{club_id}/nights` | `schedule_api_v1_clubs__club_id__nights_post` |
-| `DELETE` | `/api/v1/clubs/{club_id}/nights/{night_id}` | `cancel_api_v1_clubs__club_id__nights__night_id__delete` |
-| `PUT` | `/api/v1/clubs/{club_id}/nights/{night_id}` | `reschedule_api_v1_clubs__club_id__nights__night_id__put` |
-| `GET` | `/api/v1/clubs/{club_id}/standings` | `read_api_v1_clubs__club_id__standings_get` |
 | `GET` | `/api/v1/games/{game_id}` | `inspect_game_api_v1_games__game_id__get` |
+| `POST` | `/api/v1/games/{game_id}/abandon` | `abandon_game_api_v1_games__game_id__abandon_post` |
 | `GET` | `/api/v1/games/{game_id}/artwork/image` | `image_api_v1_games__game_id__artwork_image_get` |
 | `GET` | `/api/v1/games/{game_id}/artwork/mine` | `mine_api_v1_games__game_id__artwork_mine_get` |
 | `PUT` | `/api/v1/games/{game_id}/artwork/selection` | `select_api_v1_games__game_id__artwork_selection_put` |
@@ -58,10 +52,13 @@ Source fingerprint: `9071412db5e5c41e485864fa8ec7965c976a42e4a70a1b261ce92a940d9
 | `PATCH` | `/api/v1/games/{game_id}/codex-seats/{seat}/speed` | `game_speed_api_v1_games__game_id__codex_seats__seat__speed_patch` |
 | `POST` | `/api/v1/games/{game_id}/commands` | `submit_command_api_v1_games__game_id__commands_post` |
 | `POST` | `/api/v1/games/{game_id}/decision-bookmarks` | `bookmark_decision_api_v1_games__game_id__decision_bookmarks_post` |
+| `GET` | `/api/v1/games/{game_id}/deck-primers` | `game_deck_primers_api_v1_games__game_id__deck_primers_get` |
 | `GET` | `/api/v1/games/{game_id}/emotes` | `table_emotes_api_v1_games__game_id__emotes_get` |
 | `POST` | `/api/v1/games/{game_id}/emotes` | `send_table_emote_api_v1_games__game_id__emotes_post` |
 | `GET` | `/api/v1/games/{game_id}/events` | `public_game_events_api_v1_games__game_id__events_get` |
 | `GET` | `/api/v1/games/{game_id}/events/history` | `public_game_event_history_api_v1_games__game_id__events_history_get` |
+| `GET` | `/api/v1/games/{game_id}/loop-shortcut` | `loop_shortcut_status_api_v1_games__game_id__loop_shortcut_get` |
+| `POST` | `/api/v1/games/{game_id}/loop-shortcut` | `respond_to_loop_shortcut_api_v1_games__game_id__loop_shortcut_post` |
 | `GET` | `/api/v1/games/{game_id}/my-deck` | `submitted_deck_api_v1_games__game_id__my_deck_get` |
 | `PUT` | `/api/v1/games/{game_id}/priority-holds` | `update_priority_holds_api_v1_games__game_id__priority_holds_put` |
 | `GET` | `/api/v1/games/{game_id}/progress` | `game_progress_api_v1_games__game_id__progress_get` |
@@ -89,9 +86,10 @@ Source fingerprint: `9071412db5e5c41e485864fa8ec7965c976a42e4a70a1b261ce92a940d9
 | `POST` | `/api/v1/guests` | `create_guest_api_v1_guests_post` |
 | `GET` | `/api/v1/health` | `health_api_v1_health_get` |
 | `GET` | `/api/v1/me` | `me_api_v1_me_get` |
-| `GET` | `/api/v1/me/clubs` | `my_clubs_api_v1_me_clubs_get` |
 | `GET` | `/api/v1/me/decision-bookmarks` | `my_decision_bookmarks_api_v1_me_decision_bookmarks_get` |
 | `POST` | `/api/v1/me/deck-editor/check` | `check_list_api_v1_me_deck_editor_check_post` |
+| `GET` | `/api/v1/me/deck-editor/codex` | `codex_options_api_v1_me_deck_editor_codex_get` |
+| `POST` | `/api/v1/me/deck-editor/codex/{purpose}` | `codex_advice_api_v1_me_deck_editor_codex__purpose__post` |
 | `POST` | `/api/v1/me/deck-editor/import` | `import_list_api_v1_me_deck_editor_import_post` |
 | `GET` | `/api/v1/me/deck-editor/printings` | `deck_editor_printings_api_v1_me_deck_editor_printings_get` |
 | `GET` | `/api/v1/me/deck-editor/search` | `search_cards_api_v1_me_deck_editor_search_get` |
@@ -121,7 +119,6 @@ Source fingerprint: `9071412db5e5c41e485864fa8ec7965c976a42e4a70a1b261ce92a940d9
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/retry` | `retry_api_v1_me_decks__deck_id__artwork_candidates__candidate__retry_post` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/review` | `review_api_v1_me_decks__deck_id__artwork_candidates__candidate__review_put` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/candidates/{candidate}/status` | `generation_status_api_v1_me_decks__deck_id__artwork_candidates__candidate__status_get` |
-| `POST` | `/api/v1/me/decks/{deck_id}/artwork/codex/authorize` | `authorize_codex_api_v1_me_decks__deck_id__artwork_codex_authorize_post` |
 | `GET` | `/api/v1/me/decks/{deck_id}/artwork/faces/{oracle}/{face}` | `read_face_api_v1_me_decks__deck_id__artwork_faces__oracle___face__get` |
 | `PUT` | `/api/v1/me/decks/{deck_id}/artwork/publication` | `change_publication_api_v1_me_decks__deck_id__artwork_publication_put` |
 | `POST` | `/api/v1/me/decks/{deck_id}/artwork/revisions` | `create_revision_api_v1_me_decks__deck_id__artwork_revisions_post` |
@@ -137,15 +134,20 @@ Source fingerprint: `9071412db5e5c41e485864fa8ec7965c976a42e4a70a1b261ce92a940d9
 | `GET` | `/api/v1/me/decks/{deck_id}/performance` | `deck_performance_api_v1_me_decks__deck_id__performance_get` |
 | `GET` | `/api/v1/me/decks/{deck_id}/previous-revision` | `previous_revision_api_v1_me_decks__deck_id__previous_revision_get` |
 | `GET` | `/api/v1/me/decks/{deck_id}/previous-revision/legality` | `previous_revision_legality_api_v1_me_decks__deck_id__previous_revision_legality_get` |
+| `GET` | `/api/v1/me/decks/{deck_id}/primer` | `saved_primer_api_v1_me_decks__deck_id__primer_get` |
+| `PUT` | `/api/v1/me/decks/{deck_id}/primer` | `save_primer_api_v1_me_decks__deck_id__primer_put` |
 | `GET` | `/api/v1/me/games` | `recent_games_api_v1_me_games_get` |
 | `DELETE` | `/api/v1/me/invites/{invite_id}` | `dismiss_invite_api_v1_me_invites__invite_id__delete` |
 | `POST` | `/api/v1/me/invites/{invite_id}/accept` | `accept_invite_api_v1_me_invites__invite_id__accept_post` |
+| `GET` | `/api/v1/me/permissions` | `my_permissions_api_v1_me_permissions_get` |
 | `GET` | `/api/v1/me/practice` | `owner_practice_api_v1_me_practice_get` |
 | `POST` | `/api/v1/me/practice/setups` | `new_practice_setup_api_v1_me_practice_setups_post` |
 | `POST` | `/api/v1/me/practice/setups/{setup_id}/start` | `start_practice_api_v1_me_practice_setups__setup_id__start_post` |
 | `POST` | `/api/v1/me/presence` | `presence_api_v1_me_presence_post` |
 | `GET` | `/api/v1/me/profile` | `player_profile_api_v1_me_profile_get` |
 | `GET` | `/api/v1/me/profile/community` | `community_api_v1_me_profile_community_get` |
+| `DELETE` | `/api/v1/me/profile/friends/{friendship_id}` | `remove_friend_api_v1_me_profile_friends__friendship_id__delete` |
+| `PUT` | `/api/v1/me/profile/friends/{friendship_id}/accept` | `accept_friend_api_v1_me_profile_friends__friendship_id__accept_put` |
 | `PATCH` | `/api/v1/me/profile/visibility` | `visibility_api_v1_me_profile_visibility_patch` |
 | `GET` | `/api/v1/me/replay-playlists` | `list_playlists_api_v1_me_replay_playlists_get` |
 | `POST` | `/api/v1/me/replay-playlists` | `create_playlist_api_v1_me_replay_playlists_post` |
@@ -164,6 +166,7 @@ Source fingerprint: `9071412db5e5c41e485864fa8ec7965c976a42e4a70a1b261ce92a940d9
 | `GET` | `/api/v1/profiles/{profile_id}` | `detail_api_v1_profiles__profile_id__get` |
 | `DELETE` | `/api/v1/profiles/{profile_id}/follow` | `unfollow_api_v1_profiles__profile_id__follow_delete` |
 | `PUT` | `/api/v1/profiles/{profile_id}/follow` | `follow_api_v1_profiles__profile_id__follow_put` |
+| `PUT` | `/api/v1/profiles/{profile_id}/friend` | `request_friend_api_v1_profiles__profile_id__friend_put` |
 | `GET` | `/api/v1/public/decks` | `public_decks_api_v1_public_decks_get` |
 | `GET` | `/api/v1/public/decks/{deck_id}` | `public_deck_api_v1_public_decks__deck_id__get` |
 | `GET` | `/api/v1/public/decks/{deck_id}/artwork` | `published_faces_api_v1_public_decks__deck_id__artwork_get` |
@@ -186,7 +189,6 @@ Source fingerprint: `9071412db5e5c41e485864fa8ec7965c976a42e4a70a1b261ce92a940d9
 | `POST` | `/api/v1/rooms/watch` | `watch_room_api_v1_rooms_watch_post` |
 | `GET` | `/api/v1/rooms/{room_id}` | `get_room_api_v1_rooms__room_id__get` |
 | `GET` | `/api/v1/rooms/{room_id}/codex-seats` | `options_api_v1_rooms__room_id__codex_seats_get` |
-| `POST` | `/api/v1/rooms/{room_id}/codex-seats/authorize` | `authorize_api_v1_rooms__room_id__codex_seats_authorize_post` |
 | `PUT` | `/api/v1/rooms/{room_id}/codex-seats/{seat}` | `assign_api_v1_rooms__room_id__codex_seats__seat__put` |
 | `PATCH` | `/api/v1/rooms/{room_id}/codex-seats/{seat}/speed` | `room_speed_api_v1_rooms__room_id__codex_seats__seat__speed_patch` |
 | `DELETE` | `/api/v1/rooms/{room_id}/deck` | `clear_deck_api_v1_rooms__room_id__deck_delete` |

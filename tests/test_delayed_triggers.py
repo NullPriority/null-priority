@@ -14,6 +14,7 @@ from common import (
     make_session,
     pass_current,
     set_fixture_turn,
+    load_fixture_decks,
 )
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import (
@@ -28,7 +29,6 @@ from quorune.compiler.delayed_draw_templates import (
     fixed_next_turn_upkeep_draw_effect_template,
 )
 from quorune.compiler.program_generation import register_generated_programs
-from quorune.deck import DeckLoader
 from quorune.delayed_triggers import materialize_delayed_trigger
 from quorune.engine import TURN_STEPS
 from quorune.model import CardInstance, DelayedTrigger
@@ -327,17 +327,7 @@ class FixedNextTurnDrawRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_database(cls.temporary.name, runtime=True)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod

@@ -101,6 +101,7 @@ def register_replay_clip_routes(app: FastAPI) -> None:
                         return project_replay_clip(
                             directory, cards, private_seat=member["seat"],
                             first_command=body.first_command, last_command=body.last_command,
+                            rules_cache=runtime.records.rules_cache,
                         )
                 worker = asyncio.create_task(asyncio.to_thread(project))
                 try:

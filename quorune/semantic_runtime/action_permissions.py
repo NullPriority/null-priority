@@ -714,8 +714,7 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
             ),
         )
     )
-    registry.require_registered_capabilities(capabilities)
-    return registry.freeze()
+    return registry.freeze_with_capabilities(capabilities)
 
 
 class ActionPermissionHost(Protocol):

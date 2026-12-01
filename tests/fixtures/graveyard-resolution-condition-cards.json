@@ -99,53 +99,7 @@
       "toughness": null,
       "type_line": "Instant"
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Forest",
-      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
-      "oracle_text": "({T}: Add {G}.)",
-      "power": null,
-      "produced_mana": [
-        "G"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Forest"
-    },
+    {"fixture_card": "Forest"},
     {
       "cmc": 7.0,
       "color_identity": [

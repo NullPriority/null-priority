@@ -7,6 +7,7 @@ from ..continuous_effect_state import (
     matching_battlefield_objects,
 )
 from ..errors import GameRuleError
+from ..continuous_effect_model import ContinuousEffectDuration
 from ..object_predicate import ObjectQuerySpec
 from ..replacement.immutable import thaw_value
 from ..rules.creature_subtype_set_results import (
@@ -73,8 +74,10 @@ def apply_creature_subtype_set_result(host, effect, *, actor, reason):
     except (ValueError, TypeError) as exc:
         raise GameRuleError(str(exc)) from exc
     item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
+    permanent = spec.scope == "attacked_player_creature"
+    permitted_kinds = {"triggered_ability", "triggered_ability_copy"} if permanent else {"spell", "spell_copy", "activated_ability"}
     if (
-        item is None or item.kind not in {"spell", "spell_copy", "activated_ability"} or item.controller != actor
+        item is None or item.kind not in permitted_kinds or item.controller != actor
         or item.context.get("currently_resolving") is not True or item.context.get("targets_revalidated") is not True
     ):
         raise GameRuleError("The subtype result requires its resolving stack frame")
@@ -89,11 +92,15 @@ def apply_creature_subtype_set_result(host, effect, *, actor, reason):
     if not affected:
         return []
     try:
-        create_resolution_continuous_effect_components(host, source=source, targets=affected, components=spec.components())
+        create_resolution_continuous_effect_components(
+            host, source=source, targets=affected, components=spec.components(),
+            duration=ContinuousEffectDuration.ZONE_OBJECT if permanent else ContinuousEffectDuration.UNTIL_END_OF_TURN,
+        )
     except ContinuousEffectStateError as exc:
         raise GameRuleError(str(exc)) from exc
     refs = [card.ref for card in affected]
-    host._log(actor, "permanent.characteristics", "Creature types changed until end of turn.",
+    host._log(actor, "permanent.characteristics",
+              "Creature type changed." if permanent else "Creature types changed until end of turn.",
               {"objects": refs, "subtype_set": spec.subtype_set, "reason": reason},
               importance=1, changed_objects=[card.object_id for card in affected])
     return refs

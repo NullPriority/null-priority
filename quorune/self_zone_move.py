@@ -33,6 +33,7 @@ _SUPPORTED_RESULTS = {
     ("graveyard", "battlefield", True, "card"),
     ("battlefield", "hand", False, "aura"),
     ("hand", "battlefield", False, "land"),
+    ("command", "battlefield", False, "card"),
 }
 
 
@@ -187,7 +188,7 @@ def _self_zone_effect_material(ability: ActivatedAbility) -> str:
 
 
 def compile_self_zone_move(
-    ability: ActivatedAbility, *, source_is_land: bool = False,
+    ability: ActivatedAbility, *, source_is_land: bool = False, source_name: str = ""
 ) -> SelfZoneMoveSpec | None:
     effect = _self_zone_effect_material(ability)
     if source_is_land and effect == HAND_ENTRY_BODY:
@@ -218,6 +219,12 @@ def compile_self_zone_move(
         result = ("graveyard", "battlefield", True, "card")
     elif effect == "Return this Aura to its owner's hand.":
         result = ("battlefield", "hand", False, "aura")
+    elif source_name and not source_is_land:
+        from .rules.source_references import SourceReferenceSpec
+
+        entry = re.fullmatch(r"Put (.+) onto the battlefield from the command zone\.", effect)
+        if entry is not None and SourceReferenceSpec(source_name).matches(entry[1]):
+            result = ("command", "battlefield", False, "card")
     if result is None:
         return None
     origin, destination, tapped, source_form = result
@@ -335,6 +342,8 @@ def resolve_self_zone_move(
         or card.phased_out
         or card.object_kind != "card"
     ):
+        return None
+    if intent.origin == "command" and card.owner != intent.actor:
         return None
     if intent.source_form == "land":
         from .effect_runtime.hand_inspection import has_current_stack_reveal

@@ -1,52 +1,6 @@
 {
   "cards": [
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Forest",
-      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
-      "oracle_text": "({T}: Add {G}.)",
-      "power": null,
-      "produced_mana": [
-        "G"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Forest"
-    },
+    {"fixture_card": "Forest"},
     {
       "cmc": 2.0,
       "color_identity": [
@@ -290,76 +244,8 @@
       "toughness": null,
       "type_line": "Enchantment"
     },
-    {
-      "oracle_id": "c6a2e410-b182-48d1-aeb2-bc8de27e9cd2",
-      "name": "Cremate",
-      "mana_cost": "{B}",
-      "type_line": "Instant",
-      "oracle_text": "Exile target card from a graveyard.\nDraw a card.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "B"
-      ],
-      "color_identity": [
-        "B"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2012-10-05",
-      "cmc": 1.0,
-      "card_faces": []
-    },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}",
-      "name": "Stifle",
-      "oracle_id": "b3b00911-ece7-4484-bc36-f211ce72b6cc",
-      "oracle_text": "Counter target activated or triggered ability. (Mana abilities can't be targeted.)",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2014-06-06",
-      "toughness": null,
-      "type_line": "Instant"
-    }
+    {"fixture_card": "Cremate"},
+    {"fixture_card": "Stifle"}
   ],
   "fixture_kind": "public_exact-list_card_data",
   "rulings": [

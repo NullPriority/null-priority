@@ -132,11 +132,45 @@ class SemanticEventInterestTests(unittest.TestCase):
         self.assertTrue(_source_may_observe_event(empty, "spell.cast", (), characteristics={"ability_fragments": None}))
         self.assertFalse(_source_may_observe_event(empty, "spell.cast", (), characteristics={}))
 
-    def test_shared_keyword_paths_are_never_filtered(self):
-        self.assertTrue(_source_may_observe_event(SimpleNamespace(annotations={}), 'spell.cast', ()))
-        for annotations in ({'evoked': True}, {'fixed_blitz_designation': {}}, {'fixed_blitz_designation': False}):
-            with self.subTest(annotations=annotations):
-                self.assertTrue(_source_may_observe_event(SimpleNamespace(annotations=annotations), 'permanent.enter', ()))
+    def test_shared_keyword_paths_remain_available_for_their_actual_events(self):
+        self.assertTrue(_source_may_observe_event(SimpleNamespace(annotations={}), "spell.cast", ()))
+        cases = (
+            ({"evoked": True}, "permanent.enter"),
+            ({"fixed_blitz_designation": {}}, "creature.dies"),
+            ({"fixed_blitz_designation": {"schema_version": 2}}, "permanent.graveyard"),
+        )
+        for annotations, event in cases:
+            with self.subTest(annotations=annotations, event=event):
+                source = SimpleNamespace(annotations=annotations)
+                self.assertTrue(_source_may_observe_event(source, event, ()))
+                self.assertFalse(_source_may_observe_event(source, "state.condition", ()))
+        malformed = SimpleNamespace(annotations={"fixed_blitz_designation": False})
+        self.assertFalse(_source_may_observe_event(malformed, "permanent.graveyard", ()))
+
+    def test_shared_observer_read_is_detached_while_an_observer_can_mutate(self):
+        from quorune.characteristic_read_frames import characteristic_read_frame, memoized_characteristic_read
+        from quorune.trigger_discovery import _iter_event_observers
+
+        host = SimpleNamespace()
+        version = [0]
+        read = lambda: version[0]
+        seen = []
+        sources = (
+            SimpleNamespace(annotations={"evoked": True}),
+            SimpleNamespace(annotations={}),
+        )
+
+        def read_programs(source):
+            value = memoized_characteristic_read(host, "board", read)
+            seen.append(value)
+            return "battlefield", {}, []
+
+        with characteristic_read_frame(host):
+            for _ in _iter_event_observers(host, sources, "permanent.enter", read_programs, shared_reads=True):
+                version[0] += 1
+                self.assertEqual(1, memoized_characteristic_read(host, "board", read))
+            self.assertEqual(1, memoized_characteristic_read(host, "board", read))
+        self.assertEqual([0, 1], seen)
 
     def test_unrelated_source_dispatch_allocates_nothing_and_skips_participation(self):
         source = SimpleNamespace(annotations={})

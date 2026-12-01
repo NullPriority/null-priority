@@ -3,6 +3,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 from ..util import stable_json
+from ..rules.effect_shape_walkers import decoded_effect_shapes
 from ..rules.activation.restriction_requirements import activation_restriction_runtime_dependencies
 from typing import Any, Mapping
 
@@ -1448,6 +1449,7 @@ def _paid_effect_runtime_requirements(program, required, blockers):
         blockers.add(f'runtime_reconfigure:invalid:{exc}')
 
 
+@decoded_effect_shapes()
 def _collect_dynamic_runtime_requirements(program):
     from ..rules.target_land_type import target_land_type_runtime_dependencies
     from ..rules.graveyard_recycling import graveyard_recycling_runtime_dependencies

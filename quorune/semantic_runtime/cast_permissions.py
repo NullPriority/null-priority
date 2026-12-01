@@ -115,10 +115,7 @@ def default_cast_permission_registry() -> CastPermissionRegistry:
     registry = CastPermissionRegistry((FlashCastPermissionHandler(),ConditionalFlashPermissionHandler(),
         SelfCastRestrictionHandler(), DeclareAttackCastRestrictionHandler(), ClassicFlashPermissionHandler(),
         ManaSurchargeFlashPermissionHandler(), CommanderTargetFlashPermissionHandler()))
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 __all__ = [

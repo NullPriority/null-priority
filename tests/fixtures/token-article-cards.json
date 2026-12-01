@@ -50,122 +50,9 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}{U}",
-      "name": "Counterspell",
-      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
-      "oracle_text": "Counter target spell.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2024-09-27",
-      "toughness": null,
-      "type_line": "Instant"
-    },
-    {
-      "oracle_id": "d057289d-5e28-43d5-8ff3-4a1bc723477d",
-      "name": "Day of Judgment",
-      "mana_cost": "{2}{W}{W}",
-      "cmc": 4.0,
-      "type_line": "Sorcery",
-      "oracle_text": "Destroy all creatures.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "W"
-      ],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2024-11-15",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "card_faces": []
-    },
-    {
-      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
-      "name": "Divination",
-      "mana_cost": "{2}{U}",
-      "cmc": 3.0,
-      "type_line": "Sorcery",
-      "oracle_text": "Draw two cards.",
-      "colors": [
-        "U"
-      ],
-      "color_identity": [
-        "U"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2018-07-13",
-      "legalities": {
-        "commander": "legal"
-      }
-    },
+    {"fixture_card": "Counterspell"},
+    {"fixture_card": "Day of Judgment"},
+    {"fixture_card": "Divination"},
     {
       "oracle_id": "8fcaaf1c-c99b-4f28-bf95-7115a11e803d",
       "name": "Flesh Carver",
@@ -215,53 +102,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Forest",
-      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
-      "oracle_text": "({T}: Add {G}.)",
-      "power": null,
-      "produced_mana": [
-        "G"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Forest"
-    },
+    {"fixture_card": "Forest"},
     {
       "oracle_id": "b978bdfe-a73e-4e99-90d7-4f99182c45ee",
       "name": "Formless Genesis",
@@ -312,149 +153,9 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "ce690421-db1d-4177-a2db-338f29aab623",
-      "name": "Fractal Summoning",
-      "mana_cost": "{X}{G/U}{G/U}",
-      "cmc": 2.0,
-      "type_line": "Sorcery — Lesson",
-      "oracle_text": "Create a 0/0 green and blue Fractal creature token. Put X +1/+1 counters on it.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G",
-        "U"
-      ],
-      "color_identity": [
-        "G",
-        "U"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2021-04-23",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
-    {
-      "oracle_id": "c0307f8d-b39a-4180-8a45-ddc019ee39f6",
-      "name": "Gift of Tusks",
-      "mana_cost": "{U}",
-      "cmc": 1.0,
-      "type_line": "Instant",
-      "oracle_text": "Until end of turn, target creature loses all abilities and becomes a green Elephant with base power and toughness 3/3.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "U"
-      ],
-      "color_identity": [
-        "U"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2016-01-22",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
-    {
-      "oracle_id": "2f092562-9e17-43cd-aeb8-d0567f99363e",
-      "name": "Go for the Throat",
-      "mana_cost": "{1}{B}",
-      "cmc": 2.0,
-      "type_line": "Instant",
-      "oracle_text": "Destroy target nonartifact creature.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "B"
-      ],
-      "color_identity": [
-        "B"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2023-04-21",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Fractal Summoning"},
+    {"fixture_card": "Gift of Tusks"},
+    {"fixture_card": "Go for the Throat"},
     {
       "oracle_id": "f746612a-fbed-44ca-b2cc-5928e10cf4bb",
       "name": "Grove of the Guardian",
@@ -503,53 +204,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Island",
-      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
-      "oracle_text": "({T}: Add {U}.)",
-      "power": null,
-      "produced_mana": [
-        "U"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Island"
-    },
+    {"fixture_card": "Island"},
     {
       "oracle_id": "fbb74ff8-7381-4de9-bf62-e5d181a187bc",
       "name": "Kin-Tree Invocation",
@@ -646,53 +301,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "R"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Mountain",
-      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
-      "oracle_text": "({T}: Add {R}.)",
-      "power": null,
-      "produced_mana": [
-        "R"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Mountain"
-    },
+    {"fixture_card": "Mountain"},
     {
       "oracle_id": "58940a7e-3827-43fa-8bf5-cc88dc295df0",
       "name": "Mystic Genesis",
@@ -838,53 +447,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "84dc94b2-95fb-4d53-aaa2-191cb645639f",
-      "name": "Parallel Lives",
-      "mana_cost": "{3}{G}",
-      "cmc": 4.0,
-      "type_line": "Enchantment",
-      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2011-09-30",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Parallel Lives"},
     {
       "oracle_id": "728045bf-0959-44ff-8de9-16ec35fd248f",
       "name": "Seed Guardian",
@@ -981,51 +544,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "banned",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "banned",
-        "modern": "not_legal",
-        "oathbreaker": "banned",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "banned",
-        "vintage": "restricted"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}",
-      "name": "Sol Ring",
-      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
-      "oracle_text": "{T}: Add {C}{C}.",
-      "power": null,
-      "produced_mana": [
-        "C"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Artifact"
-    },
+    {"fixture_card": "Sol Ring"},
     {
       "oracle_id": "26516566-c837-428d-bc81-582c74da2c28",
       "name": "Spoils of Blood",

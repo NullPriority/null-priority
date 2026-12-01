@@ -614,6 +614,7 @@ class DeckArtworkBatches:
         self, deck: ArtworkDeck, lease: str, generate: Callable[..., bytes],
         generate_cancelable: Callable[..., bytes] | None = None,
         generate_with_reference: Callable[..., bytes] | None = None,
+        *, authorize: Callable[[], None] | None = None,
     ) -> None:
         """Use one provider slot at a time and keep only completed images."""
         cancel = Event()
@@ -635,6 +636,8 @@ class DeckArtworkBatches:
                 failure = _CANCELLED_ATTEMPT if cancel.is_set() else None
                 if failure is None:
                     try:
+                        if authorize is not None:
+                            authorize()
                         prompt = {"theme": theme, "subject": subject}
                         if reference:
                             prompt["reference"] = reference
@@ -648,6 +651,8 @@ class DeckArtworkBatches:
                             image = generate(**prompt)
                         else:
                             image = generate_cancelable(**prompt, cancel=cancel)
+                        if authorize is not None:
+                            authorize()
                         png = clean_artwork_png(image)
                     except TimeoutError:
                         failure = _CANCELLED_ATTEMPT if cancel.is_set() else "generation_timeout"

@@ -111,12 +111,15 @@ class _MissingCodexThread(ArtworkGenerationError):
 class _AppServer:
     """One child and one request at a time, including deadline-bounded pipe writes."""
 
-    def __init__(self, process: subprocess.Popen[bytes], deadline: float):
+    def __init__(
+        self, process: subprocess.Popen[bytes], deadline: float, *, max_request_bytes: int | None = _REQUEST_LIMIT,
+    ):
+        self.max_request_bytes = max_request_bytes
         self.process = process
         self.deadline = deadline
         self.stopped = Event()
         self.incoming: Queue[dict[str, Any] | ArtworkGenerationError] = Queue(maxsize=2)
-        self.outgoing: Queue[tuple[bytes, Future[None]]] = Queue(maxsize=1)
+        self.outgoing: Queue[tuple[bytes, Future[None]] | None] = Queue(maxsize=1)
         self.reader = Thread(target=self._read, daemon=True)
         self.writer = Thread(target=self._write, daemon=True)
         self.events = 0
@@ -126,13 +129,17 @@ class _AppServer:
         self.reader.start()
         self.writer.start()
 
+    def begin_attempt(self, deadline: float) -> bool:
+        """Reset per-attempt limits only for the current exclusive lease."""
+        if self.stopped.is_set() or self.process.poll() is not None:
+            return False
+        self.deadline = deadline
+        self.events = 0
+        return True
+
     def _post(self, message: dict[str, Any] | ArtworkGenerationError) -> None:
-        while not self.stopped.is_set():
-            try:
-                self.incoming.put(message, timeout=0.1)
-                return
-            except Full:
-                continue
+        if not self.stopped.is_set():
+            self.incoming.put(message)
 
     def _read(self) -> None:
         assert self.process.stdout is not None
@@ -158,10 +165,13 @@ class _AppServer:
         assert stream is not None
         try:
             while not self.stopped.is_set():
-                try:
-                    body, delivered = self.outgoing.get(timeout=0.1)
-                except Empty:
-                    continue
+                packet = self.outgoing.get()
+                if packet is None:
+                    break
+                body, delivered = packet
+                if self.stopped.is_set():
+                    delivered.set_exception(ArtworkGenerationError("The Codex connection was closed."))
+                    break
                 try:
                     stream.write(body)
                     stream.flush()
@@ -186,7 +196,7 @@ class _AppServer:
         if request_id is not None:
             packet["id"] = request_id
         body = json.dumps(packet, separators=(",", ":")).encode("utf-8") + b"\n"
-        if len(body) > _REQUEST_LIMIT:
+        if self.max_request_bytes is not None and len(body) > self.max_request_bytes:
             raise ArtworkGenerationError("The Codex artwork request exceeds the supported size.")
         delivered: Future[None] = Future()
         try:
@@ -241,6 +251,11 @@ class _AppServer:
 
     def close(self) -> None:
         self.stopped.set()
+        with suppress(Full):
+            self.outgoing.put_nowait(None)
+        with suppress(Empty):
+            while True:
+                self.incoming.get_nowait()
         if self.writer.ident is None and self.process.stdin is not None:
             with suppress(OSError, ValueError):
                 self.process.stdin.close()

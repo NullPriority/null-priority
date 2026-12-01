@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session, pass_current
+from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
 from quorune.abilities import (
     ActivationCondition,
     ActivationConditionKind,
@@ -28,7 +28,6 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.deck import DeckLoader
 from quorune.compiler.target_effect_corpus_assurance import (
     TargetEffectCorpusCollector,
 )
@@ -351,17 +350,7 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls) -> None:

@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from quorune import DeckDefinition, deck_list_fingerprint
-from server.profile_social import initialize_profile_social
+from server.profile_social import initialize_profile_social, register_profile_social_routes
 from server.request_auth import COOKIE_NAME, CSRF_COOKIE_NAME, PrivateResponseHeaders
 from server.room_presence import initialize_room_presence, register_room_presence_routes
 from server.spectator_admission import initialize_spectator_admission
@@ -40,6 +40,7 @@ class RoomPresenceTests(unittest.TestCase):
         self.app.state.runtime = SimpleNamespace(store=self.store, hub=SimpleNamespace(notify=self.projection_wakes.append))
         self.app.add_middleware(PrivateResponseHeaders)
         register_room_presence_routes(self.app)
+        register_profile_social_routes(self.app)
         register_spectator_admission_routes(self.app)
 
     def player(self, name):
@@ -588,6 +589,45 @@ class RoomPresenceTests(unittest.TestCase):
         self.assertEqual([], self.available(host, room_id))
         self.assertEqual(404, self.invite(host, room_id, explicit["id"], "seat").status_code)
         self.assertEqual(200, self.dismiss(target, pending["id"]).status_code)
+
+    def test_mutual_friends_appear_first_without_bypassing_invite_eligibility(self):
+        host_id, host = self.player("Host")
+        _, friend = self.player("Zed")
+        _, other = self.player("Ada")
+        room_id, _ = self.room(host_id)
+        community = "/api/v1/me/profile/community"
+        public_id = friend.get(community).json()["profile"]["id"]
+        request = f"/api/v1/profiles/{public_id}/friend"
+        self.presence(friend)
+        self.presence(other)
+
+        self.assertEqual(403, host.put(request).status_code)
+        outgoing = host.put(request, headers=BROWSER).json()["friendship"]
+        self.assertEqual("sent", outgoing["status"])
+        self.assertEqual(outgoing, host.put(request, headers=BROWSER).json()["friendship"])
+        pending, = friend.get(community).json()["friends"]
+        self.assertEqual("received", pending["status"])
+        self.assertEqual("Host", pending["display_name"])
+        self.assertEqual([], other.get(community).json()["friends"])
+        self.assertFalse(any(row.get("friend") for row in self.available(host, room_id)))
+
+        relation = f"/api/v1/me/profile/friends/{outgoing['id']}"
+        self.assertEqual(403, host.put(relation + "/accept", headers=BROWSER).status_code)
+        self.assertEqual(404, other.put(relation + "/accept", headers=BROWSER).status_code)
+        self.assertEqual("accepted", friend.put(relation + "/accept", headers=BROWSER).json()["friendship"]["status"])
+        available = self.available(host, room_id)
+        self.assertEqual(["Zed", "Ada"], [row["display_name"] for row in available])
+        self.assertTrue(available[0]["friend"])
+        self.assertNotIn("friend", available[1])
+
+        self.assertEqual(200, friend.patch("/api/v1/me/profile/visibility", headers=BROWSER, json={"public": False}).status_code)
+        self.assertEqual(["Ada"], [row["display_name"] for row in self.available(host, room_id)])
+        self.assertIsNone(host.get(community).json()["friends"][0]["profile_id"])
+        self.presence(friend, allow_private_profile=True)
+        self.assertTrue(self.available(host, room_id)[0]["friend"])
+        self.assertEqual(200, host.delete(relation, headers=BROWSER).status_code)
+        self.assertEqual([], friend.get(community).json()["friends"])
+        self.assertFalse(any(row.get("friend") for row in self.available(host, room_id)))
 
     def test_pod_readiness_only_reaches_the_eligible_seat_picker_and_never_joins(self):
         host_id, host = self.player("Room host")

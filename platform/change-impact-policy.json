@@ -21442,6 +21442,17 @@
       ]
     },
     {
+      "id": "fixed-trigger-runtime-fixture-consumers",
+      "patterns": [
+        "tests/fixed_trigger_runtime_fixture.py"
+      ],
+      "test_modules": [
+        "test_fixed_counter_player_cast_triggers",
+        "test_fixed_entry_return_triggers",
+        "test_fixed_source_combat_growth_triggers"
+      ]
+    },
+    {
       "id": "normal-subtype-and-activation-fixture-consumers",
       "patterns": [
         "tests/common.py",

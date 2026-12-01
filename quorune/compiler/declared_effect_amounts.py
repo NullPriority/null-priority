@@ -33,10 +33,10 @@ from ..bounded_hand_cast_model import (
     ANNOUNCED_X_HAND_CAST_VERSION, bounded_hand_cast_amount_slot, bounded_hand_cast_payload_dependencies,
     has_announced_x_hand_cast_amount, with_hand_cast_version,
 )
+from .effect_template_result import CompiledEffectTemplate
 
 
 DECLARED_EFFECT_AMOUNT_MECHANIC = "declared-effect-amount"
-CompiledEffectTemplate = tuple[str | None, tuple[Mapping[str, Any], ...], Mapping[str, Any] | None, tuple[str, ...]]
 EffectCompiler = Callable[[str], CompiledEffectTemplate]
 _DEFINITION = re.compile(
     r"(?P<body>.+?), where X is (?:equal to )?(?P<quantity>.+?)\.?$",

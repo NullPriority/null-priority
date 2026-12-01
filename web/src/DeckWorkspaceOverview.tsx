@@ -27,10 +27,12 @@ function ManaHistogram({ label, rows, unit }: {
   </ul>;
 }
 
-export function DeckWorkspaceOverview({ entries, details, check, onReviewRow }: {
+export function DeckWorkspaceOverview({ entries, details, check, checking, checkProblem, onReviewRow }: {
   entries: EditableDeckEntry[];
   details: Record<string, DeckCardSummary>;
   check: WorkspaceDeckCheck | null;
+  checking: boolean;
+  checkProblem?: string;
   onReviewRow: (index: number) => void;
 }) {
   const starting = entries.filter(({ board }) => board === "commander" || board === "mainboard");
@@ -131,6 +133,8 @@ export function DeckWorkspaceOverview({ entries, details, check, onReviewRow }: 
           })}
         </ul>
       </details>}
-    </> : <p>Run Check deck to see Commander legality and Null Priority readiness.</p>}
+    </> : checking ? <p role="status">Checking Commander legality and rules coverage…</p>
+      : checkProblem ? <p role="alert">{checkProblem} Use Check deck to retry.</p>
+      : <p>Run Check deck to see Commander legality and Null Priority readiness.</p>}
   </aside>;
 }

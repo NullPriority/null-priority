@@ -995,13 +995,9 @@ class TurnStepOwner:
             self.remove_cleanup_frames()
             return
         if in_cleanup_step:
-            before_stabilize_event = self.state.event_sequence
+            event_count = len(self.state.events)
             waiting = self._host._stabilize()
-            stabilization_events = [
-                event
-                for event in self.state.events
-                if event.event_id > before_stabilize_event
-            ]
+            stabilization_events = self.state.events[event_count:]
             reasons: list[str] = []
             if cleanup_delayed:
                 reasons.append("cleanup_trigger")

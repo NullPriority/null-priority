@@ -464,10 +464,7 @@ def default_untap_step_component_registry() -> UntapStepComponentRegistry:
          FixedUntapSelectionLimitHandler(), StaticTurnStepSkipHandler(), StaticExtraTurnSkipHandler(),
          PrintedPhasingHandler(), CommandEmblemDrawHandler())
     )
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def _active_step_programs(host: UntapStepHost, event: str):

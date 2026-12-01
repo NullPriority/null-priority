@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import DB_PATH, keep_all, load_assets, make_session
+from common import DB_PATH, keep_all, load_assets, make_session, pass_fixture_stack
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.damage_templates import (
     FixedDamageEffectTemplate,
@@ -907,13 +907,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def pass_stack(session):
-        while session.state.stack:
-            principals = session.pending_principals()
-            if not principals:
-                raise AssertionError("Stack resolution stopped without priority")
-            result = session.act(principals[0], {"action_id": "pass"})
-            if not result.ok:
-                raise AssertionError(result.summary)
+        pass_fixture_stack(session)
 
     def assert_replays(self, session):
         expected_hash = authoritative_state_hash(session.state)

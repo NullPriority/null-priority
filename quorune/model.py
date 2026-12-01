@@ -3,7 +3,8 @@ from __future__ import annotations
 import copy
 import json
 from collections.abc import Iterable, Iterator
-from dataclasses import asdict, dataclass, field
+from contextlib import ExitStack, contextmanager
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Literal, Mapping
 from .card_printing import CardPrinting
@@ -13,6 +14,7 @@ from .creature_subtypes import canonical_creature_subtype
 from .mandatory_loop_model import MandatoryLinkedLoopWatch
 from .spell_resolution_name_model import SpellResolutionNameLedger
 from .spell_resolution_name_codec import read_resolution_name_ledger, resolution_name_state_fields
+from .sealed_journal import OpportunityJournal, SealedJournal, SealedJournalRow, seal_journal_row
 
 from .library_search_model import (
     COMMITTED_LIBRARY_SEARCH_VERSION,
@@ -404,8 +406,8 @@ class CardInstance:
     def is_card_copy(self) -> bool:
         return self.object_kind == "card_copy"
 
-    def to_dict(self) -> dict[str, Any]:
-        payload = asdict(self)
+    def to_dict(self, *, copy_payload: bool = True) -> dict[str, Any]:
+        payload = asdict(self) if copy_payload else _card_checkpoint_fields(self)
         if self.printing is None:
             payload.pop("printing")
         else:
@@ -473,6 +475,27 @@ class CardInstance:
             for value in payload.get("goaded_by", [])
         ]
         return cls(**payload)
+
+
+_CARD_INSTANCE_FIELDS = tuple(field.name for field in fields(CardInstance))
+_CARD_SERIALIZED_FIELDS = frozenset(("printing", "permanent_composition", "shared_type_doors", "phasing_record"))
+
+
+def _card_checkpoint_fields(card: CardInstance) -> dict[str, Any]:
+    """Borrow plain fields for a synchronous hash or checkpoint encode."""
+    payload = {name: getattr(card, name) for name in _CARD_INSTANCE_FIELDS}
+    for name, value in payload.items():
+        if name in _CARD_SERIALIZED_FIELDS or type(value) in _JOURNAL_ATOMIC_TYPES:
+            continue
+        if type(value) is list and all(type(item) in _JOURNAL_ATOMIC_TYPES for item in value):
+            continue
+        if type(value) is dict and all(
+            type(key) in _JOURNAL_ATOMIC_TYPES and type(item) in _JOURNAL_ATOMIC_TYPES
+            for key, item in value.items()
+        ):
+            continue
+        return asdict(card)
+    return payload
 
 
 @dataclass(slots=True)
@@ -938,6 +961,111 @@ class Event:
         return cls(**data)
 
 
+_JOURNAL_ATOMIC_TYPES = frozenset((str, int, float, bool, type(None)))
+_EVENT_FIELDS = tuple(entry.name for entry in fields(Event))
+_TURN_HISTORY_EVENT_FIELDS = tuple(entry.name for entry in fields(TurnHistoryEvent))
+
+
+class FinalizedEvent(Event):
+    """An event owned by the browser journal, with all payloads detached."""
+
+    __slots__ = ()
+
+    def __setattr__(self, name, value):
+        raise TypeError("A finalized event is immutable")
+
+    def __delattr__(self, name):
+        raise TypeError("A finalized event is immutable")
+
+    def __eq__(self, other):
+        if type(other) not in (Event, FinalizedEvent):
+            return NotImplemented
+        return all(getattr(self, name) == getattr(other, name) for name in _EVENT_FIELDS)
+
+    def to_dict(self) -> dict[str, Any]:
+        return copy.deepcopy({name: getattr(self, name) for name in _EVENT_FIELDS})
+
+    def __deepcopy__(self, memo):
+        result = object.__new__(Event)
+        memo[id(self)] = result
+        for name in _EVENT_FIELDS:
+            setattr(result, name, copy.deepcopy(getattr(self, name), memo))
+        return result
+
+
+def _finalize_event(event):
+    if type(event) is not Event:
+        return event
+    row = seal_journal_row({name: getattr(event, name) for name in _EVENT_FIELDS})
+    if type(row) is not SealedJournalRow:
+        return event
+    result = object.__new__(FinalizedEvent)
+    for name, value in row.items():
+        object.__setattr__(result, name, value)
+    return result
+
+
+class EventJournal(SealedJournal):
+    _sealed_type = FinalizedEvent
+    _seal_entry = staticmethod(_finalize_event)
+
+    def snapshot(self):
+        result = EventJournal()
+        list.extend(result, self)
+        return result
+
+
+def _immutable_turn_history_fact(event: TurnHistoryEvent) -> bool:
+    if type(event) is not TurnHistoryEvent:
+        return False
+    for name in _TURN_HISTORY_EVENT_FIELDS:
+        value = getattr(event, name)
+        if type(value) in _JOURNAL_ATOMIC_TYPES:
+            continue
+        if type(value) is not tuple or any(type(item) is not str for item in value):
+            return False
+    return True
+
+
+def _copy_transaction_journal(value: Any, memo: dict[int, Any]) -> Any:
+    """Copy common record journal types without general object reconstruction."""
+    kind = type(value)
+    if kind in _JOURNAL_ATOMIC_TYPES:
+        return value
+    identity = id(value)
+    if identity in memo:
+        return memo[identity]
+    if kind in (SealedJournalRow, FinalizedEvent):
+        memo[identity] = value
+        return value
+    if kind in (OpportunityJournal, EventJournal) and value.shareable:
+        journal = value.snapshot()
+        memo[identity] = journal
+        return journal
+    if kind is list:
+        items: list[Any] = []
+        memo[identity] = items
+        for item in value:
+            items.append(item if type(item) in _JOURNAL_ATOMIC_TYPES else _copy_transaction_journal(item, memo))
+        return items
+    if kind is dict and all(type(key) is str for key in value):
+        row: dict[str, Any] = {}
+        memo[identity] = row
+        for key, item in value.items():
+            row[key] = item if type(item) in _JOURNAL_ATOMIC_TYPES else _copy_transaction_journal(item, memo)
+        return row
+    if kind is Event:
+        event = object.__new__(Event)
+        memo[identity] = event
+        for name in _EVENT_FIELDS:
+            item = getattr(value, name)
+            if type(item) not in _JOURNAL_ATOMIC_TYPES:
+                item = _copy_transaction_journal(item, memo)
+            setattr(event, name, item)
+        return event
+    return copy.deepcopy(value, memo)
+
+
 @dataclass(slots=True)
 class GameConfig:
     format_name: str = "commander"
@@ -1335,6 +1463,41 @@ class GameState:
         if self.upkeep_completed is not None:
             self.upkeep_completed = True
 
+    def seal_journals(self) -> None:
+        """Prepare append-only history for a session or private replay engine."""
+        if type(self.events) is list:
+            self.events = EventJournal(self.events)
+        if type(self.action_opportunities) is list:
+            self.action_opportunities = OpportunityJournal(self.action_opportunities)
+
+    def transaction_snapshot(self) -> GameState:
+        """Detach rollback state while preserving shared references within it."""
+        return self._copy_transaction_state({})
+
+    @contextmanager
+    def rollback_snapshot(self) -> Iterator[GameState]:
+        """Capture a private engine rollback point using finalized journal tails."""
+        with ExitStack() as bookmarks:
+            memo = {}
+            for journal in (self.events, self.action_opportunities):
+                if type(journal) in (EventJournal, OpportunityJournal) and journal.shareable:
+                    bookmarks.enter_context(journal.rollback_tail())
+                    memo[id(journal)] = journal
+            yield self._copy_transaction_state(memo)
+
+    def _copy_transaction_state(self, memo: dict[int, Any]) -> GameState:
+        if self.turn_history is not None:
+            # Fact payloads that are deeply immutable can be shared. The
+            # mutable history list and any noncanonical facts still detach.
+            memo.update(
+                (id(event), event)
+                for event in self.turn_history.events
+                if _immutable_turn_history_fact(event)
+            )
+        _copy_transaction_journal(self.events, memo)
+        _copy_transaction_journal(self.action_opportunities, memo)
+        return copy.deepcopy(self, memo)
+
     def _serialized_journal_and_decision(self, include_ephemeral: bool, copy_journal_context: bool) -> dict[str, Any]:
         return {
             "events": [event.to_dict() for event in self.events] if include_ephemeral else [],
@@ -1384,7 +1547,11 @@ class GameState:
             "game_id": self.game_id,
             "config": self.config.to_dict(),
             "players": {seat: player.to_dict() for seat, player in self.players.items()},
-            "cards": {object_id: card.to_dict() for object_id, card in self.cards.items()},
+            "cards": {
+                object_id: card.to_dict(copy_payload=copy_journal_context)
+                if type(card) is CardInstance else card.to_dict()
+                for object_id, card in self.cards.items()
+            },
             **({"tap_state_event_version": self.tap_state_event_version} if self.tap_state_event_version is not None else {}),
             **land_mana_tap_event_fields(self.land_mana_tap_event_version),
             **({"soulbond_pairs": [pair.to_dict() for pair in canonical_pair_book(self.soulbond_pairs)]}
@@ -1626,7 +1793,7 @@ class GameState:
             combat=CombatState.from_dict(data.get("combat", {})),
             events=[Event.from_dict(event) for event in data.get("events", [])],
             annotations=list(data.get("annotations", [])),
-            action_opportunities=list(data.get("action_opportunities", [])),
+            action_opportunities=OpportunityJournal(data.get("action_opportunities", [])),
             opportunity_sequence=int(data.get("opportunity_sequence", 0)),
             timestamp_sequence=int(data.get("timestamp_sequence", 0)),
             pending_decision=(DecisionGroup.from_dict(data["pending_decision"]) if data.get("pending_decision") else None),

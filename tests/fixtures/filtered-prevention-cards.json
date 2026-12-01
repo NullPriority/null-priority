@@ -144,55 +144,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "ab4a25d8-e1d0-454e-9d06-f7960a0352bc",
-      "name": "Cunning Sparkmage",
-      "mana_cost": "{2}{R}",
-      "cmc": 3.0,
-      "type_line": "Creature — Human Shaman",
-      "oracle_text": "Haste\n{T}: This creature deals 1 damage to any target.",
-      "power": "0",
-      "toughness": "1",
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "R"
-      ],
-      "color_identity": [
-        "R"
-      ],
-      "keywords": [
-        "Haste"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2010-02-05",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Cunning Sparkmage"},
     {
       "oracle_id": "66810ef7-ea3a-4afa-92f0-b21ec52cc8d0",
       "name": "Shadow Rift",
@@ -240,100 +192,8 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "W"
-      ],
-      "colors": [
-        "W"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{W}",
-      "name": "Humble",
-      "oracle_id": "d2d41f12-18d8-473b-9308-3f02d7d791f0",
-      "oracle_text": "Until end of turn, target creature loses all abilities and has base power and toughness 0/1.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2016-06-10",
-      "toughness": null,
-      "type_line": "Instant"
-    },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}",
-      "name": "Merfolk of the Pearl Trident",
-      "oracle_id": "218d9277-c179-4de3-9c7f-79b5a6d4fa38",
-      "oracle_text": "",
-      "power": "1",
-      "produced_mana": [],
-      "released_at": "2012-07-13",
-      "toughness": "1",
-      "type_line": "Creature — Merfolk"
-    },
+    {"fixture_card": "Humble"},
+    {"fixture_card": "Merfolk of the Pearl Trident"},
     {
       "oracle_id": "6beaeec2-b4e9-4904-b817-c0118549d4a9",
       "name": "Mosquito Guard",
@@ -384,126 +244,9 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "381fa2a9-69fc-4558-a0ac-fb99c6f8d77f",
-      "name": "Fugitive Wizard",
-      "mana_cost": "{U}",
-      "cmc": 1.0,
-      "type_line": "Creature — Human Wizard",
-      "oracle_text": "",
-      "power": "1",
-      "toughness": "1",
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "U"
-      ],
-      "color_identity": [
-        "U"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2014-07-18",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
-    {
-      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
-      "name": "Lightning Bolt",
-      "mana_cost": "{R}",
-      "cmc": 1.0,
-      "type_line": "Instant",
-      "oracle_text": "Lightning Bolt deals 3 damage to any target.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "R"
-      ],
-      "color_identity": [
-        "R"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2026-06-26",
-      "legalities": {
-        "commander": "legal",
-        "duel": "legal"
-      }
-    },
-    {
-      "oracle_id": "d5b9d250-92f5-40d8-b962-4ae4adb466c8",
-      "name": "Flicker of Fate",
-      "mana_cost": "{1}{W}",
-      "type_line": "Instant",
-      "oracle_text": "Exile target creature or enchantment, then return it to the battlefield under its owner's control.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "W"
-      ],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2020-01-24",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "cmc": 2.0
-    },
+    {"fixture_card": "Fugitive Wizard"},
+    {"fixture_card": "Lightning Bolt"},
+    {"fixture_card": "Flicker of Fate"},
     {
       "oracle_id": "c6fd4107-4c74-4ff8-8f79-82b13f4d9620",
       "name": "Generic Prevention Cleric",
@@ -526,53 +269,7 @@
         "commander": "legal"
       }
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}",
-      "name": "Unsummon",
-      "oracle_id": "837182db-1bf3-4a2c-bd01-1af9d9873561",
-      "oracle_text": "Return target creature to its owner's hand.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2026-04-24",
-      "toughness": null,
-      "type_line": "Instant"
-    }
+    {"fixture_card": "Unsummon"}
   ],
   "rulings": [
     {

@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import Field, model_validator
 
 from quorune import DeckLoader, parse_deck_text
-from quorune.deck import DeckDefinition, DeckEntry, is_moxfield_source
+from quorune.deck import DeckBoard, DeckDefinition, DeckEntry, is_moxfield_source
 from quorune.deck_imports import public_deck_source
 
 from .request_auth import StrictModel
@@ -15,7 +15,7 @@ from .store import ServerStore
 class EditableDeckEntry(StrictModel):
     name: str = Field(min_length=1, max_length=200)
     quantity: int = Field(ge=1, le=2**31 - 1, strict=True)
-    board: Literal["commander", "mainboard", "sideboard", "companion", "maybeboard"]
+    board: DeckBoard
     tags: list[str] = Field(default_factory=list)
     printing: dict[str, Any] | None = None
 

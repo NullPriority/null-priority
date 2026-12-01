@@ -62,8 +62,23 @@ def register_game_deck_routes(
         runtime: GameDeckRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
         try:
-            _, _, deck = runtime.store.game_submitted_deck(game_id, guest["guest_id"])
+            _, deck_id, deck = runtime.store.game_submitted_deck(game_id, guest["guest_id"])
         except StoreForbidden as exc:
             raise HTTPException(403, "Only seated players can view their submitted deck.") from exc
         response.headers["Cache-Control"] = "private, no-store"
-        return submitted_deck_display(runtime, game_id, deck, card_summary)
+        result = submitted_deck_display(runtime, game_id, deck, card_summary)
+        primer = runtime.store.submitted_deck_primer(game_id, guest["guest_id"], deck_id)
+        if primer:
+            result["primer"] = primer
+        return result
+
+    @app.get("/api/v1/games/{game_id}/deck-primers")
+    def game_deck_primers(
+        game_id: Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")],
+        guest: dict[str, Any] = Depends(_guest),
+        runtime: GameDeckRuntime = Depends(_runtime),
+    ) -> dict[str, list[dict[str, str]]]:
+        try:
+            return {"primers": runtime.store.opposing_deck_primers(game_id, guest["guest_id"])}
+        except StoreForbidden as exc:
+            raise HTTPException(403, str(exc)) from exc

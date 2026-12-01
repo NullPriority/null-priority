@@ -105,7 +105,7 @@ def _descriptor(
     quantity: str,
 ) -> Mapping[str, Any]:
     multiplier = 2 if quantity.casefold() == "twice that many" else 1
-    additional = 0 if multiplier == 2 else 1
+    additional = {"twice that many": 0, "that many plus one": 1, "that many minus one": -1}[quantity.casefold()]
     return {
         "handler_id": _HANDLER_ID,
         "schema_version": 2,
@@ -116,7 +116,7 @@ def _descriptor(
             "target_controller_relation": target.target_controller_relation,
             "target_kinds": list(target.target_kinds),
             "counter_names": (
-                ["+1/+1"] if counters.casefold() != _COUNTER_NAME_ANY else []
+                [] if counters.casefold() == _COUNTER_NAME_ANY else [counters.split()[0]]
             ),
             "target_types_all": list(target.target_types_all),
             "target_types_any": list(target.target_types_any),
@@ -158,6 +158,19 @@ def static_counter_quantity_replacement_handler(
             "static-mixed-controlled-counter-recipients-plus-one-v1",
             {"handler_id": MIXED_CONTROLLED_COUNTER_RECIPIENT_HANDLER_ID, "schema_version": 1, "event": "counter.place"},
             MIXED_CONTROLLED_COUNTER_RECIPIENT_CAPABILITY,
+        )
+    if normalized == (
+        "if one or more -1/-1 counters would be put on a creature you control, "
+        "that many -1/-1 counters minus one are put on it instead."
+    ):
+        return (
+            "static-controlled-creature-negative-counter-minus-one-v2",
+            _descriptor(
+                effect_scope="any", placing_player_relation="any",
+                target=_TARGETS["a creature you control"], counters="-1/-1 counters",
+                quantity="that many minus one",
+            ),
+            _CAPABILITY,
         )
     if _OPPONENT_HALVES.fullmatch(text):
         from ..semantic_runtime.counter_replacements import OPPONENT_COUNTER_HALVING_HANDLER_ID

@@ -18,14 +18,15 @@ from ..rules.destruction_result_model import ChosenCreatureTypeDestruction
 from ..rules.qualified_destruction import RelativePowerDestructionScope, RelativePowerDestructionSetSpec
 from .direct_target import (
     DirectPermanentTargetSpec,
-    compiled_direct_target,
+    DirectTargetEffectTemplate,
     direct_permanent_target_spec,
     direct_target_effect,
 )
+from .effect_template_result import EffectTemplate
 
 
 @dataclass(frozen=True, slots=True)
-class TargetedDestructionEffectTemplate:
+class TargetedDestructionEffectTemplate(DirectTargetEffectTemplate):
     """Closed lowering for one mandatory direct-target destruction."""
 
     target_spec: DirectPermanentTargetSpec | AuraAttachmentTargetSpec
@@ -77,24 +78,9 @@ class TargetedDestructionEffectTemplate:
             *(("regeneration-prohibition",) if self.regeneration_prohibited else ()),
         )
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any],
-        tuple[str, ...],
-    ]:
-        return compiled_direct_target(
-            template_id=self.template_id,
-            effects=self.effects,
-            target_schema=self.target_schema,
-            mechanics=self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class MassDestructionEffectTemplate:
+class MassDestructionEffectTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """Closed lowering for one simultaneous fixed battlefield set."""
 
     spec: AffectedPermanentSetSpec
@@ -158,21 +144,6 @@ class MassDestructionEffectTemplate:
                 else ()
             ),
             *(("regeneration-prohibition",) if self.regeneration_prohibited else ()),
-        )
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
         )
 
 

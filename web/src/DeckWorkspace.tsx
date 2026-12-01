@@ -10,6 +10,8 @@ import { DeckWorkspaceOverview } from "./DeckWorkspaceOverview";
 import { DeckWorkspaceComparison } from "./DeckWorkspaceComparison";
 import { DeckWorkspaceShare } from "./DeckWorkspaceShare";
 import { DeckPerformancePanel } from "./DeckPerformance";
+import { CodexDeckTools } from "./CodexDeckTools";
+import { DeckPrimerEditor } from "./DeckPrimer";
 import "./deck-workspace.css";
 import "./deck-discovery.css";
 
@@ -44,7 +46,9 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
   const [details, setDetails] = useState<Record<string, DeckCardSummary>>({});
   const [origin, setOrigin] = useState<WorkspaceDeckOrigin>();
   const [saved, setSaved] = useState(() => identity(initial?.name ?? initialName, []));
-  const [view, setView] = useState<"visual" | "transfer">("visual");
+  const [view, setView] = useState<"visual" | "transfer">(initial ? "visual" : "transfer");
+  const [importCheck, setImportCheck] = useState<{ snapshot: string; draft: typeof draft }>();
+  const [importCheckError, setImportCheckError] = useState<{ snapshot: string; message: string }>();
   const [loading, setLoading] = useState(Boolean(initial));
   const [openFailed, setOpenFailed] = useState(false);
   const [openedCheck, setOpenedCheck] = useState<{ snapshot: string; result: WorkspaceDeckCheck }>();
@@ -53,6 +57,8 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
   const [status, setStatus] = useState("");
   const [problem, setProblem] = useState("");
   const [leavePrompt, setLeavePrompt] = useState(false);
+  const [primerDirty, setPrimerDirty] = useState(false);
+  const [generatedPrimer, setGeneratedPrimer] = useState<{ markdown: string }>();
   const running = useRef(false);
   const [removalError, setRemovalError] = useState("");
   const removalDialog = useRef<HTMLDialogElement>(null);
@@ -80,6 +86,7 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
     Boolean(entry.name.trim()) && Number.isInteger(entry.quantity) && entry.quantity > 0);
   const draft = { name, entries, previous_id: revision?.id, origin };
   const locked = loading || Boolean(busy) || openFailed;
+  const checkingImport = importCheck?.snapshot === snapshot && !check && importCheckError?.snapshot !== snapshot;
 
   const artworkDeckId = !loading && !openFailed && !contentDirty ? revision?.id : undefined;
   const previousDeckId = !loading && !openFailed && contentDirty ? revision?.id : undefined;
@@ -165,6 +172,25 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
     return () => { stopped = true; };
   }, [initial]);
 
+  useEffect(() => {
+    if (!importCheck || importCheck.snapshot !== snapshot) return;
+    const controller = new AbortController();
+    setImportCheckError(undefined);
+    void api.checkWorkspaceDeck(importCheck.draft, controller.signal, true).then((result) => {
+      if (controller.signal.aborted) return;
+      setOpenedCheck({ snapshot: importCheck.snapshot, result });
+      setImportCheck(undefined);
+    }).catch((caught) => {
+      if (controller.signal.aborted) return;
+      setImportCheckError({
+        snapshot: importCheck.snapshot,
+        message: caught instanceof Error ? caught.message : "Could not check rules coverage.",
+      });
+      setImportCheck(undefined);
+    });
+    return () => controller.abort();
+  }, [importCheck, snapshot]);
+
   async function save(explicitSave: boolean) {
     if (revision && !dirty) return revision;
     const selection = explicitSave && carryEnabled ? carryChoice : undefined;
@@ -195,6 +221,8 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
     setProblem("");
     try {
       if (action === "check") {
+        setImportCheck(undefined);
+        setImportCheckError(undefined);
         const result = await api.checkWorkspaceDeck(draft);
         setOpenedCheck({ snapshot, result });
         setStatus("Deck checks updated.");
@@ -235,13 +263,13 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
     <header className="deck-workspace-header">
       <div>
         <button type="button" className="link-button workspace-back" disabled={Boolean(busy)} onClick={() => {
-          if (dirty) setLeavePrompt(true);
+          if (dirty || primerDirty) setLeavePrompt(true);
           else onBack();
         }}>Back to deck library</button>
         <h2 id="deck-workspace-title">Deck workspace</h2>
         <span className="deck-workspace-revision">
           {revision?.draft ? `Draft · revision ${revision.draft.revision}` : revision ? "Saved list" : "New deck"}
-          {dirty && " · Unsaved changes"}
+          {(dirty || primerDirty) && " · Unsaved changes"}
         </span>
         {revision && !loading && !openFailed && <button ref={removalTrigger} type="button"
           className="link-button workspace-remove-deck" aria-haspopup="dialog" disabled={locked}
@@ -255,7 +283,7 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
             onChange={(event) => setPublicDraft(event.target.checked)} />
           List in Public decks
         </label>
-        <p id={visibilityDescription}>Other players can view and copy listed decks. Visibility updates when you save.</p>
+        <p id={visibilityDescription}>Other players can view and copy decks listed in Discover. Clear this box to save privately.</p>
         <label>Public deck type
           <select value={publicationDraft.kind ?? ""} disabled={locked} onChange={(event) => {
             const value = event.target.value;
@@ -280,7 +308,7 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
       <div className="deck-workspace-tools workspace-actions">
         <button type="button" className="secondary-button" disabled={locked || !valid || Boolean(revision && !dirty)}
           onClick={() => void perform("save")}>{busy === "save" ? "Saving…" : "Save draft"}</button>
-        <button type="button" className="secondary-button" disabled={locked || !valid || !entries.length}
+        <button type="button" className="secondary-button" disabled={locked || !valid || !entries.length || checkingImport}
           onClick={() => void perform("check")}>{busy === "check" ? "Checking…" : "Check deck"}</button>
         <button type="button" disabled={locked || !valid || !entries.length}
           onClick={() => void perform("submit")}>{busy === "submit" ? "Opening table…" : "Check and submit"}</button>
@@ -292,7 +320,7 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
       <h3 id={removalTitle}>Remove saved deck?</h3>
       <p id={removalDescription}>Remove <strong>{revision?.name}</strong> from Saved decks.
         Existing tables and rematches keep their submitted deck.</p>
-      {dirty && <p>Unsaved changes to this draft will be discarded.</p>}
+      {(dirty || primerDirty) && <p>Unsaved changes will be discarded.</p>}
       {removalError && <p role="alert" className="deck-workspace-error">{removalError}</p>}
       <div className="deck-workspace-tools deck-removal-actions">
         <button type="button" className="secondary-button" disabled={busy === "remove"}
@@ -318,6 +346,12 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
     </div>}
     {problem && <p role="alert" className="deck-workspace-error">{problem}</p>}
     {status && <p role="status" className="deck-workspace-status">{status}</p>}
+    {!loading && !openFailed && <>
+      <CodexDeckTools draft={draft} snapshot={snapshot} disabled={locked || !valid || !entries.length}
+        primerDirty={primerDirty} onPrimer={(markdown) => setGeneratedPrimer({ markdown })} />
+      <DeckPrimerEditor deckId={revision?.id} publicDraft={revision ? Boolean(revision.public) : publicDraft}
+        generated={generatedPrimer} onDirty={setPrimerDirty} />
+    </>}
     {revision && !loading && !openFailed && <DeckWorkspaceShare key={"share:" + revision.id} deckId={revision.id} dirty={contentDirty} />}
     {view === "visual" && revision && !loading && !openFailed && !contentDirty &&
       <DeckPerformancePanel key={revision.id} deckId={revision.id} />}
@@ -326,7 +360,8 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
     {loading && <p role="status">Opening saved deck…</p>}
     {!loading && !openFailed && <fieldset disabled={Boolean(busy)} className="deck-workspace-editing">
       <div className="deck-workspace-tools deck-workspace-view" role="group" aria-label="Deck workspace view">
-        <button type="button" className="secondary-button" aria-pressed={view === "visual"} onClick={() => setView("visual")}>Visual editor</button>
+        <button type="button" className="secondary-button" aria-pressed={view === "visual"} onClick={() => setView("visual")}>
+          {!revision && !entries.length ? "Build from scratch" : "Visual editor"}</button>
         <button type="button" className="secondary-button" aria-pressed={view === "transfer"} onClick={() => setView("transfer")}>Text and import</button>
       </div>
       <div className="deck-workspace-content">
@@ -335,16 +370,31 @@ export function DeckWorkspace({ initial, savedDecks, onBack, onRemove, onSaved, 
           onRulesFocused={() => setRulesFocus(undefined)}
           rowArtwork={rowArtwork} onArtwork={openRowArtwork}
           onDiscover={(card) => setDetails((old) => ({ ...old, [card.name]: card }))} /> :
-          <DeckWorkspaceImport name={name} entries={entries} origin={origin} onImport={({ deck, card_details }, replace) => {
-            setEntries((current) => replace ? deck.entries : [...current, ...deck.entries]);
-            setDetails((old) => ({ ...old, ...card_details }));
-            const importedOrigin = workspaceDeckOrigin(deck);
-            if (replace || (!revision && entries.length === 0 && importedOrigin.source_url)) setOrigin(importedOrigin);
-            if (replace && deck.name) setName(deck.name);
-            setView("visual");
-            setStatus(replace ? "Draft contents replaced." : "Imported entries added.");
-          }} />}
-        <DeckWorkspaceOverview entries={entries} details={details} check={check} onReviewRow={(index) => {
+          <DeckWorkspaceImport name={name} entries={entries} origin={origin} existing={Boolean(revision)}
+            onImport={({ deck, card_details }, replace) => {
+              const nextEntries = replace ? deck.entries : [...entries, ...deck.entries];
+              const nextName = replace && deck.name && (revision || name === initialName) ? deck.name : name;
+              const importedOrigin = workspaceDeckOrigin(deck);
+              const nextOrigin = replace || (!revision && entries.length === 0 && importedOrigin.source_url)
+                ? importedOrigin : origin;
+              const nextSnapshot = identity(nextName, nextEntries, nextOrigin);
+              setEntries(nextEntries);
+              setDetails((old) => replace ? card_details : { ...old, ...card_details });
+              setOrigin(nextOrigin);
+              setName(nextName);
+              setOpenedCheck(undefined);
+              setImportCheckError(undefined);
+              setImportCheck(nextEntries.length ? {
+                snapshot: nextSnapshot,
+                draft: { name: nextName, entries: nextEntries, previous_id: undefined, origin: nextOrigin },
+              } : undefined);
+              setView("visual");
+              setStatus(entries.length || revision
+                ? replace ? "Draft contents replaced." : "Imported entries added."
+                : "Deck imported.");
+            }} />}
+        <DeckWorkspaceOverview entries={entries} details={details} check={check} checking={checkingImport}
+          checkProblem={importCheckError?.snapshot === snapshot ? importCheckError.message : undefined} onReviewRow={(index) => {
           setRulesFocus({ index, snapshot });
           setView("visual");
         }} />

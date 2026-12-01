@@ -19,7 +19,7 @@ from quorune.service import GameService
 from scripts.build_test_database import build_fixture_database
 from server.app import ProjectionHub
 from server.codex_pilot_provider import CodexPilotProviderError
-from server.codex_seat_runner import run_codex_seats
+from server.codex_seat_runner import _decision_prompt, _read_decision, run_codex_seats
 
 
 def _profile(label: str = "advisory", limit: int = 4):
@@ -88,11 +88,19 @@ class _Actor:
         }
         return {"packet": packet, "lifecycle": await self.inspect()}
 
+    async def pilot_decision_is_current(self, principal, *, revision, decision_id, kind, capability):
+        return (self.status == "active" and principal in self.pending and principal == f"pilot:{self.decision_actor}"
+                and revision == self.revision and decision_id == "decision-secret"
+                and capability == "capability-secret" and kind == self.kind)
+
+    def progress_snapshot(self, principal):
+        return {"last_command": {"queue_ms": 1, "execution_ms": 2, "persistence_ms": 3, "actor_ms": 6}}
+
     async def command(self, principal, envelope):
         self.commands.append((principal, envelope))
         self.status = "complete"
         self.hub.notify(self.game_id)
-        return SimpleNamespace(ok=True, state_changed=True, code="accepted")
+        return SimpleNamespace(ok=True, state_changed=True, code="accepted", state_revision=self.revision + 1)
 
     async def pause_codex(self, reason, *, principal, revision, decision_id):
         if (self.status != "active" or principal not in self.pending or revision != self.revision
@@ -123,9 +131,85 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
             release_call=self.release, forget_thread=self.forget, provider_slots=slots,
         )
 
+    async def test_priority_prompt_deduplicates_only_the_same_ordered_stack_summary(self):
+        self.actor.kind = "priority"
+        self.actor.actions = [{"id": "pass", "action": "pass"}]
+        self.actor.context = {"stack": [{"id": "s1", "controller": "B", "label": "Trigger"}]}
+        capture = await self.actor.observe("pilot:A", full=True, cursor_key="fixture", include_lifecycle=True)
+        packet = capture["packet"]
+        packet["state"]["stack"] = [{"id": "s1", "ctl": "B", "label": "Trigger", "targets": ["A"]}]
+        decision = _read_decision(packet, "A")
+        result = _prompt_data(_decision_prompt("A", packet, decision, "", {}, (), None))
+        self.assertNotIn("stack", result["context"])
+        self.assertEqual(packet["state"]["stack"], result["game"]["stack"])
+        self.actor.context["stack"][0]["hint"] = "Additional decision context"
+        decision = _read_decision(packet, "A")
+        result = _prompt_data(_decision_prompt("A", packet, decision, "", {}, (), None))
+        self.assertEqual(self.actor.context["stack"], result["context"]["stack"])
+
+    async def test_large_prompt_keeps_the_live_stack_and_complete_legal_offers(self):
+        capture = await self.actor.observe("pilot:A", full=True, cursor_key="fixture", include_lifecycle=True)
+        packet = capture["packet"]
+        packet["state"]["stack"] = [{
+            "id": "stack-1", "label": "Fixture ability", "ctl": "B", "targets": ["A"],
+            "trace": {"history": "x" * 80_000},
+        }]
+        packet["state"]["players"]["B"]["bf"] = [
+            {"id": f"B{index}", "n": "Fixture public permanent " + "x" * 420}
+            for index in range(140)
+        ]
+        decision = _read_decision(packet, "A")
+        prompt = _decision_prompt("A", packet, decision, "", {}, (), None)
+        self.assertGreater(len(prompt), 52 * 1024)
+        source = _prompt_data(prompt)
+        self.assertEqual(
+            [{"id": "stack-1", "label": "Fixture ability", "ctl": "B", "targets": ["A"]}],
+            source["game"]["stack"],
+        )
+        self.assertEqual(140, len(source["game"]["players"]["B"]["bf"]))
+        self.assertEqual(decision.actions[0]["form"], source["offers"][0]["form"])
+        self.assertEqual(0, source["offers"][0]["action_index"])
+
+    async def test_codex_presents_detected_loop_before_requesting_model_consent(self):
+        observed_consent = asyncio.Event()
+        responses = []
+        shortcut = {
+            "id": "fixture-loop", "revision": self.actor.revision, "stage": "offer",
+            "proposer": "A", "target": "B", "max_repeats": 4, "repeat_count": None,
+            "opponents": ["B"], "responses": {},
+        }
+
+        async def loop_shortcut(principal, response=None):
+            if response is not None:
+                responses.append((principal, response))
+                shortcut.update(stage="consent", repeat_count=response["repeat_count"])
+                self.hub.notify(self.actor.game_id)
+            elif shortcut["stage"] == "consent":
+                observed_consent.set()
+            return dict(shortcut)
+
+        self.actor.loop_shortcut = loop_shortcut
+        runner = asyncio.create_task(self._run_seat())
+        try:
+            await asyncio.wait_for(observed_consent.wait(), 3)
+            self.assertEqual([("pilot:A", {"id": "fixture-loop", "repeat_count": 4})], responses)
+            self.assertEqual([], self.actor.commands)
+            self.provider.choose.assert_not_called()
+        finally:
+            self.actor.status = "complete"
+            self.hub.notify(self.actor.game_id)
+            await asyncio.wait_for(runner, 3)
+
     async def test_uses_a_structured_payload_and_keeps_transport_authority_server_side(self):
         self.provider.choose.return_value = (_answer(0, '{"cards":["A:card"]}'), "thread-A")
-        await asyncio.wait_for(self._run_seat(), 3)
+        with self.assertLogs("server.codex_seat_runner", level="DEBUG") as logs:
+            await asyncio.wait_for(self._run_seat(), 3)
+        timing = " ".join(logs.output)
+        self.assertRegex(timing, r"utc_ms=\d+ revision=12 action=other ")
+        self.assertIn("thread_store_ms=", timing)
+        self.assertIn("actor_persistence_ms=3", timing)
+        for private in ("A-only hand", "thread-A", "A:card", "capability-secret", self.actor.game_id):
+            self.assertNotIn(private, timing)
         call = self.provider.choose.call_args.kwargs
         prompt = call["prompt"]
         for secret in ("decision-secret", "capability-secret", "bottom-opaque", self.actor.game_id):
@@ -141,6 +225,7 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
                           command.expected_view_revision))
         self.assertEqual({"cards": ["A:card"]}, command.choices)
         self.reserve.assert_called_once_with(self.actor.game_id, "A")
+        self.assertEqual(1, len(self.actor.observations))
 
     async def test_two_commander_zone_offers_retry_an_invalid_index_from_fresh_projection(self):
         self.actor.kind = "state.commander_zone"
@@ -252,8 +337,7 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.gather(task, return_exceptions=True)
         self.remember.assert_called_once_with(self.actor.game_id, "A", "thread-A", 1, 0)
         self.release.assert_not_called()
-        self.assertEqual({("pilot:A", True, self.actor.dropped[0], True),
-                          ("pilot:A", False, self.actor.dropped[0], True)}, set(self.actor.observations))
+        self.assertEqual([("pilot:A", True, self.actor.dropped[0], True)], self.actor.observations)
         self.assertFalse(self.actor.pauses)
 
     async def test_discards_a_model_result_if_revision_changes_while_provider_waits(self):
@@ -374,6 +458,49 @@ class CodexSeatRunnerBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.provider.choose.assert_not_called()
         self.assertFalse(self.actor.commands)
 
+    async def test_loop_ballot_defaults_only_on_connection_failure_and_preserves_a_hold(self):
+        failure = CodexPilotProviderError("transport failed", stage="connect")
+        for replies, expected, calls, intervention_ref in (
+            ([failure], {"pass_repeats": 12}, 1, None),
+            ([(_answer(0, '{"pass_repeats":0}'), "thread-A")],
+             {"pass_repeats": 0, "hold_after": True}, 1, None),
+            ([(_answer(0, '{"pass_repeats":4,"intervention_ref":"A7"}'), "thread-A")],
+             {"pass_repeats": 4, "hold_after": True}, 1, "A7"),
+            ([CodexPilotProviderError("invalid response", stage="response")] * 3, None, 3, None),
+        ):
+            with self.subTest(expected=expected):
+                self.actor.status = "active"
+                self.provider.choose.reset_mock()
+                self.provider.choose.side_effect = replies
+                responses = []
+                shortcut = {
+                    "id": "fixture-loop", "revision": self.actor.revision, "stage": "consent",
+                    "proposer": "D", "target": "A", "repeat_count": 12,
+                    "opponents": ["A"], "responses": {},
+                }
+
+                async def loop_shortcut(principal, response=None, *, intervention=None):
+                    if response is not None:
+                        self.assertEqual(response.get("hold_after", False), intervention is not None)
+                        if intervention is not None:
+                            self.assertEqual(intervention_ref, intervention.source_ref)
+                        responses.append((principal, response))
+                        self.actor.status = "complete"
+                    return dict(shortcut)
+
+                async def fail_ballot(principal, proposal_id):
+                    responses.append((principal, None))
+                    self.actor.status = "complete"
+
+                self.actor.loop_shortcut = loop_shortcut
+                self.actor.fail_loop_ballot = fail_ballot
+                await asyncio.wait_for(self._run_seat(), 3)
+                ballot = {"id": "fixture-loop", **expected} if expected is not None else None
+                self.assertEqual([("pilot:A", ballot)], responses)
+                self.assertEqual(calls, self.provider.choose.call_count)
+                self.assertFalse(self.actor.commands)
+
+
     async def test_provider_failure_uses_a_fixed_pause_reason_and_no_fallback(self):
         self.reserve.side_effect = [("same-thread", count, False, 0) for count in (1, 2, 3)]
         self.provider.choose.side_effect = CodexPilotProviderError(
@@ -457,6 +584,19 @@ class CodexSeatRunnerNativeActorTests(unittest.IsolatedAsyncioTestCase):
         hub = ProjectionHub()
         actor = GameActor(GameService(session), publish_command_change=hub.notify)
         self.addAsyncCleanup(actor.close)
+        initial = await actor.observe("pilot:A", full=True)
+        observed = initial["decision"]
+        boundary = {"revision": initial["view_revision"], "decision_id": observed["id"],
+                    "kind": observed["kind"], "capability": observed["cap"]}
+        self.assertTrue(await actor.pilot_decision_is_current("pilot:A", **boundary))
+        self.assertFalse(await actor.pilot_decision_is_current("pilot:B", **boundary))
+        self.assertFalse(await actor.pilot_decision_is_current("spectator", **boundary))
+        self.assertFalse(await actor.pilot_decision_is_current(
+            "pilot:A", **{**boundary, "revision": boundary["revision"] + 1},
+        ))
+        self.assertFalse(await actor.pilot_decision_is_current(
+            "pilot:A", **{**boundary, "capability": "invalid"},
+        ))
         hand_refs = {
             seat: {session.state.cards[value].ref for value in session.state.players[seat].zones["hand"]}
             for seat in ("A", "B")
@@ -484,6 +624,7 @@ class CodexSeatRunnerNativeActorTests(unittest.IsolatedAsyncioTestCase):
                 version = await hub.wait(game_id, version, timeout=25)
             lifecycle = await actor.inspect()
             self.assertEqual(["pilot:C"], lifecycle["pending_principals"])
+            self.assertFalse(await actor.pilot_decision_is_current("pilot:A", **boundary))
             self.assertEqual(["A", "B"], [row["seat"] for row in received])
             self.assertEqual(["A strategy", "B strategy"], [row["advisory_profile"] for row in received])
             for data, seat, other in zip(received, ("A", "B"), ("B", "A"), strict=True):

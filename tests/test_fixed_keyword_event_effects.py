@@ -13,6 +13,7 @@ from common import (
     make_session,
     pass_current,
     register_token_quantity_multiplier,
+    load_fixture_decks,
 )
 from quorune.carddb import CardDatabase
 from quorune.compiler.keyword_event_effect_nodes import (
@@ -36,7 +37,6 @@ from quorune.mana_provenance import (
     spend_mana,
 )
 from quorune.damage import damage_proposal, resolve_damage_batch
-from quorune.deck import DeckLoader
 from quorune.engine import TURN_STEPS
 from quorune.model import CardInstance, CombatState, PlayerState
 from quorune.object_predicate import ObjectQuerySpec
@@ -433,17 +433,7 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod

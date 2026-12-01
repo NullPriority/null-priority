@@ -184,10 +184,7 @@ class DrawRestrictionRegistry(
 @lru_cache(maxsize=1)
 def default_draw_restriction_registry() -> DrawRestrictionRegistry:
     registry = DrawRestrictionRegistry((DrawMaximumHandler(),))
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def collect_draw_restrictions(

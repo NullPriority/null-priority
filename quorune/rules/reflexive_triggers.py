@@ -101,14 +101,42 @@ def enqueue_captured_reflexive_trigger(host, parent, consequence, *, source_id):
     return _place_reflexive_trigger(host, parent, consequence, source_id=source_id, source_context={})
 
 
-def enqueue_token_creation_reflexive(host, parent, consequence):
-    return enqueue_resolving_reflexive(host, parent, consequence)
+def _controls_other_permanent_of_color(host, actor, source_incarnation, color):
+    from .token_creation_reflexive import REFLEXIVE_OTHER_COLOR_FIELD, token_reflexive_other_color
+
+    if token_reflexive_other_color({REFLEXIVE_OTHER_COLOR_FIELD: color}) is None or (
+        type(source_incarnation) is not str or not source_incarnation or actor not in host.active_seats
+    ):
+        raise GameRuleError("A reflexive color condition requires the original source and controller")
+    return any(
+        card.logical_object_id != source_incarnation and not card.phased_out
+        and color in host._effective_card_data(card).get("colors", ())
+        for card in (host.state.cards[key] for key in host.state.players[actor].zones["battlefield"])
+    )
+
+
+def enqueue_token_creation_reflexive(host, parent, consequence, color=None):
+    if color is None:
+        return enqueue_resolving_reflexive(host, parent, consequence)
+    source_id, context = resolving_reflexive_source(host, parent, consequence)
+    source_incarnation = context.get("source_logical_object_id")
+    if not _controls_other_permanent_of_color(host, parent.controller, source_incarnation, color):
+        return None
+    return _place_reflexive_trigger(
+        host, parent, consequence, source_id=source_id,
+        source_context={**context, "reflexive_other_permanent_color": color},
+    )
 
 
 def dynamic_reflexive_effects(host, item):
     from .quest_counter_reflexive import CONTEXT, quest_reflexive_resolution_allowed
 
     effects = list(item.context.get("dynamic_effects") or [])
+    if "reflexive_other_permanent_color" in item.context and not _controls_other_permanent_of_color(
+        host, item.controller, item.context.get("source_logical_object_id"),
+        item.context["reflexive_other_permanent_color"],
+    ):
+        return []
     if CONTEXT not in item.context:
         return effects
     try:

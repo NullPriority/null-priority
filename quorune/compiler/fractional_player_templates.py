@@ -10,6 +10,8 @@ from .closed_effect_programs import closed_effect_program_template
 from .life_templates import fixed_life_effect_template, _player_target_schema
 from .affected_player_discard_templates import FixedAffectedPlayerDiscardTemplate, AffectedPlayerDiscardSubject
 from .affected_player_sacrifice_templates import FixedAffectedPlayerSacrificeTemplate, AffectedPlayerSacrificeSubject, _predicate
+from .effect_template_result import EffectTemplate
+from typing import Any, Mapping
 
 
 _SACRIFICE_DOMAIN = r"(?:creatures|(?:nonland )?permanents|non-[a-z][a-z -]* creatures)"
@@ -22,14 +24,11 @@ _SHARED_ROUNDING_SEQUENCE = re.compile(
 
 
 @dataclass(frozen=True, slots=True)
-class FractionalPlayerTemplate:
+class FractionalPlayerTemplate(EffectTemplate[Mapping[str, Any] | None]):
     template_id: str
     effects: tuple
     target_schema: object
     mechanics: tuple
-
-    def compiled(self):
-        return self.template_id, self.effects, self.target_schema, self.mechanics
 
 
 def fractional_player_result_template(text):

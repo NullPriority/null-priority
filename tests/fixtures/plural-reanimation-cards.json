@@ -3,29 +3,7 @@
   "fixture_kind": "plural_reanimation_originals",
   "source": "Pinned original plural reanimation cards and canonical entry, movement and target controls; source matches are not support gains.",
   "cards": [
-    {
-      "oracle_id": "c6a2e410-b182-48d1-aeb2-bc8de27e9cd2",
-      "name": "Cremate",
-      "mana_cost": "{B}",
-      "type_line": "Instant",
-      "oracle_text": "Exile target card from a graveyard.\nDraw a card.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "B"
-      ],
-      "color_identity": [
-        "B"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2012-10-05",
-      "cmc": 1.0,
-      "card_faces": []
-    },
+    {"fixture_card": "Cremate"},
     {
       "oracle_id": "59bfeacc-f80b-49fc-8a35-f7e1ad905161",
       "name": "Graceful Restoration",
@@ -75,49 +53,7 @@
       },
       "cmc": 5.0
     },
-    {
-      "oracle_id": "7663ac7c-1de3-4250-b96a-fae9dbd66a27",
-      "name": "Memnite",
-      "mana_cost": "{0}",
-      "type_line": "Artifact Creature — Construct",
-      "oracle_text": "",
-      "power": "1",
-      "toughness": "1",
-      "loyalty": null,
-      "defense": null,
-      "colors": [],
-      "color_identity": [],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2011-05-14",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "cmc": 0.0
-    },
+    {"fixture_card": "Memnite"},
     {
       "oracle_id": "7275fb8c-571a-4c4c-889a-829419332e51",
       "name": "Mirror Image",
@@ -166,148 +102,9 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
-      "name": "Murder",
-      "mana_cost": "{1}{B}{B}",
-      "type_line": "Instant",
-      "oracle_text": "Destroy target creature.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "B"
-      ],
-      "color_identity": [
-        "B"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2024-09-27",
-      "faces": [],
-      "cmc": 3.0,
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
-    {
-      "cmc": 0.0,
-      "color_identity": [],
-      "colors": [],
-      "defense": null,
-      "keywords": [
-        "Flying"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{0}",
-      "name": "Ornithopter",
-      "oracle_id": "a3a98bc9-caa0-49b7-951c-fe4e4f54e4ba",
-      "oracle_text": "Flying",
-      "power": "0",
-      "produced_mana": [],
-      "released_at": "2023-01-13",
-      "toughness": "2",
-      "type_line": "Artifact Creature — Thopter"
-    },
-    {
-      "cmc": 3.0,
-      "color_identity": [
-        "W"
-      ],
-      "colors": [
-        "W"
-      ],
-      "defense": null,
-      "keywords": [
-        "Forecast"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{2}{W}",
-      "name": "Proclamation of Rebirth",
-      "oracle_id": "e1e5592c-3605-4069-89d0-b462dec83516",
-      "oracle_text": "Return up to three target creature cards with mana value 1 or less from your graveyard to the battlefield.\nForecast — {5}{W}, Reveal this card from your hand: Return target creature card with mana value 1 or less from your graveyard to the battlefield. (Activate only during your upkeep and only once each turn.)",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2006-05-05",
-      "toughness": null,
-      "type_line": "Sorcery"
-    },
+    {"fixture_card": "Murder"},
+    {"fixture_card": "Ornithopter"},
+    {"fixture_card": "Proclamation of Rebirth"},
     {
       "oracle_id": "1be13ede-98f8-497e-800c-03e5802932b3",
       "name": "Reveillark",
@@ -407,55 +204,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "5f601f48-d24b-4883-9fde-b3f620e7c9ea",
-      "name": "Wall of Omens",
-      "mana_cost": "{1}{W}",
-      "cmc": 2.0,
-      "type_line": "Creature — Wall",
-      "oracle_text": "Defender\nWhen this creature enters, draw a card.",
-      "power": "0",
-      "toughness": "4",
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "W"
-      ],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [
-        "Defender"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2025-04-11",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Wall of Omens"},
     {
       "oracle_id": "19cab267-3c51-4322-b1af-22941bbbdadf",
       "name": "Wondrous Revival",

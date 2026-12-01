@@ -27,6 +27,10 @@ from .deck_discovery import (
 from .deck_follows import (
     FollowedDeckSource, draft_lineage_id, followed_deck_rows, followed_deck_summary, public_deck_view,
 )
+from .deck_primers import (
+    DeckPrimer, carry_legacy_primer, initialize_deck_primers, opponent_primer, own_submitted_primer, read_primer,
+    submitted_primer_rows, visible_primer, write_primer,
+)
 from .deck_readiness import has_integrity_blocker
 from .discord_auth import DiscordIdentity
 from .lobby_lifecycle import (
@@ -141,6 +145,11 @@ def _active_session(connection: sqlite3.Connection, credential_hash: str) -> sql
     return row
 
 
+def require_session(connection: sqlite3.Connection, guest_id: str, token: str) -> None:
+    if not token or _active_session(connection, token_hash(token))["guest_id"] != guest_id:
+        raise StoreForbidden("The guest session is no longer available")
+
+
 def _revoke_session(connection: sqlite3.Connection, credential_hash: str) -> None:
     if connection.execute("DELETE FROM guest_extra_sessions WHERE token_hash = ?", (credential_hash,)).rowcount:
         return
@@ -174,10 +183,12 @@ def _require_spectator_access(
 class ServerStore:
     """Small SQLite control-plane store; game state stays in Game Record v3."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, *, admin_guest_id: str | None = None) -> None:
+        from .permissions import initialize_permissions
         from .practice import initialize_practice
 
         self.path = Path(path).resolve()
+        self.admin_guest_id = admin_guest_id
         initialize_sqlite(self.path)
         with self._connection(write=True) as connection:
             initialize_lobby_lifecycle(connection)
@@ -186,7 +197,9 @@ class ServerStore:
             initialize_decision_bookmarks(connection)
             initialize_spectator_delay(connection)
             initialize_deck_artwork_publications(connection)
+            initialize_deck_primers(connection)
             initialize_practice(connection)
+            initialize_permissions(connection)
 
     @contextmanager
     def _connection(self, *, write: bool = False, attach_artwork: bool = False) -> Iterator[sqlite3.Connection]:
@@ -889,6 +902,8 @@ class ServerStore:
                VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
             (deck_id, guest_id, deck.name, fingerprint, definition, json.dumps(saved_preflight), now, visible),
         )
+        if previous_id and prior_revision is None:
+            carry_legacy_primer(connection, deck_id, previous_id)
         outcome = None
         if artwork_carry is not None:
             prior_deck = DeckDefinition.from_dict(json.loads(previous["definition_json"]))
@@ -915,6 +930,11 @@ class ServerStore:
             if viewer_id is None:
                 connection.execute("BEGIN")
             detail = public_deck_view(connection, deck_id, viewer_id)
+            if detail and detail["deck"] is not None:
+                deck = detail["deck"]
+                if row := public_deck_row(connection, deck["id"]):
+                    if primer := visible_primer(connection, row, viewer_id):
+                        deck["primer"] = primer
         if detail is None:
             raise StoreNotFound("Public deck not found")
         return detail
@@ -987,6 +1007,30 @@ class ServerStore:
         if row is None:
             raise StoreNotFound("Saved deck not found")
         return DeckDefinition.from_dict(json.loads(row["definition_json"]))
+
+    def saved_deck_primer(self, guest_id: str, deck_id: str, update: DeckPrimer | None = None) -> DeckPrimer:
+        with self._connection(write=update is not None) as connection:
+            if update is None:
+                connection.execute("BEGIN")
+            _share_revision_definition(connection, guest_id, deck_id)
+            return read_primer(connection, deck_id) if update is None else write_primer(connection, deck_id, update)
+
+    def submitted_deck_primer(self, game_id: str, guest_id: str, deck_id: str) -> str:
+        with self._connection() as connection:
+            connection.execute("BEGIN")
+            for row in submitted_primer_rows(connection, game_id, guest_id):
+                if row["guest_id"] == guest_id and row["deck_id"] == deck_id:
+                    return own_submitted_primer(connection, row, guest_id)
+        return ""
+
+    def opposing_deck_primers(self, game_id: str, guest_id: str) -> list[dict[str, str]]:
+        with self._connection() as connection:
+            connection.execute("BEGIN")
+            rows = submitted_primer_rows(connection, game_id, guest_id)
+            if not rows:
+                raise StoreForbidden("Only seated players can read match primers.")
+            return [primer for row in rows if row["guest_id"] != guest_id
+                    if (primer := opponent_primer(connection, row, guest_id)) is not None]
 
     def saved_deck_revision_pair(
         self, guest_id: str, deck_id: str,
@@ -1258,11 +1302,14 @@ class ServerStore:
         fingerprint: str,
         preflight: dict[str, Any],
         followed_source: FollowedDeckSource | None = None,
+        saved_source_id: str | None = None,
     ) -> dict[str, Any]:
         deck_id = uuid.uuid4().hex
         now = utc_now()
         if followed_source is not None:
-            preflight = {**preflight, "followed_deck": True}
+            preflight = {**preflight, "followed_deck": True, "primer_followed_deck_id": followed_source.revision_id}
+        if saved_source_id is not None:
+            preflight = {**preflight, "primer_source_deck_id": saved_source_id}
         with self._connection(write=True) as connection:
             room = connection.execute(
                 "SELECT status FROM rooms WHERE room_id = ?", (room_id,)
@@ -1405,6 +1452,7 @@ class ServerStore:
         self, room_id: str, owner_guest_id: str, seat: str, config: CodexSeatConfig,
         deck: DeckDefinition, *, fingerprint: str, preflight: dict[str, Any],
         replace_own_seat: bool = False, source_deck_id: str | None = None,
+        token: str | None = None,
     ) -> str:
         now = utc_now()
         guest_id, deck_id = uuid.uuid4().hex, uuid.uuid4().hex
@@ -1416,6 +1464,9 @@ class ServerStore:
                 raise StoreNotFound("Room not found")
             if room["owner_guest_id"] != owner_guest_id:
                 raise StoreForbidden("Only the host can assign a seat to Codex")
+            if token is not None:
+                require_session(connection, owner_guest_id, token)
+                self._require_codex_permission(connection, owner_guest_id)
             if room["status"] != "open" or not lobby_is_active(connection, room_id, lobby_time()):
                 raise StoreConflict("Codex seats can only be assigned before the game starts")
             target = connection.execute(
@@ -1479,8 +1530,38 @@ class ServerStore:
             game = connection.execute("SELECT room_id FROM games WHERE game_id = ?", (game_id,)).fetchone()
             return _read_codex_seats(connection, game["room_id"]) if game else {}
 
-    def reserve_codex_call(self, game_id: str, seat: str) -> CodexCallReservation | None:
+    def _require_codex_permission(self, connection: sqlite3.Connection, owner: str) -> None:
+        from .permissions import effective_permissions
+
+        if "match.codex" not in effective_permissions(connection, self, owner):
+            raise StoreForbidden("Permission required: match.codex")
+
+    def require_codex_host_permission(self, game_id: str) -> None:
+        with self._connection() as connection:
+            owner = connection.execute("""
+                SELECT r.owner_guest_id FROM games g JOIN rooms r USING (room_id)
+                WHERE g.game_id = ?
+            """, (game_id,)).fetchone()
+            if owner is None:
+                raise StoreNotFound("Game not found")
+            self._require_codex_permission(connection, owner[0])
+
+    def reserve_authorized_codex_call(self, game_id: str, seat: str) -> CodexCallReservation | None:
+        return self.reserve_codex_call(game_id, seat, require_host_permission=True)
+
+    def reserve_codex_call(
+        self, game_id: str, seat: str, *, require_host_permission: bool = False,
+    ) -> CodexCallReservation | None:
         with self._connection(write=True) as connection:
+            if require_host_permission:
+                from .permissions import effective_permissions
+
+                owner = connection.execute("""
+                    SELECT r.owner_guest_id FROM games g JOIN rooms r USING (room_id)
+                    WHERE g.game_id = ? AND g.status = 'active'
+                """, (game_id,)).fetchone()
+                if owner is None or "match.codex" not in effective_permissions(connection, self, owner[0]):
+                    return None
             row = connection.execute(
                 """
                 UPDATE room_codex_seats SET calls_used = calls_used + 1
@@ -1505,6 +1586,7 @@ class ServerStore:
 
     def set_codex_speed(
         self, room_id: str, guest_id: str, seat: str, ultrafast: bool, *, game_id: str | None = None,
+        token: str | None = None,
     ) -> CodexSeatConfig:
         with self._connection(write=True) as connection:
             room = connection.execute(
@@ -1518,6 +1600,9 @@ class ServerStore:
                 raise StoreNotFound("Room not found")
             if room["owner_guest_id"] != guest_id:
                 raise StoreForbidden("Only the host can change a Codex seat's speed")
+            if token is not None:
+                require_session(connection, guest_id, token)
+                self._require_codex_permission(connection, guest_id)
             if game_id is None and room["status"] != "open":
                 raise StoreConflict("This room has already started")
             if game_id is not None and (room["game_id"] != game_id or room["game_status"] not in {"active", "paused"}):
@@ -1563,6 +1648,24 @@ class ServerStore:
     def remember_codex_thread(
         self, game_id: str, seat: str, thread_id: str, used_count: int, generation: int,
     ) -> None:
+        # The usual result verifies an existing binding. An unchanged thread does
+        # not need to wait for unrelated writes to the shared control database.
+        with self._connection() as connection:
+            bound = connection.execute(
+                """
+                SELECT thread_id FROM room_codex_seats
+                WHERE room_id = (SELECT room_id FROM games WHERE game_id = ? AND status = 'active')
+                  AND seat = ? AND calls_used = ? AND thread_generation = ?
+                """,
+                (game_id, seat, used_count, generation),
+            ).fetchone()
+        if bound is None or bound["thread_id"] not in (None, thread_id):
+            raise StoreConflict("Codex changed its assigned seat session")
+        if bound["thread_id"] == thread_id:
+            return
+
+        # The first result still binds the thread in a conditional transaction,
+        # including when a different runner changed the reservation after the read.
         with self._connection(write=True) as connection:
             try:
                 row = connection.execute(
@@ -1582,14 +1685,19 @@ class ServerStore:
     def commit_started_game(
         self, room_id: str, game_id: str, record_path: str, revision: int, *,
         expected_roster: tuple[tuple[str, str, str, int], ...], save_record: Callable[[], object],
+        token: str | None = None,
     ) -> None:
         now = utc_now()
         with self._connection(write=True) as connection:
             room = connection.execute(
-                "SELECT status FROM rooms WHERE room_id = ?", (room_id,)
+                "SELECT status, owner_guest_id FROM rooms WHERE room_id = ?", (room_id,)
             ).fetchone()
             if room is None:
                 raise StoreNotFound("Room not found")
+            if token is not None:
+                require_session(connection, room["owner_guest_id"], token)
+                if _read_codex_seats(connection, room_id):
+                    self._require_codex_permission(connection, room["owner_guest_id"])
             if room["status"] != "open":
                 raise StoreConflict("Room has already started")
             if not lobby_is_active(connection, room_id, lobby_time()):

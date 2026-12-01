@@ -16,6 +16,7 @@ from ..creature_power_damage_model import (
     target_power_damage_cohort_effect, target_power_damage_cohort_schema,
 )
 from ..rules.source_references import SourceReferenceSpec
+from .effect_template_result import EffectTemplate
 
 
 _QUALITY = r"(?:green |[A-Z][A-Za-z'’-]* )?creature"
@@ -89,14 +90,11 @@ _OPTIONAL_EFFECT_OPERATION = "offer_optional_effect"
 
 
 @dataclass(frozen=True, slots=True)
-class FixedCreaturePowerDamageTemplate:
+class FixedCreaturePowerDamageTemplate(EffectTemplate[Mapping[str, Any] | None]):
     template_id: str
     effects: tuple[Mapping[str, Any], ...]
     target_schema: Mapping[str, Any] | None
     mechanics: tuple[str, ...]
-
-    def compiled(self):
-        return self.template_id, self.effects, self.target_schema, self.mechanics
 
 
 def source_tap_optional_power_damage_template(binding, body):

@@ -2,12 +2,30 @@ from __future__ import annotations
 
 """Materialize intrinsic mana before layer-six ability changes."""
 
+from functools import lru_cache
 from typing import Iterable, Sequence
 
 from .abilities import ActivatedAbility
 from .basic_land_types import BASIC_LAND_MANA
 from .fixed_mana_abilities import FixedManaMode
 from .util import normalize_mana_bundle
+
+
+@lru_cache(maxsize=128)
+def _intrinsic_land_mana_ability(subtype: str, color: str, line_index: int) -> ActivatedAbility:
+    """Reuse the immutable basic land ability at the observed position."""
+    return ActivatedAbility(
+        ability_id=f"intrinsic_{subtype}",
+        line_index=line_index,
+        oracle_line=f"{{T}}: Add {{{color}}}.",
+        cost_text="{T}",
+        effect_text=f"Add {{{color}}}.",
+        zones=("battlefield",),
+        mana=normalize_mana_bundle(None),
+        tap_source=True,
+        mana_ability=True,
+        fixed_mana_outputs=(FixedManaMode.from_bundle({color: 1}),),
+    )
 
 
 def intrinsic_land_mana_abilities(
@@ -29,16 +47,7 @@ def intrinsic_land_mana_abilities(
             raise ValueError(
                 f'Activated ability id {ability_id} is reserved for CR 305.6'
             )
-        result.append(ActivatedAbility(
-            ability_id=ability_id,
-            line_index=20_000 + len(existing_abilities) + len(result),
-            oracle_line=f'{{T}}: Add {{{color}}}.',
-            cost_text='{T}',
-            effect_text=f'Add {{{color}}}.',
-            zones=('battlefield',),
-            mana=normalize_mana_bundle(None),
-            tap_source=True,
-            mana_ability=True,
-            fixed_mana_outputs=(FixedManaMode.from_bundle({color: 1}),),
+        result.append(_intrinsic_land_mana_ability(
+            subtype, color, 20_000 + len(existing_abilities) + len(result),
         ))
     return tuple(result)

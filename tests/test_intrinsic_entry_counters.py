@@ -7,13 +7,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, make_rules_fixture_session, load_fixture_decks, add_fixture_permanent
 from scripts.build_test_database import build_fixture_database
 from quorune.card_programs import CardProgram
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.counter_placement import PreparedCounterPlacements
-from quorune.deck import DeckLoader
 from quorune.engine import GameRuleError
 from quorune.entry_counters import (
     EntryCounterError,
@@ -65,17 +64,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         )
         cls.db = CardDatabase(database)
         cls.capabilities = load_default_capability_registry()
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls):
@@ -83,23 +72,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
 
     def add_permanent(
         self,
@@ -109,27 +82,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         name: str,
         ref: str,
     ) -> CardInstance:
-        record = self.db.lookup(name)
-        from common import register_current_fixture_programs
-        register_current_fixture_programs(self.db, engine.semantics, (record,),
-                                          profile=engine.state.config.review_profile)
-        card = CardInstance(
-            object_id=f"fixture:{ref}",
-            ref=ref,
-            oracle_id=record.oracle_id,
-            printed_name=record.name,
-            owner=seat,
-            controller=seat,
-            zone="battlefield",
-            zone_timestamp=engine.state.event_sequence + 1,
-            known_to=list(engine.seats),
-            revealed_to=list(engine.seats),
-        )
-        engine.state.cards[card.object_id] = card
-        engine.state.players[seat].zones["battlefield"].append(
-            card.object_id
-        )
-        return card
+        return add_fixture_permanent(engine, self.db, seat=seat, name=name, ref=ref)
 
     def add_entry_card(
         self,

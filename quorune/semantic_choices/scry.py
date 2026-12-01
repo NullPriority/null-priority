@@ -8,8 +8,9 @@ from typing import Any
 
 from ..replacement.immutable import FrozenMap
 from ..rules.library_scry import ScryArrangement, ScryError
-from ..semantic_runtime.intents import RevealLibraryCardsIntent, ScryLibraryIntent
+from ..semantic_runtime.intents import ScryLibraryIntent
 from .context import SemanticChoiceContext, SemanticChoiceQuery
+from .library_and_hand import looked_library_card, prepare_private_library_partition
 from .model import (
     AutoContinue,
     LibraryPartitionChoice,
@@ -17,11 +18,7 @@ from .model import (
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
-
-
-_LIBRARY_ZONE = "library"
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,54 +85,24 @@ class ScryChoiceHandler:
                     requested_count=count, reason=context.stack_label,
                 ),),
             )
-        rows = []
-        for ref in refs:
-            row = context.query.object(ref, zones=(_LIBRARY_ZONE,))
-            if row is None:
-                raise SemanticChoiceError(
-                    "A looked-at card is absent from the actor query"
-                )
-            rows.append(row)
-        continuation = FrozenMap(
-            {
-                **dict(effect),
-                "_choice_actor": context.actor,
-                "_looked_refs": refs,
-                "_stack_label": context.stack_label,
-            }
-        )
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    "Order the looked-at cards on top and on the bottom "
-                    "of your library."
-                ),
-                choice=LibraryPartitionChoice(
-                    field_name="cards",
-                    legal_refs=refs,
-                    visibility="actor_private",
-                ),
-                public_context=FrozenMap(
-                    {
-                        "stack": context.stack_ref,
-                        "operation": self.operation,
-                        "objects": [
-                            {"id": row.ref, "name": row.printed_name}
-                            for row in rows
-                        ],
-                    }
-                ),
+        rows = [looked_library_card(context, ref) for ref in refs]
+        continuation = FrozenMap({
+            **dict(effect),
+            "_choice_actor": context.actor,
+            "_looked_refs": refs,
+            "_stack_label": context.stack_label,
+        })
+        return prepare_private_library_partition(
+            context,
+            operation=self.operation,
+            prompt="Order the looked-at cards on top and on the bottom of your library.",
+            choice=LibraryPartitionChoice(
+                field_name="cards",
+                legal_refs=refs,
+                visibility="actor_private",
             ),
-            continuation_effect=continuation,
-            preparation_intents=(
-                RevealLibraryCardsIntent(
-                    actor=context.stack_controller,
-                    player=context.actor,
-                    viewer=context.actor,
-                    refs_top_first=refs,
-                    reason=context.stack_label,
-                ),
-            ),
+            rows=rows,
+            continuation=continuation,
         )
 
     def complete(

@@ -44,7 +44,10 @@ class ExtraCombatHandler:
             card_ref = followup.get("target_card") if targeted else followup.get("source_card", followup.get("exclude_source_card"))
             if not targeted and card_ref is not None and card_ref != source.card_ref:
                 raise ValueError("Extra combat untap must retain its source reference")
-            main_phase = targeted or untap in {ExtraCombatUntap.GRANTED_COMBAT_CREATURES, ExtraCombatUntap.CONTROLLED_CREATURES_MAIN_PAIR}
+            grant = targeted or untap in {
+                ExtraCombatUntap.GRANTED_COMBAT_CREATURES, ExtraCombatUntap.CONTROLLED_CREATURES_MAIN_PAIR,
+                ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS,
+            }
             intent = ScheduleExtraCombatIntent(
                 actor=context.query.require_active_seat(context.actor),
                 source_ref=source.card_ref or source.stack_ref,
@@ -52,9 +55,9 @@ class ExtraCombatHandler:
                 untap=untap,
                 permanent_ref=card_ref,
                 logical_object_id=source.logical_object_id if card_ref is not None and not targeted else None,
-                grant_stack_ref=source.stack_ref if main_phase else None,
-                grant_source_object_id=source.object_id if main_phase and source.logical_object_id else None,
-                grant_source_logical_id=source.logical_object_id if main_phase and source.object_id else None,
+                grant_stack_ref=source.stack_ref if grant else None,
+                grant_source_object_id=source.object_id if grant and source.logical_object_id else None,
+                grant_source_logical_id=source.logical_object_id if grant and source.object_id else None,
             )
         except (TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
@@ -131,7 +134,44 @@ def _execute_targeted_combat_and_main(sink, intent):
         )
 
 
+def _execute_attacking_keywords_combat(sink, intent):
+    from ..continuous_effect_model import ContinuousOperation, Layer
+    from ..continuous_effect_state import (
+        ResolutionContinuousComponent, ResolutionEffectSource,
+        create_resolution_continuous_effect_components, matching_battlefield_objects,
+    )
+    from ..extra_combat_model import ATTACKING_COMBAT_KEYWORDS
+    from ..rules.controlled_creature_main_combat import controlled_keywords_combat_program_is_closed
+
+    sink.turn_steps.require_current_combat()
+    item = next((row for row in sink.state.stack if row.ref == intent.grant_stack_ref), None)
+    if (item is None or item.kind not in {"activated_ability", "activated_ability_copy"}
+            or item.controller != intent.actor or item.context.get("currently_resolving") is not True):
+        raise SemanticNodeError("The combat keyword grant requires its resolving activation")
+    program = sink.semantics.get(item.semantic_key)
+    if (program is None or not sink.semantic_program_is_current_trusted(program)
+            or not controlled_keywords_combat_program_is_closed(program)):
+        raise SemanticNodeError("The combat keyword grant lost its compiled rules")
+    recipients = matching_battlefield_objects(sink, _ATTACKING_CREATURES.query)
+    resolve_public_tap_state_set(
+        sink, actor=intent.actor, spec=_ATTACKING_CREATURES, tapped=False,
+        reason=intent.reason, source_ref=intent.source_ref,
+    )
+    if recipients:
+        create_resolution_continuous_effect_components(
+            sink, source=ResolutionEffectSource(
+                item.ref, intent.grant_source_object_id, intent.grant_source_logical_id, intent.source_ref,
+            ), targets=recipients, components=(ResolutionContinuousComponent(
+                Layer.ABILITY, "6", tuple(ContinuousOperation("add_ability", word) for word in ATTACKING_COMBAT_KEYWORDS),
+            ),),
+        )
+    sink.turn_steps.schedule_extra_combat(intent.actor, source=intent.source_ref)
+
+
 def execute_extra_combat_intent(sink: Any, intent: ScheduleExtraCombatIntent) -> None:
+    if intent.untap is ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS:
+        _execute_attacking_keywords_combat(sink, intent)
+        return
     if intent.untap is ExtraCombatUntap.TARGET_CREATURE:
         _execute_targeted_combat_and_main(sink, intent)
         return

@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +23,15 @@ from scripts.update_capability_evidence import build_index, discover_tests
 
 
 CAPABILITY = "trigger.keyword.ward.fixed_sacrifice"
+
+
+class WardTargetDomainTests(unittest.TestCase):
+    def test_player_targets_do_not_run_permanent_name_lookup(self):
+        from quorune.trigger_processing import TriggerProcessingOwner
+
+        host = SimpleNamespace(state=SimpleNamespace(players={"A": object(), "B": object()}))
+        item = SimpleNamespace(targets=["B"], controller="A")
+        self.assertEqual([], TriggerProcessingOwner(host).collect_ward_occurrences(item))
 
 
 class WardSacrificeTests(InheritedNativeFixture, unittest.TestCase):

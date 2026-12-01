@@ -1,52 +1,6 @@
 {
   "cards": [
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}{U}",
-      "name": "Counterspell",
-      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
-      "oracle_text": "Counter target spell.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2024-09-27",
-      "toughness": null,
-      "type_line": "Instant"
-    },
+    {"fixture_card": "Counterspell"},
     {
       "cmc": 3.0,
       "color_identity": [
@@ -97,101 +51,8 @@
       "toughness": "4",
       "type_line": "Artifact Creature \u2014 Wall"
     },
-    {
-      "card_faces": [],
-      "cmc": 2.0,
-      "color_identity": [
-        "R"
-      ],
-      "colors": [
-        "R"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{R}",
-      "name": "Goblin Piker",
-      "oracle_id": "50608184-90d3-43d2-a221-deb186c78323",
-      "oracle_text": "",
-      "power": "2",
-      "produced_mana": [],
-      "released_at": "2011-07-15",
-      "toughness": "1",
-      "type_line": "Creature \u2014 Goblin Warrior"
-    },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "W"
-      ],
-      "colors": [
-        "W"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{W}",
-      "name": "Isamaru, Hound of Konda",
-      "oracle_id": "cfb756dd-6fe1-430a-8f04-8b10cac62a86",
-      "oracle_text": "",
-      "power": "2",
-      "produced_mana": [],
-      "released_at": "2020-07-17",
-      "toughness": "2",
-      "type_line": "Legendary Creature \u2014 Dog"
-    },
+    {"fixture_card": "Goblin Piker"},
+    {"fixture_card": "Isamaru, Hound of Konda"},
     {
       "cmc": 3.0,
       "color_identity": [

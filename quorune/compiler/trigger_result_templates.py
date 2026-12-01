@@ -644,6 +644,26 @@ def _first_end_step_blink_result(binding, body):
 def _bound_source_zone_and_combat_result(binding, body, *, card_name, allow_optional):
     from .exile_templates import triggered_source_exile_template
     from .source_self_effect_templates import bound_source_fixed_damage
+    from .aggregated_zone_event_bindings import AGGREGATED_ZONE_VARIANT
+    from .linked_exile_return_templates import linked_exile_return_effect_template
+    from ..rules.source_references import SourceReferenceSpec
+
+    transform = re.fullmatch(
+        r"You may exile (.+?), then return (?:him|her|it) to the battlefield transformed "
+        r"under (?:his|her|its) owner's control\.",
+        body.replace("’", "'"), re.I,
+    )
+    if (
+        allow_optional and binding.variant == AGGREGATED_ZONE_VARIANT
+        and binding.event.value == "creature.dies" and transform is not None
+        and SourceReferenceSpec(card_name).matches(transform[1])
+    ):
+        result = linked_exile_return_effect_template(
+            f"You may exile {transform[1]}, then return it to the battlefield transformed under its owner's control.",
+            card_name=card_name, source_is_permanent=True, allow_owner_transform=True,
+        )
+        if result is not None:
+            return result, True
 
     source_combat = _bound_source_combat_result(binding, body, allow_optional=allow_optional)
     if source_combat is not None:

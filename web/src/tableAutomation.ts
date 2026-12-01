@@ -94,7 +94,7 @@ export function sourcePriorityYieldStatus(scope: string | undefined, offer: Sour
   return actions.some((action) => action.action === "pass") ? "ready" : "inactive";
 }
 
-export type TurnYieldScope = { gameId: string; seat: string; startedTurn: number; releasedPoint: string | null };
+export type TurnYieldScope = { gameId: string; seat: string; startedTurn: number; releasedPoint: string | null; releasedThreat?: string };
 
 export function turnYieldProgress(scope: TurnYieldScope | null, gameId: string, turn: number, activeSeat: string) {
   if (!scope || scope.gameId !== gameId || turn < scope.startedTurn) return "inactive";

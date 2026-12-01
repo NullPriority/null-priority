@@ -342,100 +342,8 @@
       },
       "cmc": 3.0
     },
-    {
-      "oracle_id": "63439f19-01e5-4ae1-9841-90493d62d0c8",
-      "name": "Suppression Field",
-      "mana_cost": "{1}{W}",
-      "type_line": "Enchantment",
-      "oracle_text": "Activated abilities cost {2} more to activate unless they're mana abilities.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "W"
-      ],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2005-10-07",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "cmc": 2.0
-    },
-    {
-      "oracle_id": "8de3eabe-9a8f-4865-beef-a4888c081d39",
-      "name": "Training Grounds",
-      "mana_cost": "{U}",
-      "type_line": "Enchantment",
-      "oracle_text": "Activated abilities of creatures you control cost {2} less to activate. This effect can't reduce the mana in that cost to less than one mana.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "U"
-      ],
-      "color_identity": [
-        "U"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2023-05-12",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "cmc": 1.0
-    },
+    {"fixture_card": "Suppression Field"},
+    {"fixture_card": "Training Grounds"},
     {
       "oracle_id": "7b515c56-7b1e-42a8-82b0-1b30201fb162",
       "name": "Zirda, the Dawnwaker",
@@ -635,100 +543,8 @@
       "name": "Generic Powerup Cost Study",
       "oracle_text": "Power-up — {2}: Put a +1/+1 counter on this creature. (Activate each power-up ability only once. Reduce the cost by its mana cost if it entered this turn.)"
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "R"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Mountain",
-      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
-      "oracle_text": "({T}: Add {R}.)",
-      "power": null,
-      "produced_mana": [
-        "R"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Mountain"
-    },
-    {
-      "oracle_id": "5f0d3be8-e63e-4ade-ae58-6b0c14f2ce6d",
-      "name": "Snow-Covered Forest",
-      "mana_cost": "",
-      "type_line": "Basic Snow Land — Forest",
-      "oracle_text": "({T}: Add {G}.)",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [
-        "G"
-      ],
-      "layout": "normal",
-      "released_at": "2021-02-05",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "cmc": 0.0
-    },
+    {"fixture_card": "Mountain"},
+    {"fixture_card": "Snow-Covered Forest"},
     {
       "oracle_id": "fixture:static-cost:walker",
       "name": "Generic Cost Walker",
@@ -746,51 +562,7 @@
         "commander": "legal"
       }
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "banned",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "banned",
-        "modern": "not_legal",
-        "oathbreaker": "banned",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "banned",
-        "vintage": "restricted"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}",
-      "name": "Sol Ring",
-      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
-      "oracle_text": "{T}: Add {C}{C}.",
-      "power": null,
-      "produced_mana": [
-        "C"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Artifact"
-    }
+    {"fixture_card": "Sol Ring"}
   ],
   "rulings": [
     {

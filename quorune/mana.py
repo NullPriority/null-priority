@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from typing import Any, Iterable, Mapping, Sequence, TYPE_CHECKING
 
@@ -563,6 +564,60 @@ def _snow_payment_option(
     return choose(0, snow_required)
 
 
+def _unit_mana_colors(
+    grouped: Sequence[tuple[ManaSource, Sequence[ManaMode]]],
+) -> tuple[str, ...] | None:
+    colors = []
+    for _, modes in grouped:
+        if len(modes) != 1:
+            return None
+        mode = modes[0]
+        if (mode.side_effects or mode.triggered_mana or mode.tap_mana_multipliers
+                or not mode.base_fundable or mode.double_unspent or mode.devotion_color is not None):
+            return None
+        if any(color not in MANA_COLORS or type(amount) is not int or amount not in (0, 1)
+               for color, amount in mode.bundle.items()):
+            return None
+        produced = [color for color, amount in mode.bundle.items() if amount]
+        if len(produced) != 1:
+            return None
+        colors.append(produced[0])
+    return tuple(colors)
+
+
+def _select_unit_payment_sources(
+    grouped: Sequence[tuple[ManaSource, Sequence[ManaMode]]],
+    colors: tuple[str, ...],
+    starting_pool: Mapping[str, int],
+    fixed_need: Mapping[str, int],
+    reserve: Mapping[str, int],
+    target_total: int,
+) -> list[tuple[ManaSource, ManaMode]] | None:
+    deficits = {color: max(0, fixed_need[color] + reserve[color] - starting_pool[color]) for color in MANA_COLORS}
+    capacity = Counter(colors)
+    if any(amount > capacity[color] for color, amount in deficits.items()):
+        return None
+    required = sum(deficits.values())
+    count = max(required, target_total - sum(starting_pool.values()))
+    if count > len(colors):
+        return None
+
+    # Every source adds one unit and costs one activation. Use an early
+    # source if it fills a deficit or leaves enough slots for all deficits.
+    # This is the first minimum-size subset in the native search order.
+    chosen = []
+    for (source, modes), color in zip(grouped, colors, strict=True):
+        if len(chosen) == count:
+            break
+        if deficits[color]:
+            deficits[color] -= 1
+            required -= 1
+        elif len(chosen) + required == count:
+            continue
+        chosen.append((source, modes[0]))
+    return chosen
+
+
 def _select_payment_sources(
     grouped: Sequence[tuple[ManaSource, Sequence[ManaMode]]],
     *,
@@ -581,6 +636,11 @@ def _select_payment_sources(
         + snow_required
         + sum(reserve.values())
     )
+    if (not snow_required and spending_policy is None and generic_need >= 0
+            and min(fixed_need.values()) >= 0 and min(reserve.values()) >= 0 and min(starting_pool.values()) >= 0):
+        unit_colors = _unit_mana_colors(grouped)
+        if unit_colors is not None:
+            return _select_unit_payment_sources(grouped, unit_colors, starting_pool, fixed_need, reserve, target_total)
     suffix_capacity = [0] * (len(grouped) + 1)
     for index in range(len(grouped) - 1, -1, -1):
         suffix_capacity[index] = suffix_capacity[index + 1] + max(
@@ -588,6 +648,10 @@ def _select_payment_sources(
         )
     best: list[tuple[ManaSource, ManaMode]] | None = None
     best_score: tuple[int, int] | None = None
+    # The remaining search only reads the pools, the source index and departed
+    # providers. A previously explored path can replace this prefix if its
+    # activation/life score is at least as good. Keep the first path on ties.
+    visited: dict[tuple[int, tuple[int, ...], tuple[int, ...], frozenset[str]], tuple[int, int]] = {}
 
     def dfs(
         index: int,
@@ -601,6 +665,12 @@ def _select_payment_sources(
         score = (len(chosen), life_cost)
         if best_score is not None and score >= best_score:
             return
+        key = index, tuple(pool.values()), tuple(snow_pool.values()), departed
+        previous = visited.get(key)
+        if previous is not None and previous <= score:
+            return
+        if previous is not None or len(visited) < 32_768:
+            visited[key] = score
         if _snow_payment_option(
             pool,
             snow_pool,

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_self_entry_counter_templates import (
@@ -18,7 +18,6 @@ from quorune.compiler.fixed_self_entry_counter_templates import (
     dynamic_self_entry_counter_handler,
     fixed_self_entry_counter_handler,
 )
-from quorune.deck import DeckLoader
 from quorune.continuous_effect_model import (
     ContinuousEffect,
     ContinuousEffectDuration,
@@ -679,17 +678,7 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, advance_fixture_turn, keep_all, make_session
+from common import ROOT, advance_fixture_turn, keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.cast_lifecycles import (
     FIXED_CAST_LIFECYCLE_CONTEXT_FIELD,
@@ -16,7 +16,6 @@ from quorune.cast_lifecycles import (
     FixedCastLifecycleKind,
     REBOUND_CAST_SEMANTIC_KEY,
 )
-from quorune.deck import DeckLoader
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
@@ -179,17 +178,7 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
             database,
         )
         cls.db = CardDatabase(database)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod

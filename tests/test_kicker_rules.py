@@ -8,11 +8,10 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks, prepare_fixture_main_phase
 from quorune.carddb import CardDatabase
 from quorune.compiled_kicker import compiled_fixed_mana_kicker_spec
 from quorune.compiler import kicker_nodes as kicker_nodes_module
-from quorune.deck import DeckLoader
 from quorune.haste import has_effective_haste, summoning_sickness_prohibits_attack
 from quorune.kicker import (
     compile_fixed_kicked_entry,
@@ -250,17 +249,7 @@ class FixedKickerRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod
@@ -327,18 +316,7 @@ class FixedKickerRuntimeTests(unittest.TestCase):
 
     @staticmethod
     def prepare_main(session, seat: str = "B") -> None:
-        engine = session.engine
-        engine.state.active_player = seat
-        engine.state.started = True
-        engine.state.phase = "precombat_main"
-        engine.state.step = "main"
-        engine.state.stack.clear()
-        engine.state.priority_passes = []
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.permissions.invalidate_current()
-        engine._grant_priority(seat)
-        engine.pump()
+        prepare_fixture_main_phase(session, seat)
 
     @staticmethod
     def cast_action(engine, card, seat: str = "B"):

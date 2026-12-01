@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any, Mapping
 
@@ -18,9 +19,10 @@ from ..semantic_runtime.intents import (
 )
 from ..zone_trigger_events import ZoneTransitionKind
 from ..semantic_runtime.explore import explored_object_types
-from .context import SemanticChoiceContext, SemanticChoiceQuery
+from .context import ChoiceObjectView, SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
     AutoContinue,
+    LibraryPartitionChoice,
     DecisionMapChoice,
     ObjectChoice,
     ScalarChoice,
@@ -32,8 +34,45 @@ from .model import (
 )
 
 
-def _private_cards(rows: tuple[Any, ...]) -> list[dict[str, str]]:
+def _private_cards(rows: Iterable[ChoiceObjectView]) -> list[dict[str, str]]:
     return [{"id": row.ref, "name": row.printed_name} for row in rows]
+
+
+def looked_library_card(context: SemanticChoiceContext, ref: str) -> ChoiceObjectView:
+    row = context.query.object(ref, zones=("library",))
+    if row is None:
+        raise SemanticChoiceError("A looked-at card is absent from the actor query")
+    return row
+
+
+def prepare_private_library_partition(
+    context: SemanticChoiceContext,
+    *,
+    operation: str,
+    prompt: str,
+    choice: LibraryPartitionChoice,
+    rows: Iterable[ChoiceObjectView],
+    continuation: FrozenMap,
+) -> SemanticChoicePreparation:
+    return SemanticChoicePreparation(
+        request=SemanticChoiceRequest(
+            prompt=prompt,
+            choice=choice,
+            public_context=FrozenMap({
+                "stack": context.stack_ref,
+                "operation": operation,
+                "objects": _private_cards(rows),
+            }),
+        ),
+        continuation_effect=continuation,
+        preparation_intents=(RevealLibraryCardsIntent(
+            actor=context.stack_controller,
+            player=context.actor,
+            viewer=context.actor,
+            refs_top_first=choice.legal_refs,
+            reason=context.stack_label,
+        ),),
+    )
 
 
 @dataclass(frozen=True, slots=True)

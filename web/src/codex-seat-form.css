@@ -11,8 +11,7 @@
 .codex-seat-setup-body, .codex-seat-editor fieldset { display: grid; gap: .85rem; }
 .codex-seat-setup-body { margin-top: .8rem; }
 .codex-seat-setup-body p { margin: 0; color: var(--muted); }
-.codex-seat-pair, .codex-seat-fields { display: grid; gap: .7rem; align-items: end; }
-.codex-seat-pair { grid-template-columns: minmax(0, 24rem) auto; justify-content: start; }
+.codex-seat-fields { display: grid; gap: .7rem; align-items: end; }
 .codex-seat-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 .codex-seat-editor fieldset { min-width: 0; margin: 0; border: 0; padding: 0; }
 .codex-seat-editor button, .codex-seat-setup-body > button { justify-self: start; }
@@ -20,8 +19,3 @@
 .codex-seat-speed input { width: auto; }
 .codex-seat-setup small { color: var(--muted); }
 .codex-seat-badge { display: inline-block; margin-inline-start: .45em; color: var(--accent); font-size: .68rem; }
-
-@media (max-width: 510px) {
-  .codex-seat-pair { grid-template-columns: minmax(0, 1fr); justify-content: stretch; }
-  .codex-seat-pair button { justify-self: start; }
-}

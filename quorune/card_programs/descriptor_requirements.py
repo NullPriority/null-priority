@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from typing import Any, Mapping
+from collections.abc import Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+import marshal
+from typing import Any
 from ..suspect_model import SUSPECT_OPERATION
 from ..permanent_designations import HARNESS_OPERATION
 from ..fixed_top_exile import CHOSEN_IMPULSE_GRANT_FIELD
@@ -548,8 +552,43 @@ def _fixed_alternative_price_dependencies(value: Mapping[str, Any]) -> tuple[str
     )
 
 
+_descriptor_requirements: ContextVar[dict[tuple[bytes, tuple[str, ...]], tuple[str, ...]] | None] = ContextVar(
+    "descriptor_requirements", default=None,
+)
+
+
+@contextmanager
+def descriptor_requirement_snapshot():
+    """Share exact successful descriptor checks during one synchronous rules load."""
+    if _descriptor_requirements.get() is not None:
+        yield
+        return
+    token = _descriptor_requirements.set({})
+    try:
+        yield
+    finally:
+        _descriptor_requirements.reset(token)
+
+
 def typed_result_amount_runtime_dependencies(value: Any, *, mechanics: tuple[str, ...] = ()) -> tuple[str, ...]:
     """Decode persisted public/scalar amounts without trusting annotations."""
+    cache = _descriptor_requirements.get()
+    if cache is None or type(value) not in (dict, list, tuple):
+        return _scan_typed_result_amount(value, mechanics=mechanics)
+    try:
+        key = marshal.dumps(value, 2), mechanics
+        known = cache.get(key)
+    except (TypeError, ValueError):
+        return _scan_typed_result_amount(value, mechanics=mechanics)
+    if known is not None:
+        return known
+    result = _scan_typed_result_amount(value, mechanics=mechanics)
+    if len(cache) < 4096 and len(key[0]) <= 16 * 1024:
+        cache[key] = result
+    return result
+
+
+def _scan_typed_result_amount(value: Any, *, mechanics: tuple[str, ...]) -> tuple[str, ...]:
     if isinstance(value, Mapping):
         from ..rules.announced_x_draw_replacement import announced_x_draw_replacement_payload_dependencies
         if announced_draw := announced_x_draw_replacement_payload_dependencies(value):

@@ -13,6 +13,7 @@ KEEP_PERMANENTS_BY_TYPE_CAPABILITY = "choice.affected_player.keep_by_permanent_t
 KEEP_PERMANENTS_BY_TYPE_TEMPLATE = "keep-permanents-by-type-then-sacrifice-v1"
 OPPONENT_KEEP_TYPES_CAPABILITY = "choice.affected_player.opponent_keep_each_permanent_type"
 OPPONENT_KEEP_TYPES_MODE = "opponent_all_types_choice"
+OPPONENT_NONLAND_KEEP_MODE = "opponent_nonland_types_choice"
 CONTROLLER_CREATURE_KEEP_MODE = "controller_creature_choice"
 CONTROLLER_CREATURE_KEEP_CAPABILITY = "choice.affected_player.controller_keeps_one_creature"
 KEEP_CREATURE_OR_PLANESWALKER_MODE = "creature_or_planeswalker_self_choice"
@@ -28,13 +29,14 @@ class KeepPermanentsByType:
     def __post_init__(self):
         if type(self.mode) is not str or self.mode not in {
             "nonland_self_choice", "nonland_controller_choice", "land_self_choice",
-            OPPONENT_KEEP_TYPES_MODE, CONTROLLER_CREATURE_KEEP_MODE, KEEP_CREATURE_OR_PLANESWALKER_MODE,
+            OPPONENT_KEEP_TYPES_MODE, OPPONENT_NONLAND_KEEP_MODE,
+            CONTROLLER_CREATURE_KEEP_MODE, KEEP_CREATURE_OR_PLANESWALKER_MODE,
         }:
             raise ValueError("Keep-by-type sacrifice requires one exact printed chooser and domain")
 
     @property
     def opponents_only(self):
-        return self.mode == OPPONENT_KEEP_TYPES_MODE
+        return self.mode in {OPPONENT_KEEP_TYPES_MODE, OPPONENT_NONLAND_KEEP_MODE}
 
     @property
     def creatures_only(self):
@@ -44,6 +46,7 @@ class KeepPermanentsByType:
     def schema_version(self):
         return {
             OPPONENT_KEEP_TYPES_MODE: 2,
+            OPPONENT_NONLAND_KEEP_MODE: 4,
             CONTROLLER_CREATURE_KEEP_MODE: 3,
             KEEP_CREATURE_OR_PLANESWALKER_MODE: 3,
         }.get(self.mode, 1)
@@ -52,7 +55,7 @@ class KeepPermanentsByType:
     def types(self):
         if self.creatures_only:
             return ("creature",)
-        if self.opponents_only:
+        if self.mode == OPPONENT_KEEP_TYPES_MODE:
             return tuple(sorted(PERMANENT_CARD_TYPES))
         fourth = "land" if self.mode == "land_self_choice" else "planeswalker"
         return (*_KEEP_TYPES, fourth)
@@ -66,14 +69,14 @@ class KeepPermanentsByType:
         return controller if self.mode in {"nonland_controller_choice", CONTROLLER_CREATURE_KEEP_MODE} else affected
 
     def can_keep(self, types):
-        return self.mode != "nonland_self_choice" or "land" not in types
+        return self.mode not in {"nonland_self_choice", OPPONENT_NONLAND_KEEP_MODE} or "land" not in types
 
     def can_sacrifice(self, types):
         if self.creatures_only:
             return "creature" in types
         if self.mode == KEEP_CREATURE_OR_PLANESWALKER_MODE:
             return any(kind in types for kind in _CREATURE_OR_PLANESWALKER)
-        return self.opponents_only or self.mode == "land_self_choice" or "land" not in types
+        return self.mode in {OPPONENT_KEEP_TYPES_MODE, "land_self_choice"} or "land" not in types
 
     def effect(self):
         return {

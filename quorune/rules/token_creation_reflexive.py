@@ -21,6 +21,18 @@ from .reflexive_payment_shapes import reflexive_program_capabilities
 from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
 
 
+REFLEXIVE_OTHER_COLOR_FIELD = "reflexive_other_permanent_color"
+
+
+def token_reflexive_other_color(effect):
+    if REFLEXIVE_OTHER_COLOR_FIELD not in effect:
+        return None
+    color = effect[REFLEXIVE_OTHER_COLOR_FIELD]
+    if type(color) is not str or color not in {"W", "U", "B", "R", "G"}:
+        raise ValueError("A reflexive color condition requires one fixed color")
+    return color
+
+
 UPKEEP_TREASURE_REFLEXIVE_CAPABILITY = "trigger.reflexive.optional_upkeep_treasure"
 _UPKEEP_TREASURE_CONDITION = FrozenMap({"all": [
     {"field": "player", "op": "eq", "value": "$source.controller"},
@@ -61,15 +73,31 @@ def optional_treasure_reflexive_parts(wrapper):
 def token_creation_reflexive_parts(effect):
     if not isinstance(effect, Mapping) or TOKEN_CREATION_REFLEXIVE_FIELD not in effect:
         raise ValueError("Token creation requires its typed reflexive result")
-    creation = {key: value for key, value in effect.items() if key != TOKEN_CREATION_REFLEXIVE_FIELD}
+    color = token_reflexive_other_color(effect)
+    creation = {key: value for key, value in effect.items()
+                if key not in {TOKEN_CREATION_REFLEXIVE_FIELD, REFLEXIVE_OTHER_COLOR_FIELD}}
     if not fixed_token_effect_shape_is_closed(creation):
         raise ValueError("A reflexive token result requires a fixed nontargeted token instruction")
     child = ReflexiveTriggerProgram.from_dict(effect[TOKEN_CREATION_REFLEXIVE_FIELD])
+    if color is not None:
+        from ..query_effect_amount_model import PublicQueryAmountSpec
+        from ..characteristic_fragments import CharacteristicQuantityScope
+        from ..object_predicate import ObjectQuerySpec
+
+        damage = child.effects[0]
+        amount = PublicQueryAmountSpec.from_dict(damage.get("amount"))
+        if (
+            len(child.effects) != 1 or damage.get("op") != "damage" or damage.get("source") != "$source"
+            or amount.quantity.scope is not CharacteristicQuantityScope.CONTROLLER_ZONE
+            or amount.quantity.query != ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
+            or amount.coefficient != 1
+        ):
+            raise ValueError("An other-permanent reflexive condition requires a fixed controlled-creature damage count")
     if (child.schema_version != BOUND_REFLEXIVE_PROGRAM_VERSION or child.target_schema is None
             or len(child.effects) != 1
             or child.effects[0].get("op") not in {
                 "tap", "untap", "exile_public_graveyard_targets", "modify_stats_until_end_of_turn",
-            } and not _is_tapped_opponent_treasure(creation, child)):
+            } and color is None and not _is_tapped_opponent_treasure(creation, child)):
         raise ValueError("Reflexive token creation requires one independently owned public target result")
     return creation, child
 
@@ -113,7 +141,13 @@ def token_creation_reflexive_runtime_dependencies(program):
     )
     if not (marked or contains_nested_key(program.effects, TOKEN_CREATION_REFLEXIVE_FIELD)):
         return ()
-    if (program.event, program.active_zone) not in {("resolve", "stack"), ("permanent.enter.self", "battlefield")}:
+    guarded = len(effects) == 1 and token_reflexive_other_color(effects[0]) is not None
+    if guarded:
+        if ((program.event, program.active_zone) != ("activate", "battlefield") or program.event_condition is not None
+                or not isinstance(program.cost_schema, Mapping) or type(program.cost_schema.get("loyalty_delta")) is not int
+                or program.cost_schema["loyalty_delta"] != 0):
+            raise ValueError("An other-permanent reflexive condition requires its zero-loyalty activation")
+    elif (program.event, program.active_zone) not in {("resolve", "stack"), ("permanent.enter.self", "battlefield")}:
         raise ValueError("Reflexive token creation requires a resolving spell or original battlefield entry trigger")
     required = token_creation_reflexive_node_capabilities(effects=program.effects, target_schema=program.target_schema,
         mechanic_ids=program.coverage)
@@ -153,7 +187,7 @@ def authorize_token_creation_reflexive(host, effect, *, actor):
     ref = raw_source.get("stack_ref") if isinstance(raw_source, Mapping) else None
     parent = next((item for item in host.state.stack if item.ref == ref), None)
     if (parent is None or parent.controller != actor or actor not in host.active_seats
-            or parent.kind not in {"spell", "spell_copy", "triggered_ability"}
+            or parent.kind not in {"spell", "spell_copy", "triggered_ability", "activated_ability"}
             or parent.context.get("currently_resolving") is not True
             or raw_source != semantic_source_context(parent, host.state.cards).to_dict()):
         raise GameRuleError("Reflexive token creation requires the original resolving source and controller")
@@ -180,7 +214,7 @@ def authorize_token_creation_reflexive(host, effect, *, actor):
         resolving_reflexive_source(host, parent, child)
     except (KeyError, TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
-    return parent, child
+    return parent, child, token_reflexive_other_color(declared)
 
 
 EMPOWER_JACE_CAPABILITY = "keyword_action.empower_jace.fixed"

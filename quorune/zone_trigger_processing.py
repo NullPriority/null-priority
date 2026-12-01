@@ -172,6 +172,20 @@ def order_observing_trigger_sources(host, sources, source_zones):
     return sorted(candidates, key=lambda source: (source.zone_timestamp, source.object_id, source.logical_object_id))
 
 
+def plain_hand_card_has_no_trigger_program(host, source) -> bool:
+    """An unmodified hand card cannot supply a triggered ability without a program."""
+    return (
+        source.zone == "hand" and source.object_kind == "card" and not source.face_down
+        and not source.annotations and source.active_face is None and source.permanent_composition is None
+        and not getattr(host.semantics, "runtime_handler_compatibility_enabled", True)
+        and all(
+            program.event == "intrinsic_ability" and not program.handlers
+            and set(program.event_condition or {}) <= {"card_form_rule"}
+            for program in host.semantics.programs_for_oracle(source.oracle_id)
+        )
+    )
+
+
 @characteristic_read_method
 def capture_departure_trigger_sources(
     host: ZoneTriggerProcessingHost,
@@ -195,7 +209,11 @@ def capture_departure_trigger_sources(
             "hand",
             "stack",
         }
-    return capture_zone_trigger_snapshot(host, host._semantic_event_sources(zones=source_zones))
+    sources = (
+        source for source in host._semantic_event_sources(zones=source_zones)
+        if not plain_hand_card_has_no_trigger_program(host, source)
+    )
+    return capture_zone_trigger_snapshot(host, sources)
 
 
 @characteristic_read_method

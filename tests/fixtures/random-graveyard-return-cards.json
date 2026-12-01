@@ -736,53 +736,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "B"
-      ],
-      "colors": [
-        "B"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{B}",
-      "name": "Village Rites",
-      "oracle_id": "365548fb-5acc-4a8a-b20b-26d28b7d029f",
-      "oracle_text": "As an additional cost to cast this spell, sacrifice a creature.\nDraw two cards.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2025-01-24",
-      "toughness": null,
-      "type_line": "Instant"
-    }
+    {"fixture_card": "Village Rites"}
   ],
   "rulings": [
     {

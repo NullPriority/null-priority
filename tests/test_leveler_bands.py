@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.ability_fragments import (
     CURRENT_ABILITY_FRAGMENT_COVERAGE,
     STATIC_COMPONENT_SCOPE_FRAGMENT_HANDLER_ID,
@@ -33,7 +33,6 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.deck import DeckLoader
 from quorune.leveler_bands import (
     LEVELER_BANDS_CAPABILITY_ID,
     LEVELER_BANDS_HANDLER_ID,
@@ -537,17 +536,7 @@ class LevelerBandRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Iterator, Mapping, Protocol, TYPE_CHECKING
 
+from ..characteristic_read_frames import characteristic_read_frame
 from ..errors import GameRuleError
 if TYPE_CHECKING:
     from ..model import CardInstance, StackItem
@@ -54,13 +55,14 @@ def resolve_object(
         if not candidates:
             from ..rules.private_opponent_top_exile import has_private_top_exile_designation, private_top_exile_viewer
 
-            candidates = [
-                card for card in host.state.cards.values()
-                if not (card.face_down and has_private_top_exile_designation(card)
-                        and seat != private_top_exile_viewer(host.state, card))
-                and (card.printed_name.casefold() == normalized
-                     or host.display_name(card.object_id).casefold() == normalized)
-            ]
+            with characteristic_read_frame(host):
+                candidates = [
+                    card for card in host.state.cards.values()
+                    if not (card.face_down and has_private_top_exile_designation(card)
+                            and seat != private_top_exile_viewer(host.state, card))
+                    and (card.printed_name.casefold() == normalized
+                         or host.display_name(card.object_id).casefold() == normalized)
+                ]
     filtered = [
         card for card in candidates
         if card.zone != "outside"

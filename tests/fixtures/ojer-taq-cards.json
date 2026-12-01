@@ -21,54 +21,7 @@
         "commander": "legal"
       }
     },
-    {
-      "cmc": 3.0,
-      "color_identity": [
-        "B"
-      ],
-      "colors": [
-        "B"
-      ],
-      "defense": null,
-      "faces": [],
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{B}{B}",
-      "name": "Murder",
-      "oracle_id": "938b4e2c-88d9-4637-bc00-e228920c9a78",
-      "oracle_text": "Destroy target creature.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2024-09-27",
-      "toughness": null,
-      "type_line": "Instant"
-    },
+    {"fixture_card": "Murder"},
     {
       "card_faces": [
         {
@@ -145,53 +98,7 @@
       "toughness": null,
       "type_line": "Legendary Creature — God // Land"
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "B"
-      ],
-      "colors": [
-        "B"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "banned",
-        "future": "not_legal",
-        "gladiator": "banned",
-        "historic": "banned",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{B}",
-      "name": "Reanimate",
-      "oracle_id": "a044474a-cd72-4e9d-bd8d-a08f2de9cdc0",
-      "oracle_text": "Put target creature card from a graveyard onto the battlefield under your control. You lose life equal to that card's mana value.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2024-09-27",
-      "toughness": null,
-      "type_line": "Sorcery"
-    },
+    {"fixture_card": "Reanimate"},
     {
       "cmc": 1.0,
       "color_identity": [
@@ -239,143 +146,9 @@
       "toughness": null,
       "type_line": "Enchantment"
     },
-    {
-      "cmc": 3.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [
-        "G"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{2}{G}",
-      "name": "Spelunking",
-      "oracle_id": "2962fe4c-bf48-454b-8a6b-0f8253352ae8",
-      "oracle_text": "When this enchantment enters, draw a card, then you may put a land card from your hand onto the battlefield. If you put a Cave onto the battlefield this way, you gain 4 life.\nLands you control enter untapped.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2023-11-17",
-      "toughness": null,
-      "type_line": "Enchantment"
-    },
-    {
-      "cmc": 1.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}",
-      "name": "Stifle",
-      "oracle_id": "b3b00911-ece7-4484-bc36-f211ce72b6cc",
-      "oracle_text": "Counter target activated or triggered ability. (Mana abilities can't be targeted.)",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2014-06-06",
-      "toughness": null,
-      "type_line": "Instant"
-    },
-    {
-      "cmc": 4.0,
-      "color_identity": [],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{4}",
-      "name": "Vedalken Orrery",
-      "oracle_id": "60d640a4-032b-4279-ac75-8f200ca776fb",
-      "oracle_text": "You may cast spells as though they had flash.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2022-07-08",
-      "toughness": null,
-      "type_line": "Artifact"
-    }
+    {"fixture_card": "Spelunking"},
+    {"fixture_card": "Stifle"},
+    {"fixture_card": "Vedalken Orrery"}
   ],
   "rulings": [
     {

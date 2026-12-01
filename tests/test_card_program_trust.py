@@ -205,6 +205,32 @@ class CardProgramTrustTests(unittest.TestCase):
             mutable_registry.register(DrawHandler())
             self.assertNotEqual(old, bind()["semantic_handler_registry_fingerprint"])
 
+    def test_execution_binding_reuses_exact_inputs_with_detached_provenance(self):
+        from unittest.mock import patch
+        from quorune.card_programs import binding as owner
+        from quorune.semantics import SemanticProgram
+
+        program = SemanticProgram(key="execution-cache-probe", label="Probe", effects=[{"op": "draw", "count": 1}])
+
+        def provenance():
+            return owner.semantic_program_execution_provenance(
+                program, None, capability_registry=self.capabilities, profile="commander_review",
+            )
+
+        with patch.object(owner, "bind_semantic_program_runtime", wraps=owner.bind_semantic_program_runtime) as bind:
+            with owner.deck_component_binding_snapshot():
+                expected = provenance()
+                detached = provenance()
+                self.assertEqual(expected, detached)
+                detached["semantic_handler_ids"].append("external mutation")
+                self.assertEqual(expected, provenance())
+                self.assertEqual(1, bind.call_count)
+                program.effects[0]["count"] = 2
+                changed = provenance()
+                self.assertEqual(2, bind.call_count)
+            self.assertEqual(changed, provenance())
+            self.assertEqual(3, bind.call_count)
+
     def test_deck_review_requirements_cache_preserves_mutable_program_authority(self):
         from unittest.mock import patch
         from quorune.card_programs import runtime_requirements as owner

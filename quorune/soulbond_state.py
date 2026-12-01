@@ -2,8 +2,9 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Any, Protocol
+from typing import Any, Collection, Protocol
 
+from .characteristic_read_frames import characteristic_read_method
 from .continuous_effect_model import ContinuousObjectIdentity, Layer
 from .control_effects import source_continuity_snapshot
 from .source_continuity import SourceContinuitySnapshot
@@ -26,13 +27,21 @@ def retained_pairs(state: Any) -> tuple[SoulbondPair, ...]:
     return canonical_pair_book(getattr(state, 'soulbond_pairs', None) or ())
 
 
-def capture_pairing_objects(host: SoulbondStateHost) -> tuple[SoulbondObjectSnapshot, ...]:
+@characteristic_read_method
+def capture_pairing_objects(
+    host: SoulbondStateHost, *, refs: Collection[str | None] | None = None, controller: str | None = None,
+) -> tuple[SoulbondObjectSnapshot, ...]:
     tracked = {member.identity.object_id for pair in retained_pairs(host.state)
                for member in (pair.first, pair.second)}
     rows = []
     for card in host.state.cards.values():
         battlefield = card.zone == 'battlefield'
-        if not battlefield and card.object_id not in tracked:
+        # Existing pairs always participate in the continuity check. Unpaired
+        # objects only matter when this query can actually select them.
+        if card.object_id not in tracked and (
+            not battlefield or (refs is not None and card.ref not in refs)
+            or (controller is not None and (card.controller or card.owner) != controller)
+        ):
             continue
         # Pair-granted abilities and P/T modifiers do not supply layer-4 types.
         data = host._effective_card_data(card, maximum_layer=Layer.TYPE) if battlefield else {}
@@ -55,7 +64,7 @@ def commit_soulbond_pair(host: SoulbondStateHost, *, pair_id: str, source_ref: s
     before = retained_pairs(host.state)
     if any(pair.pair_id == pair_id for pair in before):
         raise SoulbondError('A retained pair identity cannot be reused')
-    objects = capture_pairing_objects(host)
+    objects = capture_pairing_objects(host, refs=(source_ref, partner_ref, entered_ref))
     for ref, expected in ((source_ref, source_identity), (partner_ref, partner_identity),
                           (entered_ref, entered_identity)):
         if expected is not None and not any(row.ref == ref and row.identity.logical_object_id == expected for row in objects):
@@ -79,7 +88,12 @@ def commit_soulbond_pair(host: SoulbondStateHost, *, pair_id: str, source_ref: s
 def opportunity_candidates(host: SoulbondStateHost, opportunity: SoulbondOpportunity) -> tuple[str, ...]:
     if not isinstance(opportunity, SoulbondOpportunity):
         raise SoulbondError('A Soulbond opportunity must be typed')
-    return opportunity.candidates(capture_pairing_objects(host), retained_pairs(host.state))
+    objects = (
+        capture_pairing_objects(host, refs=(opportunity.source_ref, opportunity.entered_ref))
+        if opportunity.mode == "other_entry"
+        else capture_pairing_objects(host, controller=opportunity.controller)
+    )
+    return opportunity.candidates(objects, retained_pairs(host.state))
 
 
 def intervening_pair_available(host: SoulbondStateHost, source: Any, context: Any, *, other_entry: bool) -> bool:
@@ -124,7 +138,7 @@ def reconcile_soulbond_pairs(host: SoulbondStateHost) -> bool:
     before = retained_pairs(host.state)
     if not before:
         return False
-    objects = capture_pairing_objects(host)
+    objects = capture_pairing_objects(host, refs=())
     active = current_pairs(before, objects)
     if active == before:
         return False

@@ -37,6 +37,7 @@ from ..rules.graveyard_card_targets import (
     GraveyardCardTargetKind, OwnGraveyardCardTargetSpec,
     PublicGraveyardCardTargetKind, PublicGraveyardCardTargetSpec,
 )
+from .effect_template_result import EffectTemplate
 
 
 class FixedOwnerZoneMoveReference(str, Enum):
@@ -47,7 +48,7 @@ class FixedOwnerZoneMoveReference(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
-class FixedOwnerZoneMoveTemplate:
+class FixedOwnerZoneMoveTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """One closed single-object or selected owner-destination zone move."""
 
     reference: FixedOwnerZoneMoveReference
@@ -201,14 +202,6 @@ class FixedOwnerZoneMoveTemplate:
                 if self.reference is FixedOwnerZoneMoveReference.TARGET
                 else ()
             ),
-        )
-
-    def compiled(self):
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
         )
 
 

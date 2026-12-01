@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from copy import deepcopy
 from dataclasses import dataclass
 import json
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -292,6 +293,42 @@ def _aliases(card: Mapping[str, object]) -> dict[str, int]:
     return aliases
 
 
+def read_card_fixture(path: Path) -> object:
+    """Read public fixture data, expanding explicit references to shared cards."""
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict) or not isinstance(payload.get("cards"), list):
+        return payload
+
+    cards = payload["cards"]
+    def shared_key(card: object) -> bool:
+        return isinstance(card, dict) and card.keys() == {"fixture_card"}
+
+    if not any(shared_key(card) for card in cards):
+        return payload
+
+    pool_file = path.with_name("shared-card-records.json")
+    pool = json.loads(pool_file.read_text(encoding="utf-8"))
+    if (
+        not isinstance(pool, dict)
+        or pool.keys() != {"schema_version", "cards"}
+        or type(pool["schema_version"]) is not int
+        or pool["schema_version"] != 1
+        or not isinstance(pool["cards"], dict)
+    ):
+        raise CompactCIDependencyError(f"Unsupported shared card records: {pool_file}")
+
+    for index, card in enumerate(cards):
+        if not shared_key(card):
+            continue
+        key = card["fixture_card"]
+        record = pool["cards"].get(key) if isinstance(key, str) else None
+        if not isinstance(record, dict) or not record.get("oracle_id") or not record.get("name"):
+            raise CompactCIDependencyError(f"Unknown shared fixture card {key!r}: {path}")
+        # Fixtures and their individual rows may be edited by test callers.
+        cards[index] = deepcopy(record)
+    return payload
+
+
 def index_fixture_ownership(
     paths: Iterable[Path],
     *,
@@ -303,7 +340,7 @@ def index_fixture_ownership(
     ruling_count = 0
     for path in paths:
         relative = path.relative_to(root).as_posix()
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = read_card_fixture(path)
         if not isinstance(payload, dict) or payload.get("schema_version") != 1:
             raise CompactCIDependencyError(
                 f"Unsupported public card fixture schema: {relative}"

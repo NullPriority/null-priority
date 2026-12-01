@@ -3,55 +3,7 @@
   "fixture_kind": "public_exact-list_card_data",
   "source": "Pinned expanded basic type-setting originals; full source/rulings contract before production.",
   "cards": [
-    {
-      "oracle_id": "7c3944fa-7c86-4979-85a9-86196aa94594",
-      "name": "Song of the Dryads",
-      "mana_cost": "{2}{G}",
-      "type_line": "Enchantment — Aura",
-      "oracle_text": "Enchant permanent\nEnchanted permanent is a colorless Forest land.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [
-        "Enchant"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2023-08-04",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "cmc": 3.0
-    },
+    {"fixture_card": "Song of the Dryads"},
     {
       "oracle_id": "a24e05fb-dffb-4400-b4ca-22fdde45e7a7",
       "name": "Conversion",
@@ -148,100 +100,8 @@
       },
       "cmc": 4.0
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "R"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Mountain",
-      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
-      "oracle_text": "({T}: Add {R}.)",
-      "power": null,
-      "produced_mana": [
-        "R"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Mountain"
-    },
-    {
-      "oracle_id": "ca9f660b-e07d-4f42-a46e-abd0ca72510c",
-      "name": "Snow-Covered Mountain",
-      "mana_cost": "",
-      "type_line": "Basic Snow Land — Mountain",
-      "oracle_text": "({T}: Add {R}.)",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [],
-      "color_identity": [
-        "R"
-      ],
-      "keywords": [],
-      "produced_mana": [
-        "R"
-      ],
-      "layout": "normal",
-      "released_at": "2021-02-05",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "cmc": 0.0
-    }
+    {"fixture_card": "Mountain"},
+    {"fixture_card": "Snow-Covered Mountain"}
   ],
   "rulings": [
     {

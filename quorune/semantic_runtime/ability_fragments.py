@@ -1606,10 +1606,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
             WardBlightAbilityFragmentHandler(),
         )
     )
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def fragments_from_descriptors(

@@ -372,8 +372,7 @@ def default_static_cast_rule_registry() -> StaticCastRuleRegistry:
             ),
         )
     )
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 class StaticCastRuleHost(Protocol):

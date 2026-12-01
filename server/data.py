@@ -20,7 +20,7 @@ from quorune.bulk import (
     fetch_bulk_manifest,
     refresh_scryfall_database,
 )
-from quorune.carddb import CardDatabase
+from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_printing import CardPrinting
 from quorune.https_fetch import HttpsFetchBudget, open_public_https_get
 from quorune.record import database_fingerprint
@@ -364,7 +364,7 @@ class CardImageCache:
         self._databases = databases
         self._downloads: dict[str, asyncio.Task[tuple[Path, str]]] = {}
         self._printing_lock = asyncio.Lock()
-        self._printing_options_lock = asyncio.Lock()
+        self._printing_option_requests: dict[tuple[str, int, bool], asyncio.Task[dict[str, Any]]] = {}
         self._printing_slots = asyncio.Semaphore(4)
         self._next_printing_lookup = 0.0
         self._printing_options: dict[tuple[str, int, bool], tuple[float, dict[str, Any]]] = {}
@@ -540,21 +540,35 @@ class CardImageCache:
         budget.remaining()
         return {"printings": rows, "has_more": payload.get("has_more") is True}
 
+    async def _load_printing_options(self, key: tuple[str, int, bool]) -> dict[str, Any]:
+        budget = HttpsFetchBudget(_PRINTING_OPTIONS_TIMEOUT)
+        result = await self._query_printing(budget, self._printing_page, *key)
+        if len(self._printing_options) >= 32 and key not in self._printing_options:
+            self._printing_options.pop(next(iter(self._printing_options)))
+        self._printing_options[key] = (time.monotonic() + 3600, result)
+        return result
+
     async def printing_options(
         self, oracle_id: str, page: int, *, include_other_languages: bool = False,
     ) -> dict[str, Any]:
         key = oracle_id, page, include_other_languages
-        async with self._printing_options_lock:
-            now = time.monotonic()
-            cached = self._printing_options.get(key)
-            if cached is not None and cached[0] > now:
-                return cached[1]
-            budget = HttpsFetchBudget(_PRINTING_OPTIONS_TIMEOUT)
-            result = await self._query_printing(budget, self._printing_page, oracle_id, page, include_other_languages)
-            if len(self._printing_options) >= 32:
-                self._printing_options.pop(next(iter(self._printing_options)))
-            self._printing_options[key] = (time.monotonic() + 3600, result)
-            return result
+        cached = self._printing_options.get(key)
+        if cached is not None and cached[0] > time.monotonic():
+            return cached[1]
+
+        pending = self._printing_option_requests.get(key)
+        if pending is None:
+            def forget(task: asyncio.Task[dict[str, Any]]) -> None:
+                if self._printing_option_requests.get(key) is task:
+                    del self._printing_option_requests[key]
+                if not task.cancelled():
+                    task.exception()
+
+            pending = asyncio.create_task(self._load_printing_options(key))
+            self._printing_option_requests[key] = pending
+            pending.add_done_callback(forget)
+        # One picker closing must not cancel the same page for other clients.
+        return await asyncio.shield(pending)
 
     @staticmethod
     def _download(source: str, destination: Path, budget: HttpsFetchBudget | None = None) -> str:
@@ -643,14 +657,43 @@ class CardImageCache:
             download.add_done_callback(forget)
         return await asyncio.shield(download)
 
-    async def prefetch(self, oracle_ids: Iterable[str], *, concurrency: int = 4) -> None:
+    async def prefetch(
+        self, cards: Iterable[tuple[CardRecord, CardPrinting | None]], *, concurrency: int = 4,
+    ) -> None:
         semaphore = asyncio.Semaphore(max(1, min(concurrency, 8)))
+        front = {}
+        alternate = {}
+        for card, printing in cards:
+            # Card tiles use the set/collector URL when the deck supplies both
+            # coordinates and a printing UUID.
+            if printing is not None and printing.set_code and printing.collector_number:
+                printing = CardPrinting(
+                    set_code=printing.set_code,
+                    collector_number=printing.collector_number,
+                    language=printing.language,
+                )
+            elif printing is not None:
+                printing = CardPrinting(scryfall_id=printing.scryfall_id) if printing.scryfall_id else None
 
-        async def one(oracle_id: str) -> None:
+            # Printed image paths include the prefix supplied by the card tile.
+            oracle = card.oracle_id[:8] if printing is not None else card.oracle_id
+            front[oracle, printing, 0, "normal"] = None
+            if len(card.faces) > 1 and card.layout not in SHARED_ART_LAYOUTS:
+                front[oracle, printing, 0, "small"] = None
+                for face in range(1, len(card.faces)):
+                    alternate[oracle, printing, face, "small"] = None
+
+        async def warm(oracle: str, printing: CardPrinting | None, face: int, size: str) -> None:
             async with semaphore:
                 try:
-                    await self.get(oracle_id, size="normal")
-                except (KeyError, ValueError, OSError, urllib.error.URLError):
-                    return
+                    await self.get(oracle, face=face, size=size, printing=printing)
+                except (KeyError, ValueError, OSError):
+                    if printing is not None:
+                        try:
+                            await self.get(oracle, face=face, size=size)
+                        except (KeyError, ValueError, OSError):
+                            return
 
-        await asyncio.gather(*(one(value) for value in dict.fromkeys(oracle_ids)))
+        # Give opening-hand and front-face traffic a head start over flips.
+        for group in (front, alternate):
+            await asyncio.gather(*(warm(*image) for image in group))

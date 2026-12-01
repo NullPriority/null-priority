@@ -49,14 +49,9 @@ AMOUNT_MECHANIC_CAPABILITIES = {PUBLIC_QUERY_EFFECT_AMOUNT_MECHANIC: (PUBLIC_QUE
 AMOUNT_MECHANIC_CAPABILITIES[CAST_MANA_VALUE_MECHANIC]=(CAST_MANA_VALUE_CAPABILITY,)
 AMOUNT_MECHANIC_CAPABILITIES[CAST_SPELL_MANA_VALUE_FILTER_MECHANIC] = (CAST_SPELL_MANA_VALUE_FILTER_CAPABILITY,)
 from ..activation_paid_characteristic_model import ACTIVATION_PAID_STAT_CAPABILITY, ACTIVATION_PAID_STAT_MECHANIC
+from .effect_template_result import CompiledEffectTemplate
 AMOUNT_MECHANIC_CAPABILITIES[ACTIVATION_PAID_STAT_MECHANIC]=(ACTIVATION_PAID_STAT_CAPABILITY,)
 
-CompiledEffectTemplate = tuple[
-    str | None,
-    tuple[Mapping[str, Any], ...],
-    Mapping[str, Any] | None,
-    tuple[str, ...],
-]
 FixedEffectCompiler = Callable[[str], CompiledEffectTemplate]
 
 _NUMBER_WORDS = {

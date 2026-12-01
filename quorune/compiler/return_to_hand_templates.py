@@ -21,7 +21,7 @@ from ..rules.graveyard_card_targets import (
 from ..rules.source_excluding_graveyard_returns import source_excluding_graveyard_return_schema
 from .direct_target import (
     DirectPermanentTargetSpec,
-    compiled_direct_target,
+    DirectTargetEffectTemplate, compiled_direct_target,
     direct_permanent_target_spec,
     direct_target_effect,
     permanent_target_schema,
@@ -46,7 +46,7 @@ class ReturnToHandTarget(str, Enum):
 
 
 @dataclass(frozen=True, slots=True)
-class TargetedReturnToHandEffectTemplate:
+class TargetedReturnToHandEffectTemplate(DirectTargetEffectTemplate):
     """Closed lowering for one mandatory direct battlefield return."""
 
     target: ReturnToHandTarget
@@ -98,24 +98,9 @@ class TargetedReturnToHandEffectTemplate:
     def mechanics(self) -> tuple[str, ...]:
         return ("return-to-owner-hand", "cr-115-targets")
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any],
-        tuple[str, ...],
-    ]:
-        return compiled_direct_target(
-            template_id=self.template_id,
-            effects=self.effects,
-            target_schema=self.target_schema,
-            mechanics=self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class TargetedOwnGraveyardReturnToHandEffectTemplate:
+class TargetedOwnGraveyardReturnToHandEffectTemplate(DirectTargetEffectTemplate):
     """Closed lowering for one mandatory own-graveyard card return."""
 
     target: GraveyardCardTargetKind | OwnGraveyardCardTargetSpec
@@ -165,21 +150,6 @@ class TargetedOwnGraveyardReturnToHandEffectTemplate:
     @property
     def mechanics(self) -> tuple[str, ...]:
         return ("return-to-owner-hand", "cr-115-targets")
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any],
-        tuple[str, ...],
-    ]:
-        return compiled_direct_target(
-            template_id=self.template_id,
-            effects=self.effects,
-            target_schema=self.target_schema,
-            mechanics=self.mechanics,
-        )
 
 
 @dataclass(frozen=True, slots=True)

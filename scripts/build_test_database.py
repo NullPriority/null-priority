@@ -16,6 +16,7 @@ from quorune.deck import DeckLoader
 from quorune.util import stable_json
 from scripts.compact_ci_dependencies import (
     fixture_paths as dependency_fixture_paths,
+    read_card_fixture,
 )
 from scripts.compact_ci_report import (
     build_dependency_report,
@@ -184,7 +185,7 @@ def _collect_fixture_records(fixture_paths):
     ruling_counts: Counter[str] = Counter()
     ruling_values: dict[str, dict] = {}
     for fixture in fixture_paths:
-        payload = json.loads(fixture.read_text(encoding="utf-8"))
+        payload = read_card_fixture(fixture)
         if int(payload.get("schema_version", 0)) != 1:
             raise ValueError(
                 f"Unsupported public card fixture schema: {fixture}"

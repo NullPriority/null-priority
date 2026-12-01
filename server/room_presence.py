@@ -398,15 +398,22 @@ def _online_players(store: ServerStore, room_id: str, guest_id: str, kind: _Kind
             "SELECT 1 FROM room_seats WHERE room_id = ? AND guest_id IS NULL LIMIT 1", (room_id,),
         ).fetchone() is not None
         rows = connection.execute(
-            "SELECT p.presence_id AS id, g.display_name, pod.format_profile AS pod_format, pod.expected_minutes AS pod_minutes"
-            " FROM room_player_presence p"
-            " LEFT JOIN room_pod_readiness pod ON pod.guest_id = p.guest_id AND :show_readiness" + _AVAILABLE_PLAYER
-            + " ORDER BY p.expires_at DESC, p.guest_id LIMIT :limit",
+            """SELECT p.presence_id AS id, g.display_name, pod.format_profile AS pod_format,
+                      pod.expected_minutes AS pod_minutes, EXISTS (
+                          SELECT 1 FROM profile_friendships f
+                          WHERE f.first_guest_id = MIN(:guest_id, p.guest_id)
+                            AND f.second_guest_id = MAX(:guest_id, p.guest_id) AND f.accepted_at IS NOT NULL
+                      ) AS friend
+               FROM room_player_presence p
+               LEFT JOIN room_pod_readiness pod ON pod.guest_id = p.guest_id AND :show_readiness"""
+            + _AVAILABLE_PLAYER + " ORDER BY friend DESC, p.expires_at DESC, p.guest_id LIMIT :limit",
             {"now": _now().isoformat(), "guest_id": guest_id, "room_id": room_id, "limit": _PLAYER_LIMIT,
              "show_readiness": show_readiness},
         ).fetchall()
     return [
-        {"id": row["id"], "display_name": row["display_name"], **({"pod_ready": ready} if (ready := _pod_readiness(row)) else {})}
+        {"id": row["id"], "display_name": row["display_name"],
+         **({"friend": True} if row["friend"] else {}),
+         **({"pod_ready": ready} if (ready := _pod_readiness(row)) else {})}
         for row in rows
     ]
 

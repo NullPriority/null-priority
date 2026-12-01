@@ -4,7 +4,7 @@ import copy
 from types import SimpleNamespace
 import unittest
 
-from common import keep_all, load_assets, make_session
+from common import keep_all, load_assets, make_session, find_fixture_card
 from quorune.errors import GameRuleError
 from quorune.model import GameConfig, GameState
 from quorune.semantics import SemanticProgram
@@ -268,13 +268,7 @@ class UnifiedTriggerBatchIntegrationTests(unittest.TestCase):
 
     @staticmethod
     def card(engine, owner: str, name: str):
-        return next(
-            card
-            for card in engine.state.cards.values()
-            if card.owner == owner
-            and card.is_card_object
-            and card.printed_name == name
-        )
+        return find_fixture_card(engine, owner, name)
 
     def test_semantic_and_delayed_occurrences_share_one_apnap_batch(self):
         engine = self.make_engine(60320)

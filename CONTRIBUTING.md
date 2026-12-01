@@ -81,9 +81,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -e . -r requirements-dev.txt
 .\.venv\Scripts\python.exe scripts\worktree_bootstrap.py --install-hook `
   --db "C:\path\to\the\pinned\scryfall-current.sqlite3"
-.\.venv\Scripts\python.exe scripts\build_test_database.py build `
-  --fixture tests/fixtures/scryfall-exact-lists.json `
-  --output data/test-ci.sqlite3
+.\.venv\Scripts\python.exe scripts\build_test_database.py build-ci --output data/test-ci.sqlite3
 npm ci --prefix web
 npm run generate:types --prefix web
 npm run typecheck --prefix web

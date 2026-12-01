@@ -29,5 +29,4 @@ class StepManaRetentionHandler:
 def step_mana_retention_registry():
     from ..rules.capabilities import load_default_capability_registry
     registry=RuntimeComponentRegistry((StepManaRetentionHandler(),))
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())

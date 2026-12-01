@@ -9,7 +9,7 @@ import "./deck-tag-presets.css";
 
 export const deckBoardLabels: Record<DeckBoard, string> = {
   commander: "Commander", mainboard: "Mainboard", sideboard: "Sideboard",
-  companion: "Companion", maybeboard: "Maybeboard",
+  companion: "Companion", maybeboard: "Maybeboard", tokens: "Tokens",
 };
 const boards = deckBoardLabels;
 const boardOrder = Object.keys(boards) as DeckBoard[];
@@ -164,7 +164,7 @@ export function DeckEditor({
   const counts = entries.reduce((byBoard, card) => {
     byBoard[card.board] += card.quantity;
     return byBoard;
-  }, { commander: 0, mainboard: 0, sideboard: 0, companion: 0, maybeboard: 0 });
+  }, { commander: 0, mainboard: 0, sideboard: 0, companion: 0, maybeboard: 0, tokens: 0 });
   const printing = entry?.printing;
   const cid = entry ? details[sourceName]?.cid ?? cardRefs[entry.name] : undefined;
   const image = entry && cid ? cardImageUrl({ n: entry.name, cid, printing: printing ?? {} }, "normal") : undefined;

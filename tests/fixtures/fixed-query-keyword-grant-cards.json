@@ -79,25 +79,7 @@
       "released_at": "2001-04-11",
       "legalities": {"commander": "legal"}
     },
-    {
-      "oracle_id": "94b703c4-5584-4913-8365-7e9f2f535c2d",
-      "name": "Levitation",
-      "mana_cost": "{2}{U}{U}",
-      "cmc": 4.0,
-      "type_line": "Enchantment",
-      "oracle_text": "Creatures you control have flying.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": ["U"],
-      "color_identity": ["U"],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2011-07-15",
-      "legalities": {"commander": "legal"}
-    },
+    {"fixture_card": "Levitation"},
     {
       "oracle_id": "4500131b-7417-4f30-a1b0-97d51b2e6458",
       "name": "Mass Hysteria",
@@ -224,53 +206,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "fb868840-09fa-49b1-85cb-b08ad065e972",
-      "name": "Bitterblossom",
-      "mana_cost": "{1}{B}",
-      "cmc": 2.0,
-      "type_line": "Kindred Enchantment — Faerie",
-      "oracle_text": "At the beginning of your upkeep, you lose 1 life and create a 1/1 black Faerie Rogue creature token with flying.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "B"
-      ],
-      "color_identity": [
-        "B"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2022-07-08",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Bitterblossom"},
     {
       "oracle_id": "5390bb44-985e-473b-883e-c9562c06f210",
       "name": "Willow Faerie",
@@ -320,55 +256,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "cd0d7141-46d2-4aa3-bc77-6b3b4513803e",
-      "name": "Control Magic",
-      "mana_cost": "{2}{U}{U}",
-      "cmc": 4.0,
-      "type_line": "Enchantment — Aura",
-      "oracle_text": "Enchant creature\nYou control enchanted creature.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "U"
-      ],
-      "color_identity": [
-        "U"
-      ],
-      "keywords": [
-        "Enchant"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2017-06-09",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Control Magic"},
     {
       "oracle_id": "3f372107-6c52-4f1f-8bf0-7b3fa21b2cae",
       "name": "Lord of the Accursed",
@@ -489,102 +377,9 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "342199e0-15b6-4824-83da-25caef2592b3",
-      "name": "Hill Giant",
-      "mana_cost": "{3}{R}",
-      "type_line": "Creature — Giant",
-      "oracle_text": "",
-      "power": "3",
-      "toughness": "3",
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "R"
-      ],
-      "color_identity": [
-        "R"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2007-07-13",
-      "faces": [],
-      "cmc": 4.0,
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      }
-    },
-    {
-      "oracle_id": "6a462a69-3e42-41de-a3aa-a488d9f38d69",
-      "name": "Craw Wurm",
-      "mana_cost": "{4}{G}{G}",
-      "cmc": 6.0,
-      "type_line": "Creature — Wurm",
-      "oracle_text": "",
-      "power": "6",
-      "toughness": "4",
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2009-07-17",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      }
-    }
-  ,{"oracle_id":"b5479c97-df19-49c7-b305-7a0336fd1cb3","name":"Sublime Archangel","mana_cost":"{2}{W}{W}","cmc":4.0,"type_line":"Creature — Angel","oracle_text":"Flying\nExalted (Whenever a creature you control attacks alone, that creature gets +1/+1 until end of turn.)\nOther creatures you control have exalted. (If a creature has multiple instances of exalted, each triggers separately.)","power":"4","toughness":"3","loyalty":null,"defense":null,"colors":["W"],"color_identity":["W"],"keywords":["Flying","Exalted"],"produced_mana":[],"layout":"normal","released_at":"2018-12-07","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"not_legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"not_legal","vintage":"legal"},"faces":[]},{"oracle_id":"d627996b-cbcd-4162-bd13-9ab286de64d1","name":"Bria, Riptide Rogue","mana_cost":"{2}{U}{R}","cmc":4.0,"type_line":"Legendary Creature — Otter Rogue","oracle_text":"Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nOther creatures you control have prowess. (If a creature has multiple instances of prowess, each triggers separately.)\nWhenever you cast a noncreature spell, target creature you control can't be blocked this turn.","power":"3","toughness":"3","loyalty":null,"defense":null,"colors":["R","U"],"color_identity":["R","U"],"keywords":["Prowess"],"produced_mana":[],"layout":"normal","released_at":"2024-08-02","legalities":{"alchemy":"legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"legal","standardbrawl":"legal","timeless":"legal","tlr":"not_legal","vintage":"legal"},"faces":[]},{"cmc":2.0,"color_identity":["U"],"colors":["U"],"defense":null,"keywords":[],"layout":"normal","legalities":{"alchemy":"not_legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"not_legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"legal","paupercommander":"legal","penny":"legal","pioneer":"legal","predh":"legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{1}{U}","name":"Disperse","oracle_id":"9d8fe3f8-5027-4f9e-999e-e277caa96478","oracle_text":"Return target nonland permanent to its owner's hand.","power":null,"produced_mana":[],"released_at":"2018-07-13","toughness":null,"type_line":"Instant"}],
+    {"fixture_card": "Hill Giant"},
+    {"fixture_card": "Craw Wurm"}
+  ,{"oracle_id":"b5479c97-df19-49c7-b305-7a0336fd1cb3","name":"Sublime Archangel","mana_cost":"{2}{W}{W}","cmc":4.0,"type_line":"Creature — Angel","oracle_text":"Flying\nExalted (Whenever a creature you control attacks alone, that creature gets +1/+1 until end of turn.)\nOther creatures you control have exalted. (If a creature has multiple instances of exalted, each triggers separately.)","power":"4","toughness":"3","loyalty":null,"defense":null,"colors":["W"],"color_identity":["W"],"keywords":["Flying","Exalted"],"produced_mana":[],"layout":"normal","released_at":"2018-12-07","legalities":{"alchemy":"not_legal","brawl":"not_legal","commander":"legal","competitivebrawl":"not_legal","duel":"legal","future":"not_legal","gladiator":"not_legal","historic":"not_legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"legal","pioneer":"not_legal","predh":"not_legal","premodern":"not_legal","standard":"not_legal","standardbrawl":"not_legal","timeless":"not_legal","tlr":"not_legal","vintage":"legal"},"faces":[]},{"oracle_id":"d627996b-cbcd-4162-bd13-9ab286de64d1","name":"Bria, Riptide Rogue","mana_cost":"{2}{U}{R}","cmc":4.0,"type_line":"Legendary Creature — Otter Rogue","oracle_text":"Prowess (Whenever you cast a noncreature spell, this creature gets +1/+1 until end of turn.)\nOther creatures you control have prowess. (If a creature has multiple instances of prowess, each triggers separately.)\nWhenever you cast a noncreature spell, target creature you control can't be blocked this turn.","power":"3","toughness":"3","loyalty":null,"defense":null,"colors":["R","U"],"color_identity":["R","U"],"keywords":["Prowess"],"produced_mana":[],"layout":"normal","released_at":"2024-08-02","legalities":{"alchemy":"legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"legal","standardbrawl":"legal","timeless":"legal","tlr":"not_legal","vintage":"legal"},"faces":[]},{"fixture_card": "Disperse"}],
   "rulings": [
     {
       "oracle_id": "fb868840-09fa-49b1-85cb-b08ad065e972",

@@ -16,6 +16,9 @@ semantic-handler registry, runtime-component inventory, and lifecycle. Each
 accepted command additionally pins the card programs and compact runtime
 bindings actually used. Checkpoints accelerate recovery;
 commands remain the authority for deterministic verification.
+Full and suffix replay seal the private engine's event and opportunity
+journals before submitting commands. The verifier can reuse the finalized
+prefix for hashing and rollback while preserving the record bytes.
 
 The card-play event fact marker enables physical-card observations in new
 records. A normalized spell-cast event uses version eight with a required
@@ -421,6 +424,83 @@ A version-three paid suspected reference uses a version-two
 activation fact with the paid creature's last battlefield designation.
 The ordinary conditional result chooses one private draw quantity
 after matching the activation and paid object.
+
+## Repeated actions
+
+A shortcut starts with actions already taken through ordinary play. The rules engine
+and current legal decisions are the authority for repeatability. Commander Spellbook
+provides fixture candidates. It supplies neither rules instructions nor priority consent.
+
+The execution path has four boundaries.
+
+1. **Observe.** Record the selected legal actions, their public outcomes, and every
+   priority window in two matching iterations. The shared transcript checks
+   that each issued priority window within either iteration has a matching
+   accepted action or is the ending decision. Normalize the turn and step relative
+   to the starting point. Bind generated references to their producing step and
+   occurrence. Retain actual identities for inputs that must stay fixed.
+   When several action suffixes look alike, compare their complete windows
+   before choosing the repeat boundary.
+2. **Replay.** Resolve references against the current legal offer and run the native
+   rules engine. A transcript with relative turn clocks checks them for each
+   explicit action and for every recorded empty auto-pass. Replay uses a single rollback boundary per iteration until a
+   library result needs to be kept. An unexpected offer or effect returns play to
+   the current native decision. Newly seen library contents are kept on an actual
+   accepted draw or mill.
+   The shared witness checks reject unexpected or nonpublic events and any
+   change outside the state fields the proof covers. Proofs may explicitly
+   omit private bookkeeping whose contents are irrelevant to the outcome.
+3. **Batch.** Reuse the replay transcript for a single bounded execution path.
+   Compute certificates from typed rules operations and their observers. Each
+   operation gives its preconditions, reads, writes, and stopping limits. Compose
+   those contracts for the entire interval before skipping any native work.
+   Unknown observers, private choices, random outcomes, and divergent state take
+   the native path. Reopen native priority before each approved intervention,
+   including one inside a partial iteration. Verify compact records against the
+   ordinary engine and retain the older record decoders.
+   Compact records share the transaction that runs a native repeat at each
+   boundary and rolls back if either repeat or the middle projection fails.
+   Each rules proof supplies its own middle projection and wire format.
+   The same fixed entry-damage proof can compose with a blink or token repeat.
+   It pins the public trigger and affected players, keeps the interval below
+   lethal damage, and records the resource and life outcomes together. A
+   named hold still reopens that trigger's actual priority window.
+4. **Measure.** Run 100 approved iterations in under 30 seconds for each eligible
+   fixture, with exact record replay as a separate check. Measure proposal,
+   execution, and save/replay separately. Compare the same witness in the native
+   and compact paths, and report fallback and partial completion explicitly.
+
+Native replay can submit an approved pass round through one command. The command
+pins the current priority grant, turn and step, ordered seats, and stack references.
+The engine still passes priority and resolves the spell or advances the step through
+its usual rules. The next grant invalidates the scope. Record verification checks
+that the command starts at the recorded grant before applying it.
+A cast or activation can also carry the next consecutive explicit passes.
+That scope binds the source, targets, and current grant to the public stack
+receipt emitted by the announcement. A trigger target choice can carry the same
+consecutive passes when the bound trigger finishes target selection. The
+pass order starts with the active player. The engine checks any following
+automatic passes through its standard priority rules.
+
+A closed extra-turn record can project the middle of a loop that puts the same
+publicly identified card on top and draws it each turn. The observed extra-turn
+effect can target its caster or grant that caster a turn without a target.
+The compact record rechecks the native
+opening and closing turns. An existing phase stop keeps the loop on the native
+path. An explicit loop hold reopens the requested witnessed phase after the
+approved repeats, including upkeep before the draw and draw-step priority after
+the known card has moved.
+
+The fixture matrix should count distinct combinations separately from alternate
+priority settings. Include several combinations per mechanism and combinations
+that cross mechanisms, such as a resource-changing cycle that reorders triggers
+or advances the turn. Exercise an early stop, a hold inside the next iteration,
+and a changed observer independently of timing runs. A fixture enters the
+performance count only after it has run all 100 approved iterations and replayed
+its record. The benchmark's native mode bypasses the existing compact dispatch so
+its timing exposes the cost of replaying the same decisions through the engine.
+Set `--journal-mode warm` to initialize the active table’s persistent journals
+before timing, or `--journal-mode cold` to measure a table with no prior save.
 
 Capabilities are never persisted in raw form. Private record artifacts remain
 ignored local data and must not be committed. See the [Game Record contract](../reference/game-record.md)

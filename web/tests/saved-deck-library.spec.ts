@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("@browser-lifecycle home shows saved decks and recent games while replay verification is pending", async ({ page }) => {
+test("@browser-lifecycle Games and Decks load their lists independently", async ({ page }) => {
   let finishCompatibility: () => void = () => {};
   let finishFollows: () => void = () => {};
   const verify = new Promise<void>((resolve) => { finishCompatibility = resolve; });
@@ -30,9 +30,7 @@ test("@browser-lifecycle home shows saved decks and recent games while replay ve
     await page.goto("/");
     await page.getByTestId("display-name").fill("Home loading reviewer");
     await page.getByTestId("create-guest").click();
-    const library = page.getByRole("region", { name: "Saved decks", exact: true });
     const history = page.getByRole("region", { name: "Recent games", exact: true });
-    await expect(library.getByRole("button", { name: "Use Deck ready first in a new table" })).toBeEnabled();
     await expect(history.getByText("Commander duel", { exact: true })).toBeVisible();
     await expect(history.getByText("Checking replay availability…")).toBeVisible();
     await expect(history.getByRole("button", { name: "Open game" })).toHaveCount(0);
@@ -41,6 +39,11 @@ test("@browser-lifecycle home shows saved decks and recent games while replay ve
     await expect(history.getByRole("button", { name: "Open game" })).toHaveCount(1);
     await expect(history.getByText(/original rules build/i)).toBeVisible();
     await expect(history.getByText("Checking replay availability…")).toHaveCount(0);
+    await page.getByRole("link", { name: "Decks", exact: true }).click();
+    await page.getByRole("link", { name: /Your decks/ }).click();
+    const library = page.getByRole("region", { name: "Saved decks", exact: true });
+    await expect(library.getByRole("button", { name: "Use Deck ready first in a new table" })).toBeEnabled();
+    await expect(history).toHaveCount(0);
   } finally {
     finishCompatibility();
     finishFollows();
@@ -63,6 +66,8 @@ test("@browser-lifecycle keeps saved deck rows readable and actionable at deskto
   await page.getByTestId("display-name").fill("Saved Decks reviewer");
   await page.getByTestId("create-guest").click();
 
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  await page.getByRole("link", { name: /Your decks/ }).click();
   const library = page.getByRole("region", { name: "Saved decks", exact: true });
   const row = library.getByRole("listitem").filter({ hasText: name });
   const commander = row.getByText(commanders, { exact: true });

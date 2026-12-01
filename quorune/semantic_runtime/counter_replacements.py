@@ -17,12 +17,13 @@ from ..replacement_effects import (
 )
 from ..replacement.applicability import COUNTER_RECIPIENT_TYPES_FIELD
 from ..replacement.model import COUNTER_INSTRUCTION_ORDER_FIELD
-from ..replacement.operations import HalveCounterPlacementAmount
+from ..replacement.operations import HalveCounterPlacementAmount, amount_modifier_operations
 from ..rules.capabilities import load_default_capability_registry
 from .component_registry import (
     RuntimeComponentRegistry,
     exact_fields,
     nonempty_strings,
+    validate_handler_envelope,
 )
 from .context import SemanticNodeError
 
@@ -244,29 +245,7 @@ class CounterQuantityReplacementHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> CounterQuantityReplacementNode:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "modification",
-            },
-            field="runtime handler",
-        )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError(
-                "Runtime handler ID does not match registry"
-            )
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                f"{self.handler_id} must handle {self.event}"
-            )
+        validate_handler_envelope(self, descriptor, {"condition", "modification"})
         condition = descriptor["condition"]
         if not isinstance(condition, Mapping):
             raise SemanticNodeError(
@@ -389,23 +368,6 @@ class CounterQuantityReplacementHandler:
             conditions["target_types"] = {
                 "contains_all": list(node.target_types_all)
             }
-        operations: list[Mapping[str, Any]] = []
-        if node.multiplier != 1:
-            operations.append(
-                {
-                    "op": "multiply",
-                    "field": "amount",
-                    "factor": node.multiplier,
-                }
-            )
-        if node.additional:
-            operations.append(
-                {
-                    "op": "add",
-                    "field": "amount",
-                    "amount": node.additional,
-                }
-            )
         component_id = context.component_id or (
             f"{node.multiplier}x+{node.additional}"
         )
@@ -417,7 +379,7 @@ class CounterQuantityReplacementHandler:
             event_kind=self.event,
             replacement_class=ReplacementClass.OTHER,
             conditions=conditions,
-            operations=tuple(operations),
+            operations=amount_modifier_operations(node.multiplier, node.additional),
             label=(
                 f"{context.source_ref}: change the number of counters placed"
             ),
@@ -544,10 +506,8 @@ def _validated_v2_modification(modification: Any) -> tuple[int, int]:
         raise SemanticNodeError(
             "Counter replacement multiplier must be a positive integer"
         )
-    if type(additional) is not int or additional < 0:
-        raise SemanticNodeError(
-            "Counter replacement additional amount must be nonnegative"
-        )
+    if type(additional) is not int or additional < -1:
+        raise SemanticNodeError("Counter replacement additional amount must be at least minus one")
     if multiplier == 1 and additional == 0:
         raise SemanticNodeError("Counter replacement must change the placed amount")
     return multiplier, additional
@@ -579,19 +539,7 @@ class CounterQuantityReplacementV2Handler:
         required_fields = {"handler_id", "schema_version", "event", "condition", "modification"}
         if COUNTER_INSTRUCTION_ORDER_FIELD in descriptor:
             required_fields.add(COUNTER_INSTRUCTION_ORDER_FIELD)
-        exact_fields(descriptor, required_fields, field="runtime handler")
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError(
-                "Runtime handler ID does not match registry"
-            )
-        if descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(
-                f"{self.handler_id} must handle {self.event}"
-            )
+        validate_handler_envelope(self, descriptor, required_fields)
         (
             effect_scope,
             placing_relation,
@@ -604,6 +552,12 @@ class CounterQuantityReplacementV2Handler:
         multiplier, additional = _validated_v2_modification(
             descriptor["modification"]
         )
+        if additional < 0 and (
+            multiplier != 1 or effect_scope != "any" or placing_relation != "any"
+            or target_relation != "source_controller" or target_kinds != ("permanent",)
+            or counter_names != ("-1/-1",) or target_types_all != ("creature",) or target_types_any
+        ):
+            raise SemanticNodeError("A counter decrement requires the controlled creature -1/-1 counter contract")
         version = descriptor.get(COUNTER_INSTRUCTION_ORDER_FIELD)
         if COUNTER_INSTRUCTION_ORDER_FIELD in descriptor and (
             type(version) is not int or version != 1
@@ -642,6 +596,8 @@ class CounterQuantityReplacementV2Handler:
         conditions: dict[str, Any] = {
             "target_kind": {"in": list(node.target_kinds)},
         }
+        if node.additional < 0:
+            conditions["amount"] = {"gt": 0}
         if node.effect_scope == "effect_only":
             conditions["effect_generated"] = {"eq": True}
         placing = self._relation_condition(
@@ -664,23 +620,6 @@ class CounterQuantityReplacementV2Handler:
             conditions["target_types"] = {
                 "contains_any": list(node.target_types_any)
             }
-        operations: list[Mapping[str, Any]] = []
-        if node.multiplier != 1:
-            operations.append(
-                {
-                    "op": "multiply",
-                    "field": "amount",
-                    "factor": node.multiplier,
-                }
-            )
-        if node.additional:
-            operations.append(
-                {
-                    "op": "add",
-                    "field": "amount",
-                    "amount": node.additional,
-                }
-            )
         component_id = context.component_id or (
             f"{node.multiplier}x+{node.additional}"
         )
@@ -692,7 +631,7 @@ class CounterQuantityReplacementV2Handler:
             event_kind=self.event,
             replacement_class=ReplacementClass.OTHER,
             conditions=conditions,
-            operations=tuple(operations),
+            operations=amount_modifier_operations(node.multiplier, node.additional),
             label=f"{context.source_ref}: change the number of counters placed",
             counter_instruction_order_version=node.counter_instruction_order_version,
         )
@@ -798,14 +737,7 @@ class CounterPlacementReplacementRegistry(
         descriptor: Mapping[str, Any],
         context: CounterReplacementSourceContext,
     ) -> ReplacementEffect:
-        handler = self._handler(descriptor)
-        compiler = getattr(handler, "replacement_effect", None)
-        if compiler is None:
-            raise SemanticNodeError(
-                f"Runtime handler {handler.handler_id} cannot compile a "
-                "replacement effect"
-            )
-        return compiler(descriptor, context)
+        return self._compile_replacement_effect(descriptor, context)
 
 
 @lru_cache(maxsize=1)
@@ -819,10 +751,7 @@ def default_counter_placement_replacement_registry(
             MixedControlledCounterRecipientHandler(),
         )
     )
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def collect_counter_placement_replacement_effects(

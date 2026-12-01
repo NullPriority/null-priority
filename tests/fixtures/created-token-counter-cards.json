@@ -50,63 +50,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 4.0,
-      "color_identity": [
-        "G",
-        "U"
-      ],
-      "colors": [
-        "G",
-        "U"
-      ],
-      "defense": null,
-      "keywords": [
-        "Increment"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{2}{G}{U}",
-      "name": "Berta, Wise Extrapolator",
-      "oracle_id": "715f0832-696c-4111-b418-d9b6da403159",
-      "oracle_text": "Increment (Whenever you cast a spell, if the amount of mana you spent is greater than this creature's power or toughness, put a +1/+1 counter on this creature.)\nWhenever one or more +1/+1 counters are put on Berta, add one mana of any color.\n{X}, {T}: Create a 0/0 green and blue Fractal creature token and put X +1/+1 counters on it.",
-      "power": "1",
-      "produced_mana": [
-        "B",
-        "G",
-        "R",
-        "U",
-        "W"
-      ],
-      "released_at": "2026-04-24",
-      "toughness": "4",
-      "type_line": "Legendary Creature — Frog Druid"
-    },
+    {"fixture_card": "Berta, Wise Extrapolator"},
     {
       "oracle_id": "e0c21b32-f672-4496-91ed-7b7f351eb539",
       "name": "Body of Research",
@@ -156,53 +100,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 2.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [
-        "U"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{U}{U}",
-      "name": "Counterspell",
-      "oracle_id": "cc187110-1148-4090-bbb8-e205694a39f5",
-      "oracle_text": "Counter target spell.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2024-09-27",
-      "toughness": null,
-      "type_line": "Instant"
-    },
+    {"fixture_card": "Counterspell"},
     {
       "oracle_id": "6b071146-2f83-4fda-a55a-46fcb74e6f28",
       "name": "Deekah, Fractal Theorist",
@@ -252,74 +150,8 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "273b339c-964b-4a18-8eb5-ceb8abcdfd9e",
-      "name": "Divination",
-      "mana_cost": "{2}{U}",
-      "cmc": 3.0,
-      "type_line": "Sorcery",
-      "oracle_text": "Draw two cards.",
-      "colors": [
-        "U"
-      ],
-      "color_identity": [
-        "U"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2018-07-13",
-      "legalities": {
-        "commander": "legal"
-      }
-    },
-    {
-      "oracle_id": "01546b7d-a233-4176-8843-d732074dc5b6",
-      "name": "Doubling Season",
-      "mana_cost": "{4}{G}",
-      "cmc": 5.0,
-      "type_line": "Enchantment",
-      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.\nIf an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2024-11-15",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Divination"},
+    {"fixture_card": "Doubling Season"},
     {
       "oracle_id": "9f800ebc-d6e4-4bfc-bebe-8baad51efa19",
       "name": "Emil, Vastlands Roamer",
@@ -367,53 +199,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Forest",
-      "oracle_id": "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6",
-      "oracle_text": "({T}: Add {G}.)",
-      "power": null,
-      "produced_mana": [
-        "G"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Forest"
-    },
+    {"fixture_card": "Forest"},
     {
       "oracle_id": "644379e7-782e-48e1-9b47-c4dc62e62d85",
       "name": "Fractal Anomaly",
@@ -511,107 +297,8 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "ce690421-db1d-4177-a2db-338f29aab623",
-      "name": "Fractal Summoning",
-      "mana_cost": "{X}{G/U}{G/U}",
-      "cmc": 2.0,
-      "type_line": "Sorcery — Lesson",
-      "oracle_text": "Create a 0/0 green and blue Fractal creature token. Put X +1/+1 counters on it.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G",
-        "U"
-      ],
-      "color_identity": [
-        "G",
-        "U"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2021-04-23",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
-    {
-      "cmc": 5.0,
-      "color_identity": [
-        "G",
-        "U"
-      ],
-      "colors": [
-        "G",
-        "U"
-      ],
-      "defense": null,
-      "keywords": [
-        "Ward",
-        "Increment"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{3}{G}{U}",
-      "name": "Fractal Tender",
-      "oracle_id": "cb45860a-1937-4803-b6d8-331a35be39fd",
-      "oracle_text": "Ward {2}\nIncrement (Whenever you cast a spell, if the amount of mana you spent is greater than this creature's power or toughness, put a +1/+1 counter on this creature.)\nAt the beginning of each end step, if you put a counter on this creature this turn, create a 0/0 green and blue Fractal creature token and put three +1/+1 counters on it.",
-      "power": "3",
-      "produced_mana": [],
-      "released_at": "2026-04-24",
-      "toughness": "3",
-      "type_line": "Creature — Elf Wizard"
-    },
+    {"fixture_card": "Fractal Summoning"},
+    {"fixture_card": "Fractal Tender"},
     {
       "oracle_id": "935bcf49-ec8b-4ad6-b12d-77dc7cccf1d4",
       "name": "Geometric Nexus",
@@ -706,53 +393,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "2f092562-9e17-43cd-aeb8-d0567f99363e",
-      "name": "Go for the Throat",
-      "mana_cost": "{1}{B}",
-      "cmc": 2.0,
-      "type_line": "Instant",
-      "oracle_text": "Destroy target nonartifact creature.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "B"
-      ],
-      "color_identity": [
-        "B"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2023-04-21",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Go for the Throat"},
     {
       "oracle_id": "eedb1527-548a-435a-a3e1-8ad7d9d6d8a9",
       "name": "Intrude on the Mind",
@@ -800,53 +441,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "U"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Island",
-      "oracle_id": "b2c6aa39-2d2a-459c-a555-fb48ba993373",
-      "oracle_text": "({T}: Add {U}.)",
-      "power": null,
-      "produced_mana": [
-        "U"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Island"
-    },
+    {"fixture_card": "Island"},
     {
       "oracle_id": "06425cb9-d157-4155-a727-78656df12458",
       "name": "Kasmina, Enigma Sage",
@@ -974,53 +569,7 @@
         }
       ]
     },
-    {
-      "oracle_id": "0030578c-afaf-4072-a62b-2510bdceb64a",
-      "name": "Lattice Library",
-      "mana_cost": "{X}{G}{G}",
-      "cmc": 2.0,
-      "type_line": "Enchantment",
-      "oracle_text": "This enchantment enters with X study counters on it.\nWhen this enchantment enters and whenever you cast your first spell with {X} in its mana cost each turn, create a 0/0 green and blue Fractal creature token. Put a number of +1/+1 counters on it equal to the number of study counters on this enchantment.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2026-04-24",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Lattice Library"},
     {
       "oracle_id": "9f2e713f-c7d5-4c91-9934-9e36888244fd",
       "name": "Leyline Invocation",
@@ -1117,53 +666,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [
-        "R"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Mountain",
-      "oracle_id": "a3fb7228-e76b-4e96-a40e-20b5fed75685",
-      "oracle_text": "({T}: Add {R}.)",
-      "power": null,
-      "produced_mana": [
-        "R"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Basic Land — Mountain"
-    },
+    {"fixture_card": "Mountain"},
     {
       "oracle_id": "2fff8441-1f5a-423b-ab98-93016266f5c5",
       "name": "Paradox Zone",
@@ -1213,53 +716,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "84dc94b2-95fb-4d53-aaa2-191cb645639f",
-      "name": "Parallel Lives",
-      "mana_cost": "{3}{G}",
-      "cmc": 4.0,
-      "type_line": "Enchantment",
-      "oracle_text": "If an effect would create one or more tokens under your control, it creates twice that many of those tokens instead.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2011-09-30",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "not_legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Parallel Lives"},
     {
       "oracle_id": "65fb0e20-61f8-4c61-bc08-7f6f718ee9ee",
       "name": "Primo, the Unbounded",
@@ -1499,51 +956,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [],
-      "colors": [],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "banned",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "banned",
-        "modern": "not_legal",
-        "oathbreaker": "banned",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "banned",
-        "vintage": "restricted"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}",
-      "name": "Sol Ring",
-      "oracle_id": "6ad8011d-3471-4369-9d68-b264cc027487",
-      "oracle_text": "{T}: Add {C}{C}.",
-      "power": null,
-      "produced_mana": [
-        "C"
-      ],
-      "released_at": "2026-06-26",
-      "toughness": null,
-      "type_line": "Artifact"
-    },
+    {"fixture_card": "Sol Ring"},
     {
       "oracle_id": "2e56507d-af77-47c8-a29a-410cf14cfe20",
       "name": "Wild Hypothesis",
@@ -1701,74 +1114,8 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "a1f3da21-af6d-450e-bf0b-985d158418e6",
-      "name": "Hardened Scales",
-      "mana_cost": "{G}",
-      "type_line": "Enchantment",
-      "oracle_text": "If one or more +1/+1 counters would be put on a creature you control, that many plus one +1/+1 counters are put on it instead.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "layout": "normal",
-      "released_at": "2026-04-24",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "cmc": 1.0,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "card_faces": []
-    },
-    {
-      "oracle_id": "ef23ec38-c07a-40f8-a0ba-1a9b1eb30001",
-      "name": "Generic Small Entry Observer",
-      "mana_cost": "{G}",
-      "cmc": 1,
-      "type_line": "Enchantment",
-      "oracle_text": "Whenever a creature you control with power 2 or less enters, draw a card.",
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "layout": "normal",
-      "released_at": "2026-01-01",
-      "legalities": {
-        "commander": "legal"
-      }
-    },
+    {"fixture_card": "Hardened Scales"},
+    {"fixture_card": "Generic Small Entry Observer"},
     {
       "oracle_id": "ef23ec38-c07a-40f8-a0ba-1a9b1eb30002",
       "name": "Generic Additional Thopter Observer",
@@ -1829,53 +1176,7 @@
         "commander": "legal"
       }
     },
-    {
-      "cmc": 3.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [
-        "G"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{2}{G}",
-      "name": "Branching Evolution",
-      "oracle_id": "28fe909b-06e0-424c-9f75-c824a25f5865",
-      "oracle_text": "If one or more +1/+1 counters would be put on a creature you control, twice that many +1/+1 counters are put on that creature instead.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2024-06-14",
-      "toughness": null,
-      "type_line": "Enchantment"
-    },
+    {"fixture_card": "Branching Evolution"},
     {
       "oracle_id": "a38828be-781e-4340-9c6f-f40b1d34773f",
       "name": "White Sun's Twilight",

@@ -1,6 +1,7 @@
 import { type CSSProperties, type DragEvent, useEffect, useMemo, useState } from "react";
 import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { CardPages } from "./CardPages";
+import { BattlefieldCardPages } from "./BattlefieldCardPages";
 import { type TableZone, ZonePiles } from "./TableZones";
 import { CommanderDamage } from "./TableStatus";
 import type { JsonValue, LegalAction } from "./generated/protocol";
@@ -70,6 +71,8 @@ export function PlayerBoard({
   onCardDrag,
   getDraggedCard,
   dragRelease,
+  battlefieldScale = 1,
+  battlefieldLaneScale,
 }: {
   seat: string;
   player: Record<string, JsonValue>;
@@ -88,6 +91,8 @@ export function PlayerBoard({
   onOpenInspector?: (card: JsonValue) => void;
   highlightedTargets: string[];
   combatPriorityRefs?: ReadonlySet<string>;
+  battlefieldScale?: number;
+  battlefieldLaneScale?: Partial<Record<BattlefieldLane, number>>;
   selection?: TableObjectSelection | null;
   attack?: BattlefieldAttackDraft | null;
   selectedCardRef: string;
@@ -274,10 +279,12 @@ export function PlayerBoard({
         </span>;
     const style = { "--battlefield-default-lane-weight": laneWeight } as CSSProperties;
     const trackClass = `battlefield-row battlefield-${group}${hasAttachmentRails ? " has-attachment-rails" : ""}`;
+    function representative(stack: BattlefieldStack) {
+      return (actionsByRef.size > 0 && !selection
+        ? stack.cards.find((card) => actionsByRef.has(String(asRecord(card).id))) : undefined) ?? stack.cards[0];
+    }
     function render(stack: BattlefieldStack, index: number) {
-      const representative = actionsByRef.size > 0 && !selection
-        ? stack.cards.find((card) => actionsByRef.has(String(asRecord(card).id))) : undefined;
-      return permanent(representative ?? stack.cards[0], index, cards, group, stack);
+      return permanent(representative(stack), index, cards, group, stack);
     }
     if (cards.length === 0) return null;
     if (group === "lands") {
@@ -291,8 +298,15 @@ export function PlayerBoard({
         } as CSSProperties}>{items.map(render)}</div>
       </div>;
     }
-    return <CardPages items={items} label={label} heading={heading} className={`battlefield-lane lane-${group}`}
-      layout="grid" style={style} trackClassName={trackClass} focusKey={combatFocus} render={render} />;
+    return <BattlefieldCardPages items={items} label={label} heading={heading} className={`battlefield-lane lane-${group}`}
+      footprints={items.map((stack) => {
+        const card = asRecord(representative(stack));
+        const ref = String(card.id);
+        const staged = attack?.actor === seat && attack.isSource(ref) && Object.hasOwn(attack.staged, ref);
+        return { tapped: Boolean(card.tap || staged), attached: attachments.byTarget.has(ref) };
+      })}
+      preferredHeight={(group === "creatures" ? 190 : 154) * battlefieldScale * (battlefieldLaneScale?.[group] ?? 1)}
+      style={style} trackClassName={trackClass} focusKey={combatFocus} render={render} />;
   }
   const lands = lane("lands", "Lands");
   const sideBySide = mine && groups.creatures.length > 0 && groups.creatures.length <= 4

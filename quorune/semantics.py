@@ -601,11 +601,22 @@ class SemanticRegistry:
         self._event_program_cache = None
         self._oracle_lookup_identity = object()
 
+    @classmethod
+    def from_record_snapshot(cls, path: Path, document: Mapping[str, Any]) -> "SemanticRegistry":
+        if (document.get("include_builtin_packs") is not False
+                or document.get("runtime_handler_compatibility_enabled") is not False):
+            raise ValueError("A detached record snapshot must explicitly contain all rules")
+        registry = cls(include_builtin_packs=False)
+        registry.path = path
+        registry._load_document(document)
+        return registry
+
     def load(self) -> None:
-        if not self.path:
-            return
+        if self.path:
+            self._load_document(json.loads(self.path.read_text(encoding="utf-8")))
+
+    def _load_document(self, raw: Mapping[str, Any]) -> None:
         self._invalidate_program_read_indexes()
-        raw = json.loads(self.path.read_text(encoding="utf-8"))
         if raw.get("include_builtin_packs") is False:
             # A saved game carries a complete registry snapshot. Clearing the
             # runtime built-ins prevents a newer package from silently changing
@@ -629,12 +640,14 @@ class SemanticRegistry:
             if not isinstance(serialized_card_programs, Mapping):
                 raise ValueError("card_programs must be an object")
             from .card_programs import CardProgram
+            from .card_programs.descriptor_requirements import descriptor_requirement_snapshot
             from .rules.effect_shape_walkers import decoded_effect_shapes
 
             parsed = {}
-            for oracle_id, value in serialized_card_programs.items():
-                with decoded_effect_shapes():
-                    parsed[str(oracle_id)] = CardProgram.from_dict(value)
+            with descriptor_requirement_snapshot():
+                for oracle_id, value in serialized_card_programs.items():
+                    with decoded_effect_shapes():
+                        parsed[str(oracle_id)] = CardProgram.from_dict(value)
             for oracle_id, card_program in parsed.items():
                 if oracle_id != card_program.oracle_id:
                     raise ValueError(

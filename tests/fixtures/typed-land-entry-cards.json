@@ -409,25 +409,7 @@
       "released_at": "2025-12-05",
       "legalities": {"commander": "legal", "duel": "legal"}
     },
-    {
-      "oracle_id": "74ed0bd3-ac31-41a4-8220-d8e7c8c1c437",
-      "name": "Dwarven Mine",
-      "mana_cost": "",
-      "cmc": 0.0,
-      "type_line": "Land — Mountain",
-      "oracle_text": "({T}: Add {R}.)\nThis land enters tapped unless you control three or more other Mountains.\nWhen this land enters untapped, create a 1/1 red Dwarf creature token.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [],
-      "color_identity": ["R"],
-      "keywords": [],
-      "produced_mana": ["R"],
-      "layout": "normal",
-      "released_at": "2019-10-04",
-      "legalities": {"commander": "legal", "duel": "legal"}
-    },
+    {"fixture_card": "Dwarven Mine"},
     {
       "oracle_id": "1e4146d2-cfa0-4f5e-9761-3c83519b90c3",
       "name": "Cave of the Frost Dragon",

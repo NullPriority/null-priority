@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from ...cost_payments import ManaCostPayment
 
 from ...abilities import ActivatedAbility
+from ...characteristic_read_frames import characteristic_read_frame, characteristic_read_method
 from ...activation_mana_cost import (
     ActivationManaCostOption,
 )
@@ -145,6 +146,7 @@ class ActivationCommitHost(Protocol):
     ) -> list[str]: ...
 
 
+@characteristic_read_method
 def _revalidate_activation(
     host: ActivationCommitHost, proposal: ActivationProposal
 ) -> tuple[Any, ActivatedAbility, ActivationManaCostOption | None, ActivatedAbility]:
@@ -535,10 +537,18 @@ def _pay_object_and_mana_costs(
     from ..forage import has_forage_cost, pay_forage_activation_costs
     if has_forage_cost(ability):
         return pay_forage_activation_costs(host, proposal, source, response)
+    from ..mana_pool_payment import MANA_POOL_PAYMENT_FIELD
+
+    requirements = dict(thaw_json(proposal.requirements))
+    raw_mana_option = thaw_json(proposal.details).get("mana_cost_option")
+    mana_option = ActivationManaCostOption.from_dict(raw_mana_option) if isinstance(raw_mana_option, Mapping) else None
+    snow_required = mana_option.snow_payment if mana_option is not None else 0
+    has_mana_payment = bool(sum(requirements.values()) or snow_required or MANA_POOL_PAYMENT_FIELD in response)
     source_zone = source.zone
     # The original creature can leave while paying another part of the cost.
     source_type_line = (
-        str(host._effective_card_data(source).get("type_line") or "") if source_zone == "battlefield" else None
+        str(host._effective_card_data(source).get("type_line") or "")
+        if has_mana_payment and source_zone == "battlefield" else None
     )
     from ..selected_counter_costs import (
         BLIGHT_ACTIVATION_COST_KIND, mana_first_counter_cost_choice, pay_mana_first_counter_cost,
@@ -562,17 +572,6 @@ def _pay_object_and_mana_costs(
         paid_objects, special_cost_context = [], None
     else:
         paid_objects, special_cost_context = _pay_activation_object_choices(host, proposal, source, ability, response)
-    requirements = dict(thaw_json(proposal.requirements))
-    details = thaw_json(proposal.details)
-    raw_mana_option = details.get("mana_cost_option")
-    mana_option = (
-        ActivationManaCostOption.from_dict(raw_mana_option)
-        if isinstance(raw_mana_option, Mapping)
-        else None
-    )
-    snow_required = (
-        mana_option.snow_payment if mana_option is not None else 0
-    )
     spent: dict[str, int] = {}
     activations: list[dict[str, Any]] = []
     mana_response = response
@@ -587,9 +586,7 @@ def _pay_object_and_mana_costs(
     payer_protection = {"preserve_source_id": payer_identity[0]} if counter_choice is not None else {}
     if untap_choice is not None:
         payer_protection = selected_untap_source_reservation(source, selections)
-    from ..mana_pool_payment import MANA_POOL_PAYMENT_FIELD
-
-    if sum(requirements.values()) or snow_required or MANA_POOL_PAYMENT_FIELD in mana_response:
+    if has_mana_payment:
         mana_payment = host._pay_for_cost(
             proposal.seat,
             requirements,
@@ -1092,27 +1089,31 @@ def _commit_activation_costs_and_stack(
 ) -> bool | None:
     """Commit one revalidated activation proposal through typed state owners."""
 
-    source, ability, mana_option, original = _revalidate_activation(host, proposal)
     from ...loyalty_permission_history import capture_planeswalker_loyalty_payment, record_planeswalker_loyalty_payment
-
-    loyalty_payment = capture_planeswalker_loyalty_payment(host, proposal.seat, source, ability)
-    program = host.semantics.get(proposal.semantic_key)
     from ..matching_discard_counter import bound_target, is_matching_counter, validate_pair
-
-    if is_matching_counter(program):
-        price = validate_pair(host, proposal.seat, ability, proposal.targets, response)
-        details = thaw_json(proposal.details)
-        if (details.get("matching_discard_price") != price
-                or details.get("target_schema_override") != bound_target(price["value"])):
-            raise GameRuleError("The matched discard and target changed before payment")
-    creature_activation = capture_creature_ability_activation(host, proposal.seat, source, nonmana=not ability.mana_ability)
-    source_logical_object_id = source.logical_object_id
     from ...spell_mana_counts import is_treasure_mana_source
 
-    mana_types, mana_subtypes, mana_supertypes = host._type_parts(
-        str(host._effective_card_data(source).get("type_line") or "")
-    ) if ability.mana_ability else ((), (), ())
-    source_was_treasure = source.zone == "battlefield" and is_treasure_mana_source(host.state, mana_types, mana_subtypes)
+    # These checks read the same state before payment or continuity mutations.
+    with characteristic_read_frame(host):
+        source, ability, mana_option, original = _revalidate_activation(host, proposal)
+
+        loyalty_payment = capture_planeswalker_loyalty_payment(host, proposal.seat, source, ability)
+        program = host.semantics.get(proposal.semantic_key)
+
+        if is_matching_counter(program):
+            price = validate_pair(host, proposal.seat, ability, proposal.targets, response)
+            details = thaw_json(proposal.details)
+            if (details.get("matching_discard_price") != price
+                    or details.get("target_schema_override") != bound_target(price["value"])):
+                raise GameRuleError("The matched discard and target changed before payment")
+        creature_activation = capture_creature_ability_activation(host, proposal.seat, source, nonmana=not ability.mana_ability)
+        source_logical_object_id = source.logical_object_id
+
+        mana_types, mana_subtypes, mana_supertypes = host._type_parts(
+            str(host._effective_card_data(source).get("type_line") or "")
+        ) if ability.mana_ability else ((), (), ())
+        source_was_treasure = source.zone == "battlefield" and is_treasure_mana_source(host.state, mana_types, mana_subtypes)
+
     from ..ordered_source_owner_hand_entry import capture_source_owner_draw_land
 
     source_owner_context = capture_source_owner_draw_land(program, source)

@@ -761,6 +761,7 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
         actor = await manager.add(service)
         first_key = "network:pilot:A:first"
         second_key = "network:pilot:A:second"
+        snapshots = self.enterContext(patch.object(session.projector, "_snapshot", wraps=session.projector._snapshot))
         try:
             first = await actor.observe(
                 "pilot:A", full=True, cursor_key=first_key
@@ -769,8 +770,15 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
                 "pilot:A", full=True, cursor_key=second_key
             )
             self.assertEqual(first["view"], second["view"])
+            self.assertEqual(1, snapshots.call_count)
             self.assertEqual(1, first["pkt"])
             self.assertEqual(1, second["pkt"])
+
+            first["state"]["players"]["A"]["hand"].clear()
+            self.assertTrue(second["state"]["players"]["A"]["hand"])
+            public = await actor.observe("spectator", full=True, cursor_key="network:watcher")
+            self.assertNotIn("hand", public["state"]["players"]["A"])
+            self.assertEqual(2, snapshots.call_count)
             receipt = await actor.command("pilot:A", self.envelope(session))
             self.assertTrue(receipt.ok)
             first_delta = await actor.observe(
@@ -781,6 +789,7 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual("delta", first_delta["mode"])
             self.assertEqual("delta", second_delta["mode"])
+            self.assertEqual(3, snapshots.call_count)
             self.assertEqual(first["view"], first_delta["base"])
             self.assertEqual(second["view"], second_delta["base"])
             await actor.drop_projection_cursor(first_key)
@@ -845,6 +854,45 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(("active", True), (restored["status"], restored["changed"]))
             self.assertIn(principal, restored["pending_principals"])
         finally:
+            await manager.close()
+
+    async def test_lifecycle_reauthenticates_after_waiting_in_the_actor_queue(self):
+        entered = asyncio.Event()
+        release = threading.Event()
+        loop = asyncio.get_running_loop()
+
+        class HoldingPersistence:
+            def save(self, service):
+                loop.call_soon_threadsafe(entered.set)
+                if not release.wait(5):
+                    raise RuntimeError("The test did not release the writer")
+
+        _, service = self.make_service(32008)
+        manager = GameManager()
+        actor = await manager.add(service, persistence=HoldingPersistence())
+        allowed = True
+
+        def check_permission():
+            if not allowed:
+                raise PermissionError("The moderator grant was revoked")
+
+        def schedule_abort():
+            check_permission()
+            return asyncio.create_task(actor.abort("Pending abandonment", admit=check_permission))
+
+        try:
+            paused = asyncio.create_task(actor.pause("Wait for persistence"))
+            await asyncio.wait_for(entered.wait(), timeout=5)
+            queued = schedule_abort()
+            await asyncio.sleep(0)
+            allowed = False
+            release.set()
+            self.assertEqual("paused", (await paused)["status"])
+            with self.assertRaises(PermissionError):
+                await queued
+            self.assertEqual("paused", (await actor.inspect())["status"])
+        finally:
+            release.set()
             await manager.close()
 
     async def test_lifecycle_persistence_failure_fails_actor_closed(self):

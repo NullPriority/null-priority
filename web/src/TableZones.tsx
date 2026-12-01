@@ -19,7 +19,8 @@ function zoneCards(player: Record<string, JsonValue>, zone: TableZone) {
 }
 
 function zoneCount(player: Record<string, JsonValue>, zone: TableZone, cards: JsonValue[]) {
-  return zone === "known_top" ? Number(player.lib_n ?? 0) : cards.length;
+  if (zone === "known_top") return Number(player.lib_n ?? 0);
+  return zone === "gy" ? Number(player.gy_n ?? cards.length) : cards.length;
 }
 
 function zoneCardLabel(card: JsonValue): string {

@@ -83,7 +83,8 @@ export function RoomPlayerInvites({ roomId, watchOnly = false, allowWatch = true
       const { players: listed } = await api.onlinePlayers(roomId, signal, invitationKind);
       if (signal.aborted) return;
       const ordered = listed.sort((first, second) => (
-        first.display_name.localeCompare(second.display_name) || first.id.localeCompare(second.id)
+        Number(Boolean(second.friend)) - Number(Boolean(first.friend))
+        || first.display_name.localeCompare(second.display_name) || first.id.localeCompare(second.id)
       ));
       setListing({ roomId, kind: invitationKind, players: ordered });
       setSelected((value) => ordered.some((player) => player.id === value) ? value : "");
@@ -135,6 +136,7 @@ export function RoomPlayerInvites({ roomId, watchOnly = false, allowWatch = true
               const ready = !searchFailed && invitationKind === "seat" && listing?.kind === invitationKind
                 ? player.pod_ready : undefined;
               return <option key={player.id} value={player.id}>{player.display_name}
+                {player.friend && " \u00b7 Friend"}
                 {ready && ` · Ready · ${roomFormat(ready.format_profile)} · ${ready.expected_minutes} min`}
               </option>;
             })}

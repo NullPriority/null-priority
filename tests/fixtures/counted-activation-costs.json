@@ -3,100 +3,8 @@
   "fixture_kind": "public_exact-list_card_data",
   "source": "Pinned Scryfall Oracle and rulings for fixed counted activation-cost witnesses",
   "cards": [
-    {
-      "oracle_id": "10a66403-606d-4814-9583-50cdcd6976e0",
-      "name": "Bankrupt in Blood",
-      "mana_cost": "{1}{B}",
-      "cmc": 2.0,
-      "type_line": "Sorcery",
-      "oracle_text": "As an additional cost to cast this spell, sacrifice two creatures.\nDraw three cards.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "B"
-      ],
-      "color_identity": [
-        "B"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2019-01-25",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
-    {
-      "oracle_id": "0f3c3e5f-6af3-4af2-8703-4ccc8ed8f675",
-      "name": "Cathartic Reunion",
-      "mana_cost": "{1}{R}",
-      "cmc": 2.0,
-      "type_line": "Sorcery",
-      "oracle_text": "As an additional cost to cast this spell, discard two cards.\nDraw three cards.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "R"
-      ],
-      "color_identity": [
-        "R"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2026-01-23",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Bankrupt in Blood"},
+    {"fixture_card": "Cathartic Reunion"},
     {
       "oracle_id": "3055381a-fb6b-47a3-8e77-a44768808e27",
       "name": "Eater of Hope",
@@ -288,55 +196,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "68954295-54e3-4303-a6bc-fc4547a4e3a3",
-      "name": "Llanowar Elves",
-      "mana_cost": "{G}",
-      "cmc": 1.0,
-      "type_line": "Creature — Elf Druid",
-      "oracle_text": "{T}: Add {G}.",
-      "power": "1",
-      "toughness": "1",
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "G"
-      ],
-      "color_identity": [
-        "G"
-      ],
-      "keywords": [],
-      "produced_mana": [
-        "G"
-      ],
-      "layout": "normal",
-      "released_at": "2024-11-15",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Llanowar Elves"},
     {
       "oracle_id": "bdb94ccd-1bb5-4bb7-9539-e1b1c97c19c5",
       "name": "Pashalik Mons",

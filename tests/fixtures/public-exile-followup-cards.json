@@ -93,53 +93,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "cmc": 0.0,
-      "color_identity": [],
-      "colors": [],
-      "defense": null,
-      "keywords": [
-        "Indestructible"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "",
-      "name": "Darksteel Citadel",
-      "oracle_id": "8dc067bf-f78f-4ac4-b6e7-b305c42cf0bc",
-      "oracle_text": "Indestructible\n{T}: Add {C}.",
-      "power": null,
-      "produced_mana": [
-        "C"
-      ],
-      "released_at": "2021-04-23",
-      "toughness": null,
-      "type_line": "Artifact Land"
-    },
+    {"fixture_card": "Darksteel Citadel"},
     {
       "oracle_id": "db557d5e-eecd-4891-90fa-c5bcb8532015",
       "name": "Honor the Fallen",
@@ -187,81 +141,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "card_faces": [
-        {
-          "colors": [
-            "G"
-          ],
-          "defense": null,
-          "loyalty": null,
-          "mana_cost": "{1}{G}{G}",
-          "name": "Kazandu Mammoth",
-          "oracle_text": "Landfall — Whenever a land you control enters, this creature gets +2/+2 until end of turn.",
-          "power": "3",
-          "toughness": "3",
-          "type_line": "Creature — Elephant"
-        },
-        {
-          "colors": [],
-          "defense": null,
-          "loyalty": null,
-          "mana_cost": "",
-          "name": "Kazandu Valley",
-          "oracle_text": "This land enters tapped.\n{T}: Add {G}.",
-          "power": null,
-          "toughness": null,
-          "type_line": "Land"
-        }
-      ],
-      "cmc": 3.0,
-      "color_identity": [
-        "G"
-      ],
-      "colors": [],
-      "defense": null,
-      "keywords": [
-        "Landfall"
-      ],
-      "layout": "modal_dfc",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{G}{G} // ",
-      "name": "Kazandu Mammoth // Kazandu Valley",
-      "oracle_id": "2ac1c95c-2a9d-40bc-9cad-9cadfa3f19f7",
-      "oracle_text": "Kazandu Mammoth: Landfall — Whenever a land you control enters, this creature gets +2/+2 until end of turn.\n//\nKazandu Valley: This land enters tapped.\n{T}: Add {G}.",
-      "power": null,
-      "produced_mana": [
-        "G"
-      ],
-      "released_at": "2020-09-25",
-      "toughness": null,
-      "type_line": "Creature — Elephant // Land"
-    },
+    {"fixture_card": "Kazandu Mammoth // Kazandu Valley"},
     {
       "cmc": 3.0,
       "color_identity": [

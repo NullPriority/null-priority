@@ -1306,6 +1306,85 @@ class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(["true"], requests[1]["include_multilingual"])
         self.assertNotIn(" lang:en", requests[1]["q"][0])
 
+    async def test_printing_pages_share_requests_without_blocking_cached_or_unrelated_pages(self):
+        oracle = "12345678-1234-1234-1234-1234567890ab"
+        started = asyncio.Event()
+        release = asyncio.Event()
+        requests = []
+
+        async def query(_budget, _lookup, _oracle, page, languages):
+            requests.append((page, languages))
+            if page == 2:
+                started.set()
+                await release.wait()
+            return {"printings": [], "has_more": page < 3}
+
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        cache = CardImageCache(Path(directory.name), lambda: ())
+        with patch.object(cache, "_query_printing", side_effect=query):
+            cached = await cache.printing_options(oracle, 1)
+            first = asyncio.create_task(cache.printing_options(oracle, 2))
+            second = asyncio.create_task(cache.printing_options(oracle, 2))
+            try:
+                await asyncio.wait_for(started.wait(), timeout=2)
+                self.assertEqual(cached, await asyncio.wait_for(cache.printing_options(oracle, 1), timeout=2))
+                result = await asyncio.wait_for(cache.printing_options(oracle, 3), timeout=2)
+                self.assertFalse(result["has_more"])
+                first.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await first
+            finally:
+                release.set()
+                results = await asyncio.gather(first, second, return_exceptions=True)
+
+        self.assertEqual({"printings": [], "has_more": True}, results[1])
+        self.assertEqual([(1, False), (2, False), (3, False)], requests)
+
+
+    async def test_deck_warmup_prepares_the_same_printed_reverse_tile_the_table_requests(self):
+        oracle = "12345678-1234-1234-1234-1234567890ab"
+        faces = [
+            {"name": side, "image_uris": {
+                size: f"https://cards.scryfall.io/{size}/{side.lower()}/print.jpg"
+                for size in ("normal", "small")
+            }}
+            for side in ("Front", "Back")
+        ]
+        metadata = {"oracle_id": oracle, "card_faces": faces}
+        provider = "https://api.scryfall.com/cards/tst/42/en"
+        requested = []
+
+        def urlopen(url, **kwargs):
+            requested.append(url)
+            if url == provider:
+                return BytesIO(json.dumps(metadata).encode())
+            return _ImageResponse(b"\xff\xd8\xff" + url.encode())
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            snapshot = _build_database(root, layout="transform", card_faces=faces)
+            with CardDatabase(snapshot) as database:
+                card, = database.iter_cards()
+                self.assertEqual(oracle, card.oracle_id)
+                printing = CardPrinting(
+                    scryfall_id="00be5512-ec1e-4cdf-9c6c-40867ca36640",
+                    set_code="tst", collector_number="42", finish="foil",
+                )
+                coordinates = CardPrinting(set_code="tst", collector_number="42")
+                cache = CardImageCache(root / "images", lambda: (database,))
+                with patch("server.data.open_public_https_get", side_effect=urlopen):
+                    await cache.prefetch([(card, printing), (card, printing)])
+                    warmed = list(requested)
+                    path, mime = await cache.get(oracle[:8], face=1, size="small", printing=coordinates)
+                self.assertEqual(warmed, requested)
+                self.assertEqual("image/jpeg", mime)
+                self.assertEqual(b"\xff\xd8\xff" + faces[1]["image_uris"]["small"].encode(), path.read_bytes())
+                self.assertEqual(provider, warmed[0])
+                self.assertCountEqual(list(faces[0]["image_uris"].values()), warmed[1:-1])
+                self.assertEqual(faces[1]["image_uris"]["small"], warmed[-1])
+
+
     async def test_adventure_uses_the_cached_front_image_for_both_faces(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

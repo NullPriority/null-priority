@@ -117,3 +117,12 @@ test("@browser-rules Oracle text puts loyalty symbols and abilities on separate 
   await expect(abilities.nth(2).getByRole("img", { name: "Minus 7 loyalty" })).toHaveClass(/ms-loyalty-down/);
   await expect(rules).not.toContainText(" / ");
 });
+
+test("@browser-rules an emblem can show its exact public creation rules before a server upgrade", async ({ page }) => {
+  await mount(page, "emblem");
+  const viewer = page.getByTestId("card-inspector-expanded");
+  await expect(viewer.locator(".emblem-placeholder")).toBeVisible();
+  await expect(viewer.getByRole("region", { name: "Oracle text" })).toContainText("Untap your permanents.");
+  await expect(viewer.getByRole("region", { name: "Oracle text" })).toContainText("Draw a card.");
+  await expect(viewer).not.toContainText("Hidden event text.");
+});

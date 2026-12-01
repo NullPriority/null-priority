@@ -351,6 +351,10 @@ class TriggerProcessingOwner:
         seen: set[str] = set()
         for target_ref in targeted_item.targets if target_refs is None else target_refs:
             normalized_target_ref = str(target_ref)
+            # Ward observes targeted permanents. A player identity must not
+            # fall through to the card-name resolver.
+            if normalized_target_ref in self.state.players:
+                continue
             if normalized_target_ref in seen:
                 continue
             seen.add(normalized_target_ref)

@@ -24,7 +24,7 @@ type AiGame = {
 type MatchHistory = { matches: AiGame[]; has_more: boolean; overview: HistoryOverview; models: ModelResult[] };
 type HistoryView = { query: string; data: MatchHistory; verified: boolean };
 
-const states = { active: "Playing", paused: "Paused", complete: "Completed", aborted: "Aborted" };
+const states = { active: "Playing", paused: "Paused", complete: "Completed", aborted: "Abandoned" };
 const percent = new Intl.NumberFormat(undefined, { style: "percent", maximumFractionDigits: 1 });
 const calendar = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -146,7 +146,7 @@ export function AiMatchHistory({ onGame }: { onGame: (gameId: string, roomId?: s
               </small>}
             </div>
             {game.open_block && <small>{gameOpenBlockLabel(game.open_block)}</small>}
-            {current?.verified && !game.open_block && game.status !== "aborted" && (game.can_rejoin || game.can_watch) &&
+            {current?.verified && !game.open_block && (game.can_rejoin || game.can_watch) &&
               <button className="secondary-button" type="button" disabled={Boolean(opening)}
                 onClick={() => void openGame(game)}>
                 {opening === game.game_id ? "Opening…" : "View game"}

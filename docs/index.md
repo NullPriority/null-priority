@@ -2,7 +2,7 @@
 title: "Documentation map and standard"
 status: "current"
 authoritative_source: "platform/documentation-policy.json and the maintained documentation set"
-verified: "2026-08-08"
+verified: "2026-12-01"
 audience: "users, operators, contributors, and coding agents"
 maintenance: "hand-maintained"
 ---
@@ -17,13 +17,15 @@ belongs in the changelog or `docs/history/`.
 ## Start here
 
 - [Product overview and quick start](../README.md)
-- [Browser product guide](product/browser.md)
-- [Local application operations](operations/local-app.md)
 - [Architecture portal](../ARCHITECTURE.md)
+- [Implement a card](extension/card-implementation.md)
+- [Rules engine](../quorune/README.md) · [Semantic compiler](../quorune/compiler/README.md)
+- [Server](../server/README.md) · [Web client](../web/README.md)
 - [Contributor contract](../CONTRIBUTING.md)
 - [Security policy](../SECURITY.md)
 - [Code of Conduct](../CODE_OF_CONDUCT.md)
 - [Agent instructions](../AGENTS.md)
+- [Agent development workflow](development/agent-workflow.md)
 - [Rebrand and compatibility status](REBRAND_STATUS.md)
 - [Migrating to Null Priority](MIGRATING_TO_QUORUNE.md)
 
@@ -68,6 +70,7 @@ belongs in the changelog or `docs/history/`.
 - [Current rules claim boundary](RULES_COMPLETENESS_STATUS.md)
 - [Mechanic contracts](../mechanics/contracts/README.md)
 - [Derived rules metadata](../rules/README.md)
+- [Implement a card](extension/card-implementation.md)
 - [Card override extension](extension/card-override.md)
 - [Mechanic capability extension](extension/mechanic-capability.md)
 - [Semantic node extension](extension/semantic-node.md)

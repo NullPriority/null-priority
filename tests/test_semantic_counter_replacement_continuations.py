@@ -6,10 +6,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, make_rules_fixture_session, load_fixture_decks
 from scripts.build_test_database import build_fixture_database
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckLoader
 from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import register_generated_programs
 from quorune.projection import StateProjector
@@ -45,17 +44,7 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
             database,
         )
         cls.db = CardDatabase(database)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls):
@@ -63,23 +52,7 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
         cls.temporary.cleanup()
 
     def session(self, seed: int, *, players: int = 2):
-        session = make_session(
-            self.db,
-            self.mishra,
-            self.zimone,
-            players=players,
-            seed=seed,
-            auto_pass_empty=False,
-        )
-        keep_all(session)
-        engine = session.engine
-        engine.permissions.invalidate_current()
-        engine.state.pending_decision = None
-        engine.state.priority_player = None
-        engine.state.priority_passes = []
-        session.commands.clear()
-        session.decisions.clear()
-        return session
+        return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
 
     def add_permanent(self, engine, *, name: str, ref: str) -> CardInstance:
         record = self.db.lookup(name)

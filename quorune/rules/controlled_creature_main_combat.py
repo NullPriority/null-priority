@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 
 from ..extra_combat_model import (
-    CONTROLLED_UNTAP_COMBAT_CAPABILITY, EXTRA_COMBAT_CAPABILITY, ExtraCombatUntap,
+    ATTACKING_KEYWORDS_COMBAT_MECHANIC, CONTROLLED_UNTAP_COMBAT_CAPABILITY, EXTRA_COMBAT_CAPABILITY, ExtraCombatUntap,
     extra_combat_effect, uses_controlled_main_combat,
 )
 from ..replacement.immutable import FrozenMap
@@ -49,3 +49,47 @@ def controlled_main_combat_runtime_dependencies(program):
             or program.cost_schema.get("mana") != ability.mana):
         raise ValueError("Controlled creature untap and combat require their original ordinary activated price and timing")
     return required
+
+
+def keywords_combat_activation_is_closed(ability):
+    from ..activation_condition_model import activation_restriction_spec
+    from ..util import ORDINARY_FIXED_MANA_PATTERN
+    import re
+
+    return (ability.zones == ("battlefield",) and not ability.mana_ability and not ability.sorcery_speed
+            and not ability.activation_limit and not ability.uncompiled_costs
+            and ability.activation_conditions == activation_restriction_spec("during combat").conditions
+            and re.fullmatch(ORDINARY_FIXED_MANA_PATTERN, ability.cost_text) is not None)
+
+
+def controlled_keywords_combat_program_is_closed(program):
+    from ..semantic_runtime.activated_abilities import activated_abilities_from_descriptors
+
+    if (
+        (program.event, program.active_zone) != ("activate", "battlefield") or program.event_condition is not None
+        or program.target_schema is not None or ATTACKING_KEYWORDS_COMBAT_MECHANIC not in program.coverage
+        or tuple(program.effects) != (extra_combat_effect(ExtraCombatUntap.ATTACKING_CREATURES_WITH_KEYWORDS),)
+    ):
+        return False
+    abilities = activated_abilities_from_descriptors(program.handlers)
+    return len(abilities) == 1 and keywords_combat_activation_is_closed(abilities[0])
+
+
+def attacking_keywords_combat_runtime_dependencies(program):
+    from ..extra_combat_model import extra_combat_node_capabilities
+
+    if ATTACKING_KEYWORDS_COMBAT_MECHANIC not in program.coverage:
+        return ()
+    if not controlled_keywords_combat_program_is_closed(program):
+        raise ValueError("Attacking creature grants require their exact combat-only activation")
+    return extra_combat_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+
+
+def is_closed_attacking_keywords_combat_program(program):
+    try:
+        required = attacking_keywords_combat_runtime_dependencies(program)
+    except (TypeError, ValueError, KeyError):
+        return False
+    return bool(required) and set(required) <= set(program.capability_dependencies)

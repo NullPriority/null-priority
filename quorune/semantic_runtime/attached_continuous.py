@@ -18,7 +18,7 @@ from ..ability_fragments import (
 )
 from ..granted_activation_model import GRANTING_ATTACHMENT_PAYMENT_FIELD, GrantedActivatedAbilitySpec
 from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
-from .component_registry import exact_fields
+from .component_registry import exact_fields, validate_handler_envelope
 from .context import SemanticNodeError
 from .continuous_components import ContinuousEffectSourceContext
 
@@ -438,25 +438,9 @@ class AttachedFixedCharacteristicsHandler:
     def validate(
         self, descriptor: Mapping[str, Any]
     ) -> AttachedFixedCharacteristicsNode:
-        exact_fields(
-            descriptor,
-            {
-                "handler_id",
-                "schema_version",
-                "event",
-                "condition",
-                "modifier",
-            },
-            field="runtime handler",
+        validate_handler_envelope(
+            self, descriptor, {"condition", "modifier"}, require_integer_version=True,
         )
-        if descriptor["handler_id"] != self.handler_id:
-            raise SemanticNodeError("Runtime handler ID does not match registry")
-        if type(descriptor["schema_version"]) is not int or descriptor["schema_version"] != self.schema_version:
-            raise SemanticNodeError(
-                f"Unsupported {self.handler_id} schema version"
-            )
-        if descriptor["event"] != self.event:
-            raise SemanticNodeError(f"{self.handler_id} must handle {self.event}")
         node = _attached_characteristics_node(
             _subject_types(descriptor["condition"]),
             descriptor["modifier"],

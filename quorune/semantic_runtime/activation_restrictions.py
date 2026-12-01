@@ -382,10 +382,7 @@ def default_activation_restriction_registry() -> ActivationRestrictionRegistry:
             BoastAllowanceHandler(),
         )
     )
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 class ActivationRestrictionHost(Protocol):

@@ -67,6 +67,9 @@ export function PriorityControls({ priority, preferences, activations, onToggleS
       {priority.resolvingStack ? "Cancel resolve stack" : "Resolve stack"}</button>}
     {priority.turnNumber > 0 && <button type="button" className="table-control-toggle" aria-pressed={priority.armed}
       disabled={!priority.armed && !priority.canArmPassTurn}
-      onClick={priority.toggleTurnYield}>{priority.armed ? "Cancel pass turn" : priority.advancingToFirstMain && !priority.held ? "Cancel advance" : "Pass turn"}</button>}
+      title={priority.protectionHeld ? "Continue passing past this threat" : "Pass until your turn, pausing for possible protection"}
+      onClick={priority.toggleTurnYield}>{priority.armed ? "Cancel pass turn"
+        : priority.advancingToFirstMain && !priority.held ? "Cancel advance"
+          : priority.protectionHeld ? "Pass turn anyway" : "Pass turn"}</button>}
   </div>;
 }

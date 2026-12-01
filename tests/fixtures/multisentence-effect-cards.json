@@ -195,79 +195,8 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "6879f5ce-7a1b-4606-bad1-885779b0d456",
-      "name": "Cloudshift",
-      "mana_cost": "{W}",
-      "cmc": 1.0,
-      "type_line": "Instant",
-      "oracle_text": "Exile target creature you control, then return that card to the battlefield under your control.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "W"
-      ],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2025-11-21",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
-    {
-      "oracle_id": "4457ed35-7c10-48c8-9776-456485fdf070",
-      "name": "Lightning Bolt",
-      "mana_cost": "{R}",
-      "cmc": 1.0,
-      "type_line": "Instant",
-      "oracle_text": "Lightning Bolt deals 3 damage to any target.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "R"
-      ],
-      "color_identity": [
-        "R"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2026-06-26",
-      "legalities": {
-        "commander": "legal",
-        "duel": "legal"
-      }
-    }
+    {"fixture_card": "Cloudshift"},
+    {"fixture_card": "Lightning Bolt"}
   ],
   "rulings": []
 }

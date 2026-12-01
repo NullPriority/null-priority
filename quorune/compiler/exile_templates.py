@@ -6,7 +6,7 @@ from typing import Any, Mapping
 
 from .direct_target import (
     DirectPermanentTargetSpec,
-    compiled_direct_target,
+    DirectTargetEffectTemplate,
     direct_permanent_target_spec,
     direct_target_effect,
 )
@@ -73,7 +73,7 @@ def attached_exile_effect_template(text, *, source_attachment_relation):
 
 
 @dataclass(frozen=True, slots=True)
-class TargetedExileEffectTemplate:
+class TargetedExileEffectTemplate(DirectTargetEffectTemplate):
     """Closed lowering for one mandatory direct battlefield exile."""
 
     target_spec: DirectPermanentTargetSpec
@@ -97,21 +97,6 @@ class TargetedExileEffectTemplate:
     @property
     def mechanics(self) -> tuple[str, ...]:
         return (_EXILE_MECHANIC, "cr-115-targets")
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any],
-        tuple[str, ...],
-    ]:
-        return compiled_direct_target(
-            template_id=self.template_id,
-            effects=self.effects,
-            target_schema=self.target_schema,
-            mechanics=self.mechanics,
-        )
 
 
 def targeted_exile_effect_template(

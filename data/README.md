@@ -2,24 +2,24 @@
 title: "Local card database"
 status: "current"
 authoritative_source: "managed Scryfall data service and card database schema"
-verified: "2026-08-05"
+verified: "2026-12-01"
 audience: "local operators and data-layer contributors"
 maintenance: "hand-maintained"
 ---
 
 # Local card database
 
+[Project README](../README.md) · [Local operations](../docs/operations/local-app.md#managed-card-data)
+
 The simulator reads a local SQLite database built from Scryfall's Oracle-card
 and rulings bulk files. Databases are ignored local artifacts and are not
 committed to the public repository.
 
-For deterministic tests, rebuild the compact database from the committed
-sanitized fixture:
+For deterministic tests, rebuild the compact test database from the pinned
+[CI fixture manifest](../tests/fixtures/compact-ci-fixtures.json).
 
-```bash
-python scripts/build_test_database.py build \
-  --fixture tests/fixtures/scryfall-exact-lists.json \
-  --output data/test-ci.sqlite3
+```powershell
+.\.venv\Scripts\python.exe scripts/build_test_database.py build-ci --output data/test-ci.sqlite3
 ```
 
 For the complete local corpus, start the application normally or run the managed

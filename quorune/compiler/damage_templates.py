@@ -24,6 +24,7 @@ from .fixed_all_damage_prevention import (
     fixed_all_damage_prevention_scope_descriptor,
     fixed_all_damage_prevention_specs,
 )
+from .effect_template_result import EffectTemplate
 
 
 def fixed_damage_dealt_life_template(text, *, source_name, source_is_permanent):
@@ -210,7 +211,7 @@ _FIXED_DAMAGE_SOURCE_KINDS = (
 
 
 @dataclass(frozen=True, slots=True)
-class FixedDamageEffectTemplate:
+class FixedDamageEffectTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """Typed lowering result for one positive fixed-damage instruction."""
 
     amount: int
@@ -331,24 +332,9 @@ class FixedDamageEffectTemplate:
             return ("cr-120-damage",)
         return ("cr-120-damage", "cr-115-targets")
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class FixedMassDamageEffectTemplate:
+class FixedMassDamageEffectTemplate(EffectTemplate[Mapping[str, Any] | None]):
     """Typed lowering for one fixed simultaneous affected-set instruction."""
 
     amount: int
@@ -414,21 +400,6 @@ class FixedMassDamageEffectTemplate:
             ("cr-120-damage", "cr-115-targets")
             if self.target_opponent or self.target_player
             else ("cr-120-damage",)
-        )
-
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
         )
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from copy import deepcopy
 import unittest
 
 from common import keep_all, load_assets, make_session
@@ -73,10 +74,17 @@ class ZoneTransitionOwnerTests(unittest.TestCase):
     def test_owner_transaction_rolls_back_every_zone_mutation(self):
         engine = self.make_engine(4007002)
         card = self.card(engine, "A", "Sol Ring")
+        shared = {"nested": ["original"]}
+        engine.state.events[-1].details["transaction_test"] = shared
+        engine.state.action_opportunities.append({"transaction_test": shared})
         before = authoritative_state_hash(engine.state)
+        before_events = deepcopy(engine.state.events)
+        before_opportunities = deepcopy(engine.state.action_opportunities)
 
         with self.assertRaisesRegex(GameRuleError, "rollback witness"):
             with engine.transaction():
+                shared["nested"].append("during transaction")
+                engine.state.events[-1].visibility.append("analyst")
                 ZoneTransitionOwner(engine).move_card(
                     card.object_id,
                     "battlefield",
@@ -86,6 +94,42 @@ class ZoneTransitionOwnerTests(unittest.TestCase):
                 )
                 raise GameRuleError("rollback witness")
 
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual(before_events, engine.state.events)
+        self.assertEqual(before_opportunities, engine.state.action_opportunities)
+        self.assertIs(engine.state.events[-1].details["transaction_test"],
+                      engine.state.action_opportunities[-1]["transaction_test"])
+        self.assertIsNot(engine.state.events[-1].details["transaction_test"], shared)
+
+    def test_finalized_journal_tails_roll_back_across_nested_transactions(self):
+        from quorune.model import EventJournal
+        from quorune.sealed_journal import OpportunityJournal
+
+        engine = self.make_engine(4007012)
+        events = engine.state.events = EventJournal(engine.state.events)
+        opportunities = engine.state.action_opportunities = OpportunityJournal(engine.state.action_opportunities)
+        before = authoritative_state_hash(engine.state)
+        original_event_count = len(events)
+        original_opportunity_count = len(opportunities)
+        with self.assertRaisesRegex(GameRuleError, "outer failure"):
+            with engine.transaction():
+                engine._log("A", "test.outer", "Outer")
+                opportunities.append({"sequence": original_opportunity_count + 1})
+                outer_hash = authoritative_state_hash(engine.state)
+                with self.assertRaisesRegex(GameRuleError, "nested failure"):
+                    with engine.transaction():
+                        engine._log("A", "test.inner", "Inner")
+                        opportunities.append({"sequence": original_opportunity_count + 2})
+                        self.assertNotEqual(outer_hash, authoritative_state_hash(engine.state))
+                        raise GameRuleError("nested failure")
+                self.assertEqual(outer_hash, authoritative_state_hash(engine.state))
+                self.assertEqual(original_event_count + 1, len(events))
+                self.assertEqual(original_opportunity_count + 1, len(opportunities))
+                raise GameRuleError("outer failure")
+        self.assertIs(events, engine.state.events)
+        self.assertIs(opportunities, engine.state.action_opportunities)
+        self.assertEqual(original_event_count, len(events))
+        self.assertEqual(original_opportunity_count, len(opportunities))
         self.assertEqual(before, authoritative_state_hash(engine.state))
 
     def test_hidden_zone_journal_splits_public_and_private_identity(self):

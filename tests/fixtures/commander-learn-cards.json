@@ -761,56 +761,7 @@
       "faces": [],
       "cmc": 6.0
     },
-    {
-      "oracle_id": "b22de128-6dad-4e15-a547-1c9ca08df5ff",
-      "name": "Academic Dispute",
-      "mana_cost": "{R}",
-      "type_line": "Instant",
-      "oracle_text": "Target creature blocks this turn if able. You may have it gain reach until end of turn.\nLearn. (You may reveal a Lesson card you own from outside the game and put it into your hand, or discard a card to draw a card.)",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "R"
-      ],
-      "color_identity": [
-        "R"
-      ],
-      "keywords": [
-        "Learn"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2021-04-23",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "faces": [],
-      "cmc": 1.0
-    },
+    {"fixture_card": "Academic Dispute"},
     {
       "oracle_id": "bfd6a73e-d126-4afe-99db-98cf716a1772",
       "name": "Dream Strix",

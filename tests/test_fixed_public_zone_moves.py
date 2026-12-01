@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachment_references import AttachmentReferenceKind
 from quorune.carddb import CardDatabase, CardRecord
@@ -28,7 +28,7 @@ from quorune.compiler.fixed_owner_zone_move_templates import (
     fixed_owner_zone_move_effect_template,
     FixedOwnerZoneMoveReference,
 )
-from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, StackItem
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult
@@ -976,17 +976,7 @@ class _RuntimeBase(unittest.TestCase):
             database,
         )
         cls.db = CardDatabase(database)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls):

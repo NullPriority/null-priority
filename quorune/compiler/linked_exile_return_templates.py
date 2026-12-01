@@ -359,7 +359,10 @@ def linked_exile_return_effect_template(text: str, *, card_name: str,
     if prospective := prospective_entry_linked_return_template(normalized):
         return prospective
     if normalized.casefold().startswith("you may "):
-        inner = linked_exile_return_effect_template(normalized[8:], card_name=card_name, source_is_permanent=source_is_permanent)
+        inner = linked_exile_return_effect_template(
+            normalized[8:], card_name=card_name, source_is_permanent=source_is_permanent,
+            allow_owner_transform=allow_owner_transform,
+        )
         if inner is None:
             return None
         template, effects, schema, mechanics = inner

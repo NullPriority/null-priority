@@ -673,6 +673,44 @@ class DependencySyntaxScopeTests(unittest.TestCase):
 
 
 class FixtureAliasPriorityTests(unittest.TestCase):
+    def test_shared_fixture_cards_keep_order_data_ownership_and_independent_rows(self):
+        from scripts.compact_ci_dependencies import (
+            CompactCIDependencyError,
+            index_fixture_ownership,
+            read_card_fixture,
+        )
+
+        first = card("Controlled Fixture", "first")
+        second = card("Other Fixture", "second")
+        ruling = {"oracle_id": "first", "published_at": "2026-01-01", "comment": "Example"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fixture = root / "cards.json"
+            direct = root / "expanded.json"
+            pool = root / "shared-card-records.json"
+            pool.write_text(json.dumps({"schema_version": 1, "cards": {"First": first}}), encoding="utf-8")
+            raw = {"schema_version": 1, "cards": [first, second, first], "rulings": [ruling, ruling]}
+            direct.write_text(json.dumps(raw), encoding="utf-8")
+            reference = {"fixture_card": "First"}
+            fixture.write_text(
+                json.dumps({**raw, "cards": [reference, second, reference]}), encoding="utf-8",
+            )
+            expanded = read_card_fixture(fixture)
+            self.assertEqual(expanded, raw)
+            expanded["cards"][0]["legalities"]["commander"] = "banned"
+            self.assertEqual(expanded["cards"][2], first)
+            self.assertEqual(
+                database_builder._collect_fixture_records([fixture]),
+                database_builder._collect_fixture_records([direct]),
+            )
+            original = index_fixture_ownership([fixture], root=root)
+            direct.replace(fixture)
+            self.assertEqual(index_fixture_ownership([fixture], root=root), original)
+
+            fixture.write_text(json.dumps({**raw, "cards": [{"fixture_card": "Missing"}]}), encoding="utf-8")
+            with self.assertRaisesRegex(CompactCIDependencyError, "Unknown shared fixture card"):
+                read_card_fixture(fixture)
+
     def index(self, root, cards):
         from scripts.compact_ci_dependencies import index_fixture_ownership
         fixture = root / 'cards.json'

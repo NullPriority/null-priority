@@ -4,7 +4,6 @@ import base64
 import binascii
 from dataclasses import dataclass, field
 from hashlib import sha256
-import hmac
 from pathlib import Path
 import re
 from typing import Annotated, Callable, Literal, Protocol
@@ -31,7 +30,8 @@ from .deck_artwork_media import (
 from .deck_artwork_publication import (
     artwork_publication_status, public_artwork_faces, public_artwork_image, set_artwork_publication,
 )
-from .request_auth import COOKIE_NAME, RequestRuntime, StrictModel, _csrf, _guest, _runtime, _translate_store_error
+from .permissions import has_permission, require_live_permission
+from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime, _translate_store_error
 from .store import StoreNotFound
 
 
@@ -43,10 +43,6 @@ _THEME_REFERENCE = Annotated[str, StringConstraints(strip_whitespace=True, max_l
 _MAX_BASE64 = ((MAX_ARTWORK_BYTES + 2) // 3) * 4
 _MAX_IMPORT_REQUEST = _MAX_BASE64 + 1024
 _PAIRING_CODE = r"[A-Za-z0-9_-]{32,128}"
-_PAIRING_COOKIE = f"{COOKIE_NAME}_codex_artwork"
-_PAIRING_COOKIE_PATH = "/api/v1/me/decks"
-_PAIRING_CONTEXT = b"quorune:codex-artwork:guest:v1\x00"
-_PAIRING_REJECTION = "Connect this browser to Codex artwork first."
 
 
 class ArtworkProvider(Protocol):
@@ -73,29 +69,6 @@ class CodexArtworkPairing:
             raise ValueError("QUORUNE_ARTWORK_CODEX_PAIRING_CODE_FILE must contain a valid pairing code.") from None
         return cls(sha256(code.encode("ascii")).digest())
 
-    def proof_for(self, guest_id: str) -> str:
-        return hmac.digest(self.key, _PAIRING_CONTEXT + guest_id.encode("ascii"), "sha256").hex()
-
-    def paired(self, request: Request, guest_id: str) -> bool:
-        proof = request.cookies.get(_PAIRING_COOKIE, "")
-        return (
-            "authorization" not in request.headers and bool(re.fullmatch(r"[0-9a-f]{64}", proof))
-            and hmac.compare_digest(proof, self.proof_for(guest_id))
-        )
-
-    async def authorize(self, request: Request, owned: OwnedArtworkDeck, *, secure: bool) -> JSONResponse:
-        if "authorization" in request.headers:
-            raise HTTPException(403, _PAIRING_REJECTION)
-        body = await _read_pairing_request(request)
-        owned.check_revision(body)
-        if not hmac.compare_digest(self.key, sha256(body.code.encode("ascii")).digest()):
-            raise HTTPException(403, "The Codex artwork pairing code is invalid.")
-        response = _private({"connected": True})
-        response.set_cookie(
-            _PAIRING_COOKIE, self.proof_for(owned.key.owner), path=_PAIRING_COOKIE_PATH,
-            httponly=True, secure=secure, samesite="strict",
-        )
-        return response
 
 
 class ArtworkRuntime(RequestRuntime, Protocol):
@@ -105,23 +78,6 @@ class ArtworkRuntime(RequestRuntime, Protocol):
 
 class RevisionCheck(StrictModel):
     deck_revision: _DECK_REVISION
-
-
-class CodexPairingRequest(RevisionCheck):
-    code: Annotated[str, StringConstraints(min_length=32, max_length=128, pattern=rf"^{_PAIRING_CODE}$")]
-
-
-async def _read_pairing_request(request: Request) -> CodexPairingRequest:
-    raw = bytearray()
-    async for chunk in request.stream():
-        if len(raw) + len(chunk) > 1024:
-            raise HTTPException(413, "The Codex artwork pairing request exceeds the supported size.")
-        raw.extend(chunk)
-    # Keep the supplied code out of FastAPI's input-bearing validation response.
-    try:
-        return CodexPairingRequest.model_validate_json(bytes(raw))
-    except ValidationError:
-        raise HTTPException(422, "The Codex artwork pairing request is invalid.") from None
 
 
 class ThemeRequest(RevisionCheck):
@@ -308,6 +264,22 @@ def _private(payload: dict, *, status: int = 200) -> JSONResponse:
     return JSONResponse(payload, status_code=status, headers={"Cache-Control": "private, no-store"})
 
 
+def _codex_authorizer(
+    request: Request, owner: str, pairing: CodexArtworkPairing | None,
+) -> Callable[[], None]:
+    store = _runtime(request).store
+    token = _bearer(request) or ""
+
+    def authorize() -> None:
+        if pairing is not None:
+            if not pairing.key:
+                raise HTTPException(503, "Codex artwork is unavailable.")
+            require_live_permission(store, owner, token, "deck.codex_artwork")
+
+    authorize()
+    return authorize
+
+
 def _register_batch_routes(
     router: APIRouter, batches: DeckArtworkBatches, owned_deck: Callable[..., OwnedArtworkDeck],
     *, provider: ArtworkProvider | None, codex_pairing: CodexArtworkPairing | None,
@@ -315,20 +287,21 @@ def _register_batch_routes(
     write = [Depends(_csrf)]
     provider_name = "codex" if codex_pairing is not None else "openai"
 
-    def generator(request: Request, owned: OwnedArtworkDeck) -> ArtworkProvider:
-        if codex_pairing is not None and not codex_pairing.paired(request, owned.key.owner):
-            raise HTTPException(403, _PAIRING_REJECTION)
+    def generator() -> ArtworkProvider:
         if provider is None:
             raise ArtworkConflict("Artwork generation is unavailable.")
         return provider
 
-    def queue_work(background: BackgroundTasks, deck: ArtworkDeck, lease: str, art: ArtworkProvider) -> None:
+    def queue_work(
+        background: BackgroundTasks, deck: ArtworkDeck, lease: str, art: ArtworkProvider,
+        authorize: Callable[[], None],
+    ) -> None:
         # Only explicitly implemented adapter methods may interrupt one invocation.
         method = getattr(type(art), "generate_cancelable", None)
         cancelable = getattr(art, "generate_cancelable") if callable(method) else None
         reference_method = getattr(type(art), "generate_with_reference", None)
         with_reference = getattr(art, "generate_with_reference") if callable(reference_method) else None
-        background.add_task(batches.work, deck, lease, art.generate, cancelable, with_reference)
+        background.add_task(batches.work, deck, lease, art.generate, cancelable, with_reference, authorize=authorize)
 
     def workspace(owned: OwnedArtworkDeck) -> dict:
         plan, problem = None, None
@@ -359,7 +332,8 @@ def _register_batch_routes(
         owned.check_revision(body)
         if (body.theme is None) != (body.previous_sample is None) or (body.reference is not None and body.theme is None):
             raise HTTPException(422, "Preview the current commander sample to revise its theme.")
-        art = generator(request, owned)
+        authorize = _codex_authorizer(request, owned.key.owner, codex_pairing)
+        art = generator()
         if body.reference_image_sha256 is not None and not callable(getattr(type(art), "generate_with_reference", None)):
             raise ArtworkConflict("This artwork provider cannot use a reference image.")
         plan = batch_faces(owned.cards, owned.definition)
@@ -369,7 +343,7 @@ def _register_batch_routes(
                                display_name=commander_display_name(owned, body, plan),
                                title_explicit="display_name" in body.model_fields_set,
                                reference_image_sha256=body.reference_image_sha256)
-        queue_work(background, owned.key, lease, art)
+        queue_work(background, owned.key, lease, art, authorize)
         return _private(workspace(owned), status=202)
 
     @router.put("/batch/sample/title", dependencies=write)
@@ -386,9 +360,10 @@ def _register_batch_routes(
         owned: OwnedArtworkDeck = Depends(owned_deck),
     ) -> JSONResponse:
         owned.check_revision(body)
-        art = generator(request, owned)
+        authorize = _codex_authorizer(request, owned.key.owner, codex_pairing)
+        art = generator()
         lease = batches.resume(owned.key, batch_faces(owned.cards, owned.definition), provider_name, body.batch)
-        queue_work(background, owned.key, lease, art)
+        queue_work(background, owned.key, lease, art, authorize)
         return _private(workspace(owned), status=202)
 
     @router.post("/batch/pause", dependencies=write)
@@ -430,22 +405,19 @@ def _register_generation_routes(
 ) -> None:
     write = [Depends(_csrf)]
 
-    def require_pairing(request: Request, owned: OwnedArtworkDeck) -> None:
-        if codex_pairing is not None and not codex_pairing.paired(request, owned.key.owner):
-            raise HTTPException(403, _PAIRING_REJECTION)
-
     def require_format(kind: str) -> None:
         if kind == FULL_CARD_KIND and (generate_portrait is None or read_portrait is None):
             raise ArtworkConflict("Complete card generation requires the Codex provider and local text check.")
 
     def generate(
         owned: OwnedArtworkDeck, generation: tuple[str, int, str, str, str],
-        *, printed: PrintedCardFace, kind: str, name: str | None,
+        *, printed: PrintedCardFace, kind: str, name: str | None, authorize: Callable[[], None],
     ) -> JSONResponse:
         candidate, attempt, theme, reference, subject = generation
         assert provider is not None
         failure = "generation_failed"
         try:
+            authorize()
             if kind == FULL_CARD_KIND:
                 assert generate_portrait is not None and read_portrait is not None
                 prompt = (
@@ -461,6 +433,7 @@ def _register_generation_routes(
                 if subject:
                     prompt += "\nArt subject only: " + subject
                 png = clean_artwork_png(generate_portrait(prompt=prompt))
+                authorize()
                 failure = "text_check_failed"
                 verify_portrait(png, printed, read_portrait, name)
             else:
@@ -468,6 +441,10 @@ def _register_generation_routes(
                 if reference:
                     kwargs["reference"] = reference
                 png = clean_artwork_png(provider.generate(**kwargs))
+            authorize()
+        except HTTPException:
+            png = None
+            failure = "generation_cancelled"
         except TimeoutError:
             png = None
             failure = "generation_timeout"
@@ -490,7 +467,7 @@ def _register_generation_routes(
         body: GenerateRequest, request: Request, background: BackgroundTasks,
         owned: OwnedArtworkDeck = Depends(owned_deck),
     ) -> JSONResponse:
-        require_pairing(request, owned)
+        authorize = _codex_authorizer(request, owned.key.owner, codex_pairing)
         owned.check_revision(body)
         owned.require_face(body.oracle, body.face)
         if provider is None:
@@ -503,16 +480,16 @@ def _register_generation_routes(
                                             presentation=presentation)
         printed = PrintedCardFace.from_view(fields)
         if body.kind == FULL_CARD_KIND:
-            background.add_task(generate, owned, generation, printed=printed, kind=body.kind, name=name)
+            background.add_task(generate, owned, generation, printed=printed, kind=body.kind, name=name, authorize=authorize)
             return _private({"candidate": generation[0], "status": "pending"}, status=202)
-        return generate(owned, generation, printed=printed, kind=body.kind, name=name)
+        return generate(owned, generation, printed=printed, kind=body.kind, name=name, authorize=authorize)
 
     @router.post("/candidates/{candidate}/retry", dependencies=write)
     def retry(
         candidate: _ID, body: RevisionCheck, request: Request, background: BackgroundTasks,
         owned: OwnedArtworkDeck = Depends(owned_deck),
     ) -> JSONResponse:
-        require_pairing(request, owned)
+        authorize = _codex_authorizer(request, owned.key.owner, codex_pairing)
         owned.check_revision(body)
         if provider is None:
             raise ArtworkConflict("Generation is unavailable.")
@@ -526,9 +503,9 @@ def _register_generation_routes(
             raise ArtworkConflict("The card face details changed. Generate a new candidate.")
         generation = store.begin_generation(owned.key, "", 0, "", candidate=candidate)
         if kind == FULL_CARD_KIND:
-            background.add_task(generate, owned, generation, printed=printed, kind=kind, name=name)
+            background.add_task(generate, owned, generation, printed=printed, kind=kind, name=name, authorize=authorize)
             return _private({"candidate": candidate, "status": "pending"}, status=202)
-        return generate(owned, generation, printed=printed, kind=kind, name=name)
+        return generate(owned, generation, printed=printed, kind=kind, name=name, authorize=authorize)
 
     @router.get("/candidates/{candidate}/status")
     def generation_status(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
@@ -580,8 +557,7 @@ def _register_feedback_routes(
         body: FeedbackRequest, request: Request, background: BackgroundTasks,
         owned: OwnedArtworkDeck = Depends(owned_deck),
     ) -> JSONResponse:
-        if codex_pairing is not None and not codex_pairing.paired(request, owned.key.owner):
-            raise HTTPException(403, _PAIRING_REJECTION)
+        authorize = _codex_authorizer(request, owned.key.owner, codex_pairing)
         owned.check_revision(body)
         owned.require_face(body.oracle, body.face)
         feedback = body.feedback.strip()
@@ -599,8 +575,13 @@ def _register_feedback_routes(
         def generate_edit() -> None:
             failure = "generation_failed"
             try:
+                authorize()
                 png = clean_artwork_png(edit_illustration(image=source.png, feedback=feedback, theme=theme,
                                                          reference=reference, subject=fields["name"]))
+                authorize()
+            except HTTPException:
+                png = None
+                failure = "generation_cancelled"
             except TimeoutError:
                 png = None
                 failure = "generation_timeout"
@@ -650,7 +631,7 @@ def _register_publication_routes(
 
 def register_deck_artwork_routes(
     app: FastAPI, storage: Path, *, provider: ArtworkProvider | None = None,
-    codex_pairing: CodexArtworkPairing | None = None, secure_cookies: bool = False,
+    codex_pairing: CodexArtworkPairing | None = None,
     batch_request_limit: int = DEFAULT_BATCH_REQUEST_LIMIT,
 ) -> None:
     store = ArtworkStore(storage)
@@ -692,19 +673,13 @@ def register_deck_artwork_routes(
             "publication": artwork_publication_status(runtime.store, owned.key),
         }
         if codex_pairing is not None:
-            paired = codex_pairing.paired(request, owned.key.owner)
-            workspace.update(generation_provider="codex", codex_pairing_required=not paired,
-                             generation_available=provider is not None and paired)
+            allowed = bool(codex_pairing.key) and has_permission(runtime.store, owned.key.owner, "deck.codex_artwork")
+            workspace.update(generation_provider="codex",
+                             generation_available=provider is not None and allowed)
         elif provider is not None:
             workspace["generation_provider"] = "openai"
         workspace["editing_available"] = workspace["generation_available"] and callable(getattr(provider, "edit_illustration", None))
         return _private(workspace)
-
-    @router.post("/codex/authorize", dependencies=write)
-    async def authorize_codex(request: Request, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        if codex_pairing is None:
-            raise HTTPException(404, "Codex artwork is unavailable.")
-        return await codex_pairing.authorize(request, owned, secure=secure_cookies)
 
     @router.get("/faces/{oracle}/{face}")
     def read_face(

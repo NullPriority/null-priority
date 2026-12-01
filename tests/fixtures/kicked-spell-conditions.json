@@ -3,55 +3,7 @@
   "fixture_kind": "public_exact-list_card_data",
   "source": "Pinned Oracle and rulings for fixed kicked spell conditions",
   "cards": [
-    {
-      "oracle_id": "c2898bbd-82a4-4d26-b6ee-169b0ebe71b4",
-      "name": "Into the Roil",
-      "mana_cost": "{1}{U}",
-      "cmc": 2.0,
-      "type_line": "Instant",
-      "oracle_text": "Kicker {1}{U} (You may pay an additional {1}{U} as you cast this spell.)\nReturn target nonland permanent to its owner's hand. If this spell was kicked, draw a card.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "U"
-      ],
-      "color_identity": [
-        "U"
-      ],
-      "keywords": [
-        "Kicker"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2024-11-15",
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Into the Roil"},
     {
       "oracle_id": "32dce35e-182d-41be-9fb2-b0738d0781b8",
       "name": "Phyrexian Espionage",

@@ -13,10 +13,12 @@ from .lobby_lifecycle import RoomRuleZero, removal_token
 def room_projection_row(connection: sqlite3.Connection, room_id: str) -> sqlite3.Row | None:
     return connection.execute(
         """
-        SELECT room.*, lease.expires_at AS lobby_expires, checklist.room_id AS rule_zero_room_id,
+        SELECT room.*, owner.revoked_at IS NOT NULL AND owner.is_system_account = 0 AS owner_deleted,
+               lease.expires_at AS lobby_expires, checklist.room_id AS rule_zero_room_id,
                checklist.bracket, checklist.proxy_policy, checklist.house_rules, checklist.expected_minutes,
                delay.delay_seconds AS spectator_delay_seconds
-        FROM rooms room LEFT JOIN room_lobby_leases lease ON lease.room_id = room.room_id
+        FROM rooms room JOIN guest_sessions owner ON owner.guest_id = room.owner_guest_id
+        LEFT JOIN room_lobby_leases lease ON lease.room_id = room.room_id
         LEFT JOIN room_rule_zero checklist ON checklist.room_id = room.room_id
         LEFT JOIN room_spectator_delay delay ON delay.room_id = room.room_id AND room.visibility = 'public'
         WHERE room.room_id = ?
@@ -38,6 +40,7 @@ def room_seat_rows(connection: sqlite3.Connection, room_id: str) -> list[sqlite3
     return connection.execute(
         """
         SELECT s.seat, s.ready, s.guest_id, g.display_name,
+               g.revoked_at IS NOT NULL AND g.is_system_account = 0 AS deleted,
                d.deck_id, d.name AS deck_name,
                d.deck_list_fingerprint, d.preflight_json, a.seat AS codex_seat,
                a.ultrafast, a.ultrafast_available, m.joined_at, reentry.seat_token
@@ -62,7 +65,7 @@ def project_room(
     for row in seats:
         mine = not spectator and row["guest_id"] == guest_id
         deck_payload = None
-        if row["deck_id"] is not None and not redact_spectator:
+        if row["deck_id"] is not None and not redact_spectator and not row["deleted"]:
             try:
                 preflight = json.loads(str(row["preflight_json"] or "{}"))
             except json.JSONDecodeError:
@@ -90,7 +93,7 @@ def project_room(
         seat_payloads.append(
             {
                 "seat": str(row["seat"]),
-                "guest_id": None if redact_spectator or row["codex_seat"] else row["guest_id"],
+                "guest_id": None if redact_spectator or row["codex_seat"] or row["deleted"] else row["guest_id"],
                 "display_name": row["display_name"],
                 "ready": bool(row["ready"]),
                 "deck": deck_payload,
@@ -110,7 +113,7 @@ def project_room(
     )
     return {
         "room_id": room_id,
-        "owner_guest_id": "" if redact_spectator else str(room["owner_guest_id"]),
+        "owner_guest_id": "" if redact_spectator or room["owner_deleted"] else str(room["owner_guest_id"]),
         "visibility": str(room["visibility"]),
         "status": "closed" if expired else str(room["status"]),
         "format_profile": str(room["format_profile"]),

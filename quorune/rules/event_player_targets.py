@@ -161,6 +161,12 @@ def event_player_target_runtime_dependencies(program):
         return (DAMAGED_PLAYER_GRAVEYARD_EXILE_CAPABILITY, 'target.revalidate_resolution')
     if not isinstance(schema, Mapping) or schema.get('controller_seat') not in EVENT_PLAYER_TARGET_REFERENCES:
         return ()
+    from .creature_subtype_set_results import creature_subtype_set_runtime_dependencies
+
+    if schema["controller_seat"] == "$context.defending_player" and len(program.effects) == 1:
+        subtype = program.effects[0].get("subtype_set_result")
+        if isinstance(subtype, Mapping) and subtype.get("scope") == "attacked_player_creature":
+            return creature_subtype_set_runtime_dependencies(program)
     if program.event == 'step.begin' and schema['controller_seat'] == '$context.player':
         return _opponent_upkeep_creature_tap_dependencies(program, schema)
     from .provoke_shapes import provoke_program_runtime_dependencies

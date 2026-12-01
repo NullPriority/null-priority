@@ -27,13 +27,14 @@ from ..rules.graveyard_card_targets import (
 )
 from ..rules.same_name_zone_moves import SameNameZoneMoveScope
 from .destruction_templates import fixed_affected_permanent_query
-from .direct_target import compiled_direct_target, direct_target_effect
+from .direct_target import DirectTargetEffectTemplate, direct_target_effect
 from ..graveyard_card_result_model import GraveyardCardCounterLifeSpec, GraveyardPermanentCardCounterSpec
 from .graveyard_card_result_templates import parse_graveyard_card_counter_life, parse_graveyard_permanent_card_counter
 from .public_tap_state_set_templates import (
     FixedPublicTapStateSetTemplate,
     fixed_public_tap_state_set_effect_template,
 )
+from .effect_template_result import EffectTemplate
 
 
 def _player_target_schema(*, opponent: bool = False) -> dict[str, Any]:
@@ -47,7 +48,7 @@ def _player_target_schema(*, opponent: bool = False) -> dict[str, Any]:
 
 
 @dataclass(frozen=True, slots=True)
-class PublicGraveyardCardExileTemplate:
+class PublicGraveyardCardExileTemplate(DirectTargetEffectTemplate):
     """One target physical card in a public, optionally owner-relative graveyard."""
 
     target: PublicGraveyardCardTargetKind = PublicGraveyardCardTargetKind.CARD
@@ -94,17 +95,9 @@ class PublicGraveyardCardExileTemplate:
     def mechanics(self) -> tuple[str, ...]:
         return ("exile", "fixed-public-zone-move", "cr-115-targets")
 
-    def compiled(self):
-        return compiled_direct_target(
-            template_id=self.template_id,
-            effects=self.effects,
-            target_schema=self.target_schema,
-            mechanics=self.mechanics,
-        )
-
 
 @dataclass(frozen=True, slots=True)
-class PublicZoneMoveSetTemplate:
+class PublicZoneMoveSetTemplate(EffectTemplate[Mapping[str, Any] | None]):
     spec: PublicZoneMoveSetSpec
     target_schema: Mapping[str, Any] | None = None
 
@@ -150,14 +143,6 @@ class PublicZoneMoveSetTemplate:
             "fixed-public-zone-move",
             "fixed-public-zone-move-set",
             *(("cr-115-targets",) if self.target_schema is not None else ()),
-        )
-
-    def compiled(self):
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
         )
 
 

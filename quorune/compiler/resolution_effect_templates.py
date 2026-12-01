@@ -123,12 +123,6 @@ from .source_fixed_protection import each_color_protection_template, source_fixe
 from .fixed_target_color import fixed_target_color_template
 
 
-CompiledEffectTemplate = tuple[
-    str | None,
-    tuple[Mapping[str, Any], ...],
-    Mapping[str, Any] | None,
-    tuple[str, ...],
-]
 
 
 def _attachment_or_zone_result(
@@ -178,6 +172,7 @@ def _attachment_or_zone_result(
 
 
 from .creature_subtype_set_templates import creature_subtype_set_template
+from .effect_template_result import CompiledEffectTemplate
 
 
 def _budgeted_hand_graveyard_cast(text):

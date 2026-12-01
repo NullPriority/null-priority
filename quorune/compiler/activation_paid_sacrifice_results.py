@@ -597,6 +597,7 @@ def opponent_keep_types_activation_gate(*, effects, target_schema, mechanics, ac
     from ..rules.keep_permanents_by_type import (
         CONTROLLER_CREATURE_KEEP_CAPABILITY, CONTROLLER_CREATURE_KEEP_MODE,
         KEEP_PERMANENTS_BY_TYPE_OPERATION, OPPONENT_KEEP_TYPES_CAPABILITY, OPPONENT_KEEP_TYPES_MODE,
+        OPPONENT_NONLAND_KEEP_MODE,
         keep_by_type_capabilities,
     )
     from ..rules.repeated_apnap_payment import is_plain_loyalty_removal
@@ -604,6 +605,7 @@ def opponent_keep_types_activation_gate(*, effects, target_schema, mechanics, ac
     if len(effects) != 1 or effects[0].get("op") != KEEP_PERMANENTS_BY_TYPE_OPERATION:
         return None
     capability = {OPPONENT_KEEP_TYPES_MODE: OPPONENT_KEEP_TYPES_CAPABILITY,
+                  OPPONENT_NONLAND_KEEP_MODE: OPPONENT_KEEP_TYPES_CAPABILITY,
                   CONTROLLER_CREATURE_KEEP_MODE: CONTROLLER_CREATURE_KEEP_CAPABILITY}.get(effects[0].get("mode"))
     if capability is None:
         return None

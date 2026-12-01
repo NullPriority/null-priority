@@ -49,55 +49,7 @@
       "toughness": null,
       "type_line": "Enchantment — Aura"
     },
-    {
-      "cmc": 3.0,
-      "color_identity": [
-        "U",
-        "W"
-      ],
-      "colors": [
-        "U",
-        "W"
-      ],
-      "defense": null,
-      "keywords": [],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "legal",
-        "predh": "not_legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}{W}{U}",
-      "name": "High Alert",
-      "oracle_id": "5f657279-cc0f-4431-b517-47bd1c7109b6",
-      "oracle_text": "Each creature you control assigns combat damage equal to its toughness rather than its power.\nCreatures you control can attack as though they didn't have defender.\n{2}{W}{U}: Untap target creature.",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2019-01-25",
-      "toughness": null,
-      "type_line": "Enchantment"
-    },
+    {"fixture_card": "High Alert"},
     {
       "cmc": 3.0,
       "color_identity": [
@@ -342,51 +294,7 @@
       "toughness": "5",
       "type_line": "Creature — Serpent"
     },
-    {
-      "cmc": 1.0,
-      "color_identity": [],
-      "colors": [],
-      "defense": null,
-      "keywords": [
-        "Defender"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{1}",
-      "name": "Steel Wall",
-      "oracle_id": "5ccb57e1-ca94-4b5a-8e5f-b8b5e692cfb9",
-      "oracle_text": "Defender (This creature can't attack.)",
-      "power": "0",
-      "produced_mana": [],
-      "released_at": "2011-05-14",
-      "toughness": "4",
-      "type_line": "Artifact Creature — Wall"
-    },
+    {"fixture_card": "Steel Wall"},
     {
       "cmc": 4.0,
       "color_identity": [
@@ -757,54 +665,7 @@
       "toughness": null,
       "type_line": "Enchantment — Aura"
     },
-    {
-      "oracle_id": "a7e97fa9-4b72-4548-b854-5be5f18a6f1a",
-      "name": "Disenchant",
-      "mana_cost": "{1}{W}",
-      "type_line": "Instant",
-      "oracle_text": "Destroy target artifact or enchantment.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "layout": "normal",
-      "released_at": "2024-11-15",
-      "colors": [
-        "W"
-      ],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [],
-      "produced_mana": [],
-      "legalities": {
-        "alchemy": "legal",
-        "brawl": "legal",
-        "commander": "legal",
-        "competitivebrawl": "legal",
-        "duel": "legal",
-        "future": "legal",
-        "gladiator": "legal",
-        "historic": "legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "legal",
-        "paupercommander": "legal",
-        "penny": "legal",
-        "pioneer": "legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "legal",
-        "standardbrawl": "legal",
-        "timeless": "legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "faces": [],
-      "cmc": 2.0
-    },
+    {"fixture_card": "Disenchant"},
     {
       "cmc": 4.0,
       "color_identity": [

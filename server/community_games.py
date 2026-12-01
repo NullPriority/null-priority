@@ -69,6 +69,24 @@ def warm_game_list_availability(store: ServerStore) -> None:
         logging.getLogger(__name__).debug("Could not warm game list availability", exc_info=True)
 
 
+def current_runtime_capability_fingerprints() -> tuple[str, str | None]:
+    """Read the fingerprints from the runtime build's content-verified provenance."""
+    trust = _GAME_OPEN_TRUST.get()
+    return trust["capability_registry_fingerprint"], trust["capability_evidence_fingerprint"]
+
+
+def verify_saved_game_build(
+    manifest: Any, read_trust: Callable[[], dict[str, Any]] | None = None,
+) -> None:
+    """Validate a saved manifest with the current, content-bound runtime provenance."""
+    current_trust = None
+    if (isinstance(manifest, dict) and manifest.get("engine_version") == ENGINE_VERSION
+            and isinstance(manifest.get("runtime_trust"), dict)):
+        current_trust = (read_trust or _GAME_OPEN_TRUST.get)()
+    verify_record_build(manifest, record_schema=RECORD_SCHEMA_VERSION, engine_version=ENGINE_VERSION,
+                        current_runtime_trust=current_trust)
+
+
 def _game_open_block(
     record_root: Path, game_id: str, read_trust: Callable[[], dict[str, Any]],
 ) -> str | None:
@@ -77,12 +95,7 @@ def _game_open_block(
         if not path.resolve().is_relative_to(record_root.resolve()):
             return "saved_game_unavailable"
         manifest = json.loads(path.read_text(encoding="utf-8"))
-        current_trust = None
-        if (isinstance(manifest, dict) and manifest.get("engine_version") == ENGINE_VERSION
-                and isinstance(manifest.get("runtime_trust"), dict)):
-            current_trust = read_trust()
-        verify_record_build(manifest, record_schema=RECORD_SCHEMA_VERSION, engine_version=ENGINE_VERSION,
-                            current_runtime_trust=current_trust)
+        verify_saved_game_build(manifest, read_trust)
         if manifest.get("game_id") != game_id:
             return "saved_game_unavailable"
     except RecordRulesMismatch:

@@ -786,6 +786,17 @@ class ZoneTransitionOwner:
             self.state, plan.card, self.host.card_record(plan.card), enter_face=enter_face,
         )
 
+    def _commit_battlefield_membership(
+        self, card: CardInstance, *, controller: str | None, tapped: bool, battle_protector: str | None,
+    ) -> None:
+        card.controller = controller or card.owner
+        self.host._require_seat(card.controller)
+        card.tapped = tapped
+        control_history.record_battlefield_acquisition(self.state, card, card.zone_timestamp)
+        card.entered_battlefield_turn_sequence = self.state.turn_sequence
+        card.battle_protector = battle_protector
+        self.state.players[card.controller].zones["battlefield"].append(card.object_id)
+
     def _enter_battlefield(
         self,
         plan: ZoneMovePlan,
@@ -795,17 +806,10 @@ class ZoneTransitionOwner:
         aura_target_ref: str | None,
     ) -> None:
         card = plan.card
-        card.controller = controller or card.owner
-        self.host._require_seat(card.controller)
-        card.tapped = plan.prepared_replacement.entry_tapped
-        control_history.record_battlefield_acquisition(
-            self.state,
-            card,
-            card.zone_timestamp,
+        self._commit_battlefield_membership(
+            card, controller=controller, tapped=plan.prepared_replacement.entry_tapped,
+            battle_protector=plan.prospective_battle_protector,
         )
-        card.entered_battlefield_turn_sequence = self.state.turn_sequence
-        card.battle_protector = plan.prospective_battle_protector
-        self.state.players[card.controller].zones["battlefield"].append(card.object_id)
         from .entry_results import commit_entry_designations
         commit_entry_designations(self.host, card, color=plan.prepared_replacement.entry_chosen_color,
                                   creature_type=plan.prepared_replacement.entry_chosen_creature_type,

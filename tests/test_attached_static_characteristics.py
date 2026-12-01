@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from common import keep_all, load_assets, make_session, pass_current
+from common import keep_all, load_assets, make_session, pass_current, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import (
     StaticComponentSpec,
@@ -52,7 +52,7 @@ from quorune.continuous_effects import (
     CharacteristicState,
     evaluate_continuous_effects,
 )
-from quorune.deck import DeckDefinition, DeckEntry, DeckLoader
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, CombatState, StackItem
 from quorune.oracle_ir import (
@@ -1725,17 +1725,7 @@ class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):
             database,
         )
         cls.db = CardDatabase(database)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod

@@ -1195,13 +1195,19 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
     from .revealed_hand_land_entry import compiled_activated_self_zone_move
 
     source_is_land = "land" in type_line.casefold().partition("—")[0].split()
-    self_zone_move = compile_self_zone_move(ability, source_is_land=source_is_land)
+    self_zone_move = compile_self_zone_move(ability, source_is_land=source_is_land, source_name=card_name)
     if self_zone_move is not None:
         template, effects, mechanics = compiled_activated_self_zone_move(self_zone_move)
         return self_zone_move.ability, template, effects, None, mechanics, (self_zone_move_handler_descriptor(self_zone_move),)
 
     material = _activated_effect_material(ability, source_name=card_name)
-    template, effects, target_schema, mechanics = hand_or_top_reveal_activation(
+    from .token_creation_reflexive_templates import guarded_loyalty_token_damage
+
+    guarded = guarded_loyalty_token_damage(
+        material, ability, source_name=card_name,
+        compile_effect=lambda body: effect_template(body, card_name=card_name),
+    )
+    template, effects, target_schema, mechanics = guarded or hand_or_top_reveal_activation(
         ability, material, public_timing=public_timing,
     ) or compile_activation_result(
         ability, source_name=card_name, text=material, public_timing=public_timing,

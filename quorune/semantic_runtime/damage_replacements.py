@@ -11,7 +11,7 @@ from ..replacement_effects import (
     ReplacementClass,
     ReplacementEffect,
 )
-from ..replacement.operations import HALF_ROUNDED_UP_PREVENTION_VERSION
+from ..replacement.operations import HALF_ROUNDED_UP_PREVENTION_VERSION, amount_modifier_operations
 from ..damage_modifier_state import DamageModifierError, DamagePreventionScope
 from ..entry_designations import (
     LINKED_PLAYER_DAMAGE_CAPABILITIES, LINKED_PLAYER_DAMAGE_HANDLER_ID, linked_player_damage_descriptor,
@@ -413,23 +413,6 @@ class DamageQuantityReplacementHandler:
         context: DamageReplacementSourceContext,
     ) -> ReplacementEffect:
         node = self.validate(descriptor)
-        operations: list[Mapping[str, Any]] = []
-        if node.multiplier != 1:
-            operations.append(
-                {
-                    "op": "multiply",
-                    "field": "amount",
-                    "factor": node.multiplier,
-                }
-            )
-        if node.additional:
-            operations.append(
-                {
-                    "op": "add",
-                    "field": "amount",
-                    "amount": node.additional,
-                }
-            )
         component_id = context.component_id or (
             f"{node.multiplier}x+{node.additional}"
         )
@@ -441,7 +424,7 @@ class DamageQuantityReplacementHandler:
             event_kind=self.event,
             replacement_class=ReplacementClass.OTHER,
             conditions=_event_conditions(node.condition, context),
-            operations=tuple(operations),
+            operations=amount_modifier_operations(node.multiplier, node.additional),
             label=f"{context.source_ref}: change damage amount",
         )
 
@@ -923,25 +906,6 @@ class OtherCreatureCounterPreventionHandler(AllDamagePreventionHandler):
 
 
 @dataclass(frozen=True, slots=True)
-class OtherCreatureCounterPreventionHandler(AllDamagePreventionHandler):
-    handler_id: str = OTHER_CREATURE_COUNTER_PREVENTION_HANDLER
-    family: str = "prevention.damage.other-controlled-creature-counters"
-    rule_references: tuple[str, ...] = ("120.4b", "120.4c", "122.6", "615.5", "615.12", "616.1")
-    capability_dependencies: tuple[str, ...] = OTHER_CREATURE_COUNTER_PREVENTION_DEPENDENCIES
-
-    def validate(self, descriptor):
-        if (type(descriptor.get("schema_version")) is not int
-                or dict(descriptor) != other_creature_counter_prevention_descriptor()):
-            raise SemanticNodeError("Other-controlled-creature prevention requires its closed counter result")
-        from ..damage_prevention_scope import other_controlled_creature_prevention_scope
-
-        return AllDamagePreventionNode(
-            scopes=(AllDamagePreventionScopeNode("any", False, other_controlled_creature_prevention_scope()),),
-            counters_on_recipient=True,
-        )
-
-
-@dataclass(frozen=True, slots=True)
 class StaticSelfPreventionTriggerHandler(AllDamagePreventionHandler):
     handler_id: str = STATIC_PREVENTION_TRIGGER_HANDLER
     family: str = "prevention.damage.static-self-triggered-reflection"
@@ -1110,14 +1074,7 @@ class DamageReplacementRegistry(
         descriptor: Mapping[str, Any],
         context: DamageReplacementSourceContext,
     ) -> ReplacementEffect:
-        handler = self._handler(descriptor)
-        compiler = getattr(handler, "replacement_effect", None)
-        if compiler is None:
-            raise SemanticNodeError(
-                f"Runtime handler {handler.handler_id} cannot compile a "
-                "replacement effect"
-            )
-        return compiler(descriptor, context)
+        return self._compile_replacement_effect(descriptor, context)
 
 
 @lru_cache(maxsize=1)
@@ -1143,10 +1100,7 @@ def default_damage_replacement_registry() -> DamageReplacementRegistry:
             StaticUnpreventableDamageHandler(),
         )
     )
-    registry.require_registered_capabilities(
-        load_default_capability_registry()
-    )
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def _damage_replacement_programs_for_current_source(host, source, zone):

@@ -29,14 +29,9 @@ from .token_copy_templates import token_copy_recipe_template
 from .resolution_condition_templates import resolution_condition_template
 from .query_counter_sequences import ordered_quantity_sequence_template
 from .oracle_source_text import without_parenthetical_reminder
+from .effect_template_result import CompiledEffectTemplate
 
 
-CompiledEffectTemplate = tuple[
-    str | None,
-    tuple[Mapping[str, Any], ...],
-    Mapping[str, Any] | None,
-    tuple[str, ...],
-]
 EffectCompiler = Callable[[str], CompiledEffectTemplate]
 
 

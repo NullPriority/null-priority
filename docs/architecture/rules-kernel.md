@@ -1408,6 +1408,15 @@ not run this result. Historical schema-one damage and untap results retain
 their original representations. The conditional result has its own capability
 boundary and cannot be substituted for a sacrifice cost or state-based action.
 
+When every eligible source has a single mode that adds one fixed mana,
+without snow requirements or special spending permissions, the planner uses
+colored deficits and remaining generic slots to select the first minimum-size
+subset in its normal source order. It preserves reserves, payment, and
+tie-breaks from the general search.
+The general search skips an already explored state when the remaining
+sources, mana pools, and departed providers match and the prior path has
+an equal or better activation and life cost. Equal scores keep the first path.
+
 Automatic mana payment also accepts a represented fixed-output ability whose
 only nonmana cost is sacrificing its source without tapping it. Discovery and
 commit share current source eligibility and ability-condition checks. Such a
@@ -3383,13 +3392,19 @@ Characteristic reads share completed results within one pure synchronous read
 frame. Host, object identity, layer boundary and face/applicability flags
 separate its keys. Returned data is copied, prospective identities stay alive
 for the frame, and in-progress reads keep their existing recursion behavior.
+Plain characteristic payloads use a detached copy that preserves internal
+aliases. Typed values keep their normal copy behavior.
 Leaving the frame discards the cache, so the next command or mutation reads
 current state. One complete priority action catalog shares that same bounded
 frame across its pure casting and activation offers, then ends the frame before
 accepting a command or paying a cost. The frame shares one read of the active
 battlefield casting rules. Each offer still applies those rules to the
-proposed spell and caster. Existing target-candidate telemetry still
-counts discovery work. The pure legendary-permanent scan and read-only mana-source
+proposed spell and caster. The catalog only tries face-down cast methods
+printed on eligible card records. Each candidate still goes through the full
+compiled method, timing, and payment checks. Existing target-candidate telemetry still
+counts discovery work. Intrinsic basic-land mana descriptors are reused by the current subtype, color,
+and ability position. The current characteristics still determine which
+descriptors apply. The pure legendary-permanent scan and read-only mana-source
 discovery share this frame; payment starts after discovery returns. Battle
 protector repair reads types through the established layer-5 query edge.
 The attacker offer builds its candidate rows from the same declaration domains

@@ -117,8 +117,7 @@ def default_fixed_mana_flashback_registry() -> FixedManaFlashbackRegistry:
         ),
         HarmonizeCastHandler(),
     ))
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 __all__ = [

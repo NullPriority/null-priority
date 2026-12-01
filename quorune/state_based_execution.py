@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol, Sequence, TYPE_CHECKING
-from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method
+from .characteristic_read_frames import characteristic_read_frame, characteristic_read_method, release_characteristic_reads
 from .control_effects import ControlEffectHost, synchronize_control_effects
 
 from .counter_removal import (
@@ -87,9 +87,7 @@ def synchronize_state_based_observers(host) -> StateBasedActionRead | None:
     from .day_night import synchronize_day_night
     from .preparation import synchronize_preparation_copies
     from .rules.city_blessing import synchronize_citys_blessing
-    from .rules.state_triggers import (
-        has_public_state_trigger_subscribers, observe_public_state_triggers,
-    )
+    from .rules.state_triggers import observe_public_state_triggers
     from .soulbond_state import reconcile_soulbond_pairs
     from .transform_order_model import TransformTimestampOrderRequired
 
@@ -106,11 +104,12 @@ def synchronize_state_based_observers(host) -> StateBasedActionRead | None:
 
     with characteristic_read_frame(host):
         changes = _read_world_timestamp_changes(host)
-        if not changes.clears and not changes.gains and not has_public_state_trigger_subscribers(host):
+        if changes.clears or changes.gains:
+            with release_characteristic_reads(host):
+                host._synchronize_world_supertype_timestamps(changes)
+        if not observe_public_state_triggers(host):
             return _read_state_based_action_inputs(host)
-
-    host._synchronize_world_supertype_timestamps(changes)
-    observe_public_state_triggers(host)
+    # Newly queued occurrences can change what later characteristic queries see.
     with characteristic_read_frame(host):
         return _read_state_based_action_inputs(host)
 

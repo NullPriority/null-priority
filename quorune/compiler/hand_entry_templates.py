@@ -12,6 +12,7 @@ from ..creature_subtypes import canonical_creature_subtype
 from ..hand_entry_queries import decode_hand_entry_queries, historic_hand_entry_query_descriptor
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..util import stable_json
+from .effect_template_result import EffectTemplate
 
 
 FIXED_PRIVATE_HAND_ENTRY_CAPABILITY = "zone.move.fixed_private_hand_choice"
@@ -92,7 +93,7 @@ def _hand_entry_query(subject: str) -> ObjectQuerySpec | None:
 
 
 @dataclass(frozen=True, slots=True)
-class FixedPrivateHandEntryTemplate:
+class FixedPrivateHandEntryTemplate(EffectTemplate[Mapping[str, Any] | None]):
     query: ObjectQuerySpec | Mapping[str, Any]
     tapped: bool = False
 
@@ -134,14 +135,6 @@ class FixedPrivateHandEntryTemplate:
         return (
             FIXED_PRIVATE_HAND_ENTRY_MECHANIC,
             "fixed-public-zone-move",
-        )
-
-    def compiled(self):
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
         )
 
 

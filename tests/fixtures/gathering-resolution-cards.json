@@ -1,50 +1,6 @@
 {
   "cards": [
-    {
-      "cmc": 0.0,
-      "color_identity": [],
-      "colors": [],
-      "defense": null,
-      "keywords": [
-        "Indestructible"
-      ],
-      "layout": "normal",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "not_legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      },
-      "loyalty": null,
-      "mana_cost": "{0}",
-      "name": "Darksteel Relic",
-      "oracle_id": "2bda1fb1-528c-4e66-89f1-bb1a85e9181e",
-      "oracle_text": "Indestructible (Effects that say \"destroy\" don't destroy this artifact.)",
-      "power": null,
-      "produced_mana": [],
-      "released_at": "2011-05-13",
-      "toughness": null,
-      "type_line": "Artifact"
-    },
+    {"fixture_card": "Darksteel Relic"},
     {
       "cmc": 6.0,
       "color_identity": [

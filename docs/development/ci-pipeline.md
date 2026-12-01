@@ -884,6 +884,12 @@ browser, main-smoke, nightly, quick-gate, and local-gate build invokes:
 python scripts/build_test_database.py build-ci --output <job-specific-path>
 ```
 
+A public card fixture can reference an exact card record in
+`tests/fixtures/shared-card-records.json` with a single `fixture_card` field.
+The database builder and dependency report expand references in their
+original positions before comparing records. Use `read_card_fixture` when
+a test needs the expanded document.
+
 `python scripts/build_test_database.py validate-ci` fails when the manifest is
 malformed, contains duplicate, missing, escaping, or noncanonical paths, or a
 registered consumer reintroduces its own `--fixture` list. Add a required

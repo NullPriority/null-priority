@@ -15,6 +15,11 @@ binding and pass normalized subscriptions to the CardProgram runtime
 requirements pass. Trigger discovery delegates aggregate event identity and
 arrival facts to the aggregation owner before APNAP placement.
 
+Effect templates share the tuple consumed by composition. Leaf productions
+still own the effect, target schema, mechanics, and template identity.
+Direct-target templates use their existing closed single-effect validator
+before returning that tuple.
+
 The public life-event binding owner handles fixed subscriptions to committed
 life gain and life loss. The result compiler reads normalized occurrence facts
 through a separate ordered matcher. Source-death effects and activated copy

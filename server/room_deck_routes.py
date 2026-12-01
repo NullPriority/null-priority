@@ -110,15 +110,19 @@ def register_room_deck_routes(app: FastAPI) -> None:
                 fingerprint=deck_fingerprint,
                 preflight=preflight,
                 followed_source=followed_source,
+                saved_source_id=body.saved_deck_id,
             )
             runtime.room_rules.remember_deck(saved["deck_id"], prepared)
             if not has_integrity_blocker(preflight):
-                oracle_ids = [
-                    runtime.card_db.lookup(name, fuzzy=False).oracle_id
-                    for name in deck.expanded()
-                ]
+                entries = [entry for entry in deck.entries
+                           if entry.board in {"mainboard", "commander"} and entry.quantity > 0]
+                cards = {name: runtime.card_db.lookup(name, fuzzy=False)
+                         for name in dict.fromkeys(entry.name for entry in entries)}
                 images: CardImageCache = request.app.state.images
-                runtime.spawn(images.prefetch(oracle_ids), name=f"deck-image-prefetch-{room_id}")
+                runtime.spawn(
+                    images.prefetch((cards[entry.name], entry.printing) for entry in entries),
+                    name=f"deck-image-prefetch-{room_id}",
+                )
         except (StoreForbidden, StoreNotFound, StoreConflict) as exc:
             raise _translate_store_error(exc) from exc
         except (KeyError, ValueError, MoxfieldFetchError, DeckImportError) as exc:

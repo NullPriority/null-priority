@@ -170,8 +170,7 @@ def default_continuous_effect_component_registry(
             *_recipient_anthem_components(),
         )
     )
-    registry.require_registered_capabilities(load_default_capability_registry())
-    return registry.freeze()
+    return registry.freeze_with_capabilities(load_default_capability_registry())
 
 
 def off_battlefield_ability_grant_effects(host, card, *, maximum_layer=None):

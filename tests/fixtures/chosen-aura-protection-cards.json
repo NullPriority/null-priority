@@ -53,55 +53,7 @@
         "vintage": "legal"
       }
     },
-    {
-      "oracle_id": "3e2ae59a-40a1-46ca-8f24-3231ebd4e4eb",
-      "name": "Flickering Ward",
-      "mana_cost": "{W}",
-      "cmc": 1.0,
-      "type_line": "Enchantment — Aura",
-      "oracle_text": "Enchant creature\nAs this Aura enters, choose a color.\nEnchanted creature has protection from the chosen color. This effect doesn't remove this Aura.\n{W}: Return this Aura to its owner's hand.",
-      "power": null,
-      "toughness": null,
-      "loyalty": null,
-      "defense": null,
-      "colors": [
-        "W"
-      ],
-      "color_identity": [
-        "W"
-      ],
-      "keywords": [
-        "Enchant"
-      ],
-      "produced_mana": [],
-      "layout": "normal",
-      "released_at": "2026-04-24",
-      "legalities": {
-        "alchemy": "not_legal",
-        "brawl": "not_legal",
-        "commander": "legal",
-        "competitivebrawl": "not_legal",
-        "duel": "legal",
-        "future": "not_legal",
-        "gladiator": "not_legal",
-        "historic": "not_legal",
-        "legacy": "legal",
-        "modern": "not_legal",
-        "oathbreaker": "legal",
-        "oldschool": "not_legal",
-        "pauper": "not_legal",
-        "paupercommander": "not_legal",
-        "penny": "not_legal",
-        "pioneer": "not_legal",
-        "predh": "legal",
-        "premodern": "legal",
-        "standard": "not_legal",
-        "standardbrawl": "not_legal",
-        "timeless": "not_legal",
-        "tlr": "legal",
-        "vintage": "legal"
-      }
-    },
+    {"fixture_card": "Flickering Ward"},
     {
       "oracle_id": "70d39ca3-1bbd-47ec-8723-2abe35b6dc51",
       "name": "Pentarch Ward",

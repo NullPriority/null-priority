@@ -43,7 +43,7 @@ async function attachRoom(page: Page, guest: string, currentRoom: () => Room) {
   });
 }
 
-test("the public room host pairs and adds Codex only to an open seat", async ({ page, browser }, info) => {
+test("the host adds Codex under a live grant without a browser credential", async ({ page, browser }, info) => {
   const room: Room = {
     room_id: roomId, owner_guest_id: owner, status: "open", game_id: null,
     format_profile: "commander_multiplayer", seat_count: 4, spectator: false, visibility: "public",
@@ -56,14 +56,8 @@ test("the public room host pairs and adds Codex only to an open seat", async ({ 
       { id: "fixture-regular-id", label: "Codex Standard", reasoning_efforts: ["low"], ultrafast: false },
     ],
   };
-  const pairingCode = "fixture-code-not-a-secret-0123456789";
-  const wrongPairingCode = "fixture-invalid-code-012345678901234";
-  const pairingCookie = "fixture_codex_pair=connected";
-  const pairFirst = "Connect this browser to Codex before using an AI seat.";
-  const startDenied = "The room host must start this match.";
-  let startError = pairFirst;
-  let rejectPairingCookie = false;
-  let failFirstConnectedSettings = true;
+  const accessDenied = "Permission required: match.codex";
+  let granted = true;
   const posted: unknown[] = [];
   const added: string[] = [];
   let setupReads = 0;
@@ -73,31 +67,16 @@ test("the public room host pairs and adds Codex only to an open seat", async ({ 
   await page.route((url) => url.pathname.startsWith(settingsPath), async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    const headers = await request.allHeaders();
-    const connected = !rejectPairingCookie && (headers.cookie?.split("; ").includes(pairingCookie) ?? false);
     if (path === settingsPath) {
       if (++setupReads === 1) {
         return route.fulfill({ status: 500, json: { detail: "Temporary settings failure." } });
       }
-      if (connected && failFirstConnectedSettings) {
-        if (connected) failFirstConnectedSettings = false;
-        return route.fulfill({ status: 503, json: { detail: "Temporarily unavailable." } });
-      }
-      return route.fulfill({ json: { ...configuration, connected, models: connected ? configuration.models : [] } });
+      return route.fulfill({ json: { ...configuration, enabled: granted, connected: granted,
+        models: granted ? configuration.models : [] } });
     }
+    expect(granted).toBe(true);
     expect(await request.headerValue("x-csrf-token")).toBe("fixture-csrf");
     const body = request.postDataJSON();
-    if (path === settingsPath + "/authorize") {
-      expect(request.method()).toBe("POST");
-      posted.push(body);
-      if (body.code !== pairingCode) return route.fulfill({ status: 403, json: { detail: "Invalid pairing code." } });
-      rejectPairingCookie = false;
-      return route.fulfill({
-        headers: { "Set-Cookie": pairingCookie + "; Path=/api/v1; HttpOnly; SameSite=Strict" },
-        json: { connected: true },
-      });
-    }
-    expect(connected).toBe(true);
     expect(request.method()).toBe("PUT");
     const seat = path.slice(settingsPath.length + 1);
     const index = room.seats.findIndex((entry) => entry.seat === seat);
@@ -111,7 +90,7 @@ test("the public room host pairs and adds Codex only to an open seat", async ({ 
     return route.fulfill({ json: { room } });
   });
   await page.route((url) => url.pathname === roomPath + "/start", (route) =>
-    route.fulfill({ status: 403, json: { detail: startError } }));
+    route.fulfill({ status: 403, json: { detail: accessDenied } }));
   await page.route((url) => url.pathname === roomPath + "/seats/B", async (route) => {
     expect(route.request().method()).toBe("DELETE");
     expect(room.seats[1].codex).toBe(true);
@@ -129,16 +108,7 @@ test("the public room host pairs and adds Codex only to an open seat", async ({ 
   await setup.getByRole("button", { name: "Retry loading Codex settings" }).click();
   await expect(setup.getByText("Codex uses the configured ChatGPT account’s allowance.", { exact: false })).toBeVisible();
   const code = setup.getByLabel("Codex pairing code");
-  await expect(code).toHaveAttribute("type", "password");
-  await code.fill(wrongPairingCode);
-  await setup.getByRole("button", { name: "Pair Codex", exact: true }).click();
-  await expect(setup.getByRole("alert")).toHaveText("Invalid pairing code.");
-  await expect(code).toHaveValue("");
-  await code.fill(pairingCode);
-  await setup.getByRole("button", { name: "Pair Codex", exact: true }).click();
-  await expect(setup.getByRole("alert")).toHaveText("Codex settings are temporarily unavailable.");
   await expect(code).toHaveCount(0);
-  await setup.getByRole("button", { name: "Retry loading Codex settings" }).click();
 
   const seat = setup.getByLabel("Open seat");
   const model = setup.getByRole("combobox", { name: "Model", exact: true });
@@ -196,40 +166,19 @@ test("the public room host pairs and adds Codex only to an open seat", async ({ 
   await expect(setup).not.toHaveAttribute("open", "");
   await expect(startBar).toHaveCSS("position", "sticky");
 
-  rejectPairingCookie = true;
+  granted = false;
   await page.getByTestId("start-game").click();
-  await expect(page.getByRole("alert")).toHaveText(pairFirst);
-  await expect(code).toBeVisible();
-  await expect(code).toHaveValue("");
-  await expect(add).toHaveCount(0);
-  await code.fill(pairingCode);
-  await setup.getByRole("button", { name: "Pair Codex", exact: true }).click();
-  await expect(setup.getByText("This browser is paired for Codex seats.")).toBeVisible();
-  await expect(page.getByText(pairFirst, { exact: true })).toHaveCount(0);
-  await expect(code).toHaveCount(0);
-
-  startError = startDenied;
-  rejectPairingCookie = true;
-  await page.getByTestId("start-game").click();
-  await expect(page.getByRole("alert")).toHaveText(startDenied);
-  await expect(code).toBeVisible();
-  await code.fill(pairingCode);
-  await setup.getByRole("button", { name: "Pair Codex", exact: true }).click();
-  await expect(setup.getByText("This browser is paired for Codex seats.")).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveText(startDenied);
+  await expect(page.getByRole("alert")).toHaveText(accessDenied);
+  await expect(setup).toHaveCount(0);
   await expect(code).toHaveCount(0);
   await expect(page.getByTestId("seat-C").getByText("Other player", { exact: true })).toBeVisible();
   expect(added).toEqual(["B", "D"]);
   expect(posted).toEqual([
-    { code: wrongPairingCode },
-    { code: pairingCode },
-    { model: "fixture-sol-id", reasoning_effort: "high", ultrafast: true,       name: "Codex test deck", decklist: list, instructions: "Keep a land-heavy hand." },
-    { model: "fixture-sol-id", reasoning_effort: "high", ultrafast: true,       name: "Linked Codex list", commander: "Yargle and Multani", source_url: "https://archidekt.com/decks/1234" },
-    { code: pairingCode },
-    { code: pairingCode },
+    { model: "fixture-sol-id", reasoning_effort: "high", ultrafast: true, name: "Codex test deck",
+      decklist: list, instructions: "Keep a land-heavy hand." },
+    { model: "fixture-sol-id", reasoning_effort: "high", ultrafast: true, name: "Linked Codex list",
+      commander: "Yargle and Multani", source_url: "https://archidekt.com/decks/1234" },
   ]);
-  const storageValues = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
-  expect(storageValues.includes(pairingCode)).toBe(false);
 
   await page.getByTestId("remove-seat-B").click();
   await expect(botSeat.getByText("Open seat", { exact: true })).toBeVisible();
@@ -244,7 +193,7 @@ test("the public room host pairs and adds Codex only to an open seat", async ({ 
     await nonOwner.goto("/");
     await expect(nonOwner.getByTestId("seat-D").getByText("Codex player", { exact: true })).toBeVisible();
     await expect(nonOwner.getByText("Add Codex seat", { exact: true })).toHaveCount(0);
-    await expect(nonOwner.getByText("Codex seat connection", { exact: true })).toHaveCount(0);
+    await expect(nonOwner.getByText("Codex seats", { exact: true })).toHaveCount(0);
     await expect(nonOwner.getByTestId("remove-seat-D")).toHaveCount(0);
     expect(peerSettingsReads).toBe(0);
   } finally {

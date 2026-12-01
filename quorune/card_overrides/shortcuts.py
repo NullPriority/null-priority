@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import lru_cache
 from typing import Any, Mapping, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -10,6 +11,45 @@ GRAVECRAWLER = "09ff28b1-b6c9-48e6-b12e-2f0e644f709f"
 ZULAPORT = "76b003e0-15af-4f22-bdf2-1ade5430964a"
 MISHRA = "d3438037-3efd-4ce0-88ec-6d48ab521992"
 GONTI_HEART = "69428825-3c40-486d-b051-14e97a598ce6"
+
+# Historical roles are resolved against the session's pinned Oracle snapshot.
+@lru_cache(maxsize=32)
+def _ballista_role_ids(card_db) -> tuple[str, ...]:
+    return tuple(card_db.lookup(name, fuzzy=False).oracle_id for name in (
+        "Walking Ballista", "Carrion Feeder", "Mikaeus, the Unhallowed",
+    ))
+
+
+def find_ballista_roles(card_db, state, seat):
+    battlefield = state.players[seat].zones["battlefield"]
+    if len(battlefield) < 3:
+        return None
+    try:
+        roles = _ballista_role_ids(card_db)
+    except KeyError:
+        return None
+    pieces = {
+        card.oracle_id: card
+        for object_id in battlefield
+        if (card := state.cards[object_id]).oracle_id in roles
+        and card.controller == seat and not card.face_down and not card.phased_out
+    }
+    if len(pieces) != len(roles):
+        return None
+    return tuple(pieces[identity] for identity in roles)
+
+
+def match_ballista_roles(card_db, state, seat, objects):
+    try:
+        roles = _ballista_role_ids(card_db)
+    except KeyError:
+        return False
+    for object_id, identity in zip(objects, roles, strict=True):
+        card = state.cards.get(object_id)
+        if (card is None or card.oracle_id != identity or card.face_down or card.phased_out
+                or card.controller != seat or card.zone != "battlefield"):
+            return False
+    return True
 
 
 def _controlled(engine: "CommanderEngine", seat: str, oracle_id: str):

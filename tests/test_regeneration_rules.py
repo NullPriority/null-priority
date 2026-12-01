@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.attachment_references import AttachmentReferenceKind
 from quorune.carddb import CardDatabase, CardRecord
 from quorune import damage_results, tap_state
@@ -23,7 +23,6 @@ from quorune.compiler.destruction_templates import (
     mass_destruction_effect_template,
     targeted_destruction_effect_template,
 )
-from quorune.deck import DeckLoader
 from quorune.destruction import (
     commit_destruction_plan,
     DestructionCause,
@@ -527,17 +526,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
     @classmethod
     def tearDownClass(cls):

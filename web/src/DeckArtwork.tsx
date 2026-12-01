@@ -27,7 +27,7 @@ type ArtworkPublication = { deck_public: boolean; shared_revision: string | null
 type ArtworkWorkspace = {
   deck_revision: string; theme: string; reference: string; cards: ArtworkCard[]; generation_available: boolean;
   editing_available?: boolean;
-  generation_provider?: "codex" | "openai"; codex_pairing_required?: boolean;
+  generation_provider?: "codex" | "openai";
   full_card_verification_available: boolean;
   full_card_generation_available?: boolean;
   candidates: Candidate[]; revisions: ArtworkRevision[]; selected_revision: string | null;
@@ -174,7 +174,6 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   const [reference, setReference] = useState("");
   const [referenceImage, setReferenceImage] = useState<string | null>(null);
   const [subject, setSubject] = useState("");
-  const [pairingCode, setPairingCode] = useState("");
   const [oracle, setOracle] = useState("");
   const [face, setFace] = useState(0);
   const [file, setFile] = useState<File>();
@@ -311,8 +310,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
 
   const card = data?.cards.find((row) => row.oracle === oracle);
   const codexProvider = data?.generation_provider === "codex";
-  const pairingRequired = codexProvider && data?.codex_pairing_required;
-  const generationAvailable = data?.generation_available && !pairingRequired;
+  const generationAvailable = data?.generation_available;
   const formatCanGenerate = kind === "illustration" || data?.full_card_generation_available;
   const candidates = data?.candidates.filter((row) => row.oracle === oracle && row.face === face) ?? [];
   const selected = data?.revisions.find((row) => row.id === data.selected_revision);
@@ -356,6 +354,14 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         if (opened && !focusedOracle) setBatchWorkspace(await request<BatchWorkspace>(path + "/batch"));
       }
     } catch (caught) {
+      if (codexProvider && caught instanceof ApiError && caught.status === 403) {
+        const updated = await request<ArtworkWorkspace>(path, { cache: "no-store" }).catch(() => undefined);
+        if (updated) {
+          updateWorkspace(updated);
+          setError(caught.message);
+          return;
+        }
+      }
       reportError(caught, "Couldn’t update the artwork workspace.");
     } finally {
       setBusy(false);
@@ -461,20 +467,6 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
     }, false);
   }
 
-  function pairCodex() {
-    const code = pairingCode.trim();
-    if (busy || !code) return;
-    setPairingCode("");
-    void run(async () => {
-      try {
-        await write("/codex/authorize", "POST", { code });
-      } catch (caught) {
-        if (caught instanceof ApiError && caught.status === 403) throw new Error(caught.message);
-        throw caught;
-      }
-    });
-  }
-
   async function followCandidate(candidate: string, state: GenerationState, expected: PreviewRequest, isFeedback = false) {
     const signal = expected.signal;
     let current = state;
@@ -508,13 +500,6 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         await followCandidate(result.candidate, result, { oracle, face, name: card?.faces[face], signal: controller.signal }, isFeedback);
       } catch (caught) {
         if (controller.signal.aborted) return;
-        if (codexProvider && caught instanceof ApiError && caught.status === 403) {
-          const updated = await request<ArtworkWorkspace>(path, { cache: "no-store" }).catch(() => undefined);
-          if (updated?.generation_provider === "codex" && updated.codex_pairing_required === true) {
-            updateWorkspace(updated);
-            throw new Error(caught.message);
-          }
-        }
         throw caught;
       } finally {
         if (generationPoll.current === controller) generationPoll.current = undefined;
@@ -925,23 +910,14 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
         <label>Original PNG
           <input ref={fileInput} type="file" accept="image/png" onChange={(event) => setFile(event.target.files?.[0])} />
         </label>
-        {formatCanGenerate && (generationAvailable || pairingRequired) && <label>Art direction
+        {formatCanGenerate && generationAvailable && <label>Art direction
           <input value={subject} maxLength={400} onChange={(event) => setSubject(event.target.value)} />
         </label>}
-        {formatCanGenerate && pairingRequired && <form className="deck-artwork-actions" onSubmit={(event) => {
-          event.preventDefault();
-          pairCodex();
-        }}>
-          <label>Codex pairing code
-            <input type="password" autoComplete="off" spellCheck={false} value={pairingCode} disabled={busy}
-              onChange={(event) => setPairingCode(event.target.value)} />
-          </label>
-          <button type="submit" className="secondary-button" disabled={busy || !pairingCode.trim()}>Pair Codex</button>
-        </form>}
         {kind === "illustration" && generationAvailable && !codexProvider &&
           <p>Generation sends the saved theme and optional description to the configured artwork provider.</p>}
-        {kind === "illustration" && !generationAvailable && !pairingRequired &&
-          <p>Import original artwork. A generation provider is unavailable on this server.</p>}
+        {kind === "illustration" && !generationAvailable &&
+          <p>{codexProvider ? "This account can import artwork. Codex generation requires access from an administrator."
+            : "Import original artwork. A generation provider is unavailable on this server."}</p>}
         {generating && <p role="status">{generating === "feedback" ? "Editing illustration…" :
           generating === "full_card" ? "Generating complete card…" : "Generating illustration…"}</p>}
         <div className="deck-artwork-actions">

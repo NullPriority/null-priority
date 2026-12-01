@@ -75,6 +75,23 @@ class ReplayChapterTests(unittest.TestCase):
         self.assertNotIn("Raw hidden detail", json.dumps(chapters))
         self.assertNotIn("S1", json.dumps(chapters))
 
+    def test_warm_chapters_recheck_journal_bytes_and_scope_private_bookmarks(self):
+        commands = [{"client_receipt": {"event_ids": [1]}}]
+        self.record(commands, [_event(1, "turn.begin", visibility=["A", "B"])])
+        private = [{"id": "first-viewer", "game_id": _GAME, "command_count": 1, "label": "Private"}]
+        personal = replay_chapters(self.directory, _GAME, private)
+        self.assertEqual({"turn-1", "bookmark-first-viewer"}, {row["id"] for row in personal})
+        with patch("server.replay_chapters._command_events", side_effect=AssertionError("Cache missed")):
+            public = replay_chapters(self.directory, _GAME, ())
+        self.assertEqual(["turn-1"], [row["id"] for row in public])
+        public[0]["label"] = "Changed by caller"
+        self.assertEqual("Turn 1 · Seat A", replay_chapters(self.directory, _GAME, ())[0]["label"])
+
+        # The rewritten event has the same byte length, but Seat B has lost visibility.
+        self.record(commands, [_event(1, "turn.begin", visibility=["A", "A"])])
+        self.assertEqual([], replay_chapters(self.directory, _GAME, ()))
+
+
     def test_turns_use_a_bounded_clip_and_reject_incompatible_record(self):
         self.record(
             [{"client_receipt": {"event_ids": [index]}} for index in range(1, 30)],
@@ -87,6 +104,16 @@ class ReplayChapterTests(unittest.TestCase):
         self.record([], [])
         with self.assertRaises(RecordRulesMismatch):
             replay_chapters(self.directory, _GAME, ())
+
+    def test_chapters_recheck_runtime_trust_before_returning_saved_ranges(self):
+        self.manifest["runtime_trust"] = {"schema_version": 2, "fingerprint": "current"}
+        self.record([{"client_receipt": {"event_ids": [1]}}], [_event(1, "turn.begin")])
+        with patch("server.community_games._GAME_OPEN_TRUST.get", side_effect=[
+            self.manifest["runtime_trust"], {"schema_version": 2, "fingerprint": "changed"},
+        ]):
+            self.assertEqual("turn-1", replay_chapters(self.directory, _GAME, ())[0]["id"])
+            with self.assertRaises(RecordRulesMismatch):
+                replay_chapters(self.directory, _GAME, ())
 
     def test_route_authorizes_before_record_read_and_scopes_bookmark_lookup(self):
         self.record([{"client_receipt": {"event_ids": [1]}}], [_event(1, "turn.begin")])

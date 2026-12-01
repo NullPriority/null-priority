@@ -53,3 +53,33 @@ def token_creation_reflexive_template(text, *, compile_effect):
     except (KeyError, TypeError, ValueError):
         return None
     return ("fixed-token-creation-reflexive-v1", (effect,), None, coverage) if owned else None
+
+
+
+def guarded_loyalty_token_damage(text, ability, *, source_name, compile_effect):
+    from ..rules.source_references import SourceReferenceSpec
+    from ..rules.token_creation_reflexive import REFLEXIVE_OTHER_COLOR_FIELD
+    from .public_query_effect_amounts import public_query_effect_amount_template
+
+    match = re.fullmatch(
+        r"(Create [^.]+\.) When you do, if you control a (white|blue|black|red|green) permanent other than (.+?), "
+        r"(?:he|she|it) deals damage equal to the number of creatures you control to any target\.",
+        " ".join(text.split()), re.I,
+    )
+    if match is None or not source_name or not SourceReferenceSpec(source_name).matches(match[3]) or ability.loyalty_delta != 0:
+        return None
+    parent, effects, targets, mechanics = compile_effect(match[1])
+    if parent is None or len(effects) != 1 or effects[0].get("op") != "create_token" or targets is not None:
+        return None
+    damage = public_query_effect_amount_template(
+        f"{source_name} deals damage equal to the number of creatures you control to any target.",
+        source_name=source_name, compile_fixed=compile_effect,
+    )
+    if damage is None:
+        return None
+    _, child_effects, child_targets, child_mechanics = damage
+    child = ReflexiveTriggerProgram(child_effects, child_targets, child_mechanics,
+                                    schema_version=BOUND_REFLEXIVE_PROGRAM_VERSION)
+    color = dict(zip(("white", "blue", "black", "red", "green"), "WUBRG"))[match[2].casefold()]
+    effect = {**effects[0], TOKEN_CREATION_REFLEXIVE_FIELD: child.to_dict(), REFLEXIVE_OTHER_COLOR_FIELD: color}
+    return "fixed-guarded-loyalty-token-reflexive-v1", (effect,), None, (*mechanics, REFLEXIVE_PAYMENT_MECHANIC)

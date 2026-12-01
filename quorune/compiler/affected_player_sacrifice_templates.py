@@ -23,6 +23,7 @@ from ..basic_land_types import BASIC_LAND_MANA
 from .creature_subtypes import canonical_creature_subtype_surface
 from ..util import stable_json
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
+from .effect_template_result import EffectTemplate
 
 
 FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC = (
@@ -239,7 +240,7 @@ def fixed_affected_player_sacrifice_predicate_is_closed(
 
 
 @dataclass(frozen=True, slots=True)
-class FixedAffectedPlayerSacrificeTemplate:
+class FixedAffectedPlayerSacrificeTemplate(EffectTemplate[Mapping[str, Any] | None]):
     subject: AffectedPlayerSacrificeSubject
     count: int
     predicate: ObjectQuerySpec
@@ -354,21 +355,6 @@ class FixedAffectedPlayerSacrificeTemplate:
             *((_TARGETS_MECHANIC,) if self.subject.targeted else ()),
         )
 
-    def compiled(
-        self,
-    ) -> tuple[
-        str,
-        tuple[Mapping[str, Any], ...],
-        Mapping[str, Any] | None,
-        tuple[str, ...],
-    ]:
-        return (
-            self.template_id,
-            self.effects,
-            self.target_schema,
-            self.mechanics,
-        )
-
 
 MOST_LANDS_ATTACK_SACRIFICE = FixedAffectedPlayerSacrificeTemplate(
     AffectedPlayerSacrificeSubject.MOST_LANDS, 2, LAND_COUNT_METRIC.predicate(),
@@ -403,7 +389,7 @@ def _targeted_greatest_power_sacrifice_life_template(normalized: str) -> FixedAf
 def keep_by_type_template(text, *, opponent_loyalty=False):
     from ..rules.keep_permanents_by_type import (
         CONTROLLER_CREATURE_KEEP_MODE, KEEP_CREATURE_OR_PLANESWALKER_TEMPLATE,
-        KEEP_PERMANENTS_BY_TYPE_TEMPLATE, OPPONENT_KEEP_TYPES_MODE,
+        KEEP_PERMANENTS_BY_TYPE_TEMPLATE, OPPONENT_KEEP_TYPES_MODE, OPPONENT_NONLAND_KEEP_MODE,
         KeepPermanentsByType, keep_creature_or_planeswalker_effects,
     )
 
@@ -426,11 +412,13 @@ def keep_by_type_template(text, *, opponent_loyalty=False):
          "and a land, then sacrifices the rest."): "land_self_choice",
         "each opponent chooses a permanent they control of each permanent type and sacrifices the rest.":
             OPPONENT_KEEP_TYPES_MODE,
+        ("each opponent chooses an artifact, a creature, an enchantment, and a planeswalker from among the "
+         "nonland permanents they control, then sacrifices the rest."): OPPONENT_NONLAND_KEEP_MODE,
         ("for each player, choose a creature that player controls. "
          "each player sacrifices all creatures they control not chosen this way."): CONTROLLER_CREATURE_KEEP_MODE,
     }
     mode = variants.get(material)
-    if mode is None or (mode in {OPPONENT_KEEP_TYPES_MODE, CONTROLLER_CREATURE_KEEP_MODE}) != opponent_loyalty:
+    if mode is None or (mode in {OPPONENT_KEEP_TYPES_MODE, OPPONENT_NONLAND_KEEP_MODE, CONTROLLER_CREATURE_KEEP_MODE}) != opponent_loyalty:
         return None
     return (
         KEEP_PERMANENTS_BY_TYPE_TEMPLATE, (KeepPermanentsByType(mode).effect(),), None,

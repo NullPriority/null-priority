@@ -11,7 +11,7 @@ import copy
 import hashlib
 import random
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
 
@@ -185,6 +185,7 @@ from . import untap_step_coordination
 from . import haste
 from .combat_evasion_engine_adapter import engine_combat_evasion_verdict
 from .errors import GameRuleError, StateInvariantError
+from .shortcut_priority import observed_repeat_owns_rollback
 from .entry_counter_coordination import (
     prepare_resolving_entry_replacement,
 )
@@ -606,13 +607,15 @@ class CommanderEngine(
 
     @contextmanager
     def transaction(self) -> Iterator[None]:
-        snapshot = copy.deepcopy(self.state)
+        snapshot = None
         try:
-            yield
-            self._assert_invariants()
+            with self.state.rollback_snapshot() as snapshot:
+                yield
+                self._assert_invariants()
         except Exception:
-            self.state = snapshot
-            self.permissions = CapabilityManager(self.state)
+            if snapshot is not None:
+                self.state = snapshot
+                self.permissions = CapabilityManager(self.state)
             raise
 
     # ------------------------------------------------------------------
@@ -1481,7 +1484,8 @@ class CommanderEngine(
     ) -> ActionResult:
         payload_dict = dict(payload or {})
         start_event = self.state.event_sequence
-        with self.transaction():
+        repeat_owns_rollback = observed_repeat_owns_rollback(self)
+        with nullcontext() if repeat_owns_rollback else self.transaction():
             authorized = self.permissions.authorize(
                 token=token,
                 principal=principal,
@@ -1504,6 +1508,8 @@ class CommanderEngine(
                 decision = self.permissions.close_decision()
                 self._dispatch_completed_decision(decision)
             self.pump()
+            if repeat_owns_rollback:
+                self._assert_invariants()
         return ActionResult(
             True,
             f"Accepted {action}",
@@ -1511,6 +1517,8 @@ class CommanderEngine(
         )
 
     def try_submit(self, **kwargs: Any) -> ActionResult:
+        if observed_repeat_owns_rollback(self):
+            return self.submit(**kwargs)
         try:
             return self.submit(**kwargs)
         except (GameRuleError, PermissionDenied, ValueError, ManaPlanError) as exc:
@@ -2893,7 +2901,8 @@ class CommanderEngine(
     def _activate(self, seat: str, response: Mapping[str, Any]) -> None:
         request = ActivationProposalRequest.from_submission(seat, response)
         try:
-            proposal = build_activation_proposal(self, request)
+            with characteristic_read_frame(self):
+                proposal = build_activation_proposal(self, request)
             commit_activation(self, proposal, response)
         except ActivationProposalError as exc:
             raise GameRuleError(str(exc)) from exc
@@ -3344,20 +3353,31 @@ class CommanderEngine(
     ) -> list[str]:
         from .rules.city_blessing import synchronize_citys_blessing
         synchronize_citys_blessing(self,reason='before semantic trigger discovery')
-        triggered = dispatch_semantic_event(
-            self,
-            event,
-            context,
-            sources=sources,
-            source_zones=source_zones,
-            source_characteristics=source_characteristics,
-            trigger_batch=trigger_batch,
-            target_announcement_subtypes=target_announcement_subtypes,
-        )
+        from .rules.state_triggers import observe_public_state_triggers
         from .state_trigger_model import STATE_TRIGGER_EVENT
+
+        def discover(*, shared_reads=False):
+            return dispatch_semantic_event(
+                self, event, context, sources=sources, source_zones=source_zones,
+                source_characteristics=source_characteristics, trigger_batch=trigger_batch,
+                target_announcement_subtypes=target_announcement_subtypes, shared_reads=shared_reads,
+            )
+
+        from .rules.event_subscriptions import DRAW_EXCEPT_FIRST_OWN_STEP_EVENT
+        if event not in {"card.drawn", "card.second_draw", DRAW_EXCEPT_FIRST_OWN_STEP_EVENT}:
+            with characteristic_read_frame(self):
+                triggered = discover(shared_reads=True)
+                # Collection or enqueueing a trigger may write new state.
+                # Read in a fresh frame before the follow-on when that happens.
+                if not triggered or event == STATE_TRIGGER_EVENT:
+                    if event != STATE_TRIGGER_EVENT:
+                        triggered.extend(observe_public_state_triggers(self, trigger_batch=trigger_batch))
+                    return triggered
+        else:
+            triggered = discover()
+
         if event != STATE_TRIGGER_EVENT:
-            from .rules.state_triggers import observe_public_state_triggers
-            triggered.extend(observe_public_state_triggers(self,trigger_batch=trigger_batch))
+            triggered.extend(observe_public_state_triggers(self, trigger_batch=trigger_batch))
         return triggered
 
 
@@ -4110,7 +4130,10 @@ class CommanderEngine(
         if self._stabilize():
             self.turn_priority.defer_post_resolution()
             return
-        self._grant_priority(self.state.active_player)
+        if self.turn_priority.shortcut_priority is not None:
+            self.turn_priority.grant_stabilized_priority(self.state.active_player)
+        else:
+            self._grant_priority(self.state.active_player)
 
     def _stack_item_can_be_countered(self, item: StackItem) -> bool:
         return stack_item_can_be_countered(self, item)

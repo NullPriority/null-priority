@@ -405,7 +405,7 @@ export function CardTile({
             <strong>{String(centerCounter[1])}</strong>
           </span>
         </div>}
-      </div> : printedImage}
+      </div> : printedImage ?? (card.kind === "emblem" && <span className="emblem-placeholder" aria-hidden="true">◆</span>)}
       {battlefield && describedBattlefieldCounters.length > 0 && <span hidden id={counterDescription}>
         {describedBattlefieldCounters.map(describeCounter).join(", ")}
       </span>}
@@ -520,9 +520,13 @@ export function CardInspector({
   const name = isCurrentFace ? cardName(value) : String(face.n ?? cardName(value));
   const mana = String((isCurrentFace ? card.m : face.m) ?? definition?.m ?? "");
   const commanderTax = isCurrentFace ? Number(card.cmd_tax ?? 0) : 0;
-  const typeLine = String((isCurrentFace ? card.t : face.t) ?? definition?.t ?? "");
+  const emblem = card.kind === "emblem";
+  const emblemEvent = emblem && !card.o ? view.events?.find((event) =>
+    event.c === "emblem.create" && event.pub === true && asRecord(event.d).object === card.id) : undefined;
+  const emblemRules = asList(asRecord(emblemEvent?.d).abilities).filter((line): line is string => typeof line === "string").join("\n");
+  const typeLine = String((isCurrentFace ? card.t : face.t) ?? definition?.t ?? (emblem ? "Emblem" : ""));
   const oracle = card.n === "?" ? "This card’s identity is hidden." :
-    String((isCurrentFace ? card.o : face.o) ?? definition?.o ?? "No rules text available.");
+    String((isCurrentFace ? card.o : face.o) ?? definition?.o ?? (emblemRules || "No rules text available."));
   const stats = isCurrentFace ? currentStats(card, definition) : "";
 
   return (
@@ -543,7 +547,8 @@ export function CardInspector({
             onError={() => setFailedImage(image)}
           />
         ) : (
-          <div className="inspector-art-fallback"><span>Card art unavailable</span></div>
+          <div className="inspector-art-fallback">{emblem
+            ? <span className="emblem-placeholder" aria-hidden="true">◆</span> : <span>Card art unavailable</span>}</div>
         )}
       </div>
       {!previewOnly && cid && !card.fd && card.tok !== 1 && faces.map((_, index) => {

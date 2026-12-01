@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, keep_all, make_session
+from common import ROOT, keep_all, make_session, load_fixture_decks
 from quorune.carddb import CardDatabase
 from quorune.damage import damage_proposal, resolve_damage_batch
 from quorune.damage_prevention import (
@@ -17,7 +17,6 @@ from quorune.damage_prevention import (
     DamageSubject,
     PreventionMode,
 )
-from quorune.deck import DeckLoader
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -192,17 +191,7 @@ class RenownRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
-        loader = DeckLoader(cls.db)
-        cls.mishra = loader.load(
-            ROOT / "examples" / "mishra-eminent-one.txt",
-            commander="Mishra, Eminent One",
-            deck_name="Mishra",
-        )
-        cls.zimone = loader.load(
-            ROOT / "examples" / "zimone-and-dina.txt",
-            commander="Zimone and Dina",
-            deck_name="Zimone",
-        )
+        cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod

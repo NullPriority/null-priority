@@ -424,6 +424,15 @@ class DeckLoaderTests(unittest.TestCase):
         self.assertIn("Sol Ring", names)
         self.assertNotIn("Sol Ring #Mana-Fast", names)
 
+    def test_tokens_section_keeps_unknown_reference_without_counting_it_in_the_deck(self):
+        deck = parse_deck_text("Mainboard:\n1 Island\nTokens:\n2 Construct Token Reference (TDOM) 1")
+        self.loader.resolve_names(deck)
+        self.assertEqual(1, deck.total_cards())
+        self.assertEqual(["Island"], deck.expanded())
+        token = deck.entries[1]
+        self.assertEqual(("tokens", "Construct Token Reference", 2), (token.board, token.name, token.quantity))
+        self.assertEqual("1", token.printing.collector_number)
+
     def test_moxfield_board_retains_same_name_printings_and_finish(self):
         # The v3 board/card fields are from a live public Moxfield import.
         # A second real Scryfall printing exercises the same-name copy split.

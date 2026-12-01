@@ -20,6 +20,7 @@ from .commander_cast_counts import commander_cast_count
 from .continuous_effect_state import active_resolution_effects, is_fixed_target_color_effect
 from .continuous_stat_operations import has_expiring_stat_effect
 from .counter_state import player_counter_snapshot
+from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from .event_log_projection import CardEventPresentation, activity_event_page, present_card_event
 from .omen import omen_characteristic_face
 from .rules.action_catalog import visible_decision_payload
@@ -140,6 +141,11 @@ class StateProjector:
     ):
         self.card_db = card_db
         self.state = state
+        self._snapshot_epoch: object | None = None
+        self._snapshot_identity: tuple[int, int, int] | None = None
+        self._principal_snapshots: dict[str, tuple[dict[str, Any], str]] = {}
+
+        self._emblem_display_cache: dict[tuple[str, str, tuple[str, ...]], dict[str, str]] = {}
         self.characteristic_resolver = characteristic_resolver
         self.action_explanation_resolver = action_explanation_resolver
         self.library_top_visibility_resolver = (
@@ -388,6 +394,31 @@ class StateProjector:
         )
         return data
 
+    def _emblem_display(self, card: CardInstance) -> dict[str, str]:
+        label = str(card.annotations.get("display_label") or "Emblem")
+        raw = card.annotations.get(EMBLEM_PROGRAM_ANNOTATION)
+        source = raw.get("oracle_id") if isinstance(raw, Mapping) else None
+        source_id = source if isinstance(source, str) else ""
+        abilities = tuple(text for text in card.annotations.get("emblem_abilities", ()) if isinstance(text, str))
+        key = (source_id, label, abilities)
+        cached = self._emblem_display_cache.get(key)
+        if cached is not None:
+            return cached
+        result = {"n": label, "kind": "emblem", "t": "Emblem", "o": "\n".join(abilities)}
+        try:
+            name = f"{self.card_db.by_oracle_id(source_id).name} Emblem" if source_id else label
+            printed = self.card_db.lookup(name, fuzzy=False)
+        except KeyError:
+            printed = None
+        def normalized(text: str) -> str:
+            return " ".join(text.replace("’", "'").casefold().split())
+        if printed is not None and printed.layout == "emblem" and normalized(printed.oracle_text) == normalized(result["o"]):
+            result.update(n=printed.name, cid=printed.oracle_id[:8])
+        if len(self._emblem_display_cache) >= 128:
+            self._emblem_display_cache.clear()
+        self._emblem_display_cache[key] = result
+        return result
+
     def _obj(
         self, card: CardInstance, principal: str, *, public_hand: bool = False, known_library_top: bool = False,
     ) -> dict[str, Any]:
@@ -401,10 +432,7 @@ class StateProjector:
         effective = None
         obj: dict[str, Any] = {"id": card.ref}
         if visible and card.object_kind == "emblem":
-            obj["n"] = str(
-                card.annotations.get("display_label") or "Emblem"
-            )
-            obj["kind"] = "emblem"
+            obj.update(self._emblem_display(card))
         elif visible:
             obj["cid"] = card.oracle_id[:8]
             if card.printing is not None:
@@ -1478,6 +1506,27 @@ class StateProjector:
             after=after, limit=limit, newest=newest, before=before,
         )
 
+    def _observation_snapshot(self, principal: str, epoch: object | None) -> tuple[dict[str, Any], str]:
+        if epoch is None:
+            snapshot = self._snapshot(principal)
+            return snapshot, view_hash(snapshot)
+
+        identity = (id(self.state), self.state.revision, self.state.event_sequence)
+        if epoch is not self._snapshot_epoch or identity != self._snapshot_identity:
+            self._principal_snapshots.clear()
+            self._snapshot_epoch = epoch
+            self._snapshot_identity = identity
+        cached = self._principal_snapshots.get(principal)
+        if cached is None:
+            # Snapshot fields can reference the game state. Cache a detached
+            # view and keep packet and cursor copies independent of it.
+            snapshot = copy.deepcopy(self._snapshot(principal))
+            cached = snapshot, view_hash(snapshot)
+            if len(self._principal_snapshots) < 8:
+                self._principal_snapshots[principal] = cached
+        return cached
+
+
     def packet(
         self,
         principal: str,
@@ -1490,8 +1539,10 @@ class StateProjector:
             observation_epoch is not None and cursor.observation_epoch is observation_epoch
             and cursor.observation_principal == principal and cursor.snapshot is not None
         )
-        snapshot = cursor.snapshot if cached else self._snapshot(principal)
-        current_view_hash = cursor.view_hash if cached else view_hash(snapshot)
+        if cached:
+            snapshot, current_view_hash = cursor.snapshot, cursor.view_hash
+        else:
+            snapshot, current_view_hash = self._observation_snapshot(principal, observation_epoch)
         principal_changed = (
             cursor.observation_principal is not None and cursor.observation_principal != principal
         )

@@ -31,6 +31,66 @@ from server.store import ServerStore, utc_now
 from server.spectator_delay import SpectatorDelayBuffer
 
 
+class SavedGameLoadConcurrencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_slow_game_does_not_block_another_game_or_duplicate_its_own_actor(self):
+        from unittest.mock import AsyncMock
+
+        from server.app import ServerRuntime
+
+        runtime = ServerRuntime.__new__(ServerRuntime)
+        runtime._game_loads = {}
+        runtime._invalid_recovery = set()
+        runtime.persistence = None
+        runtime.hub = SimpleNamespace(notify=lambda _: None)
+        runtime.turn_clocks = SimpleNamespace(observe=lambda _: None)
+        runtime.game_response_times = SimpleNamespace(observe=lambda _: None)
+        runtime.store = SimpleNamespace(game_codex_seats=lambda _: ())
+        runtime.codex_lobby = SimpleNamespace(restore=AsyncMock())
+        runtime.spectator_delay = SimpleNamespace(activate=lambda _: None)
+        actors = {}
+        runtime._game_actor = actors.get
+        entered, release = Event(), Event()
+        loads = []
+
+        def load(game_id, *, recovering):
+            loads.append(game_id)
+            if game_id == "slow":
+                entered.set()
+                if not release.wait(10):
+                    raise AssertionError("Slow match was never released")
+            state = SimpleNamespace(game_id=game_id, turn_order=("A", "B"))
+            return SimpleNamespace(session=SimpleNamespace(state=state, commands=[]))
+
+        async def add(service, **kwargs):
+            game_id = service.session.state.game_id
+            self.assertNotIn(game_id, actors)
+            actors[game_id] = SimpleNamespace(game_id=game_id, requires_recovery=False)
+            return actors[game_id]
+
+        runtime._load_game_service = load
+        runtime.manager = SimpleNamespace(add=add)
+        with patch("server.app.attach_practice_runner", new_callable=AsyncMock):
+            first = asyncio.create_task(runtime.actor("slow"))
+            duplicate = asyncio.create_task(runtime.actor("slow"))
+            try:
+                self.assertTrue(await asyncio.to_thread(entered.wait, 5))
+                cancelled_waiter = asyncio.create_task(runtime.actor("slow"))
+                await asyncio.sleep(0)
+                cancelled_waiter.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await cancelled_waiter
+                other = await asyncio.wait_for(runtime.actor("fast"), timeout=5)
+                self.assertEqual("fast", other.game_id)
+                self.assertFalse(first.done())
+                self.assertFalse(duplicate.done())
+                self.assertEqual(["slow", "fast"], loads)
+            finally:
+                release.set()
+                first_result, duplicate_result = await asyncio.gather(first, duplicate)
+        self.assertIs(first_result, duplicate_result)
+        self.assertEqual({}, runtime._game_loads)
+
+
 class GameDirectoryTrustTests(unittest.TestCase):
     def test_restart_warms_existing_game_trust_without_delaying_health_or_checking_manifests(self):
         snapshot = {"schema_version": 2, "capability_registry_fingerprint": "current"}
@@ -348,6 +408,16 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(1, len(cookies), "Expected one server-issued cookie scope")
         cookie = cookies[0]
         self.client.cookies.set(name, value, domain=cookie.domain, path=cookie.path)
+
+    def test_removed_club_routes_are_unavailable(self):
+        token, _ = self.guest("Club route check")
+        headers = self.auth(token)
+        self.assertEqual(404, self.client.get("/api/v1/me/clubs", headers=headers).status_code)
+        self.assertIn(self.client.post("/api/v1/clubs", headers=headers, json={"name": "Old club"}).status_code, (404, 405))
+        self.assertIn(
+            self.client.post("/api/v1/club-invites/accept", headers=headers, json={"code": "old"}).status_code,
+            (404, 405),
+        )
 
     def test_discord_is_optional_and_uses_single_use_browser_bound_reattachment(self):
         from dataclasses import replace
@@ -1561,10 +1631,9 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertFalse(_transcript_matches(("Reaper King", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
         self.assertFalse(_transcript_matches(("Reaper King 4", vanilla["type_line"], "6/6"), PrintedCardFace.from_view(vanilla), None))
 
-    def test_codex_artwork_requires_creator_browser_pairing_before_generation_and_retry(self):
+    def test_codex_artwork_requires_live_permission_before_generation_and_retry(self):
         import base64
         from dataclasses import replace
-        from http.cookies import SimpleCookie
         from unittest.mock import Mock
 
         from quorune.deck import DeckDefinition, DeckEntry
@@ -1603,14 +1672,12 @@ class ServerApplicationTests(unittest.TestCase):
             workspace = self.client.get(path, headers=tab).json()
             csrf = {**tab, "X-CSRF-Token": guest["csrf_token"]}
             self.assertEqual("codex", workspace["generation_provider"])
-            self.assertTrue(workspace["codex_pairing_required"])
             self.assertFalse(workspace["generation_available"])
             return path, csrf, {"deck_revision": workspace["deck_revision"]}
 
         other, other_headers, other_revision = creator("Other creator", "b")
         path, headers, revision = creator("Artwork creator", "a")
         other_headers["X-CSRF-Token"] = headers["X-CSRF-Token"]
-        authorize = path + "/codex/authorize"
         generate = path + "/candidates/generate"
         prompt = {**revision, "oracle": card.oracle_id, "face": 0, "subject": "Sunlit branches"}
         self.assertEqual(200, self.client.put(path + "/theme", json={**revision, "theme": "A quiet forest"}, headers=headers).status_code)
@@ -1618,26 +1685,19 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(403, self.client.post(path + "/batch/sample", json=revision, headers=headers).status_code)
         self.assertEqual([], self.client.get(path, headers=headers).json()["candidates"])
         provider.generate.assert_not_called()
-        self.assertEqual(403, self.client.post(authorize, json={**revision, "code": code},
+        self.assertEqual(403, self.client.post(generate, json=prompt,
                                               headers={"X-Commander-Tab": headers["X-Commander-Tab"]}).status_code)
-        self.assertEqual(403, self.client.post(authorize, json={**revision, "code": "x" * 43}, headers=headers).status_code)
-        invalid = self.client.post(authorize, json={**revision, "code": code, "unexpected": True}, headers=headers)
-        self.assertEqual(422, invalid.status_code)
-        self.assertNotIn(code, invalid.text)
-        self.assertEqual(409, self.client.post(authorize, json={"deck_revision": "0" * 64, "code": code},
-                                              headers=headers).status_code)
-        self.assertEqual(404, self.client.post(authorize, json={**revision, "code": code}, headers=other_headers).status_code)
-        paired = self.client.post(authorize, json={**revision, "code": code}, headers=headers)
-        self.assertEqual(200, paired.status_code, paired.text)
-        self.assertEqual({"connected": True}, paired.json())
-        self.assertEqual("private, no-store", paired.headers["Cache-Control"])
-        name = COOKIE_NAME + "_codex_artwork"
-        cookie = SimpleCookie(paired.headers["Set-Cookie"])[name]
-        self.assertTrue(cookie["httponly"] and cookie["secure"])
-        self.assertEqual(("strict", "", "/api/v1/me/decks"), (cookie["samesite"], cookie["domain"], cookie["path"]))
-        self.assertNotIn(code, paired.headers["Set-Cookie"])
-        self.assertTrue(self.client.get(path, headers=headers).json()["generation_available"])
-        self.assertTrue(self.client.get(other, headers=other_headers).json()["codex_pairing_required"])
+        owner = self.client.get("/api/v1/me", headers=headers).json()["guest"]["guest_id"]
+        role_id = "e" * 32
+        with runtime.store._connection(write=True) as db:
+            db.execute("INSERT INTO access_roles VALUES (?, ?, ?)",
+                       (role_id, "Artwork creator", json.dumps(["deck.codex_artwork"])))
+            db.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)", (owner, role_id))
+        workspace = self.client.get(path, headers=headers)
+        self.assertTrue(workspace.json()["generation_available"])
+        self.assertNotIn(code, workspace.text)
+        self.assertNotIn("set-cookie", workspace.headers)
+        self.assertFalse(self.client.get(other, headers=other_headers).json()["generation_available"])
         foreign = self.client.post(other + "/candidates/generate", headers=other_headers, json={**prompt, **other_revision})
         self.assertEqual(403, foreign.status_code)
         self.assertEqual([], self.client.get(other, headers=other_headers).json()["candidates"])
@@ -1647,13 +1707,26 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual("failed", failed.json()["status"])
         self.assertNotIn("private child failure", failed.text)
         retry = path + "/candidates/" + failed.json()["candidate"] + "/retry"
-        self.client.cookies.delete(name, domain="artwork.example.test", path=cookie["path"])
+        with runtime.store._connection(write=True) as db:
+            db.execute("DELETE FROM access_grants WHERE guest_id = ?", (owner,))
         self.assertEqual(403, self.client.post(retry, json=revision, headers=headers).status_code)
         provider.generate.assert_called_once_with(theme="A quiet forest", subject="Sunlit branches")
-        self.assertEqual(200, self.client.post(authorize, json={**revision, "code": code}, headers=headers).status_code)
+        with runtime.store._connection(write=True) as db:
+            db.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)", (owner, role_id))
         ready = self.client.post(retry, json=revision, headers=headers)
         self.assertEqual({**failed.json(), "status": "ready"}, ready.json())
         self.assertEqual(2, provider.generate.call_count)
+
+        def revoke_while_generating(**_):
+            with runtime.store._connection(write=True) as db:
+                db.execute("DELETE FROM access_grants WHERE guest_id = ?", (owner,))
+            return png
+
+        provider.generate.side_effect = revoke_while_generating
+        cancelled = self.client.post(generate, json=prompt, headers=headers)
+        self.assertEqual("failed", cancelled.json()["status"])
+        self.assertEqual(3, provider.generate.call_count)
+        self.assertFalse(self.client.get(path, headers=headers).json()["generation_available"])
 
     def test_codex_artwork_environment_is_exclusive_and_keeps_secrets_out_of_provider_settings(self):
         from server.app import _codex_artwork_environment
@@ -2332,6 +2405,141 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual(0, connection.execute("SELECT COUNT(*) FROM rooms").fetchone()[0])
             self.assertEqual(2, connection.execute("SELECT COUNT(*) FROM decks").fetchone()[0])
 
+    def test_deck_primer_follows_owned_revisions_and_respects_public_and_game_access(self):
+        owner, _ = self.guest("Primer author")
+        peer, _ = self.guest("Primer reader")
+        outsider, _ = self.guest("Primer outsider")
+        auth, peer_auth, outsider_auth = self.auth(owner), self.auth(peer), self.auth(outsider)
+        store = self.client.app.state.runtime.store
+        owner_id = store.authenticate(owner)["guest_id"]
+        saved_url = "/api/v1/me/decks/draft"
+        draft = {"name": "Primer deck", "entries": [{"name": "Mountain", "quantity": 1, "board": "mainboard"}]}
+        first = self.client.post(saved_url, headers=auth, json=draft).json()["deck"]
+        self.assertTrue(first["public"])
+        first_url = f"/api/v1/me/decks/{first['id']}/primer"
+        self.assertEqual({"markdown": "", "visibility": "public"}, self.client.get(first_url, headers=auth).json())
+        primer = "# Playing the deck\n\nStart with **Mountain**."
+        body = {"markdown": primer, "visibility": "public"}
+        self.assertEqual(404, self.client.put(first_url, headers=peer_auth, json=body).status_code)
+        self.assertEqual(body, self.client.put(first_url, headers=auth, json=body).json())
+        public = f"/api/v1/public/decks/{first['id']}"
+        self.assertEqual(primer, self.client.get(public, headers=peer_auth).json()["deck"]["primer"])
+
+        created = self.client.post("/api/v1/rooms", headers=auth, json={"player_count": 2}).json()
+        room_id = created["room"]["room_id"]
+        joined = self.client.post("/api/v1/rooms/join", headers=peer_auth, json={
+            "invite_code": created["invite_code"], "seat": "B",
+        })
+        self.assertEqual(200, joined.status_code, joined.text)
+        definition = store.saved_deck(owner_id, first["id"])
+        store.save_deck(owner_id, room_id, definition, fingerprint="primer-game", preflight={}, saved_source_id=first["id"])
+        game_id = "a" * 32
+        self._insert_community_record(room_id, game_id, status="complete", winner="A")
+        game_url = f"/api/v1/games/{game_id}/my-deck"
+        peers_url = f"/api/v1/games/{game_id}/deck-primers"
+        self.assertEqual(primer, self.client.get(game_url, headers=auth).json()["primer"])
+        self.assertEqual(403, self.client.get(game_url, headers=peer_auth).status_code)
+        self.assertEqual(403, self.client.get(peers_url, headers=outsider_auth).status_code)
+
+        def opponent_read():
+            response = self.client.get(peers_url, headers=peer_auth)
+            self.assertEqual(200, response.status_code, response.text)
+            self.assertIn("no-store", response.headers["Cache-Control"])
+            return response.json()["primers"]
+
+        self.assertEqual([{"seat": "A", "deck_name": "Primer deck", "markdown": primer}], opponent_read())
+        private_primer = {**body, "visibility": "private"}
+        self.assertEqual(private_primer, self.client.put(first_url, headers=auth, json=private_primer).json())
+        self.assertNotIn("primer", self.client.get(public, headers=peer_auth).json()["deck"])
+        self.assertEqual([], opponent_read())
+        self.assertEqual(primer, self.client.get(game_url, headers=auth).json()["primer"])
+
+        follower_primer = {**body, "visibility": "followers"}
+        self.assertEqual(follower_primer, self.client.put(first_url, headers=auth, json=follower_primer).json())
+        self.assertNotIn("primer", self.client.get(public, headers=peer_auth).json()["deck"])
+        self.assertEqual([], opponent_read())
+        self.assertEqual(200, self.client.put(public + "/follow", headers=peer_auth).status_code)
+        self.assertEqual(primer, self.client.get(public, headers=peer_auth).json()["deck"]["primer"])
+        self.assertNotIn("primer", self.client.get(public, headers=outsider_auth).json()["deck"])
+        self.assertEqual(primer, opponent_read()[0]["markdown"])
+
+        revision = self.client.post(saved_url, headers=auth, json={
+            **draft, "name": "Private primer deck", "public": False, "previous_id": first["id"],
+        }).json()["deck"]
+        revision_url = f"/api/v1/me/decks/{revision['id']}/primer"
+        self.assertEqual(follower_primer, self.client.get(revision_url, headers=auth).json())
+        self.assertEqual(404, self.client.get(first_url, headers=auth).status_code)
+        self.assertEqual(404, self.client.get(revision_url, headers=peer_auth).status_code)
+        revised_public_url = f"/api/v1/public/decks/{revision['id']}"
+        hidden = self.client.get(revised_public_url, headers=peer_auth)
+        self.assertEqual({"deck": None, "following": True}, hidden.json())
+        self.assertEqual([], opponent_read())
+        latest = {**follower_primer, "markdown": "## Latest match primer"}
+        self.assertEqual(latest, self.client.put(revision_url, headers=auth, json=latest).json())
+        self.assertEqual(latest["markdown"], self.client.get(game_url, headers=auth).json()["primer"])
+        self.assertEqual([], opponent_read())
+        self.assertEqual(200, self.client.post(saved_url, headers=auth, json={
+            **draft, "name": revision["name"], "public": True, "previous_id": revision["id"],
+        }).status_code)
+        self.assertEqual([{"seat": "A", "deck_name": revision["name"], "markdown": latest["markdown"]}], opponent_read())
+        self.assertEqual(200, self.client.delete(revised_public_url + "/follow", headers=peer_auth).status_code)
+        self.assertEqual([], opponent_read())
+        cleared = {**latest, "markdown": ""}
+        self.assertEqual(cleared, self.client.put(revision_url, headers=auth, json=cleared).json())
+        self.assertNotIn("primer", self.client.get(game_url, headers=auth).json())
+
+    def test_deck_codex_review_and_primer_require_independent_live_permissions(self):
+        owner, _ = self.guest("Codex deck author")
+        headers = self.auth(owner)
+        runtime = self.client.app.state.runtime
+        store = runtime.store
+        guest_id = store.authenticate(owner)["guest_id"]
+        options = "/api/v1/me/deck-editor/codex"
+        body = {"name": "Codex deck", "entries": [{"name": "Mountain", "quantity": 1, "board": "mainboard"}],
+                "brief": "Keep this under a low budget."}
+        dispatched = []
+        answer = {"summary": "Land-only draft.", "additions": "- Sol Ring. Early mana.", "cuts": "- Mountain. Frees a slot."}
+
+        class Provider:
+            def catalog(self):
+                return [{"id": "fixture-model", "reasoning_efforts": ["medium"]}]
+
+            def choose(self, *, prompt, schema, **_settings):
+                dispatched.append(prompt)
+                if "markdown" in schema["properties"]:
+                    return {"markdown": "## Game plan\n\nPlay a land."}, "fixture"
+                return answer, "fixture"
+
+        with patch.object(runtime.codex_lobby, "provider", Provider()):
+            self.assertEqual({"review": False, "primer": False}, self.client.get(options, headers=headers).json())
+            self.assertEqual(403, self.client.post(options + "/review", headers=headers, json=body).status_code)
+            self.assertEqual([], dispatched)
+            with store._connection(write=True) as connection:
+                connection.execute("INSERT INTO access_roles VALUES (?, ?, ?)", ("fixture-role", "Review decks", '["deck.codex_review"]'))
+                connection.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)", (guest_id, "fixture-role"))
+            self.assertEqual({"review": True, "primer": False}, self.client.get(options, headers=headers).json())
+            self.assertEqual(answer, self.client.post(options + "/review", headers=headers, json=body).json())
+            self.assertIn("Keep this under a low budget.", dispatched[0])
+            self.assertEqual(403, self.client.post(options + "/primer", headers=headers, json=body).status_code)
+            with store._connection(write=True) as connection:
+                connection.execute("UPDATE access_roles SET permissions_json = ? WHERE role_id = ?",
+                                   ('["deck.codex_primer"]', "fixture-role"))
+            self.assertEqual({"review": False, "primer": True}, self.client.get(options, headers=headers).json())
+            primer = self.client.post(options + "/primer", headers=headers, json=body)
+            self.assertEqual({"markdown": "## Game plan\n\nPlay a land."}, primer.json())
+            self.assertEqual(2, len(dispatched))
+            self.assertEqual([], store.saved_decks(guest_id))
+
+            def revoke_during_call(**_arguments):
+                with store._connection(write=True) as connection:
+                    connection.execute("DELETE FROM access_grants WHERE guest_id = ?", (guest_id,))
+                return {"markdown": "## Revoked"}, "fixture"
+
+            with patch.object(runtime.codex_lobby.provider, "choose", side_effect=revoke_during_call):
+                response = self.client.post(options + "/primer", headers=headers, json=body)
+            self.assertEqual(403, response.status_code, response.text)
+            self.assertNotIn("## Revoked", response.text)
+
     def test_saved_revision_pair_keeps_public_history_private_and_read_only(self):
         owner, _ = self.guest("Revision owner")
         peer, _ = self.guest("Public deck peer")
@@ -2591,7 +2799,6 @@ class ServerApplicationTests(unittest.TestCase):
 
     def test_checked_saved_workspace_falls_back_for_changes_and_stale_inputs(self):
         import os
-        from types import SimpleNamespace
         from server import deck_readiness
 
         owner, _ = self.guest("Changing deck owner")
@@ -2624,9 +2831,8 @@ class ServerApplicationTests(unittest.TestCase):
             self.assertEqual(3, review.call_count)
             submit(name="Renamed room list")
             self.assertEqual(4, review.call_count)
-            with patch("server.room_rules.load_default_capability_registry", return_value=SimpleNamespace(
-                fingerprint="changed-registry", evidence_fingerprint="changed-evidence",
-            )):
+            with patch("server.room_rules.current_runtime_capability_fingerprints",
+                       return_value=("changed-registry", "changed-evidence")):
                 submit()
             self.assertEqual(5, review.call_count)
 
@@ -2702,6 +2908,9 @@ class ServerApplicationTests(unittest.TestCase):
             "mainboard": {"cards": {"Mountain": {"quantity": 99,
                 "card": {"name": "Mountain", "set": "m21", "cn": "269", "lang": "ja"}, "tags": ["Mana"]}}},
         }}
+        moxfield["boards"]["tokens"] = {"cards": {"Construct": {
+            "quantity": 1, "card": {"name": "Construct Token Reference", "set": "tdom", "cn": "1"},
+        }}}
         archidekt = {"name": "Archidekt fixture", "cards": [
             {"quantity": 1, "categories": ["Commander"], "card": {"oracleCard": {"name": commander}}},
             {"quantity": 99, "categories": ["Mana"], "card": {"collectorNumber": "269",
@@ -2728,11 +2937,22 @@ class ServerApplicationTests(unittest.TestCase):
                     })
                     self.assertEqual(200, imported.status_code, imported.text)
                     deck = imported.json()["deck"]
-                    self.assertEqual(["commander", "mainboard"], [entry["board"] for entry in deck["entries"]])
+                    expected_boards = ["commander", "mainboard"]
+                    if provider == "moxfield":
+                        expected_boards.append("tokens")
+                        self.assertEqual("Construct Token Reference", deck["entries"][2]["name"])
+                        self.assertEqual("1", deck["entries"][2]["printing"]["collector_number"])
+                    self.assertEqual(expected_boards, [entry["board"] for entry in deck["entries"]])
                     self.assertEqual(["Mana"], deck["entries"][1]["tags"])
                     self.assertEqual("269", deck["entries"][1]["printing"]["collector_number"])
                     payload = {"name": deck["name"], "entries": deck["entries"],
                                "origin": {"source_url": deck["source"], "format": deck["metadata"].get("format")}}
+                    if provider == "moxfield":
+                        checked = self.client.post("/api/v1/me/deck-editor/check", headers=auth, json=payload)
+                        self.assertEqual(200, checked.status_code, checked.text)
+                        self.assertEqual([], checked.json()["issues"])
+                        self.assertEqual([], checked.json()["legality_issues"])
+                        self.assertIsNotNone(checked.json()["preflight"])
                     saved = self.client.post("/api/v1/me/decks/draft", headers=auth, json=payload)
                     self.assertEqual(200, saved.status_code, saved.text)
                     deck_id = saved.json()["deck"]["id"]
@@ -4015,7 +4235,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(revision, actor.service.session.state.revision)
 
     def test_interrupted_record_save_restores_previous_revision(self):
-        from quorune import record
+        from quorune.record_checkpoint import VerifiedJournalWriter
 
         game_id, tokens, _ = self.create_ready_game(player_count=2)
         base = f"/api/v1/games/{game_id}"
@@ -4031,15 +4251,16 @@ class ServerApplicationTests(unittest.TestCase):
         failed_actor = runtime.manager.get(game_id)
         directory = runtime.records.game_directory(game_id)
         before = {path.name: path.read_bytes() for path in directory.iterdir() if path.is_file()}
-        write_journal = record._atomic_jsonl
+        write_journal = VerifiedJournalWriter.write
 
-        def fail_after_checkpoint(path, rows):
+        def fail_after_checkpoint(writer, path, rows):
+            write_journal(writer, path, rows)
             if path.name == "commands.jsonl":
                 self.assertNotEqual(before["checkpoint.json"], (directory / "checkpoint.json").read_bytes())
-                raise OSError("Injected interruption between checkpoint and command journal")
-            return write_journal(path, rows)
+                self.assertNotEqual(before["commands.jsonl"], path.read_bytes())
+                raise OSError("Injected interruption after replacing the command journal")
 
-        with patch.object(record, "_atomic_jsonl", side_effect=fail_after_checkpoint):
+        with patch.object(VerifiedJournalWriter, "write", fail_after_checkpoint):
             failed = self.client.post(f"{base}/commands", headers=auth, json=command)
         self.assertEqual(503, failed.status_code, failed.text)
         self.assertTrue(failed_actor.requires_recovery)
@@ -5301,6 +5522,107 @@ class ServerApplicationTests(unittest.TestCase):
         inaccessible = self.client.get(f"/api/v1/games/{game_id}/state", headers=self.auth(newcomer))
         self.assertEqual(403, inaccessible.status_code, inaccessible.text)
 
+    def test_match_scoped_administration_and_session_revocation(self):
+        from dataclasses import replace
+        from datetime import datetime, timedelta, timezone
+
+        from quorune.deck import DeckDefinition
+        from server.store import token_hash
+
+        administrator = self.client.post("/api/v1/guests", json={"display_name": "Red October"}).json()
+        admin_id = administrator["guest"]["guest_id"]
+        admin_token = administrator["access_token"]
+        ordinary = self.client.post("/api/v1/guests", json={"display_name": "Match moderator"}).json()
+        moderator_id = ordinary["guest"]["guest_id"]
+        moderator = self.auth(ordinary["access_token"])
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        match = f"/api/v1/games/{game_id}"
+        self.settings = replace(self.settings, system_account_operator=admin_id)
+        self.restart_client()
+        store = self.client.app.state.runtime.store
+        admin = self.auth(admin_token)
+        self.assertEqual(403, self.client.get("/api/v1/admin", headers=admin).status_code)
+        with store._connection(write=True) as connection:
+            connection.execute("INSERT INTO guest_discord_identities VALUES (?, ?)", ("123456789012345678", admin_id))
+            expires = datetime.now(timezone.utc) + timedelta(days=1)
+            connection.execute("INSERT INTO guest_extra_sessions VALUES (?, ?, ?)",
+                               (token_hash(admin_token), admin_id, expires.isoformat()))
+
+        base = "/api/v1/admin"
+        response = self.client.put(base + "/roles/new", headers=admin, json={
+            "name": "Match moderation", "permissions": ["match.pause", "match.abandon", "deck.codex_review"],
+        })
+        self.assertEqual(200, response.status_code, response.text)
+        grant = {"guest_id": moderator_id, "role_id": response.json()["role_id"], "game_id": game_id, "enabled": True}
+        self.assertEqual(403, self.client.post(match + "/stop", headers=moderator, json={"reason": "Pause"}).status_code)
+        self.assertEqual(200, self.client.put(base + "/grants", headers=admin, json=grant).status_code)
+        self.assertEqual([], self.client.get("/api/v1/me/permissions", headers=moderator).json()["permissions"])
+        self.assertEqual({"match.abandon", "match.pause"}, set(self.client.get(
+            "/api/v1/me/permissions", headers=moderator, params={"game_id": game_id},
+        ).json()["permissions"]))
+        self.assertEqual(403, self.client.get(base + "/matches/another-match", headers=moderator).status_code)
+        self.assertEqual([{"game_id": game_id, "status": "active"}], self.client.get(
+            base + "/matches", headers=moderator,
+        ).json()["games"])
+        paused = self.client.post(match + "/stop", headers=moderator, json={"reason": "Pause"})
+        self.assertEqual({"game": {"game_id": game_id, "status": "paused"}}, paused.json())
+        self.assertEqual(403, self.client.get(match + "/state?full=true", headers=moderator).status_code)
+        self.assertEqual(200, self.client.put(base + "/grants", headers=admin, json={**grant, "enabled": False}).status_code)
+        self.assertEqual(403, self.client.post(match + "/abandon", headers=moderator).status_code)
+        self.assertEqual(200, self.client.put(base + "/grants", headers=admin, json=grant).status_code)
+        abandoned = self.client.post(match + "/abandon", headers=moderator)
+        self.assertEqual({"game": {"game_id": game_id, "status": "aborted"}}, abandoned.json())
+        self.assertEqual(409, self.client.post(match + "/resume", headers=self.auth(tokens[0]), json={}).status_code)
+        manifest = json.loads((self.settings.game_root / game_id / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual("aborted", manifest["status"])
+        self.assertFalse(manifest.get("winner"))
+        history = self.client.get("/api/v1/me/profile?availability=summary", headers=self.auth(tokens[0])).json()
+        self.assertEqual(("aborted", None), (history["games"][0]["status"], history["games"][0]["outcome"]))
+        self.assertEqual([0, 0, 0], [history["lifetime"][key] for key in ("wins", "losses", "draws")])
+        table = self.client.get(match + "/state?full=true", headers=self.auth(tokens[1])).json()
+        self.assertIsNone(table["packet"]["decision"])
+
+        private_room, _ = store.create_room(moderator_id, seed=2)
+        own_deck = DeckDefinition("Private notes", [], [], source="operator-private")
+        saved = store.save_deck(moderator_id, private_room["room_id"], own_deck, fingerprint="private-test", preflight={})
+        store.saved_deck_primer(moderator_id, saved["deck_id"], {"markdown": "Private plan", "visibility": "private"})
+        artwork_path = self.settings.database.with_name("deck-artwork.sqlite3")
+        with closing(sqlite3.connect(artwork_path)) as artwork:
+            with artwork:
+                artwork.execute("INSERT INTO art_profiles (owner,deck,digest,theme) VALUES (?, ?, ?, ?)",
+                                (moderator_id, saved["deck_id"], "a" * 64, "Private paint notes"))
+
+        self.assertEqual(200, self.client.post(base + f"/accounts/{moderator_id}/revoke-sessions", headers=admin).status_code)
+        self.assertEqual(401, self.client.get("/api/v1/me/permissions", headers=moderator).status_code)
+        erased = self.client.post(base + f"/accounts/{moderator_id}/delete", headers=admin)
+        self.assertEqual(200, erased.status_code, erased.text)
+        with store._connection() as connection:
+            account = connection.execute("SELECT display_name, revoked_at FROM guest_sessions WHERE guest_id = ?",
+                                         (moderator_id,)).fetchone()
+            self.assertEqual("Deleted player", account["display_name"])
+            self.assertIsNotNone(account["revoked_at"])
+            self.assertIsNone(connection.execute("SELECT 1 FROM access_grants WHERE guest_id = ?", (moderator_id,)).fetchone())
+            self.assertIsNone(connection.execute("SELECT 1 FROM decks WHERE deck_id = ?", (saved["deck_id"],)).fetchone())
+            self.assertIsNone(connection.execute("SELECT 1 FROM deck_primers WHERE deck_id = ?", (saved["deck_id"],)).fetchone())
+            lobby = connection.execute("SELECT status FROM rooms WHERE room_id = ?", (private_room["room_id"],)).fetchone()
+            self.assertEqual("closed", lobby["status"])
+        with closing(sqlite3.connect(artwork_path)) as artwork:
+            self.assertIsNone(artwork.execute("SELECT 1 FROM art_profiles WHERE owner = ?", (moderator_id,)).fetchone())
+
+        host_id = self.client.get("/api/v1/me", headers=self.auth(tokens[0])).json()["guest"]["guest_id"]
+        self.assertEqual(200, self.client.post(base + f"/accounts/{host_id}/delete", headers=admin).status_code)
+        self.restart_client()
+        historical = self.client.get(match + "/state?full=true", headers=self.auth(tokens[1]))
+        self.assertEqual(200, historical.status_code, historical.text)
+        self.assertEqual("aborted", historical.json()["game"]["status"])
+        self.assertIsNone(historical.json()["packet"]["decision"])
+        room_id = historical.json()["game"]["room_id"]
+        roster = self.client.get("/api/v1/rooms/" + room_id, headers=self.auth(tokens[1])).json()["room"]
+        former_host = next(seat for seat in roster["seats"] if seat["display_name"] == "Deleted player")
+        self.assertIsNone(former_host["guest_id"])
+        self.assertIsNone(former_host["deck"])
+        self.assertEqual("", roster["owner_guest_id"])
+
     def test_owner_stop_resume_inspection_and_restart_are_durable(self):
         game_id, tokens, _ = self.create_ready_game()
         owner_inspection = self.client.get(
@@ -5511,11 +5833,12 @@ class ReplayClipAdmissionTests(unittest.TestCase):
         entered = Event()
         release = Event()
 
-        def render(_directory, _cards, *, private_seat, first_command, last_command):
+        def render(_directory, _cards, *, private_seat, first_command, last_command, rules_cache=None):
             entered.set()
             if not release.wait(6):
                 raise TimeoutError("Replay fixture renderer was not released")
             self.assertEqual((0, 0), (first_command, last_command))
+            self.assertIs(rules_cache, runtime.records.rules_cache)
             return {"requester_frames": [{"seat": private_seat}], "share_frames": []}
 
         with tempfile.TemporaryDirectory() as temporary:
@@ -5527,8 +5850,9 @@ class ReplayClipAdmissionTests(unittest.TestCase):
                 store=SimpleNamespace(
                     game_summary=Mock(side_effect=membership),
                     new_replay_clip=Mock(side_effect=preview),
+                    _connection=ServerStore(root / "replay-index.sqlite3")._connection,
                 ),
-                records=SimpleNamespace(game_directory=Mock(return_value=root)),
+                records=SimpleNamespace(game_directory=Mock(return_value=root), rules_cache=object()),
                 replay_clip_lock=asyncio.Lock(),
                 _database_for_game=Mock(return_value=SimpleNamespace(path=catalog)),
             )

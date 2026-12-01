@@ -14,7 +14,6 @@ import { RoomPlayerInvites } from "./RoomSocialViews";
 import { RoomRules } from "./RoomRuleZero";
 import "./room-deck-picker.css";
 
-const CODEX_PAIRING_REQUIRED = "Connect this browser to Codex before using an AI seat.";
 const ROOM_DECK_FORM = "room-deck-form";
 const DEFAULT_DECK_NAME = "My Commander deck";
 
@@ -70,8 +69,7 @@ export function RoomView({
     ? savedDeckId.slice(FOLLOWED_DECK_PREFIX.length) : undefined;
   const hasFollowedDecks = followedDecks.some((follow) => follow.deck !== null);
   const automaticSubmission = useRef<Promise<void> | null>(null);
-  const [message, setMessage] = useState<string | { codexStartPairing: string }>("");
-  const messageText = typeof message === "string" ? message : message.codexStartPairing;
+  const [messageText, setMessage] = useState("");
   const [savedDeckProblem, setSavedDeckProblem] = useState("");
   const [messageKind, setMessageKind] = useState<"success" | "warning" | "error">("success");
   const [busy, setBusy] = useState(false);
@@ -456,8 +454,7 @@ export function RoomView({
         setCodexConnectionRefresh((refresh) => refresh + 1);
       }
       setMessageKind("error");
-      setMessage(hasCodex && caught instanceof ApiError && caught.status === 403 && caught.detail === CODEX_PAIRING_REQUIRED
-        ? { codexStartPairing: caught.message } : caught instanceof Error ? caught.message : String(caught));
+      setMessage(caught instanceof Error ? caught.message : String(caught));
     } finally {
       setBusy(false);
     }
@@ -546,7 +543,6 @@ export function RoomView({
       {owner && room.status === "open" && !room.game_id && (openCodexSeats.length > 0 || ownCodexSeat || hasCodex) && (
         <CodexSeatForm roomId={room.room_id} openSeats={openCodexSeats} ownSeat={ownCodexSeat}
           savedDecks={savedDecks} disabled={busy} refreshConnection={codexConnectionRefresh}
-          onPaired={() => setMessage((current) => typeof current === "string" ? current : "")}
           onAdded={(updated, seat) => {
             setRoom(updated);
             setMessageKind("success");
