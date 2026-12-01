@@ -160,7 +160,9 @@ def _analyze_test_module(text, filename, parse_source, walk_tree, syntax_types):
     return Facts(checked, tuple(missing), test_classes, imports)
 
 
-@lru_cache(maxsize=2048)
+# Retain a full current test inventory and room for edited or isolated cases.
+# A cache smaller than an ordered scan evicts every entry on the next scan.
+@lru_cache(maxsize=4096)
 def _cached_test_module_facts(text, filename, analyzer, analyzer_code,
                               parse_source, walk_tree, syntax_types):
     # The code object also invalidates in-place changes to the analysis policy.
@@ -181,17 +183,16 @@ def _read_test_module_facts(path: Path) -> _TestModuleFacts:
         raise TestShardError(f"Unable to inspect test module {path}") from exc
 
 
-def validate_semantic_program_fixture_identities(
-    tests_root: Path = TESTS,
-) -> int:
-    """Require real-card test programs to declare noncolliding ability IDs."""
+def _test_module_inventory(paths: Iterable[Path]) -> dict[str, _TestModuleFacts]:
+    return {path.stem: _read_test_module_facts(path) for path in paths}
 
+
+def _validate_semantic_program_fixture_identities(modules: Mapping[str, _TestModuleFacts]) -> int:
     checked = 0
     violations: list[str] = []
-    for path in sorted(tests_root.glob("test_*.py")):
-        facts = _read_test_module_facts(path)
+    for module, facts in modules.items():
         checked += facts.semantic_program_count
-        violations.extend(f"{path.name}:{line}" for line in facts.missing_ability_id_lines)
+        violations.extend(f"{module}.py:{line}" for line in facts.missing_ability_id_lines)
     if violations:
         raise TestShardError(
             "SemanticProgram fixtures using a runtime Oracle ID require an "
@@ -200,10 +201,14 @@ def validate_semantic_program_fixture_identities(
     return checked
 
 
-def validate_imported_test_case_aliases(tests_root: Path = TESTS) -> None:
-    """Imported TestCase globals are collected again by unittest's module loader."""
-    modules = {path.stem: _read_test_module_facts(path)
-               for path in sorted(tests_root.glob("test_*.py"))}
+def validate_semantic_program_fixture_identities(tests_root: Path = TESTS) -> int:
+    """Require real-card test programs to declare noncolliding ability IDs."""
+    return _validate_semantic_program_fixture_identities(
+        _test_module_inventory(sorted(tests_root.glob("test_*.py"))),
+    )
+
+
+def _validate_imported_test_case_aliases(modules: Mapping[str, _TestModuleFacts]) -> None:
     failures = []
     for name, facts in modules.items():
         for imported_module, imported_name, local_name, line in facts.imported_names:
@@ -217,6 +222,11 @@ def validate_imported_test_case_aliases(tests_root: Path = TESTS) -> None:
         )
 
 
+def validate_imported_test_case_aliases(tests_root: Path = TESTS) -> None:
+    """Imported TestCase globals are collected again by unittest's module loader."""
+    _validate_imported_test_case_aliases(_test_module_inventory(sorted(tests_root.glob("test_*.py"))))
+
+
 def validate_partition(
     manifest: Mapping,
     *,
@@ -226,7 +236,8 @@ def validate_partition(
     assigned = [module for modules in primary.values() for module in modules]
     counts = Counter(assigned)
     duplicates = sorted(module for module, count in counts.items() if count != 1)
-    actual = set(discovered_modules(tests_root))
+    paths = sorted(tests_root.glob("test_*.py"))
+    actual = {path.stem for path in paths}
     configured = set(assigned)
     missing = sorted(actual - configured)
     unknown = sorted(configured - actual)
@@ -250,8 +261,9 @@ def validate_partition(
                 sort_keys=True,
             )
         )
-    validate_semantic_program_fixture_identities(tests_root)
-    validate_imported_test_case_aliases(tests_root)
+    modules = _test_module_inventory(paths)
+    _validate_semantic_program_fixture_identities(modules)
+    _validate_imported_test_case_aliases(modules)
     return {
         "primary_shards": len(primary),
         "test_modules": len(actual),

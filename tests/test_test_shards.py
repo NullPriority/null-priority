@@ -51,12 +51,18 @@ class TestModuleSyntaxFactCacheTests(unittest.TestCase):
             (root/'test_example.py').write_text(
                 "SemanticProgram(oracle_id=card.oracle_id, ability_id='fixture')\n", encoding='utf-8')
             parser = shard_owner.ast.parse
-            with patch.object(shard_owner.ast, 'parse', wraps=parser) as observed:
+            read_text = Path.read_text
+            with (
+                patch.object(shard_owner.ast, 'parse', wraps=parser) as observed,
+                patch.object(Path, 'read_text', autospec=True, side_effect=read_text) as reads,
+            ):
                 manifest = self.manifest('test_example')
                 self.assertEqual(1, validate_partition(manifest, tests_root=root)['test_modules'])
+                self.assertEqual(1, reads.call_count)
                 self.assertEqual(1, validate_semantic_program_fixture_identities(root))
                 validate_imported_test_case_aliases(root)
                 self.assertEqual(1, validate_partition(manifest, tests_root=root)['test_modules'])
+                self.assertEqual(4, reads.call_count)
                 self.assertEqual(1, observed.call_count)
 
     def test_same_size_and_time_source_changes_cannot_reuse_an_old_verdict(self):

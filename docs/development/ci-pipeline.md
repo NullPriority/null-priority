@@ -83,6 +83,12 @@ completed characteristic views on return, so later commands recompute after
 reattachment, removal, control, visibility or characteristic changes. Compare the
 same real-action witness from identical initial identities and retain its full
 authoritative hashes, projection, rejected-command rollback and replay assertions.
+Shard partition validation reads one current test inventory for fixture-ID
+and imported-TestCase checks. Its bounded syntax cache retains a complete scan
+across repeated checks in the same process. Each invocation rereads the bytes
+and rechecks both rules, so added, edited, removed and unreadable files still
+take effect.
+
 Local witness timings establish a local opportunity; complete protected runs
 establish the pipeline result.
 
