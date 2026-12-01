@@ -20699,6 +20699,22 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/loop_mana_record.py",
+      "layer": "application",
+      "owning_subsystem": "legacy_application",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/loop_mill_closure.py",
       "layer": "application",
       "owning_subsystem": "legacy_application",
@@ -21406,6 +21422,22 @@
       "card_specificity_policy": "generic_no_growth",
       "visibility_sensitivity": "authoritative_internal",
       "replay_participation": "authoritative"
+    },
+    {
+      "file": "quorune/mana_followup.py",
+      "layer": "application",
+      "owning_subsystem": "legacy_application",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
     },
     {
       "file": "quorune/mana_mode_effects.py",
@@ -51489,5 +51521,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "3311d8c806a6ab46355097212f222b2b2ba9bfe5f1ef1acf6e2cd27ce2792dcc"
+  "fingerprint": "816fe1b4f3fa5a5801bc736225b634446d44b62f944ebbb0fea4f6c410996494"
 }

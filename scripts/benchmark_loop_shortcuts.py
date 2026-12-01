@@ -30,8 +30,8 @@ def damage(fixture, repeats):
     return game, {"targets": list("BCD")}
 
 
-def mana(fixture, repeats):
-    game, druid = fixture.scene(618116, replacements=(("Vizier of Remedies", "A"),))
+def mana(fixture, repeats, replacement=("Vizier of Remedies", "A")):
+    game, druid = fixture.scene(618116, replacements=(replacement,))
     for _ in range(2):
         result = game.act("pilot:A", {"action_id": f"activate:{druid.ref}:ab2", "pay": "auto"})
         fixture.assertTrue(result.ok, result.summary)
@@ -42,6 +42,10 @@ def mana(fixture, repeats):
         result = game.act("pilot:A", {"action_id": f"activate:{druid.ref}:ab1", "pay": "auto"})
         fixture.assertTrue(result.ok, result.summary)
     return game, {"repeat_count": repeats}
+
+
+def mana_halving(fixture, repeats):
+    return mana(fixture, repeats, replacement=("Vorinclex, Monstrous Raider", "B"))
 
 
 def extra_turn_copy(fixture, repeats):
@@ -185,6 +189,7 @@ def mill(fixture, repeats):
 CASES = {
     "damage": (LoopShortcutTests, damage, None),
     "mana": (SourceCounterPlacementGameplayTests, mana, "978-4762"),
+    "mana-halving": (SourceCounterPlacementGameplayTests, mana_halving, None),
     "extra-turn-copy": (CommanderDeckCardTests, extra_turn_copy, None),
     "paid-mana-copy": (CommanderDeckCardTests, paid_mana_copy, "4131-4235"),
     "paid-mana-copy-auto-pass": (CommanderDeckCardTests, paid_mana_copy_auto_pass, "4131-4235"),

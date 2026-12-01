@@ -599,10 +599,10 @@ def submit_recorded_loop(engine: Any, command: Mapping[str, Any], principal: str
         from .loop_draw_record import submit_recorded_draw_loop
 
         return submit_recorded_draw_loop(engine, command, principal, holds)
-    if isinstance(command.get("payload"), Mapping) and command["payload"].get("version") == 17:
-        from .loop_paid_mana_copy_record import submit_recorded_paid_mana_copy_loop
+    if isinstance(command.get("payload"), Mapping) and command["payload"].get("version") in {17, 26}:
+        from .loop_mana_record import submit_recorded_mana_loop
 
-        return submit_recorded_paid_mana_copy_loop(engine, command, principal, holds)
+        return submit_recorded_mana_loop(engine, command, principal, holds)
     if isinstance(command.get("payload"), Mapping) and command["payload"].get("version") == 18:
         from .loop_bounce_recast_record import submit_recorded_bounce_recast_loop
 

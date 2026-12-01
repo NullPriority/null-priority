@@ -1802,6 +1802,13 @@ proved, the record advances the card's zone incarnations, cast counts, and
 turn-history facts together. A named response reopens the next cast on the
 ordinary stack.
 
+Compact mana version 26 covers a fixed tap-mana ability paired with a
+demonstrated self-untap on the same permanent. If the untap requires placing a
+counter, native placement must resolve to zero without a replacement choice.
+The loop checks both native edges, establishes that ambient rules cannot
+change the recurring price, and projects the mana pool and current reversible
+activation window. A named hold leaves the next untap on the ordinary stack.
+
 Version 4 records an approved token-loop prefix. It stores the demonstrated
 native actions, the repeat limit, and the opponents' ballots. Replay verifies
 the rules envelope and runs one native witness before reproducing the public
