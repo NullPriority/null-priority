@@ -1,3 +1,4 @@
+import { FullscreenToggle } from "./FullscreenToggle";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ApiError, api, beginGuestSession, roomJoinRequestPending, type Guest, type Room, type SystemStatus, type TableVisibility } from "./api";
 import { AiMatchHistory } from "./AiMatchHistory";
@@ -120,6 +121,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
             <strong>{guest.display_name}</strong>
             <span className="lobby-account-status">{guest.discord_linked ? "Discord linked" : "Guest"}</span>
           </div>
+          <FullscreenToggle />
           <DiscordSignIn linkCurrent showButton={!guest.discord_linked} disabled={opening || signingOut} />
           {guest.discord_linked && <button className="secondary-button" type="button" disabled={signingOut || opening}
             onClick={() => void signOut()}>{signingOut ? "Signing out…" : "Sign out"}</button>}

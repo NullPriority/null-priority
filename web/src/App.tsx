@@ -1,3 +1,4 @@
+import { FullscreenToggle } from "./FullscreenToggle";
 import { type CSSProperties, FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
@@ -1060,6 +1061,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
             aria-expanded={showInspection}
             onClick={() => setShowInspection((value) => !value)}
           >Inspect match</button>
+          <FullscreenToggle />
           <button type="button" className="secondary-button" data-testid="open-recent-activity" aria-haspopup="dialog"
             onClick={() => setActivityFullscreen(true)}>Game log</button>
           {lifecycle?.status === "complete" && <ReplayClipPanel gameId={gameId} spectator={isSpectator}
