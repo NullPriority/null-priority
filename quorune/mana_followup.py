@@ -101,6 +101,8 @@ def preserve_response_mana(host, seat, baseline, excluded, unavailable_for_reply
     future = _future_sources(source for source in sources if source.ref not in unavailable_for_reply)
     safe_refs = frozenset(source.ref for source in future if source.modes == original_modes[source.ref])
     starting = host._spendable_mana_pool(seat, None)
+    if not future and not any(starting.values()):
+        return baseline
     balance = _after_payment(starting, baseline, safe_refs=safe_refs)
     tapped = _locked_sources(baseline)
     remaining = tuple(source for source in future if source.ref not in tapped)
@@ -157,7 +159,11 @@ def preserve_response_mana(host, seat, baseline, excluded, unavailable_for_reply
             score = _complexity(payment)
             if any(new > old for new, old in zip(score, limit, strict=True)):
                 continue
-            if score[1] + _complexity(kept)[1] >= life:
-                continue
-            return payment
+            untouched = tuple(source for source in future if source.ref in held)
+            leftovers = _after_payment(starting, payment, safe_refs=safe_refs)
+            verified_reply = _planned_payment(
+                requirements, untouched, starting_pool=leftovers, prefer_lower_life_cost=True,
+            )
+            if verified_reply is not None and score[1] + _complexity(verified_reply)[1] < life:
+                return payment
     return baseline
