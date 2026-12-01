@@ -207,6 +207,17 @@ A null result for the primer comparison means the revision history lacks a
 snapshot. Public discovery, follow, and read-only share permissions continue to
 be determined by their own endpoints.
 
+The owner-scoped Codex review accepts the working draft and optional author
+brief. The saved bracket is read as context from the authorized prior revision.
+The response separates the thesis, engine, findings, and paired mainboard
+packages. Accepted cuts identify exact input rows and available copies. The
+server resolves additions in the pinned catalog and checks color identity,
+copy counts, and the snapshot's Commander status. The detached proposed list
+preserves commander designations and includes the starting count and
+construction issues. The separate primer operation returns piloting Markdown.
+Both operations recheck their permissions and leave the draft and saved
+versions intact.
+
 The saved-deck artwork workspace addresses each card by Oracle ID and face
 index. Requests that create or select artwork carry the digest of the saved
 deck definition. An artwork revision contains only explicitly selected,

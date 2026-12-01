@@ -465,6 +465,25 @@ class DeckLoaderTests(unittest.TestCase):
             second.printing.set_code, second.printing.collector_number, second.printing.finish,
         ))
 
+    def test_moxfield_commander_markers_foil_and_tags_round_trip(self):
+        text = (
+            "Commander:\n1 Thrasios, Triton Hero (C16) 46 *F* *CMDR*\n"
+            "1 Tymna the Weaver (C16) 48 *CMDR* *F*\n\n"
+            "Mainboard:\n1 Wandering Archaic // Explore the Vastlands (STX) 6 #Engine-Converter #!Test\n"
+            "97 Swamp (M21) 268 *F* #Land-Mana"
+        )
+        deck = parse_deck_text(text)
+        self.assertEqual(["Thrasios, Triton Hero", "Tymna the Weaver"], deck.commanders)
+        self.assertEqual(["commander", "commander", "mainboard", "mainboard"], [row.board for row in deck.entries])
+        self.assertEqual(["foil", "foil", None, "foil"], [row.printing.finish for row in deck.entries])
+        self.assertEqual(["46", "48", "6", "268"], [row.printing.collector_number for row in deck.entries])
+        self.assertEqual("Wandering Archaic // Explore the Vastlands", deck.entries[2].name)
+        self.assertEqual(["#Engine-Converter", "#!Test"], deck.entries[2].tags)
+        self.assertEqual(["#Land-Mana"], deck.entries[3].tags)
+        self.assertFalse(deck.entries[0].tags or deck.entries[1].tags)
+        marked = parse_deck_text("1 Thrasios, Triton Hero (C16) 46 *CMDR* *F*\n99 Swamp")
+        self.assertEqual(["Thrasios, Triton Hero"], marked.commanders)
+
     def test_moxfield_source_parsing_is_host_and_path_aware(self):
         public_id = "g5vtVfRuS0W5KxZuYqZHGQ"
         self.assertEqual(

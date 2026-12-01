@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
+import { CodexDeckReviewView } from "./CodexDeckReview";
 import { api, type CodexDeckReview, type WorkspaceDeckInput } from "./api";
 
 export function CodexDeckTools({ draft, snapshot, disabled, primerDirty, onPrimer }: {
@@ -17,6 +17,7 @@ export function CodexDeckTools({ draft, snapshot, disabled, primerDirty, onPrime
   const [confirmReplacement, setConfirmReplacement] = useState(false);
   const [problem, setProblem] = useState("");
   const running = useRef<AbortController | null>(null);
+  const requestSnapshot = JSON.stringify([snapshot, brief.trim()]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -42,10 +43,10 @@ export function CodexDeckTools({ draft, snapshot, disabled, primerDirty, onPrime
     try {
       if (purpose === "review") {
         const result = await api.requestDeckReview(input, controller.signal);
-        if (!controller.signal.aborted) setReview({ snapshot, result });
+        if (!controller.signal.aborted) setReview({ snapshot: requestSnapshot, result });
       } else {
         const { markdown } = await api.generateDeckPrimer(input, controller.signal);
-        if (!controller.signal.aborted) setGenerated({ snapshot, markdown });
+        if (!controller.signal.aborted) setGenerated({ snapshot: requestSnapshot, markdown });
       }
     } catch (caught) {
       if (!controller.signal.aborted) {
@@ -64,9 +65,9 @@ export function CodexDeckTools({ draft, snapshot, disabled, primerDirty, onPrime
   }
 
   if (!access?.review && !access?.primer) return null;
-  const result = review?.snapshot === snapshot ? review.result : undefined;
-  const primer = generated?.snapshot === snapshot ? generated.markdown : undefined;
-  const outdated = (review && review.snapshot !== snapshot) || (generated && generated.snapshot !== snapshot);
+  const result = review?.snapshot === requestSnapshot ? review.result : undefined;
+  const primer = generated?.snapshot === requestSnapshot ? generated.markdown : undefined;
+  const outdated = (review && review.snapshot !== requestSnapshot) || (generated && generated.snapshot !== requestSnapshot);
 
   return <details className="deck-primer-panel">
     <summary>Codex deck tools</summary>
@@ -82,15 +83,8 @@ export function CodexDeckTools({ draft, snapshot, disabled, primerDirty, onPrime
     </div>
     {busy && <p role="status">{busy === "review" ? "Codex is reviewing this deck." : "Codex is writing a primer."}</p>}
     {problem && <p role="alert" className="deck-workspace-error">{problem}</p>}
-    {outdated && <p role="status">The deck changed since this request. Run it again for the current list.</p>}
-    {result && <div className="deck-codex-review" role="region" aria-label="Codex deck review" tabIndex={0}>
-      <h3>Deck review</h3>
-      <Markdown skipHtml disallowedElements={["img"]}>{result.summary}</Markdown>
-      <h4>Suggested additions</h4>
-      <Markdown skipHtml disallowedElements={["img"]}>{result.additions}</Markdown>
-      <h4>Suggested cuts</h4>
-      <Markdown skipHtml disallowedElements={["img"]}>{result.cuts}</Markdown>
-    </div>}
+    {outdated && <p role="status">The deck or brief changed. Run the request again for this draft.</p>}
+    {result && <CodexDeckReviewView result={result} />}
     {primer && <div className="deck-workspace-tools">
       {confirmReplacement ? <>
         <span>Replace the unsaved text in the primer editor?</span>

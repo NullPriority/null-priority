@@ -50283,6 +50283,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/codex_deck_review.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/codex_lobby.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -51422,5 +51439,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "73c20b2a9c85b727f78ebda48e7c8144141af15ad58b71f47c8ace1236c41777"
+  "fingerprint": "cf9c79efe1e4f3c63f5ef7bc539d065ab0fa0b31a05eb7d156b8fb1c89051232"
 }

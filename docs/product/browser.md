@@ -260,10 +260,25 @@ its primer visible only to the owner. During a game, open **Your library** to
 read the latest primer for your submitted deck and any opponents' primers you
 have access to.
 
-When granted access to **Codex deck tools**, you can supply an optional brief and
-request a review, a primer draft, or both, depending on your permissions. The
-review lists suggested additions and cuts with reasons. To keep a generated
-primer, open it in the editor, make any edits, and save it to your deck. Its
+When granted access to **Codex deck tools**, give a brief for this draft and
+request a review or primer. The current brief takes precedence over the saved
+bracket and general preferences. The review leads with the deck's plan and
+limiting problems, followed by paired card changes. Each package explains
+the setup, first return, alternative, and tradeoff. Open **Engine and stress
+analysis** for the commander, supply, conversion, replenishment, support,
+finish, and other findings.
+
+The review uses the pinned Oracle snapshot and separates static findings from
+conditional judgments. The catalog checks report what they could verify and
+whether the starting list is still incomplete. Copy additions and cuts as
+separate quantity-and-name lists. **Copy proposed decklist** includes the
+Commander section and supported set, collector, foil, and tag annotations.
+The review and copied lists leave your working draft intact. To use the
+proposal in Null Priority, paste it into **Text and import** and confirm the
+reviewed changes.
+
+A generated primer is a standalone guide to piloting the submitted list.
+Open it in the primer editor, make any edits, and save it to your deck. Its
 visibility follows your deck and primer settings.
 
 **Copy deck URL** copies the selected saved revision's owner-only workspace

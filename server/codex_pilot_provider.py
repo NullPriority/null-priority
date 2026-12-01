@@ -45,6 +45,10 @@ PilotConversation = tuple[str, str, int]
 _LOG = logging.getLogger(__name__)
 
 _INSTRUCTIONS = "Choose one game action using only the provided seat view. Return only the required JSON object. Use no tools."
+_DECK_INSTRUCTIONS = (
+    "Review or explain the supplied Commander deck according to the submitted task. "
+    "Use the supplied card facts and return only the required JSON object. Use no tools."
+)
 
 
 class CodexPilotProviderError(RuntimeError):
@@ -220,11 +224,14 @@ def _structured_response(text: str, fields: dict[str, type]) -> dict:
     return value
 
 
-def _open_thread(app: _AppServer, project: Path, model: str, effort: str, tier: str, thread_id: str | None) -> str:
+def _open_thread(
+    app: _AppServer, project: Path, model: str, effort: str, tier: str, thread_id: str | None, *,
+    instructions: str = _INSTRUCTIONS,
+) -> str:
     params = {
         "cwd": str(project), "approvalPolicy": "never", "sandbox": "read-only", "model": model,
         "modelProvider": "openai", "serviceTier": tier, "config": {"model_reasoning_effort": effort},
-        "baseInstructions": _INSTRUCTIONS,
+        "baseInstructions": instructions,
     }
     if thread_id is None:
         result = app.request("thread/start", {**params, "ephemeral": False})
@@ -441,8 +448,11 @@ class CodexPilotProvider:
             return [model.public_row() for model in _models(app).values()]
 
     def choose(self, *, prompt: str, schema: dict, model: str, reasoning_effort: str, ultrafast: bool,
-               thread_id: str | None, conversation: PilotConversation | None = None) -> tuple[dict, str]:
+               thread_id: str | None, conversation: PilotConversation | None = None,
+               deck_task: bool = False) -> tuple[dict, str]:
         fields = _response_fields(schema)
+        if deck_task and (thread_id is not None or conversation is not None):
+            raise CodexPilotProviderError("Deck advice requires a separate conversation.")
         if type(prompt) is not str or not prompt.strip():
             raise CodexPilotProviderError("The Codex pilot requires a nonempty text decision.", stage="input")
         try:
@@ -477,7 +487,10 @@ class CodexPilotProvider:
                             raise CodexPilotProviderError("Codex does not advertise the requested model, effort or Ultrafast tier.")
                     tier = entry.ultrafast_tier if ultrafast else entry.normal_tier
                     with _at_stage("thread/resume" if thread_id is not None else "thread/start"):
-                        identity = _open_thread(app, project, model, reasoning_effort, tier, thread_id)
+                        identity = _open_thread(
+                            app, project, model, reasoning_effort, tier, thread_id,
+                            instructions=_DECK_INSTRUCTIONS if deck_task else _INSTRUCTIONS,
+                        )
                     turns = 0
                 else:
                     app, project, home, account = worker.app, worker.project, worker.home, worker.account

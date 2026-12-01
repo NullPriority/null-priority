@@ -18,14 +18,17 @@ const tagPresets = ["Ramp", "Interaction", "Draw"] as const;
 type SortOrder = "list" | "name" | "name-desc" | "board" | "mana" | "mana-desc" | "type" | "quantity" | "tag";
 type PrintingResult = { key: string; data?: DeckPrintingPage; error?: string };
 
-export function deckEditorText(entries: EditableDeckEntry[]): string {
+export function deckEditorText(entries: EditableDeckEntry[], { moxfield = false } = {}): string {
   return Object.entries(boards).flatMap(([board, title]) => {
-    const lines = entries.filter((entry) => entry.board === board).map(({ quantity, name, printing, tags }) => {
+    const matching = entries.filter((entry) => entry.board === board);
+    if (moxfield) matching.sort((left, right) => left.name.localeCompare(right.name));
+    const lines = matching.map(({ quantity, name, printing, tags }) => {
       const edition = printing?.set_code && printing.collector_number ? ` (${printing.set_code}) ${printing.collector_number}` : "";
       const finish = printing?.finish?.toLowerCase() === "foil" ? " *F*" : "";
-      const suffix = tags.map((tag) => tag.trim().replace(/\s+/g, "-")).filter(Boolean)
+      const commander = moxfield && board === "commander";
+      const suffix = (commander ? [] : tags).map((tag) => tag.trim().replace(/\s+/g, "-")).filter(Boolean)
         .map((tag) => ` #${tag.replace(/^#/, "")}`).join("");
-      return `${quantity} ${name}${edition}${finish}${suffix}`;
+      return `${quantity} ${name}${edition}${finish}${commander ? " *CMDR*" : ""}${suffix}`;
     });
     return lines.length ? [`${title}:\n${lines.join("\n")}`] : [];
   }).join("\n\n");

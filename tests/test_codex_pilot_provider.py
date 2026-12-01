@@ -101,6 +101,24 @@ class CodexPilotProviderTests(unittest.TestCase):
         self.assertEqual("default", app.calls[-2][1]["serviceTier"])
         self.assertEqual("default", app.calls[-1][1]["serviceTier"])
 
+    def test_deck_advice_uses_a_fresh_no_tool_contract_without_changing_pilot_instructions(self):
+        schema = {"type": "object", "additionalProperties": False, "required": ["review"],
+                  "properties": {"review": {"type": "string"}}}
+        app = self.use(text='{"review":"{}"}')
+        self.assertEqual(({"review": "{}"}, _THREAD), self.choose(deck_task=True, schema=schema))
+        _, thread = app.calls[-2]
+        self.assertIn("Commander deck", thread["baseInstructions"])
+        self.assertIn("Use no tools.", thread["baseInstructions"])
+        self.assertEqual("read-only", thread["sandbox"])
+        self.assertEqual(schema, app.calls[-1][1]["outputSchema"])
+        with self.assertRaises(owner.CodexPilotProviderError):
+            self.choose(deck_task=True, schema=schema, thread_id=_THREAD)
+        self.assertNotIn("thread/resume", [method for method, _ in app.calls])
+
+        pilot = self.use()
+        self.choose()
+        self.assertIn("Choose one game action", pilot.calls[-2][1]["baseInstructions"])
+
     def test_seat_threads_share_one_project_while_provider_scratch_stays_private(self):
         project = self.work / "Null Priority Pilots"
         profile_home = self.work / "managed-profile"

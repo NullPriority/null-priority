@@ -113,7 +113,7 @@ class CodexLobby:
             authorize()
             return provider.choose(
                 prompt=prompt, schema=schema, model=model["id"], reasoning_effort=effort,
-                ultrafast=False, thread_id=None,
+                ultrafast=False, thread_id=None, deck_task=True,
             )[0]
 
         try:

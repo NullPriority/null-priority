@@ -285,7 +285,28 @@ export type SavedDeckWorkspace = {
   card_details?: Record<string, DeckCardSummary>;
 };
 export type OpposingDeckPrimer = { seat: string; deck_name: string; markdown: string };
-export type CodexDeckReview = { summary: string; additions: string; cuts: string };
+export type ReviewConfidence = "demonstrated" | "strongly_supported" | "conditional" | "unknown";
+export type ReviewEngine = {
+  commander: string; supply: string; conversion: string; replenishment: string; support: string; finish: string;
+};
+export type ReviewFinding = {
+  topic: "bottleneck" | "stress_state" | "mana_and_access" | "rules";
+  title: string; analysis: string; confidence: ReviewConfidence; cards: string[];
+};
+type ReviewOracle = {
+  name: string; faces: { name: string; type_line: string; mana_cost: string; oracle_text: string }[];
+};
+export type ReviewPackage = {
+  title: string; cuts: EditableDeckEntry[]; adds: EditableDeckEntry[];
+  job: string; required_state: string; first_return: string; alternative: string; tradeoff: string;
+  confidence: ReviewConfidence; oracle: Record<string, ReviewOracle>;
+};
+export type CodexDeckReview = {
+  brief: string; thesis: string; engine: ReviewEngine; findings: ReviewFinding[];
+  packages: ReviewPackage[]; skipped_packages: { title: string; reason: string }[];
+  proposed_entries: EditableDeckEntry[] | null;
+  validation: { oracle_updated_at: string | null; starting_count: number; issues: string[] };
+};
 type CodexDeckInput = WorkspaceDeckInput & { brief?: string };
 export type WorkspaceDeckCheck = {
   issues: string[];

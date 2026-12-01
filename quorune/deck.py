@@ -27,7 +27,8 @@ QUANTITY_RE = re.compile(r"^\s*(?P<qty>\d+)\s*[xX]?\s+(?P<rest>.+?)\s*$")
 SET_SUFFIX_RE = re.compile(
     r"\s+(?:\([A-Za-z0-9_]+\)|\[[A-Za-z0-9_]+\])(?:\s+[^#]+)?$"
 )
-TAG_RE = re.compile(r"\s+#[-\w]+")
+TAG_RE = re.compile(r"\s+#!?[-\w]+")
+_LINE_MARKERS_RE = re.compile(r"(?:\s+\*(?:CMDR|F)\*)+$", re.IGNORECASE)
 DeckBoard = Literal["commander", "mainboard", "sideboard", "companion", "maybeboard", "tokens"]
 
 
@@ -138,19 +139,22 @@ def _write_public_deck_cache(path: Path, payload: dict[str, Any], budget: HttpsF
             pending.unlink(missing_ok=True)
 
 
-def _strip_line_annotations(value: str) -> tuple[str, list[str], CardPrinting | None]:
+def _strip_line_annotations(value: str) -> tuple[str, list[str], CardPrinting | None, bool]:
     tags = [match.group(0).strip() for match in TAG_RE.finditer(value)]
     value = TAG_RE.sub("", value).strip()
-    value = re.sub(r"\s+\*CMDR\*\s*$", "", value, flags=re.IGNORECASE)
-    value, foil = re.subn(r"\s+\*F\*\s*$", "", value, flags=re.IGNORECASE)
+    suffix = _LINE_MARKERS_RE.search(value)
+    markers = suffix.group().upper().split() if suffix else []
+    value = value[:suffix.start()] if suffix else value
+    foil = "*F*" in markers
+    commander = "*CMDR*" in markers
     match = re.fullmatch(r"(.*?)\s+\(([A-Za-z0-9_]+)\)\s+(\S+)", value)
     if not match:
-        return value.strip(), tags, CardPrinting(finish="foil") if foil else None
+        return value.strip(), tags, CardPrinting(finish="foil") if foil else None, commander
     name, set_code, collector = match.groups()
     return name.strip(), tags, CardPrinting.from_dict({
         "set_code": set_code.casefold(), "collector_number": collector,
         "finish": "foil" if foil else None,
-    })
+    }), commander
 
 
 def parse_deck_text(
@@ -192,8 +196,7 @@ def parse_deck_text(
             # Permissive mode: a lone card name defaults to one.
             quantity = 1
             rest = line
-        is_commander_marker = bool(re.search(r"\*CMDR\*", rest, re.IGNORECASE))
-        card_name, tags, printing = _strip_line_annotations(rest)
+        card_name, tags, printing, is_commander_marker = _strip_line_annotations(rest)
         if not card_name:
             continue
         entry_board = "commander" if is_commander_marker else board

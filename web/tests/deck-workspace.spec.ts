@@ -897,36 +897,132 @@ test("@browser-lifecycle reviews and saves a complete portrait artwork card", as
   await expect(artwork.getByRole("button", { name: "Preview selected artwork", exact: true })).toHaveCount(0);
 });
 
-test("@browser-lifecycle previews Codex advice and saves the generated Markdown primer", async ({ page }) => {
+test("@browser-lifecycle previews Codex advice and saves the generated Markdown primer", async ({ page, context }) => {
   const markdown = "## Game plan\n\nPlay your lands.\n\n## Mulligans\n\n**Keep** two or three lands.";
+  const commander = { name: "Krenko, Tin Street Kingpin", quantity: 1, board: "commander",
+    tags: ["#Commander-Tag"], printing: { set_code: "war", collector_number: "137", finish: "foil" } };
+  const land = { name: "Mountain", quantity: 98, board: "mainboard",
+    tags: ["#Land-Mana"], printing: { set_code: "m21", collector_number: "269", finish: "foil" } };
+  const arcane = { name: "Arcane Signet", quantity: 1, board: "mainboard", tags: [] };
+  const ring = { name: "Sol Ring", quantity: 1, board: "mainboard", tags: [] };
+  const result = {
+    brief: "Use a low budget, keep Krenko, and stay tutorless.",
+    thesis: "Use early red sources to establish Krenko, then grow a board of Goblins and convert it into combat pressure.",
+    findings: [
+      { topic: "bottleneck", title: "The first profitable attack", confidence: "strongly_supported",
+        analysis: "Krenko needs to survive to attack. Without another spell, this list can spend its setup turn exposed.",
+        cards: [commander.name] },
+      { topic: "bottleneck", title: "Board development without Krenko", confidence: "conditional",
+        analysis: "When the commander is removed, the current list has no independent token source.",
+        cards: [commander.name, arcane.name] },
+      { topic: "stress_state", title: "After a sweeper", confidence: "conditional",
+        analysis: "Mountains can pay commander tax. The same lands do not replace the lost board.", cards: [land.name] },
+    ],
+    engine: {
+      commander: "Krenko converts its first productive attack into tokens and a larger attacker.",
+      supply: "Red sources and a creature that can attack supply the first transaction.",
+      conversion: "Declare Krenko as an attacker to grow it and create Goblin tokens.",
+      replenishment: "The next attack requires another combat and Krenko surviving the turn.",
+      support: "A red source pays the colored portion of the commander cost. Mana rocks alone cannot replace the board.",
+      finish: "A surviving board can threaten lethal combat over later turns. This list has no independent finish.",
+    },
+    packages: [{
+      title: "Accelerate the commander earlier",
+      cuts: [arcane], adds: [ring], job: "Trade redundant red fixing for early acceleration.",
+      required_state: "One mana plus a red source for Krenko on a later turn.",
+      first_return: "Sol Ring can tap for two colorless mana on the turn it enters.",
+      alternative: "Keep Arcane Signet if fixing the first red source is the problem.",
+      tradeoff: "Lose access to red mana from the rock. This only helps if the commander has a safe attack window.",
+      confidence: "strongly_supported",
+      oracle: { "Sol Ring": { name: "Sol Ring", faces: [
+        { name: "Sol Ring", type_line: "Artifact", mana_cost: "{1}", oracle_text: "{T}: Add {C}{C}." },
+      ] } },
+    }],
+    skipped_packages: [{ title: "Off-color alternative", reason: "Island is outside the designated commanders’ color identity." }],
+    proposed_entries: [commander, land, ring],
+    validation: { oracle_updated_at: "2026-11-26T04:00:00Z", starting_count: 100, issues: [] },
+  };
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.route("**/api/v1/me/deck-editor/codex", (route) =>
     route.fulfill({ json: { review: true, primer: true } }));
   await page.route("**/api/v1/me/deck-editor/codex/review", (route) => {
-    expect(route.request().postDataJSON().brief).toBe("Keep the deck affordable.");
-    return route.fulfill({ json: {
-      summary: "A low-curve draft.",
-      additions: "- **Sol Ring** for early mana.",
-      cuts: "- **Mountain** to make room.",
-    } });
+    expect(route.request().postDataJSON().brief).toBe("Keep the deck affordable and tutorless.");
+    expect(route.request().postDataJSON().entries).toHaveLength(3);
+    return route.fulfill({ json: result });
   });
   await page.route("**/api/v1/me/deck-editor/codex/primer", (route) => route.fulfill({ json: { markdown } }));
-  await page.route("**/api/v1/me/deck-editor/import", (route) => route.fulfill({ json: {
-    deck: { name: "Primer deck", commanders: [], entries: [{ name: "Mountain", quantity: 1, board: "mainboard", tags: [] }] },
-    card_details: {},
-  } }));
   await page.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await page.setViewportSize({ width: 1440, height: 970 });
   await page.goto("/#/decks/new");
   await page.getByTestId("display-name").fill("Primer playtester");
   await page.getByTestId("create-guest").click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
-  await workspace.getByLabel("Moxfield, Archidekt, or TappedOut link").fill("https://archidekt.com/decks/9011001/");
-  await workspace.getByRole("button", { name: "Import deck", exact: true }).click();
+  await workspace.getByRole("button", { name: "Deck text or JSON" }).click();
+  await workspace.getByLabel("Deck text or Null Priority JSON").fill(
+    "1 Krenko, Tin Street Kingpin (WAR) 137 *CMDR* *F* #Commander-Tag\n98 Mountain (M21) 269 *F* #Land-Mana\n1 Arcane Signet",
+  );
+  await workspace.getByRole("button", { name: "Review import" }).click();
+  await workspace.getByRole("button", { name: "Replace draft contents" }).click();
   await workspace.getByText("Codex deck tools", { exact: true }).click();
-  await workspace.getByLabel("Deck brief (optional)").fill("Keep the deck affordable.");
+  const brief = workspace.getByLabel("Deck brief (optional)");
+  await brief.fill("Keep the deck affordable and tutorless.");
   await workspace.getByRole("button", { name: "Review deck with Codex", exact: true }).click();
   const review = workspace.getByRole("region", { name: "Codex deck review" });
-  await expect(review.getByText("for early mana.", { exact: false })).toBeVisible();
-  await expect(review.getByText("to make room.", { exact: false })).toBeVisible();
+  await expect(review.getByText(result.thesis, { exact: true })).toBeVisible();
+  await expect(review.getByRole("region", { name: "Main bottlenecks" })).toContainText("The first profitable attack");
+  await expect(review.getByRole("region", { name: "Cut" })).toContainText("1 × Arcane Signet");
+  await expect(review.getByRole("region", { name: "Add" })).toContainText("1 × Sol Ring");
+  await expect(review.getByText(result.packages[0].tradeoff)).toBeVisible();
+  await expect(review.getByRole("region", { name: "Pinned catalog checks" })).toContainText("2026-11-26");
+  await expect(workspace.getByRole("region", { name: "Visual deck editor" })).toContainText("Arcane Signet");
+
+  const visualDir = process.env.QUORUNE_REVIEW_VISUAL_DIR;
+  if (visualDir) {
+    await mkdir(visualDir, { recursive: true });
+    await review.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
+    await page.screenshot({ path: path.join(visualDir, "review-desktop.png"), animations: "disabled" });
+  }
+  await review.getByRole("button", { name: "Copy additions" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("1 Sol Ring");
+  await review.getByRole("button", { name: "Copy cuts" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("1 Arcane Signet");
+  await review.getByRole("button", { name: "Copy proposed decklist" }).click();
+  const list = (await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, "\n");
+  expect(list).toMatch(/^Commander:\n1 Krenko, Tin Street Kingpin \(war\) 137 \*F\* \*CMDR\*\n\nMainboard:/);
+  expect(list).toContain("98 Mountain (m21) 269 *F* #Land-Mana");
+  expect(list).not.toContain("Commander-Tag");
+  const imported = await page.evaluate(async (text) => {
+    const cookies = document.cookie.split("; ");
+    const csrf = cookies.find((value) => value.startsWith("commander_csrf_" + location.port + "="))
+      ?? cookies.find((value) => value.startsWith("commander_csrf="));
+    const response = await fetch("/api/v1/me/deck-editor/import", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json", "X-CSRF-Token": decodeURIComponent(csrf?.split("=", 2)[1] ?? ""),
+        "X-Commander-Tab": sessionStorage.getItem("commander-browser-tab") ?? "",
+      },
+      body: JSON.stringify({ name: "Proposed deck", text }),
+    });
+    return { status: response.status, body: await response.json() };
+  }, list);
+  expect(imported.status).toBe(200);
+  expect(imported.body.deck.commanders).toEqual([commander.name]);
+  expect(imported.body.deck.entries).toEqual([{ ...commander, tags: [] }, land, ring]);
+
+  await review.getByText("Engine and stress analysis", { exact: true }).click();
+  await expect(review.getByRole("region", { name: "Stress states" })).toContainText("After a sweeper");
+  await page.setViewportSize({ width: 412, height: 860 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
+  if (visualDir) {
+    await review.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
+    await page.screenshot({ path: path.join(visualDir, "review-mobile.png"), animations: "disabled" });
+    await review.getByRole("region", { name: "Proposed changes" }).evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
+    await page.screenshot({ path: path.join(visualDir, "review-mobile-package.png"), animations: "disabled" });
+  }
+  await brief.fill("Keep the existing list.");
+  await expect(review).toHaveCount(0);
+  await expect(workspace.getByText("The deck or brief changed. Run the request again for this draft.")).toBeVisible();
   await workspace.getByRole("button", { name: "Generate primer draft", exact: true }).click();
   await workspace.getByRole("button", { name: "Open generated primer in editor", exact: true }).click();
   await expect(workspace.getByLabel("Primer Markdown")).toHaveValue(markdown);

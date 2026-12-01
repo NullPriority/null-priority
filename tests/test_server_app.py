@@ -2531,20 +2531,59 @@ class ServerApplicationTests(unittest.TestCase):
         store = runtime.store
         guest_id = store.authenticate(owner)["guest_id"]
         options = "/api/v1/me/deck-editor/codex"
-        body = {"name": "Codex deck", "entries": [{"name": "Mountain", "quantity": 1, "board": "mainboard"}],
-                "brief": "Keep this under a low budget."}
+        rows = [
+            {"name": "Krenko, Tin Street Kingpin", "quantity": 1, "board": "commander", "tags": ["#private-captain"]},
+            {"name": "Mountain", "quantity": 98, "board": "mainboard", "tags": ["#Mana-Ramp"],
+             "printing": {"set_code": "m21", "collector_number": "269", "finish": "foil"}},
+            {"name": "Arcane Signet", "quantity": 1, "board": "mainboard"},
+        ]
+        saved = self.client.post("/api/v1/me/decks/draft", headers=headers, json={
+            "name": "Codex deck", "entries": rows, "bracket": 3, "public": False,
+            "primer": {"markdown": "Unshared primer text", "visibility": "private"},
+        }).json()["deck"]
+        body = {"name": "Detached Codex deck", "entries": rows, "previous_id": saved["id"],
+                "brief": "Aim at Bracket 2 on a low budget and keep this tutorless."}
         dispatched = []
-        answer = {"summary": "Land-only draft.", "additions": "- Sol Ring. Early mana.", "cuts": "- Mountain. Frees a slot."}
+        swap = {
+            "title": "Bring the first acceleration forward",
+            "cuts": [{"row": 2, "quantity": 1}], "adds": [{"name": "Sol Ring", "quantity": 1}],
+            "job": "Accelerate generic costs while retaining the Mountain count.",
+            "required_state": "One mana and a red source for Krenko.",
+            "first_return": "One mana to cast, then two colorless mana when tapped.",
+            "alternative": "Keep Arcane Signet for fixing.",
+            "tradeoff": "The incoming rock supplies no red mana.",
+            "confidence": "strongly_supported",
+        }
+        answer = {
+            "brief": "Bracket 2, low budget, no tutors.", "thesis": "Grow a board through Krenko and turn it into pressure.",
+            "engine": {role: role.title() + " for the requested plan." for role in
+                       ("commander", "supply", "conversion", "replenishment", "support", "finish")},
+            "findings": [
+                {"topic": "bottleneck", "title": "Colored startup", "analysis": "Krenko requires red mana.",
+                 "confidence": "demonstrated", "rows": [0, 1]},
+                {"topic": "stress_state", "title": "Unknown row", "analysis": "This reference could not be grounded.",
+                 "confidence": "demonstrated", "rows": [181]},
+            ],
+            "packages": [
+                swap,
+                {**swap, "title": "Cut unavailable copies", "cuts": [{"row": 1, "quantity": 99}]},
+                {**swap, "title": "Outside identity", "cuts": [{"row": 1, "quantity": 1}],
+                 "adds": [{"name": "Island", "quantity": 1}]},
+                {**swap, "title": "Unknown addition", "cuts": [{"row": 1, "quantity": 1}],
+                 "adds": [{"name": "Definitely Not A Printed Card", "quantity": 1}]},
+                {**swap, "title": "Duplicate singleton", "cuts": [{"row": 1, "quantity": 1}]},
+            ],
+        }
 
         class Provider:
             def catalog(self):
                 return [{"id": "fixture-model", "reasoning_efforts": ["medium"]}]
 
-            def choose(self, *, prompt, schema, **_settings):
-                dispatched.append(prompt)
+            def choose(self, *, prompt, schema, deck_task, **_settings):
+                dispatched.append((prompt, deck_task, schema))
                 if "markdown" in schema["properties"]:
                     return {"markdown": "## Game plan\n\nPlay a land."}, "fixture"
-                return answer, "fixture"
+                return {"review": json.dumps(answer)}, "fixture"
 
         with patch.object(runtime.codex_lobby, "provider", Provider()):
             self.assertEqual({"review": False, "primer": False}, self.client.get(options, headers=headers).json())
@@ -2554,8 +2593,40 @@ class ServerApplicationTests(unittest.TestCase):
                 connection.execute("INSERT INTO access_roles VALUES (?, ?, ?)", ("fixture-role", "Review decks", '["deck.codex_review"]'))
                 connection.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)", (guest_id, "fixture-role"))
             self.assertEqual({"review": True, "primer": False}, self.client.get(options, headers=headers).json())
-            self.assertEqual(answer, self.client.post(options + "/review", headers=headers, json=body).json())
-            self.assertIn("Keep this under a low budget.", dispatched[0])
+            response = self.client.post(options + "/review", headers=headers, json=body)
+            self.assertEqual(200, response.status_code, response.text)
+            result = response.json()
+            prompt, deck_task, contract = dispatched[0]
+            data = json.loads(prompt.split("Deck data (JSON):\n", 1)[1])
+            self.assertTrue(deck_task)
+            self.assertEqual({"review": {"type": "string"}}, contract["properties"])
+            self.assertEqual(3, data["saved_bracket"])
+            self.assertEqual(body["brief"], data["brief"])
+            self.assertEqual(body["name"], data["name"])
+            self.assertEqual("#Mana-Ramp", data["list"][1]["tags"][0])
+            self.assertEqual("commander", data["list"][0]["board"])
+            self.assertIn("Whenever Krenko", data["catalog"][rows[0]["name"]]["faces"][0]["oracle_text"])
+            self.assertIn("Only if neither the brief nor", prompt)
+            self.assertIn("Separate finite", prompt)
+            self.assertIn("current author brief, then deck-specific", prompt)
+            self.assertNotIn("Unshared primer text", prompt)
+            self.assertEqual(answer["thesis"], result["thesis"])
+            self.assertEqual("demonstrated", result["findings"][0]["confidence"])
+            self.assertEqual("conditional", result["findings"][1]["confidence"])
+            self.assertEqual(["Sol Ring"], [row["name"] for row in result["packages"][0]["adds"]])
+            self.assertIn("Add {C}{C}", result["packages"][0]["oracle"]["Sol Ring"]["faces"][0]["oracle_text"])
+            self.assertEqual(4, len(result["skipped_packages"]))
+            self.assertEqual(100, result["validation"]["starting_count"])
+            self.assertEqual([], result["validation"]["issues"])
+            adjusted = result["proposed_entries"]
+            self.assertEqual("commander", adjusted[0]["board"])
+            self.assertEqual(rows[1]["printing"], adjusted[1]["printing"])
+            self.assertEqual(rows[1]["tags"], adjusted[1]["tags"])
+            self.assertNotIn("Arcane Signet", [entry["name"] for entry in adjusted])
+            with patch.object(runtime.codex_lobby.provider, "choose", return_value=({"review": "not JSON"}, "fixture")):
+                invalid = self.client.post(options + "/review", headers=headers, json=body)
+            self.assertEqual(502, invalid.status_code)
+            self.assertNotIn("not JSON", invalid.text)
             self.assertEqual(403, self.client.post(options + "/primer", headers=headers, json=body).status_code)
             with store._connection(write=True) as connection:
                 connection.execute("UPDATE access_roles SET permissions_json = ? WHERE role_id = ?",
@@ -2564,7 +2635,12 @@ class ServerApplicationTests(unittest.TestCase):
             primer = self.client.post(options + "/primer", headers=headers, json=body)
             self.assertEqual({"markdown": "## Game plan\n\nPlay a land."}, primer.json())
             self.assertEqual(2, len(dispatched))
-            self.assertEqual([], store.saved_decks(guest_id))
+            self.assertIn("standalone Markdown piloting reference", dispatched[1][0])
+            self.assertNotIn("Review object schema", dispatched[1][0])
+            self.assertEqual([saved["id"]], [row["id"] for row in store.saved_decks(guest_id)])
+            unchanged = store.saved_deck(guest_id, saved["id"])
+            self.assertEqual("Codex deck", unchanged.name)
+            self.assertIn("Arcane Signet", [row.name for row in unchanged.entries])
 
             def revoke_during_call(**_arguments):
                 with store._connection(write=True) as connection:
