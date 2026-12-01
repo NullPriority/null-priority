@@ -189,6 +189,7 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     await host.reload();
     await expect(hand.locator(".hand-scroll")).not.toHaveClass(/art-focused/);
     await openGameMenu(host);
+    await host.getByRole("button", { name: "Table settings", exact: true }).click();
     await settings.locator("summary").first().click();
     await expect(settings.getByLabel("Use art crops at medium hand height")).toBeChecked();
     await host.getByTestId("open-game-menu").click();
@@ -345,7 +346,17 @@ test("@browser-rules pending cascade, controller targets, commander return and p
   expect(lastBounds.y).toBe(firstBounds.y);
   expect(lastBounds.x).toBeGreaterThan(firstBounds.x);
   await page.screenshot({ path: info.outputPath("player-target-overlay.png") });
-  await page.setViewportSize({ width: 390, height: 720 });
+  await page.setViewportSize({ width: 660, height: 720 });
+  const mid = await Promise.all(["A", "B", "C", "D"].map((seat) => picker.getByTestId(`choice-target-${seat}`).boundingBox()));
+  expect(mid[0]!.y).toBe(mid[1]!.y);
+  expect(mid[2]!.y).toBe(mid[3]!.y);
+  expect(mid[0]!.x).toBe(mid[2]!.x);
+  expect(mid[3]!.y).toBeGreaterThan(mid[0]!.y);
+  await page.screenshot({ path: info.outputPath("player-target-overlay-two-columns.png") });
+  await page.setViewportSize({ width: 310, height: 700 });
+  const narrow = await Promise.all([firstPlayer.boundingBox(), lastPlayer.boundingBox()]);
+  expect(narrow[0]!.x).toBe(narrow[1]!.x);
+  expect(narrow[1]!.y).toBeGreaterThan(narrow[0]!.y);
   await expect(lastPlayer).toBeInViewport({ ratio: 1 });
   await lastPlayer.check();
   await picker.getByTestId("submit-choice").click();

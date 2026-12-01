@@ -195,9 +195,20 @@
 .card-inspector-panel .printing-label { white-space: normal; overflow-wrap: anywhere; line-height: 1.2; }
 .seat-target-options {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: .5rem;
+}
+@container decision-fields (min-width: 18.5rem) {
+  .seat-target-options:where(:not(:has(.seat-target-group:not([data-player-only])))) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container decision-fields (min-width: 24rem) {
+  .seat-target-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container decision-fields (min-width: 46rem) {
+  .seat-target-options { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
 }
 .seat-target-group {
   display: flex;
@@ -210,6 +221,7 @@
 .seat-target-group > .seat-label { flex: 0 0 100%; }
 .seat-target-group[data-player-only] > .seat-label { display: none; }
 .seat-target-group .choice-option { min-inline-size: 0; max-inline-size: 100%; inline-size: fit-content; overflow-wrap: anywhere; }
+.seat-target-group[data-player-only] { max-inline-size: 18rem; }
 .seat-target-group[data-player-only] > .choice-option { inline-size: 100%; }
 .seat-target-group .choice-option:has(:checked) { border-color: var(--seat-color, var(--table-highlight)); }
 .game-shell .boards-grid:not(.watching, .one-opponent) {

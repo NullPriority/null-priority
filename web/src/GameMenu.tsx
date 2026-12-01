@@ -51,7 +51,9 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, onConced
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  return <details className="game-menu" onToggle={(event) => { if (event.currentTarget.open) setSection("match"); }}>
+  return <details className="game-menu" onToggle={(event) => {
+    if (event.target === event.currentTarget && event.currentTarget.open) setSection("match");
+  }}>
     <summary data-testid="open-game-menu">Game menu</summary>
     <div className="game-menu-panel">
       <div className="game-menu-tabs" role="group" aria-label="Game menu sections">
