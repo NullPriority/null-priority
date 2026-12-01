@@ -129,7 +129,7 @@
   .game-shell .table-bottom-dock:not(.spectator) > .hand-and-zones { grid-row: 2; }
   .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock) > .hand-and-zones { grid-column: 1; grid-row: 2; }
   .game-shell .table-bottom-dock:not(.spectator):has(> .decision-dock) > .hand-and-zones .hand-panel {
-    --hand-viewport-limit: 26dvh;
+    --hand-viewport-limit: 25dvh;
   }
 }
 
