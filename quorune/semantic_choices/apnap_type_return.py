@@ -42,6 +42,19 @@ def prepare_type_return(effect, context, request):
     )
 
 
+def chosen_type_graveyard_return_intents(query, *, actor, owners, chosen_types, reason):
+    refs = tuple(row.ref for seat in owners for row in query.objects(zones=("graveyard",), owner=seat)
+                 if row.physical_card and not row.face_down and "creature" in row.types
+                 and (chosen_types.intersection(row.subtypes) or "changeling" in {k.casefold() for k in row.keywords}))
+    if not refs:
+        return ()
+    return (MultiownerFrontFaceGraveyardReturnIntent(
+        actor=actor, object_refs=refs,
+        expected_zones=("graveyard",), destination="battlefield", reason=reason,
+        battlefield_controller=PublicBattlefieldController.OWNER,
+    ),)
+
+
 def complete_type_return(continuation, response, query):
     effect = continuation.effect
     order, choices = _stage(effect, query, continuation.stack_ref)
@@ -58,14 +71,8 @@ def complete_type_return(continuation, response, query):
         return SemanticChoiceCompletion(intents=(record,), repeat_effect=FrozenMap({
             **effect, "_type_return_choices": choices, "player": order[len(choices)],
         }))
-    union = set(choices)
-    refs = tuple(row.ref for seat in order for row in query.objects(zones=("graveyard",), owner=seat)
-                 if row.physical_card and not row.face_down and "creature" in row.types
-                 and (union.intersection(row.subtypes) or "changeling" in {k.casefold() for k in row.keywords}))
-    if not refs:
-        return SemanticChoiceCompletion(intents=(record,))
-    return SemanticChoiceCompletion(intents=(record, MultiownerFrontFaceGraveyardReturnIntent(
-        actor=continuation.semantic_frame.controller, object_refs=refs,
-        expected_zones=("graveyard",), destination="battlefield", reason="Selected creature type union",
-        battlefield_controller=PublicBattlefieldController.OWNER,
-    ),))
+    intents = chosen_type_graveyard_return_intents(
+        query, actor=continuation.semantic_frame.controller, owners=order, chosen_types=set(choices),
+        reason="Selected creature type union",
+    )
+    return SemanticChoiceCompletion(intents=(record, *intents))

@@ -95,6 +95,296 @@
         "tlr": "not_legal",
         "vintage": "legal"
       }
+    },
+    {
+      "cmc": 2.0,
+      "color_identity": [
+        "W"
+      ],
+      "colors": [
+        "W"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{W}",
+      "name": "Dockworker Drone",
+      "oracle_id": "aa704b26-729a-4d0f-b92d-56aadb1e20b9",
+      "oracle_text": "This creature enters with a +1/+1 counter on it.\nWhen this creature dies, put its counters on target creature you control.",
+      "power": "1",
+      "produced_mana": [],
+      "released_at": "2025-08-01",
+      "toughness": "1",
+      "type_line": "Artifact Creature — Robot"
+    },
+    {
+      "cmc": 1.0,
+      "color_identity": [
+        "W"
+      ],
+      "colors": [
+        "W"
+      ],
+      "defense": null,
+      "keywords": [
+        "Backup"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{W}",
+      "name": "Enduring Bondwarden",
+      "oracle_id": "c17d4818-5825-4bff-8fc5-5fd740cc0c70",
+      "oracle_text": "Backup 1 (When this creature enters, put a +1/+1 counter on target creature. If that's another creature, it gains the following ability until end of turn.)\nWhen this creature dies, put its counters on target creature you control.",
+      "power": "0",
+      "produced_mana": [],
+      "released_at": "2023-04-21",
+      "toughness": "1",
+      "type_line": "Creature — Human Scout"
+    },
+    {
+      "cmc": 2.0,
+      "color_identity": [
+        "W"
+      ],
+      "colors": [
+        "W"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "not_legal",
+        "paupercommander": "not_legal",
+        "penny": "legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "legal",
+        "standardbrawl": "legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{W}",
+      "name": "Essence Channeler",
+      "oracle_id": "1473580d-7cb2-48f5-a77d-08f49244c5e8",
+      "oracle_text": "As long as you've lost life this turn, this creature has flying and vigilance.\nWhenever you gain life, put a +1/+1 counter on this creature.\nWhen this creature dies, put its counters on target creature you control.",
+      "power": "2",
+      "produced_mana": [],
+      "released_at": "2024-08-02",
+      "toughness": "1",
+      "type_line": "Creature — Bat Cleric"
+    },
+    {
+      "cmc": 2.0,
+      "color_identity": [
+        "W"
+      ],
+      "colors": [
+        "W"
+      ],
+      "defense": null,
+      "keywords": [
+        "Training"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{1}{W}",
+      "name": "Parish-Blade Trainee",
+      "oracle_id": "e1733392-1402-458b-bbc7-673d733c731c",
+      "oracle_text": "Training (Whenever this creature attacks with another creature with greater power, put a +1/+1 counter on this creature.)\nWhen this creature dies, put its counters on target creature you control.",
+      "power": "1",
+      "produced_mana": [],
+      "released_at": "2021-11-19",
+      "toughness": "2",
+      "type_line": "Creature — Human Soldier"
+    },
+    {
+      "cmc": 4.0,
+      "color_identity": [
+        "B",
+        "W"
+      ],
+      "colors": [
+        "B",
+        "W"
+      ],
+      "defense": null,
+      "keywords": [
+        "Deathtouch"
+      ],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "not_legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{2}{W}{B}",
+      "name": "Spiteful Squad",
+      "oracle_id": "41ee78ce-a5ef-4f88-b479-2eb6651123f7",
+      "oracle_text": "Deathtouch\nThis creature enters with two +1/+1 counters on it.\nWhen this creature dies, put its counters on target creature you control.",
+      "power": "0",
+      "produced_mana": [],
+      "released_at": "2021-04-23",
+      "toughness": "0",
+      "type_line": "Creature — Human Warlock"
+    },
+    {
+      "cmc": 1.0,
+      "color_identity": [
+        "W"
+      ],
+      "colors": [
+        "W"
+      ],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {
+        "alchemy": "not_legal",
+        "brawl": "legal",
+        "commander": "legal",
+        "competitivebrawl": "legal",
+        "duel": "legal",
+        "future": "not_legal",
+        "gladiator": "legal",
+        "historic": "legal",
+        "legacy": "legal",
+        "modern": "legal",
+        "oathbreaker": "legal",
+        "oldschool": "not_legal",
+        "pauper": "legal",
+        "paupercommander": "legal",
+        "penny": "not_legal",
+        "pioneer": "legal",
+        "predh": "not_legal",
+        "premodern": "not_legal",
+        "standard": "not_legal",
+        "standardbrawl": "not_legal",
+        "timeless": "legal",
+        "tlr": "legal",
+        "vintage": "legal"
+      },
+      "loyalty": null,
+      "mana_cost": "{W}",
+      "name": "Star Pupil",
+      "oracle_id": "37fd3a9d-74fe-4180-805a-b865e7228a77",
+      "oracle_text": "This creature enters with a +1/+1 counter on it.\nWhen this creature dies, put its counters on target creature you control.",
+      "power": "0",
+      "produced_mana": [],
+      "released_at": "2021-04-23",
+      "toughness": "0",
+      "type_line": "Creature — Human Wizard"
     }
   ],
   "rulings": [
@@ -265,6 +555,240 @@
       "published_at": "2021-06-18",
       "source": "wotc",
       "comment": "Resolving copies of permanent spells become tokens as they enter the battlefield. These tokens are not considered “created” when this happens."
+    },
+    {
+      "comment": "Each creature with lifelink dealing combat damage causes a separate life-gaining event. For example, if two creatures you control with lifelink deal combat damage at the same time, Essence Channeler’s second ability will trigger twice. However, if a single creature you control with lifelink deals combat damage to multiple creatures, players, planeswalkers, and/or battles at the same time (perhaps because it has trample or was blocked by more than one creature), the ability will trigger only once.",
+      "oracle_id": "1473580d-7cb2-48f5-a77d-08f49244c5e8",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "Essence Channeler’s first ability cares whether you’ve lost life this turn, not how your life total has changed. For example, if you’ve gained 2 life and lost 1 life so far this turn, you’ve still lost life.",
+      "oracle_id": "1473580d-7cb2-48f5-a77d-08f49244c5e8",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "Essence Channeler’s last ability doesn’t cause you to move counters from Essence Channeler onto the target creature. Rather, you put the same number of each kind of counter Essence Channeler had when it died onto the target creature.",
+      "oracle_id": "1473580d-7cb2-48f5-a77d-08f49244c5e8",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "Essence Channeler’s last ability puts all counters that were on Essence Channeler onto the target creature, not just its +1/+1 counters.",
+      "oracle_id": "1473580d-7cb2-48f5-a77d-08f49244c5e8",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "Essence Channeler’s second ability triggers just once for each life-gaining event, no matter how much life was gained.",
+      "oracle_id": "1473580d-7cb2-48f5-a77d-08f49244c5e8",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "If Essence Channeler has -1/-1 counters on it when it dies, that ability will include those as well. This may result in the recipient of the counters also dying.",
+      "oracle_id": "1473580d-7cb2-48f5-a77d-08f49244c5e8",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "If Essence Channeler is dealt lethal damage at the same time that you gain life, it won’t receive a counter from its second ability in time to save it.",
+      "oracle_id": "1473580d-7cb2-48f5-a77d-08f49244c5e8",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "If enough -1/-1 counters are put on Essence Channeler at the same time to make its toughness 0 or less, its last ability will see all of the +1/+1 counters it had when it died as well as the -1/-1 counters it had, and an equal number of each of those types of counters (plus any other applicable counters) will be put onto the target creature.",
+      "oracle_id": "1473580d-7cb2-48f5-a77d-08f49244c5e8",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "If you gain an amount of life “for each” of something, that life is gained as one event and Essence Channeler’s second ability triggers only once.",
+      "oracle_id": "1473580d-7cb2-48f5-a77d-08f49244c5e8",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "In a Two-Headed Giant game, life gained by your teammate won’t cause Essence Channeler’s second ability to trigger even though it caused your team’s life total to increase.",
+      "oracle_id": "1473580d-7cb2-48f5-a77d-08f49244c5e8",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "In some unusual cases, you may end up putting the appropriate counters on more than one permanent. For example, if you control The Ozolith when Essence Channeler dies, you’ll put the appropriate number of each kind of counter onto both The Ozolith and the target creature.",
+      "oracle_id": "1473580d-7cb2-48f5-a77d-08f49244c5e8",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "Once Essence Channeler has been blocked by a creature without flying or reach, losing life to give it flying and vigilance won’t cause it to become unblocked.",
+      "oracle_id": "1473580d-7cb2-48f5-a77d-08f49244c5e8",
+      "published_at": "2024-07-26",
+      "source": "wotc"
+    },
+    {
+      "comment": "If Star Pupil has -1/-1 counters on it when it dies, the last ability will include those as well. This may result in the recipient also dying.",
+      "oracle_id": "37fd3a9d-74fe-4180-805a-b865e7228a77",
+      "published_at": "2021-04-16",
+      "source": "wotc"
+    },
+    {
+      "comment": "In some unusual cases, you may end up putting the appropriate counters on more than one permanent. For example, if you control The Ozolith when Star Pupil dies, you will put the appropriate number of each kind of counter onto both The Ozolith and the target creature.",
+      "oracle_id": "37fd3a9d-74fe-4180-805a-b865e7228a77",
+      "published_at": "2021-04-16",
+      "source": "wotc"
+    },
+    {
+      "comment": "Star Pupil puts all of its counters onto the target creature, not just its +1/+1 counters.",
+      "oracle_id": "37fd3a9d-74fe-4180-805a-b865e7228a77",
+      "published_at": "2021-04-16",
+      "source": "wotc"
+    },
+    {
+      "comment": "Star Pupil's ability doesn't cause you to move counters from itself to the target creature. Rather, you put the same number of each kind of counter Star Pupil had when it died onto that creature.",
+      "oracle_id": "37fd3a9d-74fe-4180-805a-b865e7228a77",
+      "published_at": "2021-04-16",
+      "source": "wotc"
+    },
+    {
+      "comment": "If Spiteful Squad has -1/-1 counters on it when it dies, the last ability will include those as well. This may result in the recipient also dying. Spiteful indeed.",
+      "oracle_id": "41ee78ce-a5ef-4f88-b479-2eb6651123f7",
+      "published_at": "2021-04-16",
+      "source": "wotc"
+    },
+    {
+      "comment": "In some unusual cases, you may end up putting the appropriate counters on more than one permanent. For example, if you control The Ozolith when Spiteful Squad dies, you will put the appropriate number of each kind of counter onto both The Ozolith and the target creature.",
+      "oracle_id": "41ee78ce-a5ef-4f88-b479-2eb6651123f7",
+      "published_at": "2021-04-16",
+      "source": "wotc"
+    },
+    {
+      "comment": "Spiteful Squad's ability doesn't cause you to move counters from itself to the target creature. Rather, you put the same number of each kind of counter Spiteful Squad had when it died onto that creature.",
+      "oracle_id": "41ee78ce-a5ef-4f88-b479-2eb6651123f7",
+      "published_at": "2021-04-16",
+      "source": "wotc"
+    },
+    {
+      "comment": "Dockworker Drone’s second ability doesn’t cause you to move counters from Dockworker Drone onto the target creature. Rather, you put the same number of each kind of counter Dockworker Drone had when it died onto the target creature.",
+      "oracle_id": "aa704b26-729a-4d0f-b92d-56aadb1e20b9",
+      "published_at": "2025-07-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "Dockworker Drone’s second ability puts all counters that were on Dockworker Drone onto the target creature, not just its +1/+1 counters.",
+      "oracle_id": "aa704b26-729a-4d0f-b92d-56aadb1e20b9",
+      "published_at": "2025-07-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "If Dockworker Drone has -1/-1 counters on it when it dies, that ability will include those as well. This may result in the recipient of the counters dying.",
+      "oracle_id": "aa704b26-729a-4d0f-b92d-56aadb1e20b9",
+      "published_at": "2025-07-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "If enough -1/-1 counters are put on Dockworker Drone at the same time to make its toughness 0 or less, its second ability will see all of the +1/+1 counters it had when it died as well as the -1/-1 counters it had, and an equal number of each of those types of counters (plus any other applicable counters) will be put onto the target creature.",
+      "oracle_id": "aa704b26-729a-4d0f-b92d-56aadb1e20b9",
+      "published_at": "2025-07-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "In some unusual cases, you may end up putting the appropriate counters on more than one permanent. For example, if you control The Ozolith (a card from the Ikoria: Lair of Behemoths set) when Dockworker Drone dies, you’ll put the appropriate number of each kind of counter onto both The Ozolith and the target creature.",
+      "oracle_id": "aa704b26-729a-4d0f-b92d-56aadb1e20b9",
+      "published_at": "2025-07-25",
+      "source": "wotc"
+    },
+    {
+      "comment": "Backup confers only abilities that are actually printed below it. Any abilities that are gained by the permanent are ignored, including abilities gained due to a resolving spell or ability or copy effects.",
+      "oracle_id": "c17d4818-5825-4bff-8fc5-5fd740cc0c70",
+      "published_at": "2023-04-14",
+      "source": "wotc"
+    },
+    {
+      "comment": "Enduring Bondwarden’s last ability doesn’t cause you to move counters from the creature with the ability onto the target creature. Rather, you put the same number of each kind of counter the first creature had when it died onto the target creature.",
+      "oracle_id": "c17d4818-5825-4bff-8fc5-5fd740cc0c70",
+      "published_at": "2023-04-14",
+      "source": "wotc"
+    },
+    {
+      "comment": "Enduring Bondwarden’s last ability puts counters that were on the creature with the ability onto the target creature, not just its +1/+1 counters.",
+      "oracle_id": "c17d4818-5825-4bff-8fc5-5fd740cc0c70",
+      "published_at": "2023-04-14",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a backup ability causes another creature to gain abilities, the creature with backup will still have those abilities.",
+      "oracle_id": "c17d4818-5825-4bff-8fc5-5fd740cc0c70",
+      "published_at": "2023-04-14",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a backup ability targets the creature with backup, that creature will get +1/+1 counters, but it won’t gain additional abilities.",
+      "oracle_id": "c17d4818-5825-4bff-8fc5-5fd740cc0c70",
+      "published_at": "2023-04-14",
+      "source": "wotc"
+    },
+    {
+      "comment": "If a permanent enters the battlefield as a copy of a card with a backup ability or a token is created that is a copy of that card, the order of the printed abilities is maintained.",
+      "oracle_id": "c17d4818-5825-4bff-8fc5-5fd740cc0c70",
+      "published_at": "2023-04-14",
+      "source": "wotc"
+    },
+    {
+      "comment": "If the creature with Enduring Bondwarden’s last ability has -1/-1 counters on it when it dies, that ability will include those as well. This may result in the recipient also dying.",
+      "oracle_id": "c17d4818-5825-4bff-8fc5-5fd740cc0c70",
+      "published_at": "2023-04-14",
+      "source": "wotc"
+    },
+    {
+      "comment": "In some unusual cases, you may end up putting the appropriate counters on more than one permanent. For example, if you control The Ozolith when Enduring Bondwarden dies, you’ll put the appropriate number of each kind of counter onto both The Ozolith and the target creature.",
+      "oracle_id": "c17d4818-5825-4bff-8fc5-5fd740cc0c70",
+      "published_at": "2023-04-14",
+      "source": "wotc"
+    },
+    {
+      "comment": "The abilities that backup grants to the target creature are determined only once, at the time the ability triggers. They won’t change if the permanent with backup loses any abilities before the backup ability resolves.",
+      "oracle_id": "c17d4818-5825-4bff-8fc5-5fd740cc0c70",
+      "published_at": "2023-04-14",
+      "source": "wotc"
+    },
+    {
+      "comment": "A creature's training ability triggers only when both that creature and a creature with greater power are declared as attackers. Increasing a creature's power after attackers are declared won't cause a training ability to trigger.",
+      "oracle_id": "e1733392-1402-458b-bbc7-673d733c731c",
+      "published_at": "2021-11-19",
+      "source": "wotc"
+    },
+    {
+      "comment": "If Parish-Blade Trainee has -1/-1 counters on it when it dies, the last ability will include those as well. This may result in the recipient also dying.",
+      "oracle_id": "e1733392-1402-458b-bbc7-673d733c731c",
+      "published_at": "2021-11-19",
+      "source": "wotc"
+    },
+    {
+      "comment": "In some unusual cases, you may end up putting the appropriate counters on more than one permanent. For example, if you control The Ozolith when Parish-Blade Trainee dies, you'll put the appropriate number of each kind of counter onto both The Ozolith and the target creature.",
+      "oracle_id": "e1733392-1402-458b-bbc7-673d733c731c",
+      "published_at": "2021-11-19",
+      "source": "wotc"
+    },
+    {
+      "comment": "Once a creature's training ability has triggered, destroying the other attacking creature or reducing its power won't stop the creature with training from getting a +1/+1 counter.",
+      "oracle_id": "e1733392-1402-458b-bbc7-673d733c731c",
+      "published_at": "2021-11-19",
+      "source": "wotc"
+    },
+    {
+      "comment": "Parish-Blade Trainee's last ability doesn't cause you to move counters from itself to the target creature. Rather, you put the same number of each kind of counter Parish-Blade Trainee had when it died onto that creature.",
+      "oracle_id": "e1733392-1402-458b-bbc7-673d733c731c",
+      "published_at": "2021-11-19",
+      "source": "wotc"
+    },
+    {
+      "comment": "Parish-Blade Trainee's last ability puts all of its counters onto the target creature, not just its +1/+1 counters.",
+      "oracle_id": "e1733392-1402-458b-bbc7-673d733c731c",
+      "published_at": "2021-11-19",
+      "source": "wotc"
     }
   ]
 }

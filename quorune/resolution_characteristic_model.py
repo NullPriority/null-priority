@@ -627,6 +627,7 @@ def target_player_creature_overwrite_query(controller="$target.0"):
 
 CHOSEN_CREATURE_TYPE_RESULT_FIELD = "chosen_creature_type_result"
 CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY = "choice.creature_type.fixed_battlefield_result"
+CHOSEN_CREATURE_TYPE_GRAVEYARD_RETURN_CAPABILITY = "choice.creature_type.own_graveyard_creature_return"
 CHOSEN_CREATURE_TYPE_MODIFIER_FIELD = "chosen_creature_type_modifier"
 
 
@@ -634,6 +635,7 @@ class ChosenCreatureTypeResult(str, Enum):
     CONTROLLED_PERMANENT_DRAW = "controlled_permanent_draw"
     NONMATCHING_CREATURE_STATS = "nonmatching_creature_stats"
     NONMATCHING_CREATURE_RETURN = "nonmatching_creature_return"
+    OWN_GRAVEYARD_CREATURE_RETURN = "own_graveyard_creature_return"
     REVEAL_UNTIL_ENTRY = "reveal_until_entry"
 
     def choice_effect(self) -> dict[str, Any]:
@@ -663,6 +665,13 @@ class ChosenCreatureTypeResult(str, Enum):
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
+        if self is self.OWN_GRAVEYARD_CREATURE_RETURN:
+            return (
+                CHOSEN_CREATURE_TYPE_GRAVEYARD_RETURN_CAPABILITY,
+                "zone.change.destination_replacement",
+                "trigger.event.normalized_zone_change",
+                "trigger.placement.apnap",
+            )
         if self is self.REVEAL_UNTIL_ENTRY:
             from .rules.chosen_type_library_entry import CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY
             return (CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY, "library.select.reveal_until_controller",
@@ -675,8 +684,8 @@ class ChosenCreatureTypeResult(str, Enum):
         return CHOSEN_CREATURE_TYPE_RESULT_CAPABILITY, result
 
     def battlefield_query(self, subtype: str, *, actor: str) -> ObjectQuerySpec:
-        if self is self.REVEAL_UNTIL_ENTRY:
-            raise ValueError("This chosen creature type applies to a library entry instruction")
+        if self in {self.REVEAL_UNTIL_ENTRY, self.OWN_GRAVEYARD_CREATURE_RETURN}:
+            raise ValueError("This chosen creature type applies outside the battlefield")
         if type(subtype) is not str or subtype not in CREATURE_SUBTYPES:
             raise ValueError("Chosen creature type result requires one canonical creature type")
         if self is self.CONTROLLED_PERMANENT_DRAW:

@@ -55,6 +55,30 @@ def record(
 
 
 class FixedDirectTargetCompilerTests(unittest.TestCase):
+    def test_flying_qualifies_only_the_creature_in_the_three_alternative_target(self):
+        from quorune.target_characteristics import TargetCharacteristicSnapshot
+
+        subject = "target artifact, enchantment, or creature with flying"
+        spec = direct_permanent_target_spec(subject)
+        self.assertIsNotNone(spec)
+        schema = spec.to_target_schema()
+        self.assertEqual(spec, DirectPermanentTargetSpec.from_target_schema(schema))
+        group = TargetGroup.from_mapping(schema)
+        cases = (
+            ({"artifact"}, set(), True), ({"enchantment"}, set(), True),
+            ({"artifact", "creature"}, set(), True), ({"creature"}, {"flying"}, True),
+            ({"creature"}, {"reach"}, False), ({"land"}, {"flying"}, False),
+        )
+        for types, keywords, expected in cases:
+            with self.subTest(types=types, keywords=keywords):
+                current = TargetCharacteristicSnapshot(types=frozenset(types), keywords=frozenset(keywords))
+                self.assertEqual(expected, current.matches(group))
+        forms = schema["characteristic_forms_any"]
+        with self.assertRaises(ValueError):
+            DirectPermanentTargetSpec.from_target_schema({**schema, "characteristic_forms_any": forms[1:]})
+        source = targeted_destruction_effect_template("Destroy " + subject + ".")
+        self.assertEqual(schema, source.target_schema)
+
     def test_token_status_keeps_card_type_and_public_state_independent(self):
         cases = (
             ("target token you control", (), "you", False),
@@ -308,7 +332,7 @@ class FixedDirectTargetCompilerTests(unittest.TestCase):
 
     def test_scoped_dynamic_and_ability_presence_predicates_fail_closed(self):
         unsupported = (
-            "target artifact, enchantment, or creature with flying",
+            "target artifact, enchantment, or creature with reach",
             "target artifact creature or black creature",
             "target creature with power X or greater",
             "target creature that was dealt damage by a Goblin this turn",

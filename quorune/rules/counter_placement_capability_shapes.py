@@ -10,6 +10,7 @@ from ..affected_permanents import AffectedPermanentSetError, AffectedPermanentSe
 from ..compiler.counter_placement_templates import fixed_counter_set_spec_is_closed
 from ..compiler.fixed_source_effect_sequences import SOURCE_ZONE_OBJECT
 from ..counter_names import is_existing_counter_amount
+from ..discard_effect_origin import DISCARD_BATCH_COUNTER_AMOUNT
 from ..keyword_counters import keyword_counter_mechanic
 from .permanent_predicate_capability_shapes import direct_target_predicate_capabilities, fixed_counter_target_schema_is_closed, public_state_query_capabilities
 
@@ -57,6 +58,10 @@ def fixed_counter_placement_node_capabilities(*, effects, target_schema, mechani
         from .aggregated_arrival_counters import matching_arrival_counter_capabilities
 
         return matching_arrival_counter_capabilities(effects, target_schema, mechanic_ids)
+    if len(effects) == 1 and effects[0].get("amount") == DISCARD_BATCH_COUNTER_AMOUNT:
+        from .discarded_card_exile import discard_batch_counter_capabilities
+
+        return discard_batch_counter_capabilities(effects, target_schema, mechanic_ids)
     if len(effects) == 1 and is_opponent_counter_choice(effects[0]):
         return target_opponent_counter_choice_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,

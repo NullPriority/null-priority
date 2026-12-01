@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """Evaluation of compiler-pinned activated-ability conditions."""
 
+from collections import Counter
 from collections.abc import Mapping
 from typing import Any, Protocol
 
@@ -29,6 +30,8 @@ class ActivationConditionHost(Protocol):
     state: Any
 
     def _effective_card_data(self, card: Any) -> dict[str, Any]: ...
+
+    def _public_object_query_result(self, card: Any) -> Any: ...
 
     def _type_parts(
         self, type_line: str
@@ -109,6 +112,23 @@ def _public_query_count(
     return count
 
 
+def _same_named_land_condition_status(host: ActivationConditionHost, seat: str) -> tuple[str, str | None]:
+    counts: Counter[str] = Counter()
+    try:
+        for object_id in host.state.players[seat].zones["battlefield"]:
+            permanent = host.state.cards[object_id]
+            if permanent.controller != seat or permanent.phased_out:
+                continue
+            row = host._public_object_query_result(permanent)
+            if "land" in row.types:
+                counts.update({name.casefold() for name in row.public_rules_names})
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return "unresolved", "unavailable_public_land_names"
+    if max(counts.values(), default=0) >= 3:
+        return "payable", None
+    return "unavailable", "requires_three_lands_with_same_name"
+
+
 def _charge_counter_status(source):
     from ...counter_snapshot import permanent_counter_snapshot
 
@@ -145,6 +165,8 @@ def _typed_condition_status(
     source: Any | None,
 ) -> tuple[str, str | None]:
     kind = condition.kind
+    if kind is ActivationConditionKind.CONTROLS_THREE_SAME_NAMED_LANDS:
+        return _same_named_land_condition_status(host, seat)
     if kind is ActivationConditionKind.FIXED_PUBLIC_STATE:
         from .public_state_conditions import activation_public_state_status
         return activation_public_state_status(host,seat,source,condition)

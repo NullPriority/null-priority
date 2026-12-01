@@ -416,12 +416,13 @@ not gain Flashback self-replacement priority, get copied to a spell copy, or
 remain on a later incarnation. A tapped-entry follow-up participates before
 entry rather than tapping the resulting permanent afterward.
 
-A fixed one-X Harmonize method offers its own graveyard price. Its optional
-tap quote binds one current controlled untapped creature. The ordinary cost
-owner reduces generic mana by its nonnegative power and keeps the colored
-requirements and the announced X. The physical original gains a paid
+Harmonize offers its own graveyard price. The fixed-mana variant has no
+announced X. The one-X variant retains its announced amount. An optional tap
+quote binds one untapped creature the caster currently controls. The ordinary
+cost owner reduces generic mana by the creature's nonnegative power and
+preserves the colored requirements. The paid physical original gains a
 departure designation that exiles it when it leaves the stack. A spell copy
-carries the announced X and has its own ordinary departure.
+retains the original choices and has its own ordinary departure.
 
 Version-three source grants can require the current graveyard incarnation to
 have arrived from its controller's library this turn or to have been actually

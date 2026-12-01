@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Commit the existing activation payment and usage transaction together."""
 
-from ...activation_usage import ActivationUsageError, activation_usage_verdict, commit_activation_usage
+from ...activation_usage import ActivationLimit, ActivationUsageError, activation_usage_verdict, commit_activation_usage
 from ...errors import GameRuleError
 from ...paid_activation_card_types import has_bounded_sacrifice
 from ..action_proposals import thaw_json
@@ -73,7 +73,7 @@ def commit_activation_payments(host, proposal, source, ability, response, mana_o
             turn_sequence=host.state.turn_sequence,
             maximum=maximum,
         )
-        if maximum == 1 and ability.activation_limit is not None and activation_usage_verdict(
+        if maximum == 1 and ability.activation_limit not in {None, ActivationLimit.TWICE_PER_TURN} and activation_usage_verdict(
             source,
             ability_id=ability.ability_id,
             limit=ability.activation_limit,

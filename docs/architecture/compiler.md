@@ -970,6 +970,11 @@ result bodies retain their ordinary owners. Source-directed results bind the
 triggering source's incarnation, so departure cannot retarget a returned object.
 Other event unions remain residual.
 
+A controller's grouped discard can place one +1/+1 counter per committed
+discard on the triggering creature. The trigger retains the count of its
+own group and the original battlefield incarnation. Later discards and
+the remaining hand do not contribute to that result.
+
 Fixed positive Rampage values lower to typed combat-trigger fragments, preserving
 each printed instance. The existing block-transition and continuous-effect
 owners execute the trigger; variable values and unrepresented sibling abilities
@@ -1873,9 +1878,11 @@ residual rather than falling back to a creature-only approximation.
 type/subtype alternatives through this descriptor. It reuses the existing
 target-form representation and characteristic matcher. The compiler keeps
 card types separate from subtype leaves and shares controller and source
-exclusion across the alternatives. Other zones, spell targets, branch-local
-qualifiers and independently unsupported sibling instructions retain their
-existing boundaries.
+exclusion across the alternatives. The artifact, enchantment, or creature
+alternative with Flying requires the keyword only for the creature branch.
+The shared current-characteristic matcher uses that branch at announcement
+and at resolution. Other branch-local qualifiers and independently
+unsupported siblings remain residual.
 The runtime consumes only the resulting typed node and never reparses those
 Oracle sentences.
 
@@ -2209,6 +2216,9 @@ existing typed query fields. The descriptor independently requires
 `permanent.destroy.qualified_fixed_set` and each applicable query capability.
 Resolution reads current effective characteristics and delegates replacement,
 Indestructible, regeneration and movement to the existing destruction owners.
+The entered-this-turn creature set uses the current battlefield incarnation's
+entry turn and its effective creature type at resolution. It includes permanents
+that became creatures after entering and creatures that entered in response.
 `compiler/mana_value_destruction.py` adds a versioned mana-value filter to the
 same affected set. Fixed equality and at-most/at-least bounds retain every base
 type, controller and source-exclusion predicate. Announced X and named source
@@ -2223,6 +2233,13 @@ zero, while copied mana costs and face-down characteristics retain their normal
 owners. The predicate does not override Indestructible or regeneration.
 Per-object quantities, chosen parity, linked payment values, attachment-relative
 unions and unrepresented follow-up instructions remain residual.
+
+A source-death instruction can put every kind and quantity of its last-known
+counters on one creature its controller targets. The marked counter batch uses
+that death's original incarnation and passes through normal counter replacement.
+An explicit owner-library shuffle retains its additional movement instruction.
+When Backup grants the trigger, its current ability fragment belongs to the
+recipient. The death reads that recipient's last-known counters.
 
 `compiler/fixed_homogeneous_target_sets.py` lifts an existing reviewed scalar
 destroy, exile, tap, untap, battlefield-return, own-graveyard-return, or public-
@@ -2616,6 +2633,11 @@ without that effective subtype in one public-set move. The type choice is
 part of resolution. The shared query uses the current battlefield after
 responses, including Changeling and temporary type changes. The canonical
 zone owner moves those objects simultaneously to their owners' hands.
+
+An untargeted chosen-creature-type graveyard return takes one controller choice at
+resolution. The typed movement owner reads the controller's current graveyard
+and returns every physical creature card of that type in one entry batch.
+Changeling applies in the graveyard. Noncreature Kindred cards stay there.
 
 `compiler/temporary_keyword_removal_templates.py` adds an explicit
 schema-11 variant to the same temporary-characteristic operation. It combines
@@ -3415,6 +3437,16 @@ mana, tap, usage, source movement, or stack mutation. Opponent, target-player,
 attachment, counter, tapped/combat, chosen, named-card, distinct-value,
 total-power, source-relative, historical, compound, and unsupported timing
 forms remain source-spanned residuals.
+
+A restriction also accepts at least three controlled lands sharing one current
+rules name. Phased-out lands and lands without a rules name do not contribute.
+The check applies before payment for both stack activations and immediate mana
+abilities. An already activated ability resolves under its ordinary rules.
+
+The printed two-per-turn limit shares the permanent-incarnation usage owner.
+Each accepted activation consumes one use before resolution. A new turn or
+incarnation has its own allowance. Copied and transferred permanents retain
+the usage rules of their current ability instances.
 
 `compiler/typed_token_ability_nodes.py` also lowers one final fixed Firebending
 keyword on an otherwise closed token definition through the existing keyword

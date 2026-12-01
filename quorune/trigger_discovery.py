@@ -1231,7 +1231,7 @@ def _trigger_program_is_current_trusted(host, program):
     return host.semantic_program_is_current_trusted(program)
 
 
-def _program_trigger_ability_is_present(program, characteristics):
+def _program_trigger_ability_is_present(program, characteristics, *, grant=None):
     if ('identity_pinned_champion' in program.coverage
             and 'champion' not in {str(keyword).casefold() for keyword in characteristics.get('keywords', ())}):
         return False
@@ -1239,7 +1239,7 @@ def _program_trigger_ability_is_present(program, characteristics):
             and 'soulbond' not in {str(keyword).casefold() for keyword in characteristics.get('keywords', ())}):
         return False
     return (CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
-            or program_has_current_ability_fragments(program, characteristics))
+            or program_has_current_ability_fragments(program, characteristics, granted_trigger=grant))
 
 
 def _new_semantic_trigger_item(host, *, source, program, event, context, active_zone, characteristics,
@@ -1562,7 +1562,7 @@ def dispatch_semantic_event(
                 continue
             if program.trust_level == "unresolved":
                 continue
-            if not _program_trigger_ability_is_present(program, characteristics):
+            if not _program_trigger_ability_is_present(program, characteristics, grant=grant):
                 continue
             from .rules.state_triggers import state_trigger_available
             if not state_trigger_available(host,source,program,trigger_batch):continue

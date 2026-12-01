@@ -285,12 +285,16 @@ def source_incarnation_excluding_destruction(value, *, resolved=False):
 
 def qualified_destruction_capabilities(query):
     from ..object_predicate import object_query_capabilities
+    from .permanent_predicate_capability_shapes import PUBLIC_PERMANENT_STATE_CAPABILITY
+
     advanced=(query.numeric_characteristic is not None or query.commander is not None
         or bool(query.colors_none or query.excluded_supertypes or query.any_of)
         or 'aura' in query.excluded_subtypes or uses_enchanted_permanent_state(query)
         or bool(set(query.subtypes_all)&{'aura','equipment'}))
+    uses_entry_turn = query.state_predicate is not None and query.state_predicate.entered_this_turn
     return tuple(sorted({*((QUALIFIED_DESTRUCTION_CAPABILITY,) if advanced else ()),
         *(('state_query.commander.designation',) if query.commander is not None else ()),
+        *((PUBLIC_PERMANENT_STATE_CAPABILITY,) if uses_entry_turn else ()),
         *object_query_capabilities(query)}))
 
 

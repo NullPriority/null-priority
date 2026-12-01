@@ -51,6 +51,7 @@ OPPONENT_SOURCE_DISCARD_EVENT = "card.discarded.opponent_effect"
 DISCARD_BATCH_EVENT = 'card.discarded.batch'
 DISCARD_BATCH_CAPABILITY = 'trigger.event.normalized_discard_batch'
 DISCARD_BATCH_VARIANT = 'controller_discards_one_or_more_cards'
+DISCARD_BATCH_COUNTER_AMOUNT = "$event.controller_discard_count"
 PUBLIC_DISCARD_DESTINATION_SCOPE = "public_discard_destination"
 DISCARD_EVENT_JOURNAL_VERSION = 1
 DISCARD_EVENT_JOURNAL_VERSION_FIELD = "discard_event_journal_version"

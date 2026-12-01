@@ -82,6 +82,11 @@ def _chosen_creature_type_result_template(text: str):
     elif normalized == "choose a creature type. return all creatures that aren't of the chosen type to their owners' hands.":
         result = ChosenCreatureTypeResult.NONMATCHING_CREATURE_RETURN
         mechanics = ("fixed-public-zone-move",)
+    elif normalized == (
+        "choose a creature type. return all creature cards of the chosen type from your graveyard to the battlefield."
+    ):
+        result = ChosenCreatureTypeResult.OWN_GRAVEYARD_CREATURE_RETURN
+        mechanics = ()
     else:
         return None
     return f"chosen-creature-type-{result.value}-v1", (result.choice_effect(),), None, mechanics

@@ -1,4 +1,4 @@
-"""Closed source-death counter placement followed by an owner-library shuffle."""
+"""Closed source-death counter placement and its printed owner shuffle variant."""
 
 from __future__ import annotations
 
@@ -10,6 +10,8 @@ from ..replacement.immutable import FrozenMap
 
 
 DEATH_COUNTER_SHUFFLE_FIELD = "source_death_counter_shuffle"
+DEATH_COUNTER_PLACEMENT_FIELD = "source_death_counter_placement"
+DEATH_COUNTER_PLACEMENT_CAPABILITY = "counter.producer.source_death_placement"
 DEATH_COUNTER_SHUFFLE_DEPENDENCIES = (
     "counter.producer.fixed_multikind_effect",
     "library.shuffle.fixed_controller",
@@ -18,17 +20,30 @@ DEATH_COUNTER_SHUFFLE_DEPENDENCIES = (
     "trigger.placement.apnap",
     "zone.change.destination_replacement",
 )
+DEATH_COUNTER_PLACEMENT_DEPENDENCIES = (
+    DEATH_COUNTER_PLACEMENT_CAPABILITY,
+    "counter.placement.quantity_replacement",
+    *(capability for capability in DEATH_COUNTER_SHUFFLE_DEPENDENCIES if capability != "library.shuffle.fixed_controller"),
+)
+
+
+def _death_counter_batch(field):
+    return {
+        "op": "place_counter_batch",
+        "card": "$target.0",
+        "placements": "$context.death_counter_placements",
+        "source": "$stack",
+        field: 1,
+    }
+
+
+def death_counter_placement_effects():
+    return (_death_counter_batch(DEATH_COUNTER_PLACEMENT_FIELD),)
 
 
 def death_counter_shuffle_effects():
     return (
-        {
-            "op": "place_counter_batch",
-            "card": "$target.0",
-            "placements": "$context.death_counter_placements",
-            "source": "$stack",
-            DEATH_COUNTER_SHUFFLE_FIELD: 1,
-        },
+        _death_counter_batch(DEATH_COUNTER_SHUFFLE_FIELD),
         {
             "op": "shuffle_into_library",
             "card": "$context.death_counter_arrival",
@@ -49,8 +64,15 @@ def death_counter_shuffle_target_schema():
 
 
 def death_counter_shuffle_dependencies(program):
-    if not any(DEATH_COUNTER_SHUFFLE_FIELD in effect for effect in program.effects):
+    shuffle = any(DEATH_COUNTER_SHUFFLE_FIELD in effect for effect in program.effects)
+    placement = any(DEATH_COUNTER_PLACEMENT_FIELD in effect for effect in program.effects)
+    if not (shuffle or placement):
+        if ((program.event, program.active_zone) == ("creature.dies.self", "battlefield")
+                and DEATH_COUNTER_PLACEMENT_CAPABILITY in program.capability_dependencies):
+            raise ValueError("Source-death counters require their original placement descriptor")
         return ()
+    expected_effects = death_counter_shuffle_effects() if shuffle else death_counter_placement_effects()
+    marker = DEATH_COUNTER_SHUFFLE_FIELD if shuffle else DEATH_COUNTER_PLACEMENT_FIELD
     if (
         (program.event, program.active_zone) != ("creature.dies.self", "battlefield")
         or program.event_condition is not None
@@ -59,11 +81,11 @@ def death_counter_shuffle_dependencies(program):
         or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
         or program.target_schema is None
         or FrozenMap(program.target_schema) != FrozenMap(death_counter_shuffle_target_schema())
-        or tuple(map(FrozenMap, program.effects)) != tuple(map(FrozenMap, death_counter_shuffle_effects()))
-        or any(type(effect[DEATH_COUNTER_SHUFFLE_FIELD]) is not int for effect in program.effects)
+        or tuple(map(FrozenMap, program.effects)) != tuple(map(FrozenMap, expected_effects))
+        or any(type(effect[marker]) is not int for effect in program.effects)
     ):
-        raise ValueError("Departure counter placement requires its own death, controlled target and owner shuffle")
-    return DEATH_COUNTER_SHUFFLE_DEPENDENCIES
+        raise ValueError("Departure counter placement requires its own death and original controlled target result")
+    return DEATH_COUNTER_SHUFFLE_DEPENDENCIES if shuffle else DEATH_COUNTER_PLACEMENT_DEPENDENCIES
 
 
 def resolve_departure_shuffle(state, active_seats, effect):
@@ -111,10 +133,11 @@ def death_counter_shuffle_context(source, program, event, occurrence):
             or type(change) is not int or change != source.zone_change_counter + 1):
         raise ValueError("Departure counters require the original battlefield departure")
     snapshot = permanent_counter_snapshot(source.counters)
+    placements = [{"counter": name, "amount": count} for name, count in sorted(snapshot.items())]
+    if DEATH_COUNTER_PLACEMENT_FIELD in program.effects[0]:
+        return {"death_counter_placements": placements}
     return {
         "death_counter_arrival": ContinuousObjectIdentity(source.object_id, f"{source.object_id}@{change}").to_dict(),
-        "death_counter_placements": [
-            {"counter": name, "amount": count} for name, count in sorted(snapshot.items())
-        ],
+        "death_counter_placements": placements,
         "death_counter_owner": source.owner,
     }

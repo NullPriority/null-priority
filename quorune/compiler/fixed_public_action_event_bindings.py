@@ -426,13 +426,16 @@ def _public_discard_spec(
 def _public_discard_batch_spec(material_line):
     from ..discard_effect_origin import DISCARD_BATCH_CAPABILITY, DISCARD_BATCH_EVENT, DISCARD_BATCH_VARIANT
     from ..impulse_access_model import ImpulseAccessDuration
+    from .event_counter_results import is_discard_batch_source_counter_body
     from .impulse_access_templates import fixed_impulse_access_effect_template
 
     match = re.fullmatch(r'Whenever you discard one or more cards, (?P<body>.+)', material_line, re.I)
     if match is None:
         return None
     impulse = fixed_impulse_access_effect_template(match['body'])
-    if impulse is None or impulse.count != 1 or impulse.duration != ImpulseAccessDuration.NEXT_END_STEP.value:
+    if not is_discard_batch_source_counter_body(match["body"]) and (
+        impulse is None or impulse.count != 1 or impulse.duration != ImpulseAccessDuration.NEXT_END_STEP.value
+    ):
         return None
     return _spec(DISCARD_BATCH_EVENT, DISCARD_BATCH_VARIANT, match['body'],
         'fixed-counter-public-zone-trigger-v1', 'trigger-event-normalized-zone-change',

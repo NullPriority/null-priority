@@ -363,7 +363,14 @@ def mass_destruction_effect_template(
 ) -> MassDestructionEffectTemplate | AttachedDestructionEffectTemplate | None:
     if attached := attached_destruction_set_template(text):
         return attached
-    if " ".join(text.casefold().split()).removesuffix(".") == "destroy all creatures with no counters on them":
+    normalized = " ".join(text.casefold().split()).removesuffix(".")
+    if normalized == "destroy all creatures that entered this turn":
+        query = ObjectQuerySpec(
+            zones=("battlefield",), types_all=("creature",),
+            state_predicate=PermanentStatePredicateSpec(entered_this_turn=True),
+        )
+        return MassDestructionEffectTemplate(AffectedPermanentSetSpec(query=query))
+    if normalized == "destroy all creatures with no counters on them":
         from .qualified_destruction_queries import creature_counter_absence_query
 
         return MassDestructionEffectTemplate(AffectedPermanentSetSpec(query=creature_counter_absence_query(None)))

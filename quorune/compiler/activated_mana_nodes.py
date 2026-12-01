@@ -10,8 +10,9 @@ from typing import Any, Callable, Mapping, Sequence
 
 from ..activation_usage import ActivationLimit
 from ..activation_condition_model import (
-    PublicActivationTiming, activation_restriction_spec, public_activation_capabilities,
+    PublicActivationTiming, public_activation_capabilities,
 )
+from ..activation_restriction_composition import TWICE_PER_TURN_RESTRICTION, activation_restriction_from_effect
 from ..combat_removal import COMBAT_REMOVAL_OPERATION
 from ..graveyard_exile_token_model import GRAVEYARD_EXILE_TOKEN_OPERATION
 from ..abilities import (
@@ -933,7 +934,7 @@ _SOURCE_SACRIFICE_DAMAGE_AND_REMOVAL = re.compile(
 
 
 _ACTIVATION_RESTRICTION_PREFIX = re.compile(
-    r"^(?P<effect>.+?)\s+activate only ",
+    rf"^(?P<effect>.+?)\s+(?=activate only |{re.escape(TWICE_PER_TURN_RESTRICTION)}$)",
     re.IGNORECASE,
 )
 def _activated_effect_material(ability: ActivatedAbility, *, source_name=None) -> str:
@@ -947,9 +948,7 @@ def _activated_effect_material(ability: ActivatedAbility, *, source_name=None) -
     prefix = _ACTIVATION_RESTRICTION_PREFIX.match(material)
     if prefix is None:
         return material
-    represented = activation_restriction_spec(
-        material[prefix.end() :],source_name=source_name
-    )
+    represented = activation_restriction_from_effect(material, source_name=source_name)
     if represented is None:
         return material
     if (

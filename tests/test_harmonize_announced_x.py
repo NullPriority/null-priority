@@ -13,7 +13,10 @@ from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.harmonize import ANNOTATION, CAPABILITY, HANDLER_ID, HarmonizeTapPayment
+from quorune.harmonize import (
+    ANNOTATION, CAPABILITY, FIXED_MANA_CAPABILITY, FIXED_MANA_HANDLER_ID, FIXED_MANA_VERSION,
+    HANDLER_ID, HarmonizeSpec, HarmonizeTapPayment,
+)
 from quorune.haste import is_summoning_sick
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -68,6 +71,117 @@ class HarmonizeAnnouncedXTests(InheritedNativeFixture, unittest.TestCase):
         decision = game.packet("pilot:A", full=True)["decision"]
         self.assertEqual({"maximum": maximum}, decision["ctx"]["search_spec"]["selector"]["mana_value"])
         return decision["legal_actions"][0]["choice_schema"]["legal_refs"]
+
+    def test_fixed_harmonize_binds_an_optional_tap_without_charging_or_announcing_x(self):
+        game = self.session(70218041)
+        spell = self.add(game.engine, "Wild Ride", zone="graveyard")
+        creature = self.add(game.engine, "Grizzly Bears", ref="harmonize-fixed-tap-creature")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="harmonize-fixed-foreign")
+        creature.counters["+1/+1"] = 2
+        creature.acquired_control_turn_count = max(1, game.state.players["A"].turns_begun)
+        self.start(game, spell, mana={"R": 1})
+        self.assertTrue(is_summoning_sick(game.engine, creature))
+        offer = self.action(game, "A", spell)
+        selected = f"harmonize:{creature.ref}"
+        prices = {row["id"]: row for row in offer["cost_options"]}
+        self.assertIn(selected, prices)
+        choice = prices[selected]["choice_schema"]
+        self.assertNotIn("x", choice)
+        self.assertEqual([creature.ref], choice["tap_cost_cards"]["legal_refs"])
+        command = {
+            "action_id": offer["id"], "cost_option": selected, "pay": "auto",
+            "targets": [creature.ref], "tap_cost_cards": [creature.ref],
+        }
+        self.reject(game, "B", command)
+        self.reject(game, "A", {**command, "x": 1})
+        self.reject(game, "A", {**command, "tap_cost_cards": [foreign.ref]})
+        self.reject(game, "A", {**command, "cost_option": "harmonize"})
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, game.state.players["A"].mana_pool["R"])
+        self.assertTrue(game.state.cards[creature.object_id].tapped)
+        self.assertFalse(game.state.cards[foreign.object_id].tapped)
+        self.assertIsNone(game.state.stack[-1].x_value)
+        self.assertTrue(game.state.cards[spell.object_id].annotations[ANNOTATION])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(7, game.engine._numeric_stat(creature.object_id, "power"))
+        self.assertIn("haste", game.engine._combat_keywords(game.state.cards[creature.object_id]))
+        self.assertEqual("exile", game.state.cards[spell.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_fixed_harmonize_original_is_exiled_when_countered(self):
+        game = self.session(70218042)
+        spell = self.add(game.engine, "Unending Whisper", zone="graveyard")
+        counter = self.add(game.engine, "Counterspell", zone="hand", seat="B")
+        self.start(game, spell, mana={"C": 5, "U": 1}, b_mana={"U": 2})
+        offer = self.action(game, "A", spell)
+        result = game.act("pilot:A", {"action_id": offer["id"], "cost_option": "harmonize", "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        original, = game.state.stack
+        self.assertTrue(game.state.cards[spell.object_id].annotations[ANNOTATION])
+        before = len(game.state.players["A"].zones["hand"])
+        self.cast(game, "B", counter, [original.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[spell.object_id].zone)
+        self.assertEqual(before, len(game.state.players["A"].zones["hand"]))
+        self.replay(game, load=True)
+
+    def test_remaining_fixed_harmonize_originals_use_their_actual_printed_graveyard_prices(self):
+        cases = (
+            ("Winternight Stories", {"C": 4, "U": 1}, None),
+            ("Roamer's Routine", {"C": 4, "G": 1}, None),
+            ("Channeled Dragonfire", {"C": 5, "R": 2}, "player"),
+            ("Ureni's Rebuff", {"C": 5, "U": 1}, "creature"),
+            ("Mammoth Bellow", {"C": 5, "G": 1, "U": 1, "R": 1}, None),
+        )
+        for index, (name, mana, target_kind) in enumerate(cases):
+            with self.subTest(name=name):
+                game = self.session(70218061 + index)
+                spell = self.add(game.engine, name, zone="graveyard")
+                body = self.add(game.engine, "Grizzly Bears", seat="B")
+                self.start(game, spell, mana=mana)
+                offer = self.action(game, "A", spell)
+                targets = ["B"] if target_kind == "player" else [body.ref] if target_kind == "creature" else []
+                response = {
+                    "action_id": offer["id"], "cost_option": "harmonize", "pay": "auto", "targets": targets,
+                }
+                result = game.act("pilot:A", response)
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+                current = game.state.cards[spell.object_id]
+                self.assertEqual("stack", current.zone)
+                self.assertTrue(current.annotations[ANNOTATION])
+                self.assertIsNone(game.state.stack[-1].x_value)
+
+    def test_fixed_harmonize_has_its_own_exact_handler_and_dependency(self):
+        from quorune.semantic_runtime.flashback import HarmonizeCastHandler
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        original = self.db.lookup("Wild Ride", fuzzy=False)
+        rights = {"capability_registry": self.registry, "capability_profile": PROFILE}
+        ir = compile_oracle_card(original, **rights)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = [row for row in ir.faces[0].nodes if "harmonize" in row.mechanics]
+        descriptor, = node.handlers
+        self.assertEqual(FIXED_MANA_HANDLER_ID, descriptor["handler_id"])
+        self.assertEqual(FIXED_MANA_VERSION, descriptor["harmonize"]["schema_version"])
+        self.assertIn(FIXED_MANA_CAPABILITY, node.capability_dependencies)
+        with self.assertRaises(SemanticNodeError):
+            HarmonizeCastHandler().validate(descriptor)
+        with self.assertRaises(ValueError):
+            HarmonizeSpec.from_dict(descriptor["harmonize"]).option(1)
+
+        report, semantics = register_card(self.db, self.registry, original.name)
+        self.assertTrue(report["strict_capability_ready"], report["blockers"])
+        program, = [program for program in semantics.programs_for_oracle(original.oracle_id)
+                    if any(handler["handler_id"] == FIXED_MANA_HANDLER_ID for handler in program.handlers)]
+        deps = tuple(cap for cap in program.capability_dependencies if cap != FIXED_MANA_CAPABILITY)
+        changed = replace(program, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile=PROFILE).to_dict())
+        admitted = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile=PROFILE)
+        self.assertFalse(admitted["strict"])
+        with patch("quorune.compiler.harmonize_nodes.harmonize_keyword_node", return_value=None):
+            self.assertNotEqual("exact", compile_oracle_card(original, **rights).status)
 
     def test_graveyard_action_quotes_current_power_reserves_the_tap_and_keeps_search_x(self):
         game = self.session(70218031)

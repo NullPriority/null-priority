@@ -592,8 +592,9 @@ class TargetGroup:
         types: Iterable[str],
         subtypes: Iterable[str],
         supertypes: Iterable[str],
+        keywords: Iterable[str] = (),
     ) -> bool:
-        """Evaluate only the canonical parsed type predicates."""
+        """Evaluate shared type filters and the typed alternatives."""
 
         actual_types = {str(value).casefold() for value in types}
         actual_subtypes = {str(value).casefold() for value in subtypes}
@@ -601,15 +602,18 @@ class TargetGroup:
         types_any = {value.casefold() for value in self.types_any}
         types_all = {value.casefold() for value in self.types_all}
         types_none = {value.casefold() for value in self.types_none}
-        if self.characteristic_forms_any and not any(
-            form.matches(
-                types=actual_types,
-                subtypes=actual_subtypes,
-                supertypes=actual_supertypes,
-            )
-            for form in self.characteristic_forms_any
-        ):
-            return False
+        if self.characteristic_forms_any:
+            actual_keywords = keyword_type_terms(keywords)
+            if not any(
+                form.matches(
+                    types=actual_types,
+                    subtypes=actual_subtypes,
+                    supertypes=actual_supertypes,
+                    keywords=actual_keywords,
+                )
+                for form in self.characteristic_forms_any
+            ):
+                return False
         return not (
             (types_any and not actual_types.intersection(types_any))
             or (types_all and not types_all.issubset(actual_types))

@@ -804,6 +804,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "casting.evoke.fixed_hand_exile",
                 "casting.flashback.fixed_mana",
                 "casting.harmonize.fixed_announced_x",
+                "casting.harmonize.fixed_mana",
                 "casting.flashback.fixed_creature_sacrifice",
                 "casting.kicker.fixed_mana",
                 "casting.kicker.fixed_nonmana",

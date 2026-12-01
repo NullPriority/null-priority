@@ -3,6 +3,9 @@ from __future__ import annotations
 """Conjunction of independently closed activation instructions."""
 
 
+TWICE_PER_TURN_RESTRICTION = "activate no more than twice each turn."
+
+
 def compound_activation_restriction(text, *, source_name=None):
     from .activation_condition_model import activation_restriction_spec,ActivationRestrictionSpec
     parts=text.split(' and only ')
@@ -18,7 +21,11 @@ def compound_activation_restriction(text, *, source_name=None):
 
 
 def activation_restriction_from_effect(text, *, source_name=None):
-    from .activation_condition_model import activation_restriction_spec
+    from .activation_condition_model import ActivationRestrictionSpec, activation_restriction_spec
+    from .activation_usage import ActivationLimit
+
     normalized=' '.join(text.casefold().split())
+    if normalized.endswith(". " + TWICE_PER_TURN_RESTRICTION):
+        return ActivationRestrictionSpec(activation_limit=ActivationLimit.TWICE_PER_TURN)
     marker='activate only '
     return activation_restriction_spec(normalized.rsplit(marker,1)[1],source_name=source_name) if marker in normalized else None

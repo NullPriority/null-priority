@@ -1,5 +1,7 @@
 """Closed APNAP type selection whose result is one owner-controlled return batch."""
 
+from collections.abc import Mapping
+
 from ..replacement.immutable import FrozenMap
 from .effect_shape_walkers import nested_effects
 
@@ -20,7 +22,26 @@ def type_return_node_capabilities(*, effects, target_schema, mechanic_ids):
 
 
 def type_return_program_dependencies(program):
-    marked = tuple(effect for effect in nested_effects((program.effects, program.handlers)) if TYPE_RETURN_FIELD in effect)
+    from ..resolution_characteristic_model import (
+        CHOSEN_CREATURE_TYPE_RESULT_FIELD, ChosenCreatureTypeResult,
+    )
+
+    nested = tuple(nested_effects((program.effects, program.handlers)))
+    own = ChosenCreatureTypeResult.OWN_GRAVEYARD_CREATURE_RETURN
+    own_descriptor = own.choice_effect()
+    own_marked = tuple(
+        effect for effect in nested
+        if isinstance(effect.get(CHOSEN_CREATURE_TYPE_RESULT_FIELD), Mapping)
+        and effect[CHOSEN_CREATURE_TYPE_RESULT_FIELD].get("result") == own.value
+    )
+    if own_marked:
+        if (len(own_marked) != 1 or tuple(map(FrozenMap, program.effects)) != (FrozenMap(own_descriptor),)
+                or (program.event, program.active_zone) != ("resolve", "stack")
+                or program.target_schema is not None or program.handlers
+                or program.cost_schema is not None or program.event_condition is not None):
+            raise ValueError("The owned type return requires its original untargeted spell")
+        return own.capability_dependencies
+    marked = tuple(effect for effect in nested if TYPE_RETURN_FIELD in effect)
     if not marked and TYPE_RETURN_CAPABILITY not in program.capability_dependencies:
         return ()
     required = type_return_node_capabilities(effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage)
@@ -31,6 +52,8 @@ def type_return_program_dependencies(program):
 
 
 def is_closed_type_return_program(program):
+    if TYPE_RETURN_CAPABILITY not in program.capability_dependencies:
+        return False
     try:
         required = type_return_program_dependencies(program)
     except ValueError:

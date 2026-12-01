@@ -15,7 +15,10 @@ from ..flashback import (
     FLASHBACK_HANDLER_ID,
     FLASHBACK_RUNTIME_EVENT,
 )
-from ..harmonize import DEPENDENCIES, EVENT, HANDLER_ID, HarmonizeSpec, harmonize_handler_descriptor
+from ..harmonize import (
+    DEPENDENCIES, EVENT, FIXED_MANA_CAPABILITY, FIXED_MANA_DEPENDENCIES, FIXED_MANA_HANDLER_ID,
+    HANDLER_ID, HarmonizeSpec, harmonize_handler_descriptor,
+)
 from ..rules.capabilities import load_default_capability_registry
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
@@ -91,6 +94,7 @@ class HarmonizeCastHandler:
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
         if (dict(descriptor) != harmonize_handler_descriptor(spec)
+                or descriptor["handler_id"] != self.handler_id
                 or type(descriptor["schema_version"]) is not int
                 or descriptor[REQUIRES_COMPLETE_CARD_PROGRAM_FIELD] is not True):
             raise SemanticNodeError("Harmonize requires its exact current graveyard cast descriptor")
@@ -116,6 +120,12 @@ def default_fixed_mana_flashback_registry() -> FixedManaFlashbackRegistry:
             capability_dependencies=(SACRIFICE_FLASHBACK_CAPABILITY_ID,),
         ),
         HarmonizeCastHandler(),
+        HarmonizeCastHandler(
+            handler_id=FIXED_MANA_HANDLER_ID,
+            family=FIXED_MANA_CAPABILITY,
+            rule_references=("601.2b", "601.2f", "702.180a", "702.180b"),
+            capability_dependencies=FIXED_MANA_DEPENDENCIES,
+        ),
     ))
     return registry.freeze_with_capabilities(load_default_capability_registry())
 

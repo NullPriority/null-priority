@@ -14,7 +14,7 @@ from typing import Any, Mapping, Sequence
 from ..abilities import ActivatedAbility, ActivationLimit, parse_activated_abilities
 from ..activated_ability_descriptor import ABILITY_LOCAL_MANA_REDUCTION_FIELD
 from ..activation_cost_modifiers import ability_local_mana_reduction_capabilities
-from ..activation_usage import ACTIVATION_ONCE_PER_TURN_CAPABILITY
+from ..activation_usage import ACTIVATION_ONCE_PER_TURN_CAPABILITY, ACTIVATION_TWICE_PER_TURN_CAPABILITY
 from ..activation_usage import ACTIVATION_ONCE_PER_OBJECT_CAPABILITY
 from ..power_up_model import POWER_UP_CAPABILITY
 from ..boast import BOAST_CAPABILITY
@@ -23,6 +23,7 @@ from ..activation_condition_model import (
     ACTIVATION_PUBLIC_QUERY_CAPABILITY,
     CLASS_LEVEL_ACTIVATION_CAPABILITY,
     PUBLIC_ACTIVATION_FIELD,
+    SHARED_LAND_NAME_ACTIVATION_CAPABILITY,
     ActivationConditionKind,
     PublicActivationTiming,
     public_activation_descriptor,
@@ -286,6 +287,8 @@ def activated_ability_cost_capabilities(
         additional.append("activation.exhaust.once_per_object")
     if ability.activation_limit is ActivationLimit.ONCE_PER_TURN:
         additional.append(ACTIVATION_ONCE_PER_TURN_CAPABILITY)
+    if ability.activation_limit is ActivationLimit.TWICE_PER_TURN:
+        additional.append(ACTIVATION_TWICE_PER_TURN_CAPABILITY)
     if ability.activation_limit is ActivationLimit.ONCE_PER_OBJECT:additional.append(ACTIVATION_ONCE_PER_OBJECT_CAPABILITY)
     condition_kinds = {
         condition.kind for condition in ability.activation_conditions
@@ -302,6 +305,8 @@ def activated_ability_cost_capabilities(
         additional.append(GRAVEYARD_PERMANENT_TYPES_CAPABILITY)
     if ActivationConditionKind.PUBLIC_QUERY_COUNT in condition_kinds:
         additional.append(ACTIVATION_PUBLIC_QUERY_CAPABILITY)
+    if ActivationConditionKind.CONTROLS_THREE_SAME_NAMED_LANDS in condition_kinds:
+        additional.append(SHARED_LAND_NAME_ACTIVATION_CAPABILITY)
     if condition_kinds & {ActivationConditionKind.CONTROLLER_CAST_INSTANT_SORCERY_THIS_TURN,ActivationConditionKind.OPPONENT_LOST_LIFE_THIS_TURN}:
         from ..rules.activation.turn_event_conditions import ACTIVATION_TURN_EVENT_CAPABILITY
         additional.append(ACTIVATION_TURN_EVENT_CAPABILITY)

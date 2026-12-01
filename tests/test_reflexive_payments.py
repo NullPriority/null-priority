@@ -1156,6 +1156,79 @@ class IntiNativeTests(InheritedNativeFixture, unittest.TestCase):
         result = game.act('pilot:A', {'action_id': 'choose', **response})
         self.assertTrue(result.ok, result.summary)
 
+    def test_discard_group_counters_count_each_committed_group_and_keep_source_identity(self):
+        from quorune.discard_effect_origin import DISCARD_BATCH_EVENT
+
+        for index, name in enumerate(("Marauding Mako", "Scrounging Skyray")):
+            with self.subTest(name=name):
+                game = self.session(122603090 + index)
+                source = self.add(game.engine, name)
+                looting = self.add(game.engine, "Faithless Looting", zone="hand")
+                voice = self.add(game.engine, "Tormenting Voice", zone="hand")
+                cloudshift = self.add(game.engine, "Cloudshift", zone="hand")
+                private = self.add(game.engine, "Generic Bound Body", zone="hand", ref="discard-untouched")
+                cards = [self.add(game.engine, "Generic Bound Body", zone="hand", ref=f"discard-group-{i}")
+                         for i in range(3)]
+                for card in (source, looting, voice, cloudshift):
+                    self.assert_closed(game, card)
+                self.prepare(game, mana={"R": 2, "W": 1, "C": 2})
+                self.checkpoint(game)
+
+                self.cast(game, "A", looting)
+                self.assertIsNotNone(self.resolve(game))
+                command = {"action_id": "choose", "cards": [card.ref for card in cards[:2]]}
+                self.reject_inti(game, command, "pilot:B")
+                self.assertNotIn(private.ref, json.dumps(game.packet("pilot:B", full=True)))
+                self.choose_inti(game, cards=command["cards"])
+                trigger, = [item for item in game.state.stack if item.source_object_id == source.object_id]
+                self.assertEqual((DISCARD_BATCH_EVENT, 2), (trigger.context["event"], trigger.context["discard_count"]))
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(2, game.state.cards[source.object_id].counters["+1/+1"])
+
+                self.priority(game, "A")
+                result = game.act("pilot:A", {"action_id": f"cast:{voice.ref}", "cost_cards": [cards[2].ref], "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                trigger, = [item for item in game.state.stack if item.source_object_id == source.object_id]
+                self.assertEqual(1, trigger.context["discard_count"])
+                original = game.state.cards[source.object_id].logical_object_id
+                self.cast(game, "A", cloudshift, [source.ref])
+                self.assertIsNone(self.resolve(game))
+                returned = game.state.cards[source.object_id]
+                self.assertNotEqual(original, returned.logical_object_id)
+                self.assertEqual({}, dict(returned.counters))
+                self.replay(game, load=True)
+
+    def test_discard_group_counter_scope_rejects_unowned_references_and_invalid_counts(self):
+        from dataclasses import replace
+        from types import SimpleNamespace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.discard_effect_origin import DISCARD_BATCH_EVENT
+        from quorune.rules.discarded_card_exile import (
+            DISCARD_BATCH_COUNTER_CAPABILITY, discard_batch_counter_effect,
+            discarded_card_exile_runtime_dependencies, read_controller_discard_count,
+        )
+
+        game = self.session(122603092)
+        source = self.add(game.engine, "Marauding Mako")
+        self.assert_closed(game, source)
+        program, = [row for row in game.engine.semantics.programs_for_oracle(source.oracle_id)
+                    if row.event == DISCARD_BATCH_EVENT]
+        self.assertEqual((discard_batch_counter_effect(),), tuple(program.effects))
+        self.assertIn(DISCARD_BATCH_COUNTER_CAPABILITY, discarded_card_exile_runtime_dependencies(program))
+        with self.assertRaises(ValueError):
+            discarded_card_exile_runtime_dependencies(replace(program, event="card.discarded"))
+        deps = tuple(cap for cap in program.capability_dependencies if cap != DISCARD_BATCH_COUNTER_CAPABILITY)
+        missing = replace(program, capability_dependencies=deps,
+                          capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+        self.assertFalse(bind_semantic_program_runtime(missing, capability_registry=self.registry,
+                                                       profile="commander_review")["strict"])
+        occurrence = {"event": DISCARD_BATCH_EVENT, "previous_controller": "A", "discard_count": 2}
+        self.assertEqual(2, read_controller_discard_count(SimpleNamespace(controller="A", context=occurrence)))
+        for invalid in ({"discard_count": True}, {"discard_count": 0}, {"previous_controller": "B"}):
+            with self.assertRaises(ValueError):
+                read_controller_discard_count(SimpleNamespace(controller="A", context={**occurrence, **invalid}))
+
     def test_inti_attack_once_and_targets_only_after_original_controller_discards(self):
         from quorune.session import CommanderSession
         game = self.session(1942001)

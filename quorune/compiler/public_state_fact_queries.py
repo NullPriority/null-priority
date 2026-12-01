@@ -267,6 +267,8 @@ def fixed_public_condition_query_extension(
 def _fixed_scalar_fact(
     normalized: str,
 ) -> FixedPublicStateConditionSpec | None:
+    if normalized in {"you've lost life this turn", "you’ve lost life this turn"}:
+        normalized = "you lost life this turn"
     facts = {
         "you gained life this turn": (
             FixedPublicStateFact.CONTROLLER_LIFE_GAINED_THIS_TURN,

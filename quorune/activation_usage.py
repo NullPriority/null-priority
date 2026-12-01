@@ -17,18 +17,21 @@ class ActivationUsageError(ValueError):
 
 
 ACTIVATION_ONCE_PER_TURN_CAPABILITY = "activation.usage.once_per_turn"
+ACTIVATION_TWICE_PER_TURN_CAPABILITY = "activation.usage.twice_per_turn"
 ACTIVATION_ONCE_PER_OBJECT_CAPABILITY='activation.usage.once_per_object'
 
 
 class ActivationLimit(str, Enum):
     ONCE_PER_OBJECT='once_per_object'
     ONCE_PER_TURN = "once_per_turn"
+    TWICE_PER_TURN = "twice_per_turn"
     EXHAUST_ONCE = "exhaust_once"
     POWER_UP_ONCE = "power_up_once"
 
 
 _ONCE_PER_TURN_FIELD = "once_per_turn_activations"
-_BOAST_SECOND_FIELD = "second_boast_activations"
+# Existing records use this field for the second permitted activation in a turn.
+_SECOND_PER_TURN_FIELD = "second_boast_activations"
 _EXHAUST_FIELD = "exhaust_activations"
 _ONCE_PER_OBJECT_FIELD='once_per_object_activations'
 _TRIGGER_ONCE_PER_TURN_FIELD = "once_per_turn_triggers"
@@ -101,8 +104,8 @@ def _annotations(source: Any) -> Mapping[str, Any]:
     return value
 
 
-def _second_boast_uses(annotations):
-    raw = annotations.get(_BOAST_SECOND_FIELD, {})
+def _second_per_turn_uses(annotations):
+    raw = annotations.get(_SECOND_PER_TURN_FIELD, {})
     if not isinstance(raw, Mapping) or any(type(key) is not str or not key or type(turn) is not int or turn < 0
                                            for key, turn in raw.items()):
         raise ActivationUsageError("Second boast usage is malformed")
@@ -130,7 +133,7 @@ def activation_usage_verdict(
     if limit is None:
         return ActivationUsageVerdict(True)
     annotations = _annotations(source)
-    if limit is ActivationLimit.ONCE_PER_TURN:
+    if limit in {ActivationLimit.ONCE_PER_TURN, ActivationLimit.TWICE_PER_TURN}:
         raw = annotations.get(_ONCE_PER_TURN_FIELD, {})
         if not isinstance(raw, Mapping) or any(
             type(key) is not str or not key or type(value) is not int
@@ -139,7 +142,9 @@ def activation_usage_verdict(
             raise ActivationUsageError(
                 "Once-per-turn activation usage is malformed"
             )
-        if maximum == 2 and raw.get(identity) == turn_sequence and _second_boast_uses(annotations).get(identity) != turn_sequence:
+        permits_second_use = maximum == 2 or limit is ActivationLimit.TWICE_PER_TURN
+        if (permits_second_use and raw.get(identity) == turn_sequence
+                and _second_per_turn_uses(annotations).get(identity) != turn_sequence):
             return ActivationUsageVerdict(True)
         return (
             ActivationUsageVerdict(False, "already_activated_this_turn")
@@ -190,10 +195,10 @@ def commit_activation_usage(
     if limit is None:
         return
     annotations = source.annotations
-    if limit is ActivationLimit.ONCE_PER_TURN:
+    if limit in {ActivationLimit.ONCE_PER_TURN, ActivationLimit.TWICE_PER_TURN}:
         values = dict(annotations.get(_ONCE_PER_TURN_FIELD, {}))
         if values.get(ability_id) == turn_sequence:
-            annotations[_BOAST_SECOND_FIELD] = {**_second_boast_uses(annotations), ability_id: turn_sequence}
+            annotations[_SECOND_PER_TURN_FIELD] = {**_second_per_turn_uses(annotations), ability_id: turn_sequence}
             return
         values[ability_id] = turn_sequence
         annotations[_ONCE_PER_TURN_FIELD] = values
@@ -211,11 +216,11 @@ def reset_copied_activation_usage(source, *, ability_ids) -> None:
         return
     annotations = _annotations(source)
     updated = {}
-    for field in (_ONCE_PER_TURN_FIELD, _BOAST_SECOND_FIELD, _ONCE_PER_OBJECT_FIELD, _EXHAUST_FIELD):
+    for field in (_ONCE_PER_TURN_FIELD, _SECOND_PER_TURN_FIELD, _ONCE_PER_OBJECT_FIELD, _EXHAUST_FIELD):
         if field not in annotations:
             continue
         stored = annotations[field]
-        if field in {_ONCE_PER_TURN_FIELD, _BOAST_SECOND_FIELD}:
+        if field in {_ONCE_PER_TURN_FIELD, _SECOND_PER_TURN_FIELD}:
             if not isinstance(stored, Mapping):
                 raise ActivationUsageError("Once-per-turn activation usage is malformed")
             updated[field] = {identity: turn for identity, turn in stored.items() if identity not in selected}
@@ -232,6 +237,7 @@ def reset_copied_activation_usage(source, *, ability_ids) -> None:
 
 __all__ = [
     "ACTIVATION_ONCE_PER_TURN_CAPABILITY",
+    "ACTIVATION_TWICE_PER_TURN_CAPABILITY",
     "ACTIVATION_ONCE_PER_OBJECT_CAPABILITY",
     "ActivationLimit",
     "ActivationUsageError",

@@ -21,7 +21,10 @@ from ..target_numeric import (
 )
 from .creature_subtypes import canonical_creature_subtype
 from ..target_forms import TargetCharacteristicForm, EVENT_PLAYER_TARGET_REFERENCES
-from .mixed_target_forms import canonicalize_mixed_direct_forms, mixed_permanent_target_fields, mixed_target_form_slug
+from .mixed_target_forms import (
+    ARTIFACT_ENCHANTMENT_FLYING_CREATURE_TARGET, canonicalize_mixed_direct_forms,
+    mixed_permanent_target_fields, mixed_target_form_slug,
+)
 from .effect_template_result import EffectTemplate
 
 
@@ -338,6 +341,8 @@ def _closed_direct_characteristic_fields(
     phrase: str,
 ) -> dict[str, Any] | None:
     """Parse the bounded reusable public-characteristic target grammar."""
+    if phrase == ARTIFACT_ENCHANTMENT_FLYING_CREATURE_TARGET:
+        return _simple_direct_type_fields(phrase)
 
     body = _nontoken_subject_body(phrase)
     if body is not None:

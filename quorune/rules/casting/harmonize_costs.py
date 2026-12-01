@@ -1,4 +1,4 @@
-"""Bind one announced-X graveyard alternative to its optional current tap record."""
+"""Bind the Harmonize graveyard alternative to its optional current tap record."""
 
 from ...compiled_flashback import compiled_harmonize_spec
 from ...harmonize import BASE_OPTION_ID, FINGERPRINT, TAP_PAYMENT, HarmonizeTapPayment
@@ -21,7 +21,7 @@ def harmonize_base_options(host, seat, card, response, *, hint, enabled):
     if spec is None:
         return []
     x = response.get("x")
-    if x is not None and (type(x) is not int or x < 0):
+    if x is not None and (type(x) is not int or x < 0 or (x > 0 and not spec.has_announced_x)):
         return []
     base = spec.option(0 if x is None else x)
     selected = response.get("tap_cost_cards")

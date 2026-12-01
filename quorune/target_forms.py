@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Mapping
+from typing import AbstractSet, Any, Mapping
 
 EVENT_PLAYER_TARGET_REFERENCES = frozenset({
     '$context.defending_player', '$context.target', '$context.player',
@@ -27,15 +27,16 @@ def _values(value: Any, *, field_name: str) -> tuple[str, ...]:
 
 @dataclass(frozen=True, slots=True)
 class TargetCharacteristicForm:
-    """One closed type/subtype/supertype alternative in a target query."""
+    """One closed characteristic alternative in a target query."""
 
     types_all: tuple[str, ...] = ()
     subtypes_any: tuple[str, ...] = ()
     supertypes_any: tuple[str, ...] = ()
     supertypes_none: tuple[str, ...] = ()
+    keywords_all: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        for field_name in ("types_all", "subtypes_any", "supertypes_any", "supertypes_none"):
+        for field_name in ("types_all", "subtypes_any", "supertypes_any", "supertypes_none", "keywords_all"):
             object.__setattr__(
                 self,
                 field_name,
@@ -46,6 +47,11 @@ class TargetCharacteristicForm:
             or self.subtypes_any or self.supertypes_any
         ):
             raise ValueError("The excluded-supertype alternative must be a nonbasic land")
+        if self.keywords_all and (
+            self.keywords_all != ("flying",) or self.types_all != ("creature",)
+            or self.subtypes_any or self.supertypes_any or self.supertypes_none
+        ):
+            raise ValueError("A keyword-qualified target alternative requires a creature with Flying")
         if not (self.types_all or self.subtypes_any or self.supertypes_any):
             raise ValueError(
                 "Target characteristic forms must constrain a subject"
@@ -57,6 +63,7 @@ class TargetCharacteristicForm:
         types: set[str],
         subtypes: set[str],
         supertypes: set[str],
+        keywords: AbstractSet[str] = frozenset(),
     ) -> bool:
         return bool(
             set(self.types_all).issubset(types)
@@ -69,6 +76,7 @@ class TargetCharacteristicForm:
                 or set(self.supertypes_any).intersection(supertypes)
             )
             and not set(self.supertypes_none).intersection(supertypes)
+            and all(keyword in keywords for keyword in self.keywords_all)
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -77,6 +85,7 @@ class TargetCharacteristicForm:
             "subtypes_any": list(self.subtypes_any),
             "supertypes_any": list(self.supertypes_any),
             **({"supertypes_none": list(self.supertypes_none)} if self.supertypes_none else {}),
+            **({"keywords_all": list(self.keywords_all)} if self.keywords_all else {}),
         }
 
     @classmethod
@@ -85,13 +94,18 @@ class TargetCharacteristicForm:
         value: Mapping[str, Any],
     ) -> "TargetCharacteristicForm":
         expected = {"types_all", "subtypes_any", "supertypes_any"}
-        if not isinstance(value, Mapping) or set(value) not in (expected, expected | {"supertypes_none"}):
+        if not isinstance(value, Mapping) or not expected <= value.keys() or (
+            value.keys() - expected - {"supertypes_none", "keywords_all"}
+        ):
             raise ValueError(
                 "Target characteristic forms require exact typed fields"
             )
         excluded = _values(value.get("supertypes_none", ()), field_name="supertypes_none")
+        keywords = _values(value.get("keywords_all", ()), field_name="keywords_all")
         if "supertypes_none" in value and not excluded:
             raise ValueError("An excluded-supertype alternative must name the excluded supertype")
+        if "keywords_all" in value and not keywords:
+            raise ValueError("A keyword-qualified alternative must name its required keyword")
         return cls(
             types_all=_values(value["types_all"], field_name="types_all"),
             subtypes_any=_values(
@@ -101,6 +115,7 @@ class TargetCharacteristicForm:
                 value["supertypes_any"], field_name="supertypes_any"
             ),
             supertypes_none=excluded,
+            keywords_all=keywords,
         )
 
 

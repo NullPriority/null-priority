@@ -1185,9 +1185,14 @@ def accepts_closed_typed_counter_result(binding, template, effects):
 def accepts_counter_binding_result(
     binding, body_mechanics, *, effects, target_schema, noncounter_variants, public_action_variants,
 ):
+    from ..discard_effect_origin import DISCARD_BATCH_EVENT
     from ..rules.source_counter_attacking_tokens import source_counter_attacking_tokens_node_capabilities
     from .room_bindings import OWN_DOOR_VARIANT
 
+    if binding.event.value == DISCARD_BATCH_EVENT:
+        from ..rules.discarded_card_exile import discard_batch_counter_capabilities
+
+        return bool(discard_batch_counter_capabilities(effects, target_schema, body_mechanics))
     if binding.variant == "one_or_more_qualified_attack":
         if (tokens := source_counter_attacking_tokens_node_capabilities(effects, target_schema)) is not None:
             return bool(tokens)

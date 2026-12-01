@@ -973,7 +973,9 @@
       "legalities": {
         "commander": "legal"
       }
-    }
+    },
+    {"cmc":1.0,"color_identity":["R"],"colors":["R"],"defense":null,"keywords":["Cycling"],"layout":"normal","legalities":{"alchemy":"legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"legal","standardbrawl":"legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{R}","name":"Marauding Mako","oracle_id":"e349be42-5f14-44a9-9608-281985c10e2d","oracle_text":"Whenever you discard one or more cards, put that many +1/+1 counters on this creature.\nCycling {2} ({2}, Discard this card: Draw a card.)","power":"1","produced_mana":[],"released_at":"2025-02-14","toughness":"1","type_line":"Creature — Shark Pirate"},
+    {"cmc":2.0,"color_identity":["U"],"colors":["U"],"defense":null,"keywords":["Flying","Cycling"],"layout":"normal","legalities":{"alchemy":"legal","brawl":"legal","commander":"legal","competitivebrawl":"legal","duel":"legal","future":"legal","gladiator":"legal","historic":"legal","legacy":"legal","modern":"legal","oathbreaker":"legal","oldschool":"not_legal","pauper":"not_legal","paupercommander":"not_legal","penny":"not_legal","pioneer":"legal","predh":"not_legal","premodern":"not_legal","standard":"legal","standardbrawl":"legal","timeless":"legal","tlr":"legal","vintage":"legal"},"loyalty":null,"mana_cost":"{1}{U}","name":"Scrounging Skyray","oracle_id":"3a46d85b-ce1a-4842-a342-92a5bddb1053","oracle_text":"Flying\nWhenever you discard one or more cards, put that many +1/+1 counters on this creature.\nCycling {2} ({2}, Discard this card: Draw a card.)","power":"1","produced_mana":[],"released_at":"2025-02-14","toughness":"2","type_line":"Creature — Fish Pirate"}
   ],
   "rulings": [
     {

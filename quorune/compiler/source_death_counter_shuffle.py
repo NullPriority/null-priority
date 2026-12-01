@@ -1,7 +1,8 @@
-"""Lower a closed death counter copy and its required owner-library shuffle."""
+"""Lower the source-death counter result with its exact printed shuffle if present."""
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..rules.death_counter_shuffle import (
+    DEATH_COUNTER_PLACEMENT_DEPENDENCIES, death_counter_placement_effects,
     DEATH_COUNTER_SHUFFLE_DEPENDENCIES,
     death_counter_shuffle_effects,
     death_counter_shuffle_target_schema,
@@ -14,7 +15,7 @@ from . import regex_working_set as re
 
 _BODY = re.compile(
     r"when (?P<subject>.+?) dies, put (?:its counters|the counters it had) on target creature you control"
-    r"(?:,|\.) then shuffle this card into its owner['’]s library\.?",
+    r"(?P<shuffle>(?:,|\.) then shuffle this card into its owner['’]s library)?\.?",
     re.IGNORECASE,
 )
 
@@ -25,8 +26,9 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
     if match is None or (match["subject"].casefold() != "this creature"
                          and not SourceReferenceSpec(card_name).matches(match["subject"])):
         return None
+    shuffle = match["shuffle"] is not None
     gate = explicit_capabilities_gate(
-        DEATH_COUNTER_SHUFFLE_DEPENDENCIES,
+        DEATH_COUNTER_SHUFFLE_DEPENDENCIES if shuffle else DEATH_COUNTER_PLACEMENT_DEPENDENCIES,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
@@ -39,8 +41,9 @@ def source_death_counter_shuffle_node(*, node_id, line, material_line, span, car
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
         event="creature.dies.self", lowerable=True, exact=not blocked,
-        template_id="source-death-counter-owner-shuffle-v1",
-        effects=death_counter_shuffle_effects(), target_schema=death_counter_shuffle_target_schema(),
+        template_id="source-death-counter-owner-shuffle-v1" if shuffle else "source-death-counter-placement-v1",
+        effects=death_counter_shuffle_effects() if shuffle else death_counter_placement_effects(),
+        target_schema=death_counter_shuffle_target_schema(),
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=("cr-603-handling-triggered-abilities",),
         residual_ids=blocked, capability_dependencies=gate.capabilities,

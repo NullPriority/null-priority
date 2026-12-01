@@ -14,6 +14,7 @@ from .object_predicate import ObjectQueryError, ObjectQuerySpec
 
 ACTIVATION_PHASE_CONDITION_CAPABILITY = "activation.condition.phase_window"
 ACTIVATION_PUBLIC_QUERY_CAPABILITY = "activation.condition.public_query"
+SHARED_LAND_NAME_ACTIVATION_CAPABILITY = "activation.condition.shared_land_name"
 ACTIVATION_PUBLIC_STATE_CAPABILITY='activation.condition.fixed_public_state'
 CLASS_LEVEL_ACTIVATION_CAPABILITY = "permanent.class.fixed_lifecycle"
 PUBLIC_ACTIVATION_CAPABILITY = "activation.permission.public_battlefield"
@@ -85,6 +86,7 @@ class ActivationConditionKind(str, Enum):
     NOT_CONTROLLERS_TURN = "not_controllers_turn"
     TOKEN_CREATED_THIS_TURN = "token_created_this_turn"
     CONTROLS_TYPE = "controls_type"
+    CONTROLS_THREE_SAME_NAMED_LANDS = "controls_three_same_named_lands"
     GRAVEYARD_DISTINCT_TYPES = "graveyard_distinct_types"
     GRAVEYARD_DISTINCT_PERMANENT_TYPES = "graveyard_distinct_permanent_types"
     PUBLIC_QUERY_COUNT = "public_query_count"
@@ -551,6 +553,9 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
                 ActivationCondition(ActivationConditionKind.TOKEN_CREATED_THIS_TURN),
             )
         ),
+        "if you control three or more lands with the same name": ActivationRestrictionSpec(
+            conditions=(ActivationCondition(ActivationConditionKind.CONTROLS_THREE_SAME_NAMED_LANDS),),
+        ),
         (
             "if there are four or more card types among cards in your graveyard"
         ): ActivationRestrictionSpec(
@@ -596,6 +601,7 @@ def activation_restriction_spec(text: str, *, source_name: str | None = None) ->
 __all__ = [
     "ACTIVATION_PHASE_CONDITION_CAPABILITY",
     "ACTIVATION_PUBLIC_QUERY_CAPABILITY",
+    "SHARED_LAND_NAME_ACTIVATION_CAPABILITY",
     "CLASS_LEVEL_ACTIVATION_CAPABILITY",
     "ActivationCondition",
     "ActivationConditionKind",

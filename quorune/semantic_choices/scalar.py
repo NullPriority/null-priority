@@ -468,6 +468,14 @@ def _complete_creature_type_result(continuation, response, query):
     _require_resolving_type_chooser(continuation, query, actor)
     scope = _creature_type_result_scope(effect)
     subtype, chosen = _canonical_creature_type_selection(continuation, response, actor)
+    if scope is ChosenCreatureTypeResult.OWN_GRAVEYARD_CREATURE_RETURN:
+        from .apnap_type_return import chosen_type_graveyard_return_intents
+
+        intents = chosen_type_graveyard_return_intents(
+            query, actor=actor, owners=(actor,), chosen_types={subtype},
+            reason="Chosen creature type return",
+        )
+        return SemanticChoiceCompletion(intents=(chosen, *intents))
     if scope is ChosenCreatureTypeResult.REVEAL_UNTIL_ENTRY:
         from ..rules.chosen_type_library_entry import chosen_type_library_entry_intents
         try:
