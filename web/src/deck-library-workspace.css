@@ -1,6 +1,7 @@
 .deck-library-workspace {
   display: grid;
-  grid-template-columns: minmax(12rem, 1fr) minmax(0, 4.55fr) minmax(12rem, 1fr);
+  --deck-rail-width: clamp(12rem, 15vw, 23rem);
+  grid-template-columns: var(--deck-rail-width) minmax(0, 1fr) var(--deck-rail-width);
   align-items: start;
   gap: .8rem;
 }
@@ -16,7 +17,7 @@
   display: flex;
   flex-direction: column;
   gap: .65rem;
-  block-size: max(31rem, calc(100dvh - 11.35rem));
+  max-block-size: max(26rem, calc(100dvh - 11.35rem));
   padding: .72rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -115,8 +116,7 @@
 
 .deck-focus-control { display: flex; justify-content: end; }
 .deck-focus-control button { min-height: 2.2rem; padding-block: .32rem; }
-.deck-library-workspace[data-focus="true"] { display: block; }
-.deck-library-workspace[data-focus="true"] > .deck-workspace-main { max-width: 90rem; margin-inline: auto; }
+.deck-library-workspace[data-focus="true"] { grid-template-columns: minmax(0, 1fr); }
 .deck-library-workspace[data-focus="true"] > :is(.deck-rail, .deck-workspace-mobile-navigation) { display: none; }
 .deck-library-workspace[data-focus="true"] .deck-focus-control {
   position: sticky;
@@ -136,7 +136,7 @@
   .deck-library-workspace { grid-template-columns: minmax(0, 1fr); }
   .deck-workspace-mobile-navigation { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
   .deck-workspace-mobile-navigation button { min-width: 0; padding-inline: .35rem; }
-  .deck-rail { position: static; block-size: auto; }
+  .deck-rail { position: static; max-block-size: none; }
   .deck-rail-scroll { overflow: visible; }
   .deck-rail-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr)); }
   .deck-library-workspace:not([data-pane="discover"]) .deck-discover-rail,

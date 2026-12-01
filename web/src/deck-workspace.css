@@ -203,3 +203,42 @@
   .deck-editor-list:not(.deck-editor-card-grid) .workspace-row-artwork { min-block-size: 2.75rem; margin-inline-end: auto; }
   .deck-catalog-fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+@media (min-width: 90rem) {
+  .deck-library-workspace .deck-workspace-content:not([data-overview="false"]) {
+    grid-template-columns: minmax(0, 1fr) clamp(13rem, 16vw, 22rem);
+  }
+  .deck-library-workspace .deck-workspace-content .deck-editor-body {
+    grid-template-columns: minmax(0, 1fr) clamp(19rem, 22vw, 33rem);
+    align-items: start;
+  }
+  .deck-library-workspace .deck-editor-browse-list { container-type: inline-size; }
+  .deck-library-workspace .deck-editor-browse-list .deck-editor-card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+    gap: .7rem;
+  }
+}
+@container (min-width: 51rem) {
+  .deck-library-workspace .deck-editor-list:not(.deck-editor-card-grid) {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr));
+    align-items: start;
+    gap: .45rem .7rem;
+    padding: .45rem;
+  }
+}
+
+@media (min-width: 56rem) {
+  .deck-library-workspace[data-focus="true"] .deck-editor-list {
+    max-block-size: max(42rem, min(60dvh, 56rem));
+  }
+  .deck-library-workspace[data-focus="true"] .deck-primer-reader {
+    grid-template-columns: clamp(9rem, 16%, 16rem) minmax(0, 1fr);
+  }
+  .deck-library-workspace[data-focus="true"] :is(.deck-primer-contents, .deck-primer-scroll) {
+    max-block-size: min(62dvh, 46rem);
+  }
+  .deck-library-workspace[data-focus="true"] .deck-primer-scroll > * {
+    max-inline-size: 78ch;
+  }
+}
