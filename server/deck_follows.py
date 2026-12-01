@@ -17,29 +17,55 @@ class FollowedDeckSource:
     deck: DeckDefinition
 
 
+_DRAFT_ANCESTORS = """
+    WITH RECURSIVE ancestors(deck_id, owner_guest_id, revision, previous_id) AS (
+        SELECT deck_id, owner_guest_id, json_extract(preflight_json, '$.library_draft.revision'),
+               json_extract(preflight_json, '$.library_draft.previous_id')
+        FROM decks
+        WHERE deck_id = ? AND json_type(preflight_json, '$.library_draft.revision') = 'integer'
+          AND json_extract(preflight_json, '$.library_draft.revision') >= 1
+        UNION ALL
+        SELECT prior.deck_id, prior.owner_guest_id, child.revision - 1,
+               json_extract(prior.preflight_json, '$.library_draft.previous_id')
+        FROM ancestors child JOIN decks prior ON prior.deck_id = child.previous_id
+        WHERE child.revision > 1 AND prior.owner_guest_id = child.owner_guest_id
+          AND prior.library_removed_at IS NOT NULL
+          AND json_type(prior.preflight_json, '$.library_draft.revision') = 'integer'
+          AND json_extract(prior.preflight_json, '$.library_draft.revision') = child.revision - 1
+    )
+"""
+
+
 def draft_lineage_id(connection: sqlite3.Connection, deck_id: str) -> str | None:
     row = connection.execute(
-        """
-        WITH RECURSIVE ancestors(deck_id, owner_guest_id, revision, previous_id) AS (
-            SELECT deck_id, owner_guest_id, json_extract(preflight_json, '$.library_draft.revision'),
-                   json_extract(preflight_json, '$.library_draft.previous_id')
-            FROM decks
-            WHERE deck_id = ? AND json_type(preflight_json, '$.library_draft.revision') = 'integer'
-              AND json_extract(preflight_json, '$.library_draft.revision') >= 1
-            UNION ALL
-            SELECT prior.deck_id, prior.owner_guest_id, child.revision - 1,
-                   json_extract(prior.preflight_json, '$.library_draft.previous_id')
-            FROM ancestors child JOIN decks prior ON prior.deck_id = child.previous_id
-            WHERE child.revision > 1 AND prior.owner_guest_id = child.owner_guest_id
-              AND prior.library_removed_at IS NOT NULL
-              AND json_type(prior.preflight_json, '$.library_draft.revision') = 'integer'
-              AND json_extract(prior.preflight_json, '$.library_draft.revision') = child.revision - 1
-        )
-        SELECT deck_id FROM ancestors WHERE revision = 1
-        """,
-        (deck_id,),
+        _DRAFT_ANCESTORS + "SELECT deck_id FROM ancestors WHERE revision = 1", (deck_id,),
     ).fetchone()
     return row["deck_id"] if row is not None else None
+
+
+def published_revision_rows(
+    connection: sqlite3.Connection, current_id: str, *, revision_id: str | None = None,
+) -> list[sqlite3.Row]:
+    """Return currently public ancestors of an already authorized, unique public head."""
+    fields = "d.deck_id, d.name, d.created_at" if revision_id is None else "d.*"
+    return connection.execute(
+        _DRAFT_ANCESTORS + f"""
+        SELECT {fields}, a.revision FROM ancestors a JOIN decks d ON d.deck_id = a.deck_id
+        WHERE d.library_public = 1 AND (? IS NULL OR d.deck_id = ?)
+        ORDER BY a.revision DESC
+        """,
+        (current_id, revision_id, revision_id),
+    ).fetchall()
+
+
+def followed_revision_row(
+    connection: sqlite3.Connection, guest_id: str, lineage_id: str, revision_id: str,
+) -> sqlite3.Row | None:
+    active = followed_deck_rows(connection, guest_id, lineage_id)
+    if not active or active[0]["deck_id"] is None:
+        return None
+    rows = published_revision_rows(connection, active[0]["deck_id"], revision_id=revision_id)
+    return rows[0] if rows else None
 
 
 def followed_deck_rows(

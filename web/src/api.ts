@@ -234,8 +234,10 @@ export type PublicDeck = PublicDeckSummary & {
 };
 
 export type FollowedDeck = { id: string; deck: PublicDeckSummary | null };
-export type PublicDeckDetailResponse = {
-  deck: PublicDeck;
+export type PublicDeckSnapshot = { deck: PublicDeck; card_details?: Record<string, DeckCardSummary> };
+export type PublicDeckDetailResponse = PublicDeckSnapshot & {
+  followed_id?: string;
+  revisions?: { id: string; revision: number; name: string; saved_at: string }[];
   is_owner: boolean;
   can_follow: boolean;
   following: boolean;
@@ -673,7 +675,7 @@ export const api = {
       "/api/v1/public/decks?" + filters, { cache: "no-store", signal },
     ),
   publicDeck: (deckId: string, signal?: AbortSignal) =>
-    request<PublicDeckDetailResponse>("/api/v1/public/decks/" + encodeURIComponent(deckId), { cache: "no-store", signal }),
+    request<PublicDeckDetailResponse>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "?workspace=true", { cache: "no-store", signal }),
   setPublicDeckFollow: (deckId: string, following: boolean) =>
     request<{ following: boolean }>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "/follow", {
       method: following ? "PUT" : "DELETE",

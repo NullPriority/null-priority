@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "efda390d458e3cfb324229f1b07cbfda0a2288173fb639e340e96691987f4afa"
+verified: "4c28b976c3a9927fa05e5837ba0fc6b242b7a019adc3629e0ff52aeb2cd4286a"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `b64947c3752676d0eb280d66209b2544bd422dfbd7e21b71f342aaf183a656fe`
+Source fingerprint: `e9ee8d1b582e9377a57e9340636b98a1a43463d95b1409d2b358d3f1789545bb`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `176`
+- HTTP operations: `178`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -97,6 +97,8 @@ Source fingerprint: `b64947c3752676d0eb280d66209b2544bd422dfbd7e21b71f342aaf183a
 | `GET` | `/api/v1/me/deck-editor/share/{deck_id}` | `share_status_api_v1_me_deck_editor_share__deck_id__get` |
 | `POST` | `/api/v1/me/deck-editor/share/{deck_id}` | `create_share_api_v1_me_deck_editor_share__deck_id__post` |
 | `GET` | `/api/v1/me/deck-follows` | `followed_decks_api_v1_me_deck_follows_get` |
+| `GET` | `/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}` | `followed_revision_api_v1_me_deck_follows__lineage_id__revisions__revision_id__get` |
+| `POST` | `/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}/copy` | `copy_followed_revision_api_v1_me_deck_follows__lineage_id__revisions__revision_id__copy_post` |
 | `GET` | `/api/v1/me/decks` | `saved_decks_api_v1_me_decks_get` |
 | `POST` | `/api/v1/me/decks/draft` | `save_draft_api_v1_me_decks_draft_post` |
 | `DELETE` | `/api/v1/me/decks/{deck_id}` | `delete_saved_deck_api_v1_me_decks__deck_id__delete` |

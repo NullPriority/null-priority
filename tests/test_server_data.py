@@ -505,7 +505,8 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
         summary = {"id": draft["id"], "name": body["name"], "commanders": ["Éowyn, Shieldmaiden"]}
         for query in (" CAFÉ ", "ÉOWYN", "shieldmaiden"):
             response = self.client.get(self.discovery, params={"query": query})
-            self.assertEqual({"decks": [summary], "has_more": False}, response.json())
+            self.assertEqual({"decks": [{**summary, "creator": "Public deck owner", "bracket": None}],
+                              "has_more": False}, response.json())
             self.assertEqual("no-store", response.headers["Cache-Control"])
         for query in ("%", "private-printing-provider", "private-role", "PrivateSource001"):
             self.assertEqual([], self.client.get(self.discovery, params={"query": query}).json()["decks"])
@@ -797,7 +798,9 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
         revised = self.save(owner, {"name": "Second public version", "entries": [], "previous_id": draft["id"]})
         current = self.public_url(revised["id"])
         latest = {"id": revised["id"], "name": revised["name"], "commanders": []}
-        self.assertEqual({"decks": [{"id": draft["id"], "deck": latest}]}, self.client.get(library, headers=viewer).json())
+        followed_summary = {**latest, "creator": "Deck author", "bracket": None}
+        self.assertEqual({"decks": [{"id": draft["id"], "deck": followed_summary}]},
+                         self.client.get(library, headers=viewer).json())
         self.assertEqual(404, self.client.get(original, headers=reader).status_code)
         followed_detail = self.client.get(original, headers=viewer).json()
         self.assertEqual({**latest, "entries": [], "saved_at": self.row(revised["id"])[2]}, followed_detail["deck"])
@@ -825,6 +828,46 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
         activity = self.client.get(self.public_url(republished["id"]), headers=owner).json()
         self.assertEqual(0, activity["follower_count"])
         self.assertEqual(2, activity["viewer_count"])
+
+    def test_followed_history_reads_and_copies_only_published_revisions(self):
+        _, owner = self.guest("History owner")
+        _, follower = self.guest("History follower")
+        _, outsider = self.guest("History outsider")
+        entries = [{"name": "Setup Test Card", "quantity": 1, "board": "commander", "tags": ["owner tag"]}]
+        first = self.save(owner, {"name": "Published first", "entries": entries, "public": True})
+        self.assertEqual(200, self.client.put(self.public_url(first["id"]) + "/follow", headers=follower).status_code)
+        historical_path = f"/api/v1/me/deck-follows/{first['id']}/revisions/"
+        private = self.save(owner, {"name": "Owner-only second", "entries": entries,
+                                    "previous_id": first["id"], "public": False})
+        self.assertEqual(404, self.client.get(historical_path + first["id"], headers=follower).status_code)
+
+        third = self.save(owner, {"name": "Published third", "entries": entries,
+                                  "previous_id": private["id"], "public": True})
+        path = self.public_url(third["id"]) + "?workspace=true"
+        selected = self.client.get(path, headers=follower).json()
+        self.assertEqual(first["id"], selected["followed_id"])
+        self.assertEqual([3, 1], [row["revision"] for row in selected["revisions"]])
+        self.assertIn("Setup Test Card", selected["card_details"])
+        self.assertNotIn("revisions", self.client.get(path, headers=outsider).json())
+        self.assertEqual(404, self.client.get(historical_path + private["id"], headers=follower).status_code)
+        self.assertEqual(404, self.client.get(historical_path + first["id"], headers=outsider).status_code)
+
+        previous = self.client.get(historical_path + first["id"], headers=follower)
+        self.assertEqual(200, previous.status_code, previous.text)
+        self.assertEqual("Published first", previous.json()["deck"]["name"])
+        self.assertNotIn("tags", previous.json()["deck"]["entries"][0])
+        copy_path = historical_path + first["id"] + "/copy"
+        self.assertEqual(404, self.client.post(copy_path, headers=outsider).status_code)
+        copied = self.client.post(copy_path, headers=follower)
+        self.assertEqual(201, copied.status_code, copied.text)
+        copy = copied.json()["deck"]
+        self.assertEqual("Published first", copy["name"])
+        self.assertFalse(copy["public"])
+        self.assertNotEqual(first["id"], copy["id"])
+
+        self.assertEqual(200, self.client.delete(self.public_url(third["id"]) + "/follow", headers=follower).status_code)
+        self.assertEqual(404, self.client.get(historical_path + first["id"], headers=follower).status_code)
+        self.assertEqual(404, self.client.post(copy_path, headers=follower).status_code)
 
     def test_followed_room_submission_rechecks_authority_and_stays_read_only(self):
         owner, auth = self.guest("Publication for play")

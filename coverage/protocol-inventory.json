@@ -743,6 +743,28 @@
     },
     {
       "method": "GET",
+      "operation_id": "followed_revision_api_v1_me_deck_follows__lineage_id__revisions__revision_id__get",
+      "path": "/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Followed Revision"
+    },
+    {
+      "method": "POST",
+      "operation_id": "copy_followed_revision_api_v1_me_deck_follows__lineage_id__revisions__revision_id__copy_post",
+      "path": "/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}/copy",
+      "request_schema": null,
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Copy Followed Revision"
+    },
+    {
+      "method": "GET",
       "operation_id": "saved_decks_api_v1_me_decks_get",
       "path": "/api/v1/me/decks",
       "request_schema": null,
@@ -2559,7 +2581,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "b64947c3752676d0eb280d66209b2544bd422dfbd7e21b71f342aaf183a656fe",
+  "source_fingerprint": "e9ee8d1b582e9377a57e9340636b98a1a43463d95b1409d2b358d3f1789545bb",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

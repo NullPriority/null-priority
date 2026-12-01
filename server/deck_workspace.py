@@ -256,6 +256,16 @@ def _public_deck_viewer(request: Request, runtime=Depends(_runtime)) -> str | No
 
 
 def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
+    def catalog_card_details(card_db, names):
+        details = {}
+        for name in dict.fromkeys(names):
+            try:
+                details[name] = card_summary(card_db.lookup(name, fuzzy=False))
+            except KeyError:
+                # A draft may contain a name the catalog cannot resolve.
+                pass
+        return details
+
     register_deck_share_routes(app)
 
     @app.get("/api/v1/me/decks/{deck_id}/primer")
@@ -344,11 +354,17 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
     @app.get("/api/v1/public/decks/{deck_id}", dependencies=[Depends(_uncached_public_deck_response)])
     def public_deck(
         deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+        workspace: bool = Query(default=False),
         viewer_id: str | None = Depends(_public_deck_viewer),
         runtime=Depends(_runtime),
     ):
         try:
-            return runtime.store.public_deck(deck_id, viewer_id=viewer_id)
+            result = runtime.store.public_deck(deck_id, viewer_id=viewer_id, include_revisions=workspace)
+            if workspace and (deck := result["deck"]):
+                result["card_details"] = catalog_card_details(
+                    runtime.card_db, (entry["name"] for entry in deck["entries"]),
+                )
+            return result
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
 
@@ -384,6 +400,33 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
         decks = runtime.store.followed_decks(guest["guest_id"])
         add_commander_art([entry["deck"] for entry in decks if entry["deck"] is not None], runtime.card_db)
         return {"decks": decks}
+
+    @app.get("/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}",
+             dependencies=[Depends(_uncached_public_deck_response)])
+    def followed_revision(
+        lineage_id: str = Path(pattern=r"^[0-9a-f]{32}$"), revision_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+        guest=Depends(_guest), runtime=Depends(_runtime),
+    ):
+        try:
+            deck = runtime.store.followed_deck_revision(guest["guest_id"], lineage_id, revision_id)
+            return {"deck": deck, "card_details": catalog_card_details(
+                runtime.card_db, (entry["name"] for entry in deck["entries"]),
+            )}
+        except StoreNotFound as exc:
+            raise _translate_store_error(exc) from exc
+
+    @app.post("/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}/copy", status_code=201,
+              dependencies=[Depends(_csrf)])
+    def copy_followed_revision(
+        lineage_id: str = Path(pattern=r"^[0-9a-f]{32}$"), revision_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+        guest=Depends(_guest), runtime=Depends(_runtime),
+    ):
+        try:
+            deck = runtime.store.copy_followed_deck_revision(guest["guest_id"], lineage_id, revision_id)
+            add_commander_art([deck], runtime.card_db)
+            return {"deck": deck}
+        except (StoreNotFound, StoreForbidden) as exc:
+            raise _translate_store_error(exc) from exc
 
     @app.post("/api/v1/public/decks/{deck_id}/copy", status_code=201, dependencies=[Depends(_csrf)])
     def copy_public_deck(
@@ -491,13 +534,7 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
         try:
             def load():
                 deck = _import_definition(runtime, body)
-                details = {}
-                for name in dict.fromkeys(entry.name for entry in deck.entries):
-                    try:
-                        details[name] = card_summary(runtime.card_db.lookup(name, fuzzy=False))
-                    except KeyError:
-                        # An imported draft may contain unresolved names.
-                        pass
+                details = catalog_card_details(runtime.card_db, (entry.name for entry in deck.entries))
                 return {"deck": deck.to_dict(), "card_details": details}
 
             return await asyncio.to_thread(load)

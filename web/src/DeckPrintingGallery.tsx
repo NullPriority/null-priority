@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { DeckPrinting, DeckPrintingPage } from "./api";
 import { cardImageUrl, printingLabel } from "./CardSurface";
@@ -66,6 +66,8 @@ export function DeckPrintingGallery({
   const first = currentGroup * gallerySize;
   const visible = printings.slice(first, first + gallerySize);
   const currentLabel = printingLabel({ printing: current ?? {} }) || (current ? "Manual printing" : "Default printing");
+  const canPrevious = !pending && (currentGroup > 0 || page > 1);
+  const canNext = Boolean(options && (currentGroup < groups - 1 || options.has_more));
   const comparedPrinting = comparison ? printingWithFinish(current, comparison) : undefined;
 
   function go(direction: -1 | 1) {
@@ -76,9 +78,36 @@ export function DeckPrintingGallery({
       setGroup(direction < 0 ? -1 : 0);
       onPage(page + direction);
     }
-    scrollRegion.current?.scrollTo(0, 0);
     heading.current?.focus({ preventScroll: true });
   }
+
+  const pageFromWheel = useEffectEvent((direction: -1 | 1) => {
+    if ((direction < 0 && canPrevious) || (direction > 0 && canNext)) go(direction);
+  });
+
+  useEffect(() => {
+    const region = scrollRegion.current;
+    if (!open || !region) return;
+    let lastEvent = -Infinity;
+    let travelled = 0;
+    let turnedPage = false;
+    function wheel(event: WheelEvent) {
+      if (event.ctrlKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      event.preventDefault();
+      if (event.timeStamp - lastEvent > 180) {
+        travelled = 0;
+        turnedPage = false;
+      }
+      lastEvent = event.timeStamp;
+      if (turnedPage) return;
+      travelled += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 60 : 1);
+      if (Math.abs(travelled) < 28) return;
+      turnedPage = true;
+      pageFromWheel(travelled < 0 ? -1 : 1);
+    }
+    region.addEventListener("wheel", wheel, { passive: false });
+    return () => region.removeEventListener("wheel", wheel);
+  }, [open]);
 
   function choose(choice?: PrintingChoice) {
     if (!choice) {
@@ -133,7 +162,7 @@ export function DeckPrintingGallery({
   return <>
     <button ref={opener} type="button" className="secondary-button deck-gallery-open" disabled={!name}
       aria-haspopup="dialog" onClick={openGallery}>Browse printings</button>
-    {createPortal(<dialog ref={dialog} className="deck-gallery" data-compact={visible.length <= 2 ? "" : undefined}
+    {createPortal(<dialog ref={dialog} className="deck-gallery" data-compact={options && page === 1 && printings.length <= 2 && !options.has_more ? "" : undefined}
       data-comparing={comparing ? "" : undefined}
       aria-labelledby={titleId} onClose={() => {
       setOpen(false);
@@ -150,7 +179,6 @@ export function DeckPrintingGallery({
         <label className="deck-printing-language">
           <input type="checkbox" checked={otherLanguages} onChange={(event) => {
             setGroup(0);
-            scrollRegion.current?.scrollTo(0, 0);
             onLanguages(event.target.checked);
           }} /> Show alternate languages
         </label>
@@ -183,14 +211,14 @@ export function DeckPrintingGallery({
       </section>}
       <div className="deck-gallery-body" ref={scrollRegion}>{open && body}</div>
       <footer className="deck-gallery-footer">
-        <button type="button" className="quiet-button" disabled={pending || (!currentGroup && page === 1)}
+        <button type="button" className="quiet-button" disabled={!canPrevious}
           onClick={() => go(-1)}>Previous</button>
         <span aria-live="polite">
           {options && printings.length > 0
             ? <>{first + 1}–{first + visible.length} of {printings.length}{page > 1 || options.has_more ? " · Page " + page : ""}</>
             : ""}
         </span>
-        <button type="button" className="quiet-button" disabled={!options || (currentGroup === groups - 1 && !options.has_more)}
+        <button type="button" className="quiet-button" disabled={!canNext}
           onClick={() => go(1)}>Next</button>
       </footer>
     </dialog>, document.body)}

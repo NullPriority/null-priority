@@ -390,13 +390,16 @@ export function DeckLibraryWorkspace({ guest, route, tableSize, navigate, naviga
     </nav>
     <PublicRail selected={activePublic} refresh={refresh} showWorkspace={showWorkspace} />
     <div className="deck-workspace-main">
-      {(focused || (!activePublic && !isArtwork)) && <div className="deck-focus-control">
+      {(focused || !isArtwork) && <div className="deck-focus-control">
         <button type="button" className="secondary-button" aria-pressed={focused}
           onClick={() => setFocused(!focused)}>{focused ? "Exit focus" : "Focus mode"}</button>
       </div>}
       {status && route.kind === "owned-decks" && <p role="status" className="deck-workspace-status">{status}</p>}
       {activePublic ? <PublicDeckDetail key={activePublic} deckId={activePublic} followedId={activeFollow?.id}
-        onCopy={addSaved} onFollow={() => setFollowRefresh((value) => value + 1)}
+        onCopy={(deck) => {
+          addSaved(deck);
+          navigate(savedDeckPath(deck.id));
+        }} onFollow={() => setFollowRefresh((value) => value + 1)}
         onPlay={async (entry) => {
           if (entry.deck) await openTable({ id: entry.id, name: entry.deck.name, followed: true });
         }} />

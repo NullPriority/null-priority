@@ -190,6 +190,11 @@ lineage relationship. `/api/v1/me/deck-follows` lists the caller's followed
 decks. Submitting a `followed_deck_id` pins the current public revision and
 checks it again in the room write.
 
+Add `workspace=true` to public deck detail for card catalog summaries and, for
+a current follower, published revision references. The `/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}` resource reads a revision, and its `copy`
+subresource creates a private library draft. Both require an active follow,
+a current public deck, and a published revision from that deck’s lineage.
+
 `GET /api/v1/public/decks/{deck_id}/export` returns the portable v1 deck
 file for the exact active public revision, with `revision.id` and the
 recorded UTC `revision.saved_at`. The owner’s optional public listing note

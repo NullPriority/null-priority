@@ -461,7 +461,7 @@ export function RoomView({
   }
 
   return (
-    <main className="page-shell">
+    <main className="page-shell room-shell">
       <header className="room-header">
         <div>
           <div className="eyebrow">{room.seat_count === 2 ? "COMMANDER DUEL" : "COMMANDER MULTIPLAYER"}</div>

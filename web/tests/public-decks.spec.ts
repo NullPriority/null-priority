@@ -88,7 +88,10 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     await results.getByRole("link", { name: new RegExp(publicName) }).click();
 
     const detail = viewer.getByRole("region", { name: publicName, exact: true });
-    await expect(detail.getByRole("region", { name: "Commander" })).toContainText(commander);
+    const visual = detail.getByRole("region", { name: "Visual deck editor" });
+    await expect(visual.getByRole("list", { name: "Deck entries" })).toContainText(commander);
+    await expect(detail.getByText("Public deck · Read-only", { exact: true })).toBeVisible();
+    await expect(visual.getByLabel("Quantity", { exact: true })).toHaveCount(0);
     const copyResponse = viewer.waitForResponse((reply) => new URL(reply.url()).pathname.endsWith("/" + original.id + "/copy"));
     await detail.getByRole("button", { name: "Add to Saved decks", exact: true }).click();
     const response = await copyResponse;
@@ -96,8 +99,7 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     const copy = (await response.json()).deck;
     expect(copy.id).not.toBe(original.id);
     expect(copy).toMatchObject({ public: false, draft: { revision: 1, previous_id: null } });
-    await detail.getByRole("link", { name: "Go to Your decks", exact: true }).click();
-    await viewer.getByRole("complementary", { name: "Your decks" }).getByRole("link", { name: new RegExp(publicName) }).click();
+    await expect(viewer).toHaveURL(new RegExp("/decks/owned/" + copy.id + "$"));
     const copyWorkspace = viewer.getByRole("region", { name: "Deck workspace", exact: true });
     const copyVisibility = copyWorkspace.getByRole("checkbox", { name: "List in Public decks" });
     await expect(copyVisibility).toBeEnabled();
@@ -181,7 +183,14 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     await expect(followed.getByText(latestName, { exact: true })).toBeVisible();
     await expect(followed.getByRole("button", { name: "Edit " + latestName, exact: true })).toHaveCount(0);
     await followed.getByRole("link", { name: new RegExp(latestName) }).click();
-    await expect(viewer.getByRole("region", { name: latestName, exact: true })).toBeVisible();
+    const latestDetail = viewer.getByRole("region", { name: latestName, exact: true });
+    await expect(latestDetail).toBeVisible();
+    const revision = viewer.getByRole("combobox", { name: "Deck revision", exact: true });
+    await expect(revision).toHaveValue(latest.id);
+    await revision.selectOption(original.id);
+    await expect(firstDetail.getByRole("button", { name: "Add to Saved decks", exact: true })).toBeEnabled();
+    await expect(firstDetail.getByRole("button", { name: "Play followed deck", exact: true })).toHaveCount(0);
+    await revision.selectOption(latest.id);
 
     await viewer.getByRole("region", { name: latestName, exact: true })
       .getByRole("button", { name: "Play followed deck", exact: true }).click();
@@ -285,7 +294,8 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     await expect(detail.getByRole("region", { name: "Creator notes" })).toContainText(note);
     const firstTimestamp = await clock.getAttribute("datetime");
     const downloading = viewer.waitForEvent("download");
-    await detail.getByRole("button", { name: "Download this revision", exact: true }).click();
+    await detail.getByText("Export deck", { exact: true }).click();
+    await detail.getByRole("button", { name: "Download deck file", exact: true }).click();
     const downloaded = await downloading;
     const bytes = await readFile(await downloaded.path());
     const envelope = JSON.parse(bytes.toString("utf-8"));
@@ -303,7 +313,7 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
 
     const stale = viewer.waitForResponse((response) =>
       response.url().endsWith("/" + published.id + "/export"));
-    await detail.getByRole("button", { name: "Download this revision", exact: true }).click();
+    await detail.getByRole("button", { name: "Download deck file", exact: true }).click();
     expect((await stale).status()).toBe(404);
     await expect(detail.getByRole("alert")).toContainText("This deck revision is no longer public.");
 

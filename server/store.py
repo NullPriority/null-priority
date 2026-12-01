@@ -22,10 +22,11 @@ from .deck_artwork import ArtworkCarry, ArtworkConflict, ArtworkDeck, ArtworkNot
 from .deck_artwork_publication import initialize_deck_artwork_publications
 from .deck_discovery import (
     DeckPublicationEdit, export_public_deck, library_deck_summary, library_draft_metadata, list_library_decks,
-    list_public_decks, public_deck_definition, public_deck_row, update_library_publication,
+    list_public_decks, public_deck_definition, public_deck_details, public_deck_row, update_library_publication,
 )
 from .deck_follows import (
-    FollowedDeckSource, draft_lineage_id, followed_deck_rows, followed_deck_summary, public_deck_view,
+    FollowedDeckSource, draft_lineage_id, followed_deck_rows, followed_deck_summary,
+    followed_revision_row, public_deck_view, published_revision_rows,
 )
 from .deck_primers import (
     DeckPrimer, carry_legacy_primer, initialize_deck_primers, opponent_primer, own_submitted_primer, read_primer,
@@ -942,7 +943,9 @@ class ServerStore:
             connection.execute("BEGIN")
             return list_public_decks(connection, query, page, bracket=bracket, creator=creator, facets=facets)
 
-    def public_deck(self, deck_id: str, *, viewer_id: str | None = None) -> dict[str, Any]:
+    def public_deck(
+        self, deck_id: str, *, viewer_id: str | None = None, include_revisions: bool = False,
+    ) -> dict[str, Any]:
         with self._connection(write=viewer_id is not None) as connection:
             if viewer_id is None:
                 connection.execute("BEGIN")
@@ -952,6 +955,13 @@ class ServerStore:
                 if row := public_deck_row(connection, deck["id"]):
                     if primer := visible_primer(connection, row, viewer_id):
                         deck["primer"] = primer
+                    if include_revisions and detail["following"]:
+                        detail["followed_id"] = draft_lineage_id(connection, deck["id"])
+                        detail["revisions"] = [
+                            {"id": revision["deck_id"], "revision": revision["revision"],
+                             "name": revision["name"], "saved_at": revision["created_at"]}
+                            for revision in published_revision_rows(connection, deck["id"])
+                        ]
         if detail is None:
             raise StoreNotFound("Public deck not found")
         return detail
@@ -995,23 +1005,41 @@ class ServerStore:
         row = rows[0]
         return FollowedDeckSource(lineage_id, row["deck_id"], public_deck_definition(row))
 
+    def followed_deck_revision(
+        self, guest_id: str, lineage_id: str, revision_id: str,
+    ) -> dict[str, Any]:
+        with self._connection() as connection:
+            connection.execute("BEGIN")
+            row = followed_revision_row(connection, guest_id, lineage_id, revision_id)
+            if row is None:
+                raise StoreNotFound("This followed revision is unavailable")
+            return public_deck_details(row)
+
+    def copy_followed_deck_revision(self, guest_id: str, lineage_id: str, revision_id: str) -> dict[str, Any]:
+        with self._connection(write=True) as connection:
+            row = followed_revision_row(connection, guest_id, lineage_id, revision_id)
+            return self._copy_public_deck_row(connection, guest_id, row)
+
     def copy_public_deck(self, guest_id: str, deck_id: str) -> dict[str, Any]:
         """Check current publication and save the private copy under one write lock."""
         with self._connection(write=True) as connection:
-            row = public_deck_row(connection, deck_id)
-            if row is None:
-                raise StoreNotFound("Public deck not found")
-            if row["owner_guest_id"] == guest_id:
-                raise StoreForbidden("You already own this deck")
-            deck = public_deck_definition(row)
-            deck.source = "browser-editor"
-            # The library groups identical definitions used in multiple tables.
-            # Give intentional copies independent definitions without retaining source identity.
-            deck.metadata["library_copy_id"] = uuid.uuid4().hex
-            return self._save_library_deck(
-                connection, guest_id, deck, fingerprint=deck_list_fingerprint(deck), previous_id=None, public=False,
-                bracket=json.loads(row["preflight_json"]).get("library_bracket"),
-            )
+            return self._copy_public_deck_row(connection, guest_id, public_deck_row(connection, deck_id))
+
+    def _copy_public_deck_row(
+        self, connection: sqlite3.Connection, guest_id: str, row: sqlite3.Row | None,
+    ) -> dict[str, Any]:
+        if row is None:
+            raise StoreNotFound("Public deck not found")
+        if row["owner_guest_id"] == guest_id:
+            raise StoreForbidden("You already own this deck")
+        deck = public_deck_definition(row)
+        deck.source = "browser-editor"
+        # Keep intentional copies independent of other matching decks.
+        deck.metadata["library_copy_id"] = uuid.uuid4().hex
+        return self._save_library_deck(
+            connection, guest_id, deck, fingerprint=deck_list_fingerprint(deck), previous_id=None, public=False,
+            bracket=json.loads(row["preflight_json"]).get("library_bracket"),
+        )
 
     def saved_deck(self, guest_id: str, deck_id: str) -> DeckDefinition:
         with self._connection() as connection:
