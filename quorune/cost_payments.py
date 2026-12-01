@@ -215,6 +215,7 @@ def pay_for_cost(
     host, seat: str, requirements: dict[str,int], response: Mapping[str,Any], *,
     exclude_sources: set[str] | None=None, spend_context: str | None=None, snow_required: int=0,
     preserve_source_id: str | None = None,
+    unavailable_for_reply: frozenset[str] = frozenset(),
 ) -> ManaCostPayment:
     from .artifact_hand_mana_model import ARTIFACT_HAND_MANA_STEP
     from .rules.hand_artifact_mana import artifact_hand_mana_payment_steps, validate_artifact_payment_sources
@@ -247,6 +248,7 @@ def pay_for_cost(
                                       **payment_window)
         reserve = normalize_mana_bundle(response.get("reserve"))
         pool = host._spendable_mana_pool(seat, spend_context)
+        preference_version = getattr(host.state, "mana_auto_payment_preference_version", None)
         options = {
             "allow_conditional": bool(response.get("allow_conditional_mana", False)) and not host.state.config.strict_mana,
             "reserve": reserve,
@@ -254,8 +256,7 @@ def pay_for_cost(
             "snow_required": snow_required,
             "starting_snow_pool": host._snow_mana_pool(seat, spend_context),
             "spending_policy": spending_policy,
-            "prefer_lower_life_cost": (getattr(host.state, "mana_auto_payment_preference_version", None)
-                                       == MANA_AUTO_PAYMENT_PREFERENCE_VERSION),
+            "prefer_lower_life_cost": preference_version in (1, MANA_AUTO_PAYMENT_PREFERENCE_VERSION),
         }
         demand = sum(int(requirements.get(color, 0)) for color in ("GENERIC", *"WUBRGC"))
         plan = None
@@ -266,13 +267,30 @@ def pay_for_cost(
                 plan = auto_plan_payment(requirements, (), **options)
             except ManaPlanError:
                 pass
-        if plan is None:
-            sources = _payment_mana_sources(
+        def discover():
+            return _payment_mana_sources(
                 host.available_mana_sources(seat, spend_context=spend_context), exclude_sources, preserve_source_id,
             )
+
+        sources = discover() if plan is None else None
+        if plan is None:
             plan = auto_plan_payment(
                 requirements, sources, funding=_plan_funding(host, seat, sources, spend_context), **options,
             )
+        if (preference_version == MANA_AUTO_PAYMENT_PREFERENCE_VERSION and demand and "reserve" not in response
+                and not activations and not (preserve_source_id or response.get("_mana_replacement_selections"))):
+            from .mana_followup import preserve_response_mana
+            from .mana_restrictions import is_spell_mana_spend_context
+
+            if is_spell_mana_spend_context(spend_context):
+                plan = preserve_response_mana(
+                    host, seat, plan, exclude_sources or (), unavailable_for_reply,
+                    discover if sources is None else lambda: sources,
+                    lambda available, reserve: auto_plan_payment(
+                        requirements, available, funding=_plan_funding(host, seat, available, spend_context),
+                        **{**options, "reserve": reserve},
+                    ),
+                )
         _activate_payment_sources(host, seat, plan.activations, response, spend_context, preserve_source_id)
         activations.extend(plan.activations)
         payment = plan.payment

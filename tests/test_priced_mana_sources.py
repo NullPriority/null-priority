@@ -137,6 +137,40 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
             self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
             self.private_replay(game, private)
 
+    def test_natural_order_leaves_green_for_safekeeping_and_replays(self):
+        session = self.session(820016)
+        pathway = self.add(session.engine, "Darkbore Pathway", ref="auto-1")
+        pathway.active_face = "Slitherbore Pathway"
+        self.add(session.engine, "Bojuka Bog", ref="auto-2")
+        filter_land = self.add(session.engine, "Twilight Mire", ref="auto-3")
+        peatland = self.add(session.engine, "Nurturing Peatland", ref="auto-4")
+        self.add(session.engine, "Takenuma, Abandoned Mire", ref="auto-5")
+        creature = self.add(session.engine, "Elvish Warrior")
+        order = self.add(session.engine, "Natural Order", zone="hand")
+        response = self.add(session.engine, "Tamiyo's Safekeeping", zone="hand")
+        self.prepare(session)
+        self.checkpoint(session)
+        action = {"action_id": "cast:" + order.ref, "pay": "auto", "cost_cards": [creature.ref]}
+
+        historical = self.replay(session, load=True)
+        historical.state.mana_auto_payment_preference_version = 1
+        self.checkpoint(historical)
+        result = historical.act("pilot:A", action)
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(historical.state.cards[pathway.object_id].tapped)
+        self.replay(historical)
+
+        result = session.act("pilot:A", action)
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(session.state.cards[pathway.object_id].tapped)
+        self.assertTrue(session.state.cards[filter_land.object_id].tapped)
+        self.assertTrue(session.state.cards[peatland.object_id].tapped)
+        result = session.act("pilot:A", {
+            "action_id": "cast:" + response.ref, "pay": "auto", "targets": [pathway.ref],
+        })
+        self.assertTrue(result.ok, result.summary)
+        self.replay(session)
+
     def test_unseeded_filters_cannot_fund_each_other_or_their_own_tap(self):
         session = self.session(820012)
         first = self.add(session.engine, "Fetid Heath", ref="unseeded-first")

@@ -2435,11 +2435,13 @@ class CommanderEngine(
         spend_context: str | None = None,
         snow_required: int = 0,
         preserve_source_id: str | None = None,
+        unavailable_for_reply: frozenset[str] = frozenset(),
     ) -> ManaCostPayment:
         from .cost_payments import pay_for_cost
 
         return pay_for_cost(self, seat, requirements, response, exclude_sources=exclude_sources,
-            spend_context=spend_context, snow_required=snow_required, preserve_source_id=preserve_source_id)
+            spend_context=spend_context, snow_required=snow_required, preserve_source_id=preserve_source_id,
+            unavailable_for_reply=unavailable_for_reply)
 
     def _check_priority(self, seat: str) -> None:
         if self.state.priority_player != seat:
