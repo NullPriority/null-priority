@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ApiError, api, beginGuestSession, roomJoinRequestPending, type Guest, type Room, type SystemStatus, type TableVisibility } from "./api";
 import { AiMatchHistory } from "./AiMatchHistory";
 import { PlayerProfileView, PublicTables } from "./CommunityLobby";
@@ -14,16 +14,17 @@ import { ReplayChapterPage } from "./ReplayClipPanel";
 import { ReplayPlaylists, SharedReplayPlaylist } from "./ReplayPlaylists";
 import { PostgameRecapPage } from "./PostgameRecap";
 import { SoloPractice } from "./SoloPractice";
+import { AdministrationPage, hasAdministrationAccess, useAdministrationAccess } from "./UserAdministration";
 import "./lobby.css";
 
-export function Lobby({ guest, system, onRoom, onGame, onSignOut, administration }: {
+export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
   guest: Guest; system: SystemStatus | null;
   onRoom: (room: Room, invite?: string, selection?: SavedDeckSelection) => void;
   onGame: (gameId: string, roomId?: string) => void;
   onSignOut: () => void;
-  administration?: ReactNode;
 }) {
   const [route, setRoute] = useState(() => parseLobbyRoute(window.location.hash));
+  const { access, refresh: refreshAccess } = useAdministrationAccess(guest.guest_id);
   const [invite, setInvite] = useState(() => route.kind === "invite" ? route.code : "");
   const [visibility, setVisibility] = useState<TableVisibility>("public");
   const [seat, setSeat] = useState("B");
@@ -102,6 +103,10 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, administration
     }
   }
 
+  if (route.kind === "administration") {
+    return <AdministrationPage guest={guest} access={access} section={route.section} refreshAccess={refreshAccess} />;
+  }
+
   return (
     <main className="page-shell narrow lobby-shell">
       <header className="lobby-header">
@@ -127,7 +132,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut, administration
         <a href="#/practice" aria-current={route.kind === "practice" ? "page" : undefined}>Practice</a>
         <a href="#/profile" aria-current={route.kind === "profile" ? "page" : undefined}>Your profile</a>
         <a href="#/profiles" aria-current={route.kind === "profiles" || route.kind === "player" ? "page" : undefined}>Find players</a>
-        {administration}
+        {hasAdministrationAccess(access) && <a href="#/admin">Administration</a>}
       </nav>
       {route.kind === "decks" && <div className="deck-hub" aria-label="Deck options">
         <a className="panel" href="#/decks/discover"><strong>Discover decks</strong><span>Browse, follow, and copy public decks.</span></a>

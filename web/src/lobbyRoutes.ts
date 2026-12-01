@@ -1,9 +1,12 @@
+export type AdministrationSection = "accounts" | "roles" | "permissions" | "matches";
+
 export type LobbyRoute =
   | { kind: "lobby" }
   | { kind: "invite"; code: string }
   | { kind: "public" }
   | { kind: "ai-games" }
   | { kind: "practice" }
+  | { kind: "administration"; section?: AdministrationSection }
   | { kind: "replay-chapter"; gameId: string; chapterId: string }
   | { kind: "replay-playlists"; chapterLink?: string }
   | { kind: "shared-replay-playlist"; token: string }
@@ -28,6 +31,9 @@ export function parseLobbyRoute(hash: string): LobbyRoute {
   if (hash === "#/public") return { kind: "public" };
   if (hash === "#/games/ai") return { kind: "ai-games" };
   if (hash === "#/practice") return { kind: "practice" };
+  if (hash === "#/admin") return { kind: "administration" };
+  const administration = /^#\/admin\/(accounts|roles|permissions|matches)$/.exec(hash);
+  if (administration) return { kind: "administration", section: administration[1] as AdministrationSection };
   const replay = /^#\/replay\/([0-9a-f]{32})\/((?:(?:turn|stack)-[0-9]{1,12}|bookmark-[0-9a-f]{32}))$/.exec(hash);
   if (replay) return { kind: "replay-chapter", gameId: replay[1], chapterId: replay[2] };
   const playlists = /^#\/replay-playlists(?:\?([^#]{0,600}))?$/.exec(hash);

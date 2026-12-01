@@ -797,13 +797,15 @@ readiness cleared. They can edit or change decks before readying up.
 
 ## Account and match administration
 
-Open **Administration** in the lobby if your account has administrative
-permissions. In **Roles**, create a role and select its permissions. In
-**Accounts**, choose the user and role, then leave **Match ID** blank for a
-site-wide grant or enter one match ID. A match grant applies only to the
-role's match permissions. In **Permissions**, review what each permission
-allows. Revoke a grant to remove the permissions it supplies. Permissions
-supplied by another applicable grant still apply.
+Open **Administration** from the lobby if your account has administrative
+permissions. The dashboard shows the sections your account can access. In
+**Roles**, create a role and select its permissions. In **Accounts**, search by
+name or account ID and verify the selected ID when names match. To grant a role,
+choose **System-wide** or **One match**. For one match, enter its ID. Only the
+role's match permissions apply in that scope. In **Permissions**, review the
+permission catalog and its available scopes. Revoke a grant to remove the
+permissions it supplies. Permissions supplied by another applicable grant still
+apply.
 
 Use **Matches** to pause, resume, or abandon an eligible match. A moderator's
 match controls give access to the lifecycle status. The ordinary membership
