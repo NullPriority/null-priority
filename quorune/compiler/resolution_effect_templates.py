@@ -428,6 +428,10 @@ def _source_context_resolution_template(
 
 
 def _source_independent_resolution_template(text: str) -> CompiledEffectTemplate | None:
+    from .crew_nodes import targeted_vehicle_animation_template
+
+    if vehicle_animation := targeted_vehicle_animation_template(text):
+        return vehicle_animation
     from .permanent_protection_life import permanent_protection_then_life_template
 
     if protection := permanent_protection_then_life_template(text):

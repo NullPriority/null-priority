@@ -400,7 +400,13 @@ def attack_declaration_condition_actual(host, condition, *, source, context):
         return True, declared_attacker_has_equal_power_and_toughness(context)
     if field == ATTACK_BATCH_CONDITION:
         return True, qualified_attack_match_count(source, condition, context)
-    from .source_commander_attack import FIELD as SOURCE_COMMANDER_ATTACK_FIELD, source_commander_attack_holds
+    from .source_commander_attack import (
+        FIELD as SOURCE_COMMANDER_ATTACK_FIELD, SOLO_FIELD,
+        controlled_commander_attacks_alone, source_commander_attack_holds,
+    )
+
+    if field == SOLO_FIELD:
+        return True, controlled_commander_attacks_alone(host, source, condition, context)
 
     if field == SOURCE_COMMANDER_ATTACK_FIELD:
         return True, source_commander_attack_holds(host, source, condition, context)
@@ -480,7 +486,12 @@ def _optional_attack_batch_strike_dependencies(program):
 
 
 def qualified_attack_batch_runtime_dependencies(program):
-    from .source_commander_attack import source_commander_attack_runtime_dependencies
+    from .source_commander_attack import (
+        controlled_commander_solo_runtime_dependencies, source_commander_attack_runtime_dependencies,
+    )
+
+    if required := controlled_commander_solo_runtime_dependencies(program):
+        return required
 
     if required := source_commander_attack_runtime_dependencies(program):
         return required

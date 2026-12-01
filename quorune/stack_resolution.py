@@ -374,6 +374,9 @@ def complete_stack_resolution(host: StackResolutionCompletionHost,*,item: StackI
     from .saga_progression import dispatch_resolved_final_saga_chapter
 
     dispatch_resolved_final_saga_chapter(host, item)
+    from .crew import dispatch_resolved_crew
+
+    dispatch_resolved_crew(host, item)
 
 
 def _complete_stack_resolution(

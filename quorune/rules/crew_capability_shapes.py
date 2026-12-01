@@ -4,8 +4,71 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Mapping, Sequence
 
-from ..crew import CREW_CAPABILITY_ID, CREW_MECHANIC_ID
+from ..crew import CREW_CAPABILITY_ID, CREW_MECHANIC_ID, RESOLVED_CREW_EVENT, RESOLVED_CREW_CAPABILITY
 from ..saddle import SADDLE_CAPABILITY, SADDLE_OPERATION
+
+
+VEHICLE_ANIMATION_CAPABILITY = "continuous.resolution.target_vehicle_animation"
+VEHICLE_ANIMATION_MECHANIC = "fixed-targeted-vehicle-animation"
+VEHICLE_ANIMATION_OPERATION = "add_types_until_end_of_turn"
+
+
+def vehicle_animation_effect() -> dict[str, Any]:
+    return {"op": VEHICLE_ANIMATION_OPERATION, "card": "$target.0", "types": ["Artifact", "Creature"]}
+
+
+def vehicle_animation_node_capabilities(*, effects, target_schema, mechanic_ids):
+    if (VEHICLE_ANIMATION_MECHANIC not in mechanic_ids or len(effects) != 1
+            or not isinstance(target_schema, Mapping)):
+        return ()
+    from ..replacement.immutable import thaw_value
+
+    if thaw_value(effects[0]) != vehicle_animation_effect():
+        return ()
+    schema = thaw_value(target_schema)
+    cardinality = {"up_to": 1} if "up_to" in schema else {"count": 1}
+    field = next(iter(cardinality))
+    base = {"zones": ["battlefield"], "categories": ["permanent"], "subtypes_any": ["vehicle"], **cardinality}
+    if type(schema.get(field)) is not int or schema not in (
+        base, {**base, "controller_relation": "you"}, {**base, "controller_relation": "you", "source_exclusion": True},
+    ):
+        return ()
+    if "source_exclusion" in schema and schema["source_exclusion"] is not True:
+        return ()
+    return (
+        VEHICLE_ANIMATION_CAPABILITY, "continuous.resolution.fixed_characteristics_until_end_of_turn",
+        "target.permanent.characteristic_predicate", "target.revalidate_resolution",
+    )
+
+
+def vehicle_animation_runtime_dependencies(program):
+    matched = any(effect.get("op") == VEHICLE_ANIMATION_OPERATION and effect.get("card") == "$target.0"
+                  for effect in program.effects)
+    if not matched and VEHICLE_ANIMATION_CAPABILITY not in program.capability_dependencies:
+        return ()
+    owned = vehicle_animation_node_capabilities(effects=program.effects, target_schema=program.target_schema,
+                                               mechanic_ids=program.coverage)
+    if not owned:
+        raise ValueError("Vehicle animation requires its exact target and continuous type change")
+    return owned
+
+
+def resolved_crew_runtime_dependencies(program):
+    if program.event != RESOLVED_CREW_EVENT and RESOLVED_CREW_CAPABILITY not in program.capability_dependencies:
+        return ()
+    required = vehicle_animation_node_capabilities(effects=program.effects, target_schema=program.target_schema,
+                                                    mechanic_ids=program.coverage)
+    if (program.event != RESOLVED_CREW_EVENT or program.active_zone != "battlefield" or not required
+            or program.event_condition != {"field": "card", "op": "eq", "value": "$source.ref"}
+            or program.target_schema.get("source_exclusion") is not True):
+        raise ValueError("Resolved Crew trigger requires its current source and the closed other Vehicle role")
+    return (RESOLVED_CREW_CAPABILITY, *required)
+
+
+def is_closed_vehicle_animation_program(program):
+    owned = vehicle_animation_node_capabilities(effects=program.effects, target_schema=program.target_schema,
+                                               mechanic_ids=program.coverage)
+    return bool(owned) and set(owned).issubset(program.capability_dependencies)
 
 
 _COST_FIELDS = frozenset(

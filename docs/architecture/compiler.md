@@ -212,6 +212,14 @@ that trusted catalog against the complete cost, timing, target and result facts.
 An ordinary attachment activation acquires no Equip identity from its effect shape.
 Historical ability and grant schemas retain their previous payloads.
 
+An attached type-setting modifier can give the receiving permanent a fixed
+Crew ability and the Vehicle subtype while replacing its card types with
+Artifact. Fixed Vehicle token definitions carry their printed statistics and
+Crew activation. Typed self abilities can substitute current toughness for
+the creature's contribution to the named Vehicle and Mount costs. The Crew
+resolution event belongs to the original source incarnation. Other effects
+that animate a Vehicle apply the type change without publishing that event.
+
 Fixed creature-token definitions can carry the already represented combat
 trigger keywords, including a positive Bushido parameter. The compiler emits
 their canonical intrinsic fragments, and the token definition minimum requires
@@ -5288,6 +5296,10 @@ damage. Cast-history, counter-state, modified, chosen, and otherwise open
 qualities remain source-spanned residuals. This grammar adds no separate
 layer-6 ability-presence query and no dynamic characteristic count.
 
+Source-predicate Protection supports inclusive fixed minimum or maximum mana
+values. The same typed predicate reads the source characteristics used for
+targeting, damage, blocking and attachments.
+
 `compiler/attached_protection_exceptions.py` owns the closed source-Aura
 retention sentence. Fixed colors and fixed protection from enchantments lower
 through the existing attached-characteristics handler with a schema-v3 source
@@ -6110,6 +6122,13 @@ linked, chosen, hidden, arbitrary graveyard or spell copy origins, face-down cop
 arbitrary quoted abilities, unsupported keywords, other delayed times, and
 independently unsupported compound or conditional instructions remain
 source-spanned residuals or explicit unsupported-interaction boundaries.
+
+
+A paired graveyard exile and combat trigger use one linked source incarnation.
+The entry trigger revalidates its target player and tracks only actual exiles.
+The combat trigger offers a currently linked creature card for entry under its
+controller. Unlinked objects and cards that left exile cannot be selected.
+
 
 ## Invariants
 

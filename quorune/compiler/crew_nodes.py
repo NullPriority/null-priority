@@ -4,6 +4,7 @@ from . import regex_working_set as re
 
 from ..ability_fragment_primitives import (
     CREW_POWER_BONUS_HANDLER_ID, CREW_SADDLE_POWER_BONUS_HANDLER_ID, CrewPowerBonusSpec,
+    CREW_TOUGHNESS_HANDLER, CREW_SADDLE_TOUGHNESS_HANDLER, CrewToughnessSpec,
 )
 from ..ability_fragments import ability_fragment_to_dict
 from ..crew import (
@@ -36,6 +37,75 @@ def crew_power_bonus_handler(text: str):
         "event": "characteristics.evaluate",
         "fragment": ability_fragment_to_dict(spec),
     }, spec.capability_id
+
+
+def crew_toughness_handler(text: str):
+    """Compile a current self ability to read toughness for a Crew or Saddle cost."""
+    match = re.fullmatch(
+        r"This creature (?P<saddle>saddles Mounts and )?crews Vehicles "
+        r"using its toughness rather than its power\.?",
+        text, re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    saddle = match["saddle"] is not None
+    spec = CrewToughnessSpec(saddle_mounts=saddle)
+    return (
+        "crew-and-saddle-toughness-contribution-v1" if saddle else "crew-toughness-contribution-v1",
+        {
+            "handler_id": CREW_SADDLE_TOUGHNESS_HANDLER if saddle else CREW_TOUGHNESS_HANDLER,
+            "schema_version": 1,
+            "event": "characteristics.evaluate",
+            "fragment": ability_fragment_to_dict(spec),
+        },
+        spec.capability_id,
+    )
+
+
+def targeted_vehicle_animation_template(text):
+    """Lower a printed Vehicle target to the shared additive type result."""
+    match = re.fullmatch(
+        r"(?P<subject>Target Vehicle(?: you control)?|Another target Vehicle you control|"
+        r"Up to one other target Vehicle you control) becomes an artifact creature until end of turn\.?",
+        text, re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    from ..rules.crew_capability_shapes import VEHICLE_ANIMATION_MECHANIC, vehicle_animation_effect
+    from .direct_target import direct_permanent_target_spec
+
+    subject = match["subject"].casefold()
+    optional = subject.startswith("up to one ")
+    if optional:
+        subject = "another target vehicle you control"
+    spec = direct_permanent_target_spec(subject)
+    if spec is None:
+        return None
+    schema = spec.to_target_schema()
+    if optional:
+        del schema["count"]
+        schema["up_to"] = 1
+    return ("targeted-vehicle-animation-v1", (vehicle_animation_effect(),), schema,
+            (VEHICLE_ANIMATION_MECHANIC, "cr-115-targets", "cr-611-continuous-effects"))
+
+
+def resolved_source_crew_spec(material_line):
+    from ..crew import RESOLVED_CREW_CAPABILITY, RESOLVED_CREW_EVENT, RESOLVED_CREW_VARIANT
+    from .public_event_binding_spec import public_event_binding as _spec
+
+    match = re.fullmatch(
+        r"Whenever this Vehicle becomes crewed, (?P<body>.+)",
+        material_line, re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    result = targeted_vehicle_animation_template(match["body"])
+    if result is None or not result[2].get("source_exclusion"):
+        return None
+    return _spec(RESOLVED_CREW_EVENT, RESOLVED_CREW_VARIANT, match["body"],
+                 "fixed-source-crew-resolution-trigger-v1", "cr-603-handling-triggered-abilities",
+                 condition={"field": "card", "op": "eq", "value": "$source.ref"},
+                 capabilities=(RESOLVED_CREW_CAPABILITY,))
 
 
 def ordinary_crew_keyword_node(

@@ -2,6 +2,7 @@
 from enum import Enum
 
 from ..attack_batch_model import DIRECT_PLAYER_ATTACK_EVENT
+from ..crew import RESOLVED_CREW_EVENT
 from ..rules.attack_declaration_mana import EVENT as PLAYER_ATTACK_DECLARATION
 from ..rules.nonmana_activation_copy_model import ABILITY_ACTIVATION_COPY_EVENT
 from ..day_night_model import DAY_TOGGLE_EVENT
@@ -47,6 +48,7 @@ class FixedCounterTriggerEvent(str, Enum):
     SOURCE_MANA_TAP = SOURCE_MANA_TAP_EVENT
     CONTROLLER_SPELL_CAST = "spell.cast"
     SOURCE_ATTACKS = "creature.attacks"
+    VEHICLE_CREWED = RESOLVED_CREW_EVENT
     PLAYER_ATTACKS = PLAYER_ATTACK_DECLARATION
     DIRECT_PLAYER_ATTACK = DIRECT_PLAYER_ATTACK_EVENT
     PLAYER_OR_WALKER_ATTACKED = ATTACKED_PLAYER_OR_WALKER_EVENT

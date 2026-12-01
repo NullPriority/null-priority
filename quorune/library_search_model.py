@@ -518,10 +518,20 @@ SEARCH_NONCREATURE_SUBTYPES = frozenset(
 SEARCH_SUBTYPES = CREATURE_SUBTYPES | SEARCH_LAND_SUBTYPES | SEARCH_NONCREATURE_SUBTYPES
 
 
+NONCREATURE_ARTIFACT_SEARCH_QUERY = ObjectQuerySpec(types_all=("artifact",), excluded_types=("creature",))
+NONCREATURE_ARTIFACT_SEARCH_SELECTOR = FrozenMap({"types": ["artifact"], "excluded_types": ["creature"]})
+
+
+def is_noncreature_artifact_search_selector(selector):
+    return isinstance(selector, Mapping) and FrozenMap(selector) == NONCREATURE_ARTIFACT_SEARCH_SELECTOR
+
+
 def search_query_is_representable(query: ObjectQuerySpec) -> bool:
     """Keep the existing selector codec lossless within its closed vocabulary."""
     if not isinstance(query, ObjectQuerySpec):
         return False
+    if query == NONCREATURE_ARTIFACT_SEARCH_QUERY:
+        return True
     if (
         set((*query.types_all, *query.types_any)) - _CARD_TYPES
         or set(query.subtypes_any) - SEARCH_SUBTYPES
@@ -542,6 +552,7 @@ def search_selector(query: ObjectQuerySpec) -> dict[str, list[str]]:
     fields = {
         "types": query.types_all,
         "types_any": query.types_any,
+        "excluded_types": query.excluded_types,
         "subtypes_any": query.subtypes_any,
         "supertypes": query.supertypes_all,
         "colors_any": query.colors_any,

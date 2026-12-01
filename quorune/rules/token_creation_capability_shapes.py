@@ -159,6 +159,58 @@ def created_token_haste_closure(effect):
     return (*required, capability, "continuous.resolution.fixed_keyword_zone_object", *combat_requirements), mechanics
 
 
+FIXED_VEHICLE_TOKEN_MECHANIC = "fixed-vehicle-token"
+FIXED_VEHICLE_TOKEN_CAPABILITY = "token.creation.fixed_vehicle_crew"
+
+
+def _fixed_vehicle_token_closure(effect):
+    from ..replacement.immutable import thaw_value
+    from ..ability_fragments import ability_fragment_from_dict
+
+    if not fixed_token_effect_shape_is_closed(effect) or effect["quantity"] != 1 or effect.get("tapped"):
+        return None
+    definition = thaw_value(effect["characteristics"])
+    fields = {"type_line", "power", "toughness", "colors", "keywords"}
+    optional = {"ability_fragments", "literal_token_name_version"}
+    name_version = definition.get("literal_token_name_version")
+    if (not fields <= set(definition) <= fields | optional
+            or "literal_token_name_version" in definition and (type(name_version) is not int or name_version != 1)
+            or definition["type_line"] != "Token Artifact — Vehicle"
+            or definition["colors"] != [] or definition["keywords"] not in ([], ["Flying"])
+            or any(type(definition[k]) is not str or not re.fullmatch(r"[0-9]+", definition[k])
+                   for k in ("power", "toughness"))):
+        return None
+    mechanics = {_TOKEN_MECHANIC, FIXED_VEHICLE_TOKEN_MECHANIC,
+                 *(value.casefold() for value in definition["keywords"])}
+    if name_version is not None:
+        mechanics.add("fixed-named-token")
+    dependencies = {"token.creation.fixed_definition", FIXED_VEHICLE_TOKEN_CAPABILITY}
+    if "ability_fragments" not in definition:
+        return tuple(sorted(dependencies)), mechanics
+    try:
+        crew, = (ability_fragment_from_dict(row) for row in definition["ability_fragments"])
+    except (TypeError, ValueError, KeyError):
+        return None
+    if (not isinstance(crew, GrantedActivatedAbilitySpec) or crew.crew_threshold is None
+            or ":token:" not in crew.ability_id or not crew.semantic_key.endswith(f":{crew.ability_id}")):
+        return None
+    dependencies.update({"activation.crew.fixed_power", TYPED_TOKEN_ABILITY_CAPABILITY_ID})
+    mechanics.add(TYPED_TOKEN_ABILITY_MECHANIC_ID)
+    return tuple(sorted(dependencies)), mechanics
+
+
+def is_closed_fixed_vehicle_token_program(program):
+    if program.target_schema is not None or len(program.effects) != 1:
+        return False
+    effect = program.effects[0]
+    characteristics = effect.get("characteristics")
+    if (not isinstance(characteristics, Mapping) or "ability_fragments" not in characteristics
+            or characteristics.get("type_line") != "Token Artifact — Vehicle"):
+        return False
+    closure = _fixed_vehicle_token_closure(effect)
+    return bool(closure) and set(closure[0]).issubset(program.capability_dependencies)
+
+
 def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] = ()) -> tuple[str, ...]:
     """Infer fixed token and selected creator dependencies from the payload.
 
@@ -232,6 +284,13 @@ def token_definition_payload_dependencies(value: Any, mechanics: Sequence[str] =
         closure = fixed_equipment_token_closure(value)
         if closure is None:
             raise ValueError('Fixed Equipment token definition has an unrepresented payload')
+        return (*closure[0], *target_dependencies)
+    if (isinstance(value, Mapping) and value.get("op") == "create_token"
+            and isinstance(value.get("characteristics"), Mapping)
+            and value["characteristics"].get("type_line") == "Token Artifact — Vehicle"):
+        closure = _fixed_vehicle_token_closure(value)
+        if closure is None or "ability_fragments" not in value["characteristics"]:
+            raise ValueError("A Vehicle token requires its typed printed Crew fragment")
         return (*closure[0], *target_dependencies)
     if (isinstance(value,Mapping) and value.get('op')=='create_token'
             and isinstance(value.get('characteristics'),Mapping)
@@ -621,6 +680,8 @@ def _fixed_token_effect_closure(
     predefined = _fixed_predefined_effect_is_closed(effect)
     if predefined is not None:
         return predefined
+    if effect["characteristics"].get("type_line") == "Token Artifact — Vehicle":
+        return _fixed_vehicle_token_closure(effect)
     from .equipment_token_shapes import fixed_equipment_token_closure
     equipment = fixed_equipment_token_closure(effect)
     if equipment is not None:

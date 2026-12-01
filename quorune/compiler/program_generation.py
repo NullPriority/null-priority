@@ -1177,7 +1177,12 @@ def _closed_effect_recognizers():
         _is_closed_variable_library_selection_program,
         source_and_selection_recognizers,
     )
+    from ..rules.crew_capability_shapes import is_closed_vehicle_animation_program
+    from ..rules.token_creation_capability_shapes import is_closed_fixed_vehicle_token_program
+
     return (
+        is_closed_vehicle_animation_program,
+        is_closed_fixed_vehicle_token_program,
         *source_and_selection_recognizers(),
         is_closed_hand_or_top_reveal_program,
         _is_closed_targeted_graveyard_cast_program,

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping, TypeAlias, get_args
 from .ability_fragment_primitives import (
     AbilityFragmentError,
     CREW_POWER_BONUS_KIND,
-    CrewPowerBonusSpec,
+    CrewPowerBonusSpec, CREW_TOUGHNESS_KIND, CrewToughnessSpec,
     normalized_protection_terms as _normalized_protection_terms,
     PARTNER_WITH_FRAGMENT_HANDLER_ID,
     PartnerWithSpec,
@@ -213,6 +213,7 @@ class ProtectionSourcePredicateSpec:
     supertypes_all: tuple[str, ...] = ()
     color_count: str | None = None
     minimum_mana_value: int | None = None
+    maximum_mana_value: int | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -285,6 +286,12 @@ class ProtectionSourcePredicateSpec:
             raise AbilityFragmentError(
                 "Protection source predicate mana value must be nonnegative"
             )
+        if self.maximum_mana_value is not None and (
+            type(self.maximum_mana_value) is not int
+            or self.maximum_mana_value < 0
+            or self.minimum_mana_value is not None
+        ):
+            raise AbilityFragmentError("Protection source predicate requires one nonnegative mana-value bound")
         if not any(
             (
                 self.types_all,
@@ -293,6 +300,7 @@ class ProtectionSourcePredicateSpec:
                 self.supertypes_all,
                 self.color_count is not None,
                 self.minimum_mana_value is not None,
+                self.maximum_mana_value is not None,
             )
         ):
             raise AbilityFragmentError(
@@ -307,6 +315,7 @@ class ProtectionSourcePredicateSpec:
             "supertypes_all": list(self.supertypes_all),
             "color_count": self.color_count,
             "minimum_mana_value": self.minimum_mana_value,
+            **({"maximum_mana_value": self.maximum_mana_value} if self.maximum_mana_value is not None else {}),
         }
 
     @classmethod
@@ -322,7 +331,9 @@ class ProtectionSourcePredicateSpec:
             "color_count",
             "minimum_mana_value",
         }
-        if not isinstance(value, Mapping) or set(value) != fields:
+        if (not isinstance(value, Mapping)
+                or set(value) not in (fields, fields | {"maximum_mana_value"})
+                or "maximum_mana_value" in value and type(value["maximum_mana_value"]) is not int):
             raise AbilityFragmentError(
                 "Protection source predicate fields are incomplete or unknown"
             )
@@ -333,6 +344,7 @@ class ProtectionSourcePredicateSpec:
             supertypes_all=value["supertypes_all"],
             color_count=value["color_count"],
             minimum_mana_value=value["minimum_mana_value"],
+            maximum_mana_value=value.get("maximum_mana_value"),
         )
 
 
@@ -883,6 +895,7 @@ StaticAbilityFragment: TypeAlias = (
     | GrantedActivatedAbilitySpec
     | LinkedExileActivatedGrant
     | CrewPowerBonusSpec
+    | CrewToughnessSpec
     | AttachedUntapRestraintSpec
     | EnchantedPlayerAttackRequirementSpec
     | BoundStaticDeclarationRulesSpec
@@ -957,6 +970,8 @@ def ability_fragment_to_dict(
         kind = "granted_activated"
     elif isinstance(fragment, CrewPowerBonusSpec):
         kind = CREW_POWER_BONUS_KIND
+    elif isinstance(fragment, CrewToughnessSpec):
+        kind = CREW_TOUGHNESS_KIND
     elif isinstance(fragment, AttachedUntapRestraintSpec):
         kind = 'attached_untap_restraint'
     elif isinstance(fragment, EnchantedPlayerAttackRequirementSpec):
@@ -1097,6 +1112,8 @@ def ability_fragment_from_dict(
         return GrantedActivatedAbilitySpec.from_dict(value["value"])
     if value["kind"] == CREW_POWER_BONUS_KIND:
         return CrewPowerBonusSpec.from_dict(value["value"])
+    if value["kind"] == CREW_TOUGHNESS_KIND:
+        return CrewToughnessSpec.from_dict(value["value"])
     if value['kind']=='attached_untap_restraint':
         return AttachedUntapRestraintSpec.from_dict(value['value'])
     if value['kind']=='enchanted_player_attack_requirement':
@@ -1329,6 +1346,8 @@ def _predicate_protection_spec(quality: str) -> ProtectionSpec | None:
         predicate = ProtectionSourcePredicateSpec(
             minimum_mana_value=int(match.group("minimum"))
         )
+    elif match := re.fullmatch(r"mana value (?P<maximum>[0-9]+) or less", quality):
+        predicate = ProtectionSourcePredicateSpec(maximum_mana_value=int(match["maximum"]))
     elif match := re.fullmatch(
         r"non-(?P<subtype>[A-Za-z][A-Za-z '-]*) creatures",
         quality,

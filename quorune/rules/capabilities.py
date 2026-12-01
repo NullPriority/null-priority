@@ -1294,7 +1294,14 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
         "hand.reveal.colored_count_result": "colored-hand-reveal-results",
         "casting.fact.fixed_alternative_paid": "paid-alternative-cast-results",
     }
-    return {
+    covered: set[str] = set()
+    if "continuous.resolution.target_vehicle_animation" in supplied:
+        covered.update({"fixed-targeted-vehicle-animation", "cr-115-targets", "cr-611-continuous-effects"})
+    if "token.creation.fixed_vehicle_crew" in supplied:
+        covered.update({"fixed-vehicle-token", "cr-111-tokens"})
+    if "resolution.target_controller.sacrifice_artifact_creature_search" in supplied:
+        covered.update({"target-artifact-creature-controller-sacrifice", "cr-701-sacrifice"})
+    return covered | {
         mechanic
         for capability, mechanic in mapping.items()
         if capability in supplied

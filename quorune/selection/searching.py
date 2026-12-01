@@ -45,7 +45,7 @@ from ..rules.affected_library_search_batch import (
     advance_exile_land_search, is_exile_land_search, verify_exile_land_search,
 )
 from ..rules.library_search_rules import untap_search_result_after_shuffle
-from .search_predicates import search_leaf_matches
+from .search_predicates import search_leaf_matches, validate_search_excluded_types
 from .search_resolution import SemanticSearchCompletionContext, begin_exile_land_search
 from .controlled_search import resolve_controlled_finds, search_control_payload
 from .search_result_reporting import log_semantic_search_result
@@ -503,10 +503,7 @@ class HiddenSearchOwnerMixin:
     def _search_characteristic_query(
         selector: Mapping[str, Any], zone: str, *, entry_x_search: bool = False,
     ) -> ObjectQuerySpec:
-        # This codec does not represent type exclusions. Reject a descriptor
-        # carrying one rather than silently executing a weaker predicate.
-        if "excluded_types" in selector:
-            raise GameRuleError("Semantic search selector type exclusions are unsupported")
+        validate_search_excluded_types(selector, (zone,))
         excluded_subtypes = selector.get("excluded_subtypes", ())
         if excluded_subtypes and (
             not entry_x_search or not isinstance(excluded_subtypes, (list, tuple)) or tuple(excluded_subtypes) != ("human",)
@@ -523,6 +520,7 @@ class HiddenSearchOwnerMixin:
                 zones=(zone,),
                 types_all=tuple(selector.get("types") or ()),
                 types_any=tuple(selector.get("types_any") or ()),
+                excluded_types=tuple(selector.get("excluded_types") or ()),
                 subtypes_all=tuple(selector.get("subtypes") or ()),
                 subtypes_any=tuple(selector.get("subtypes_any") or ()),
                 excluded_subtypes=tuple(excluded_subtypes),
@@ -597,8 +595,7 @@ class HiddenSearchOwnerMixin:
                 f"Unsupported semantic search zone {raw_zone!r}"
             )
         selector = dict(effect.get("selector") or {})
-        if "excluded_types" in selector:
-            raise GameRuleError("Semantic search selector type exclusions are unsupported")
+        validate_search_excluded_types(selector, zones)
         options = [
             {
                 "id": self.state.cards[object_id].ref,

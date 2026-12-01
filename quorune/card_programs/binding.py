@@ -354,6 +354,9 @@ def bind_card_program_runtime(
     }
     from ..rules.nonhuman_undying_anthem import nonhuman_undying_anthem_linkage_blockers
     blockers.update(nonhuman_undying_anthem_linkage_blockers(card_program.abilities))
+    from ..rules.linked_death_upkeep import linked_graveyard_combat_pair_blockers
+
+    blockers.update(linked_graveyard_combat_pair_blockers(card_program.abilities))
     abilities_by_key = {ability.key: ability for ability in card_program.abilities}
     for ability in card_program.abilities:
         try:

@@ -102,6 +102,10 @@ def special_result_trigger_runtime_dependencies(program):
     third=third_life_program_dependencies(program)
     required=set(third);manifest=False;half=bool(third)
     required.update(grouped_zone_event_dependencies(program))
+    from .crew_capability_shapes import resolved_crew_runtime_dependencies, vehicle_animation_runtime_dependencies
+
+    required.update(vehicle_animation_runtime_dependencies(program))
+    required.update(resolved_crew_runtime_dependencies(program))
     required.update(coin_runtime_dependencies(program))
     from .unpaid_creature_entry import graveyard_copy_program_dependencies
 

@@ -11,7 +11,9 @@ from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
 
-from .ability_fragment_primitives import CREW_POWER_BONUS_KIND, CrewPowerBonusSpec
+from .ability_fragment_primitives import (
+    CREW_POWER_BONUS_KIND, CREW_TOUGHNESS_KIND, CrewPowerBonusSpec, CrewToughnessSpec,
+)
 from .object_query import exact_numeric_characteristic
 from .replacement.immutable import FrozenMap
 from .tap_state import dispatch_tapped_cost_group, set_permanent_tapped
@@ -23,6 +25,10 @@ if TYPE_CHECKING:
 
 CREW_HANDLER_ID = "ability.activated.crew.v1"
 CREW_MECHANIC_ID = "crew"
+RESOLVED_CREW_EVENT = "vehicle.crewed"
+RESOLVED_CREW_CAPABILITY = "trigger.event.resolved_vehicle_crew"
+RESOLVED_CREW_VARIANT = "fixed_source_crew_resolution"
+
 CREW_CAPABILITY_ID = "activation.crew.fixed_power"
 _ABILITY_ID = re.compile(r"^ab[1-9][0-9]*$")
 _ORDINARY_CREW = re.compile(
@@ -317,30 +323,58 @@ def crew_candidates(
         )[0]
         if "creature" not in card_types:
             continue
-        power = exact_numeric_characteristic(card, effective, "power")
-        if power is None:
-            raise CrewAbilityError(f"Effective {kind.title()} power is unresolved")
+        fragments = effective.get("ability_fragments", ())
+        toughness_specs = (
+            CrewToughnessSpec.from_dict(fragment["value"])
+            for fragment in fragments if fragment["kind"] == CREW_TOUGHNESS_KIND
+        )
+        substitutes_toughness = any(crew or spec.saddle_mounts for spec in toughness_specs)
         bonuses = (
             CrewPowerBonusSpec.from_dict(fragment["value"])
-            for fragment in effective.get("ability_fragments", ())
-            if fragment["kind"] == CREW_POWER_BONUS_KIND
+            for fragment in fragments if fragment["kind"] == CREW_POWER_BONUS_KIND
         )
         bonus = sum(spec.amount for spec in bonuses if crew or spec.saddle_mounts)
-        if bonus and source_has_cost_subtype is None:
+        if (bonus or substitutes_toughness) and source_has_cost_subtype is None:
             source_data = host._effective_card_data(source)
             _, source_subtypes, _ = host._type_parts(str(source_data.get("type_line") or ""))
             source_has_cost_subtype = ("vehicle" if crew else "mount") in source_subtypes
-        if source_has_cost_subtype:
-            power += bonus
+        characteristic = "toughness" if source_has_cost_subtype and substitutes_toughness else "power"
+        contribution = exact_numeric_characteristic(card, effective, characteristic)
+        if contribution is None:
+            raise CrewAbilityError(f"Effective {kind.title()} {characteristic} is unresolved")
+        if characteristic == "power" and source_has_cost_subtype:
+            contribution += bonus
         result.append(
             CrewCandidate(
                 object_id=card.object_id,
                 object_ref=card.ref,
                 logical_object_id=card.logical_object_id,
-                power=power,
+                power=contribution,
             )
         )
     return tuple(result)
+
+
+def dispatch_resolved_crew(host, item) -> None:
+    """Publish a current original source after its actual Crew ability resolves."""
+    if item.kind not in {"activated_ability", "activated_ability_copy"} or not item.semantic_key:
+        return
+    from .rules.event_subscriptions import event_has_capability_subscriber
+
+    if not event_has_capability_subscriber(host, RESOLVED_CREW_EVENT, RESOLVED_CREW_CAPABILITY):
+        return
+    program = host.semantics.get(item.semantic_key)
+    if (program is None
+            or not any(handler.get("handler_id") == CREW_HANDLER_ID for handler in program.handlers)):
+        return
+    source = host.state.cards.get(item.source_object_id)
+    if (source is None or source.zone != "battlefield" or source.phased_out
+            or source.logical_object_id != item.context.get("source_logical_object_id")):
+        return
+    host._dispatch_semantic_event(RESOLVED_CREW_EVENT, {
+        "card": source.ref, "controller": source.controller,
+        "resolved_ability": item.ref,
+    })
 
 
 def available_crew_power(candidates: Sequence[CrewCandidate]) -> int:
