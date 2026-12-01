@@ -28,7 +28,6 @@ test("@browser-lifecycle keeps the printing language opt-in on its card", async 
   await page.getByTestId("display-name").fill("Printing language reviewer");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  await page.getByRole("link", { name: /Create a deck/ }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace" });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
   await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
@@ -109,7 +108,6 @@ test("@browser-lifecycle compares Command Tower printings before applying a draf
   await page.getByTestId("display-name").fill("Printing comparison reviewer");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  await page.getByRole("link", { name: /Create a deck/ }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace" });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
   await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();

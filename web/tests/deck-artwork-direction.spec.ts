@@ -9,7 +9,6 @@ test("saves and reloads editable deck direction and a private reference without 
   await page.getByTestId("display-name").fill("Private reference editor");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  await page.getByRole("link", { name: /Create a deck/ }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
@@ -20,11 +19,11 @@ test("saves and reloads editable deck direction and a private reference without 
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
 
-  const artwork = workspace.getByTestId("deck-artwork");
+  const artwork = page.getByTestId("deck-artwork");
   async function open() {
-    await artwork.locator(":scope > summary").click();
     await artwork.getByText("Deck direction and private reference", { exact: true }).click();
   }
+  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
   await open();
   const direction = artwork.getByRole("group", { name: "Art direction guide" });
   await expect(direction.getByText(/Yargle and Multani/)).toBeVisible();
@@ -52,7 +51,6 @@ test("saves and reloads editable deck direction and a private reference without 
   await expect(reference.getByRole("img", { name: "Saved private reference" })).toBeVisible();
 
   await page.reload();
-  await page.getByRole("button", { name: "Edit " + deckName, exact: true }).click();
   await open();
   await expect(direction.getByRole("textbox", { name: "Palette", exact: true })).toHaveValue("Black stone and sea-green light");
   await expect(reference.getByLabel("Reference notes", { exact: true })).toHaveValue(note);

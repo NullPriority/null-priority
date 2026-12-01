@@ -31,7 +31,6 @@ test("uses a live Codex grant to generate artwork for the saved card face", asyn
   await page.getByTestId("display-name").fill("Codex artwork reviewer");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  await page.getByRole("link", { name: /Create a deck/ }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
@@ -97,7 +96,7 @@ test("uses a live Codex grant to generate artwork for the saved card face", asyn
   });
 
   await artwork.click();
-  const panel = workspace.getByTestId("deck-artwork");
+  const panel = page.getByTestId("deck-artwork");
   const code = panel.getByLabel("Codex pairing code");
   const generate = panel.getByRole("button", { name: "Generate with Codex", exact: true });
   const retry = panel.getByRole("button", { name: "Retry with Codex", exact: true });
@@ -162,7 +161,6 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   await page.getByTestId("display-name").fill("Saved artwork reviewer");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  await page.getByRole("link", { name: /Create a deck/ }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   await workspace.getByLabel("Deck name", { exact: true }).fill(deckName);
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
@@ -192,8 +190,8 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
 
   await commanderArtwork.focus();
   await commanderArtwork.press("Enter");
-  const panel = workspace.getByTestId("deck-artwork");
-  await expect(panel.locator(":scope > summary")).toBeFocused();
+  const panel = page.getByTestId("deck-artwork");
+  await expect(panel.getByRole("heading", { name: "Alternate artwork" })).toBeFocused();
   await expect(panel.getByRole("heading", { name: canonical, exact: true })).toBeVisible();
   await expect(panel.getByLabel("Card", { exact: true })).toHaveCount(0);
   await panel.getByLabel("Alternate display name (optional)").fill(alternate);
@@ -228,18 +226,20 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     await panel.getByLabel("The alternate title and canonical name are correct.").check();
   }
   await panel.getByRole("button", { name: "Approve for face", exact: true }).click();
+  await panel.getByRole("button", { name: "Back to card row" }).click();
   await expect(commanderRow.getByText("Approved artwork available")).toBeVisible();
   await expect(mountainRow.getByText("Approved artwork available")).toHaveCount(0);
+  await commanderArtwork.click();
   await panel.getByRole("checkbox", { name: realPortrait ? "Include " + alternate + " · complete card" : "Include " + alternate, exact: true }).check();
   await panel.getByLabel("Artwork revision name").fill(artRevisionName);
   await panel.getByRole("button", { name: "Save artwork revision", exact: true }).click();
   await panel.getByRole("button", { name: "Use this artwork revision", exact: true }).click();
-  await expect(commanderRow.getByText("Selected artwork · " + artRevisionName)).toBeVisible();
   const active = (await owned(page, savedRoute + "/artwork")).body.selected_revision;
   expect(active).toMatch(/^[0-9a-f]{32}$/);
   await panel.getByRole("button", { name: "Back to card row" }).click();
   await expect(commanderArtwork).toBeFocused();
-  await expect(panel).not.toHaveAttribute("open", "");
+  await expect(panel).toHaveCount(0);
+  await expect(commanderRow.getByText("Selected artwork · " + artRevisionName)).toBeVisible();
 
   await mountainArtwork.click();
   await expect(panel.getByRole("heading", { name: otherCard, exact: true })).toBeVisible();
@@ -250,11 +250,12 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   const selected = panel.getByRole("region", { name: "Selected artwork", exact: true });
   await expect(selected.getByRole("heading", { name: alternate, exact: true })).toBeVisible();
   await expect(selected.getByTestId("artwork-card-face")).toBeVisible();
-  await expect(commanderRow.getByText(canonical, { exact: true })).toBeVisible();
+  await expect(workspace).toHaveCount(0);
   expect((await owned(page, savedRoute)).body.deck).toEqual(original.body.deck);
   if (realPortrait) {
-    await commanderRow.screenshot({ path: info.outputPath("saved-row-desktop.png") });
     await selected.screenshot({ path: info.outputPath("selected-alt-desktop.png") });
+    await panel.getByRole("button", { name: "Back to card row" }).click();
+    await commanderRow.screenshot({ path: info.outputPath("saved-row-desktop.png") });
     await page.setViewportSize({ width: 390, height: 780 });
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const phoneRow = await commanderRow.evaluate((row) => {
@@ -268,6 +269,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     });
     expect(phoneRow).toEqual({ readable: true, actionBelow: true });
     await commanderRow.screenshot({ path: info.outputPath("saved-row-phone.png") });
+    await commanderArtwork.click();
     await selected.screenshot({ path: info.outputPath("selected-alt-phone.png") });
     await page.setViewportSize(desktop);
   }
@@ -281,8 +283,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     }, tab);
     await stale.route("**/api/v1/me/deck-editor/printings?*", (route) => route.abort());
     await stale.route("**/api/v1/cards/*/image?*", (route) => route.abort());
-    await stale.goto("/");
-    await stale.getByRole("button", { name: "Edit " + deckName, exact: true }).click();
+    await stale.goto("/#/decks/owned/" + listed.id);
     const staleArtwork = stale.getByRole("button", { name: "Artwork for " + canonical, exact: true });
     await expect(staleArtwork).toBeVisible();
 
@@ -299,6 +300,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     try {
       await commanderArtwork.click();
       await expect.poll(() => awaitingPreview).toBe(true);
+      await page.goBack();
       await page.getByRole("button", { name: "Add one " + otherCard, exact: true }).click();
       await expect(panel).toHaveCount(0);
     } finally {
@@ -307,7 +309,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     }
     await expect(panel).toHaveCount(0);
     await expect(commanderArtwork).toHaveCount(0);
-    await expect(workspace.getByText("Save this deck version to manage artwork for its cards.")).toBeVisible();
+    await expect(workspace.getByRole("link", { name: "Alternate artwork" })).toBeVisible();
     const carry = workspace.getByRole("checkbox", { name: /Carry selected artwork when saving this draft/ });
     await expect(carry).toBeVisible();
     await expect(carry).not.toBeChecked();
@@ -344,8 +346,8 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     expect(media.body.card).toMatchObject({ name: canonical, display_name: alternate, index: 0 });
     expect(media.body.png.length).toBeGreaterThan(50);
 
-    await workspace.getByRole("button", { name: "Back to deck library", exact: true }).click();
-    await page.getByRole("button", { name: "Edit " + deckName, exact: true }).click();
+    await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
+    await page.getByRole("complementary", { name: "Your decks" }).getByRole("link", { name: new RegExp(deckName) }).click();
     await commanderArtwork.click();
     await expect(selected.getByRole("heading", { name: alternate, exact: true })).toBeVisible();
     if (realPortrait) await selected.screenshot({ path: info.outputPath("carried-artwork-reopened.png") });
@@ -361,6 +363,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     await expect(staleArtwork).toHaveCount(0);
     expect(oldImageReads).toEqual([]);
 
+    await panel.getByRole("button", { name: "Back to card row" }).click();
     await workspace.getByLabel("Tags", { exact: true }).fill("Carry test tag");
     await expect(carry).toBeVisible();
     await expect(carry).not.toBeChecked();
@@ -386,7 +389,6 @@ test("@browser-lifecycle cancels remaining deck artwork and resumes with the app
   await page.getByTestId("display-name").fill("Themed artwork owner");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  await page.getByRole("link", { name: /Create a deck/ }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace" });
   const deckName = "The observatory draft";
   const name = "Krenko, Tin Street Kingpin";
@@ -399,7 +401,7 @@ test("@browser-lifecycle cancels remaining deck artwork and resumes with the app
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(workspace.getByTestId("deck-artwork")).toBeVisible();
+  await expect(workspace.getByRole("link", { name: "Alternate artwork" })).toBeVisible();
 
   const saved = (await owned(page, "/api/v1/me/decks")).body.decks.find((row: { name: string }) => row.name === deckName);
   const path = "/api/v1/me/decks/" + saved.id + "/artwork";
@@ -478,8 +480,8 @@ test("@browser-lifecycle cancels remaining deck artwork and resumes with the app
     return route.fulfill({ json: batchWorkspace() });
   });
 
-  const artwork = workspace.getByTestId("deck-artwork");
-  await artwork.locator(":scope > summary").click();
+  const artwork = page.getByTestId("deck-artwork");
+  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
   await artwork.getByLabel("Theme brief", { exact: true }).fill(theme);
   await artwork.getByRole("button", { name: "Save theme", exact: true }).click();
   const themed = artwork.getByRole("region", { name: "Themed deck artwork", exact: true });
@@ -494,8 +496,8 @@ test("@browser-lifecycle cancels remaining deck artwork and resumes with the app
   await expect(generateBulk).toBeDisabled();
   expect(commands).toEqual(["sample", "approve"]);
   requestLimit = 4;
-  await artwork.locator(":scope > summary").click();
-  await artwork.locator(":scope > summary").click();
+  await page.goBack();
+  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
   await generateBulk.click();
   await themed.getByRole("button", { name: "Cancel remaining artwork", exact: true }).click();
   await expect(themed.getByRole("status")).toHaveText("2 of 3 faces ready or kept · Cancelling");
@@ -506,8 +508,6 @@ test("@browser-lifecycle cancels remaining deck artwork and resumes with the app
   await expect(themed.getByRole("status")).toHaveText("2 of 3 faces ready or kept · Cancelled");
 
   await page.reload();
-  await page.getByRole("button", { name: "Edit " + deckName, exact: true }).click();
-  await artwork.locator(":scope > summary").click();
   await expect(themed.getByRole("status")).toHaveText("2 of 3 faces ready or kept · Cancelled");
   await themed.getByRole("button", { name: "Resume deck generation with API credits", exact: true }).click();
   await expect(themed.getByRole("status")).toHaveText("3 of 3 faces ready or kept");
@@ -524,7 +524,6 @@ test("@browser-lifecycle uses the theme example and revises the commander sample
   await page.getByTestId("display-name").fill("Named sample playtester");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  await page.getByRole("link", { name: /Create a deck/ }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace", exact: true });
   const name = "Zimone and Dina";
   const deckName = "Woodland sample revision";
@@ -536,8 +535,8 @@ test("@browser-lifecycle uses the theme example and revises the commander sample
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
-  const panel = workspace.getByTestId("deck-artwork");
-  await panel.locator(":scope > summary").click();
+  const panel = page.getByTestId("deck-artwork");
+  await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
   const themeSection = panel.getByRole("region", { name: "Deck artwork theme", exact: true });
   const themeInput = themeSection.getByRole("textbox", { name: "Theme brief", exact: true });
   await themeSection.getByText("Theme template and example", { exact: true }).click();
@@ -787,7 +786,6 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
   }, { commander, deckName, revisionName });
 
   await page.reload();
-  await page.getByRole("button", { name: "Edit " + deckName, exact: true }).click();
   await page.getByRole("button", { name: "Artwork for " + commander, exact: true }).click();
   const panel = page.getByTestId("deck-artwork");
   const revision = panel.getByRole("region", { name: "Selected artwork", exact: true });
@@ -830,7 +828,6 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
     await visitor.getByTestId("display-name").fill("Artwork gallery viewer");
     await visitor.getByTestId("create-guest").click();
     await visitor.getByRole("link", { name: "Decks", exact: true }).click();
-    await visitor.getByRole("link", { name: /Discover decks/ }).click();
     await visitor.getByRole("link", { name: deckName, exact: true }).click();
     await visitor.getByText("Shared artwork (1)", { exact: true }).click();
     const shared = visitor.getByTestId("artwork-card-face");

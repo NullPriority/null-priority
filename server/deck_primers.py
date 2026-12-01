@@ -23,6 +23,22 @@ def initialize_deck_primers(connection: sqlite3.Connection) -> None:
             visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public', 'private', 'followers'))
         )
     """)
+    # Older databases lack a revision-level record. Do not backfill it from
+    # the latest lineage primer because the historical values are unknown.
+    connection.execute("""
+        CREATE TABLE IF NOT EXISTS deck_primer_revisions (
+            deck_id TEXT PRIMARY KEY REFERENCES decks(deck_id) ON DELETE CASCADE,
+            markdown TEXT NOT NULL,
+            visibility TEXT NOT NULL CHECK(visibility IN ('public', 'private', 'followers'))
+        )
+    """)
+
+
+def snapshot_primer(connection: sqlite3.Connection, deck_id: str, primer: DeckPrimer) -> None:
+    connection.execute("""
+        INSERT INTO deck_primer_revisions(deck_id, markdown, visibility) VALUES (?, ?, ?)
+        ON CONFLICT(deck_id) DO UPDATE SET markdown = excluded.markdown, visibility = excluded.visibility
+    """, (deck_id, primer["markdown"], primer["visibility"]))
 
 
 def read_primer(connection: sqlite3.Connection, deck_id: str) -> DeckPrimer:
@@ -39,6 +55,7 @@ def write_primer(connection: sqlite3.Connection, deck_id: str, update: DeckPrime
         INSERT INTO deck_primers(deck_id, markdown, visibility) VALUES (?, ?, ?)
         ON CONFLICT(deck_id) DO UPDATE SET markdown = excluded.markdown, visibility = excluded.visibility
     """, (root, update["markdown"], update["visibility"]))
+    snapshot_primer(connection, deck_id, update)
     return update
 
 

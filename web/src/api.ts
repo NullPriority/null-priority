@@ -201,11 +201,15 @@ export interface Guest {
 
 export type DeckPublication = { kind: "curated" | "challenge"; note: string };
 
-export interface SavedDeck {
+export type DeckBracket = 1 | 2 | 3 | 4 | 5;
+export type DeckTileData = {
+  id: string; name: string; commanders: string[]; bracket?: DeckBracket | null;
+  commander_art?: { name: string; cid: string }[]; creator?: string;
+};
+
+export interface SavedDeck extends DeckTileData {
   publication?: DeckPublication;
-  id: string;
-  name: string;
-  commanders: string[];
+  archived?: boolean;
   draft?: { revision: number; previous_id: string | null };
   public?: boolean;
 }
@@ -220,9 +224,8 @@ export type EditableDeckEntry = {
   name: string; quantity: number; board: DeckBoard; tags: string[]; printing?: DeckPrinting;
 };
 
-export type PublicDeckSummary = {
-  id: string; name: string; commanders: string[]; publication_kind?: DeckPublication["kind"];
-};
+export type PublicDeckSummary = DeckTileData & { publication_kind?: DeckPublication["kind"] };
+export type DeckDirectoryFilters = { brackets: DeckBracket[]; creators: string[] };
 export type PublicDeckEntry = Omit<EditableDeckEntry, "tags" | "printing"> & {
   printing?: Pick<DeckPrinting, "scryfall_id" | "set_code" | "collector_number" | "language" | "finish">;
 };
@@ -252,7 +255,9 @@ export type WorkspaceDeck = {
   source?: string | null; metadata?: { format?: string; import_provider?: string };
 };
 type SavedRevision = { revision: number; deck: WorkspaceDeck };
-type SavedRevisionPair = { previous: null } | { previous: SavedRevision; current: SavedRevision };
+type SavedRevisionPair = { previous: null } | {
+  previous: SavedRevision; current: SavedRevision; primer_changed: boolean | null;
+};
 export type SavedRevisionLegality = {
   revision: number;
   available: boolean;
@@ -270,11 +275,15 @@ export type WorkspaceDeckInput = { name: string; entries: EditableDeckEntry[]; p
 export type ArtworkCarrySelection = { deck_revision: string; artwork_revision: string };
 export type ArtworkCarryOutcome = { revision: string | null; carried: number; off_deck: number; unverified: number };
 export type WorkspaceDeckSave = WorkspaceDeckInput & {
-  carry_artwork?: ArtworkCarrySelection; public?: boolean;
+  carry_artwork?: ArtworkCarrySelection; public?: boolean; bracket?: DeckBracket | null; primer?: SavedDeckPrimer;
   publication?: { kind: DeckPublication["kind"] | null; note: string };
 };
 export type DeckPrimerVisibility = "public" | "private" | "followers";
 export type SavedDeckPrimer = { markdown: string; visibility: DeckPrimerVisibility };
+export type SavedDeckWorkspace = {
+  deck: WorkspaceDeck; summary: SavedDeck; primer: SavedDeckPrimer | null;
+  card_details?: Record<string, DeckCardSummary>;
+};
 export type OpposingDeckPrimer = { seat: string; deck_name: string; markdown: string };
 export type CodexDeckReview = { summary: string; additions: string; cuts: string };
 type CodexDeckInput = WorkspaceDeckInput & { brief?: string };
@@ -638,9 +647,9 @@ export const api = {
       keepalive: true,
     }),
   savedDecks: (signal?: AbortSignal) => request<{ decks: SavedDeck[] }>("/api/v1/me/decks", { signal }),
-  publicDecks: (query: string, page: number, signal: AbortSignal) =>
-    request<{ decks: PublicDeckSummary[]; has_more: boolean }>(
-      "/api/v1/public/decks?" + new URLSearchParams({ query, page: String(page) }), { cache: "no-store", signal },
+  publicDecks: (filters: URLSearchParams, signal: AbortSignal) =>
+    request<{ decks: PublicDeckSummary[]; has_more: boolean; filters?: DeckDirectoryFilters }>(
+      "/api/v1/public/decks?" + filters, { cache: "no-store", signal },
     ),
   publicDeck: (deckId: string, signal?: AbortSignal) =>
     request<PublicDeckDetailResponse>("/api/v1/public/decks/" + encodeURIComponent(deckId), { cache: "no-store", signal }),
@@ -656,7 +665,7 @@ export const api = {
   ),
   previousDeckRevision: (deckId: string, signal: AbortSignal) =>
     request<SavedRevisionPair>(
-      "/api/v1/me/decks/" + encodeURIComponent(deckId) + "/previous-revision", { cache: "no-store", signal },
+      "/api/v1/me/decks/" + encodeURIComponent(deckId) + "/previous-revision?workspace=true", { cache: "no-store", signal },
     ),
   previousDeckLegality: (deckId: string, signal: AbortSignal) =>
     request<{ comparison: SavedDeckLegalityComparison | null }>(
@@ -667,10 +676,13 @@ export const api = {
     card_refs: Record<string, string>;
     card_details?: Record<string, DeckCardSummary>;
   }>(`/api/v1/me/decks/${encodeURIComponent(deckId)}`, { signal }),
+  savedDeckWorkspace: (deckId: string, signal?: AbortSignal) => request<SavedDeckWorkspace>(
+    `/api/v1/me/decks/${encodeURIComponent(deckId)}?workspace=true`, { cache: "no-store", signal },
+  ),
   searchDeckCards: (query: string, signal: AbortSignal) => request<{ cards: CatalogDeckCard[] }>(
     `/api/v1/me/deck-editor/search?${new URLSearchParams({ query })}`, { signal },
   ),
-  saveDeckDraft: (draft: WorkspaceDeckSave) => request<{ deck: SavedDeck; artwork_carry?: ArtworkCarryOutcome }>("/api/v1/me/decks/draft", {
+  saveDeckDraft: (draft: WorkspaceDeckSave) => request<{ deck: SavedDeck; definition: WorkspaceDeck; artwork_carry?: ArtworkCarryOutcome }>("/api/v1/me/decks/draft", {
     method: "POST", body: JSON.stringify(draft),
   }),
   deckShare: (deckId: string, signal: AbortSignal) => request<{ active: boolean }>(

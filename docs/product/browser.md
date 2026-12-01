@@ -172,10 +172,19 @@ check completes. **Public tables** lists open tables and visible games.
 
 ## Build and save decks
 
-Open **Decks** to discover public lists, create a deck, or view saved and
-followed decks under **Your decks**. **Create a deck** starts with a link to a
-public Moxfield, Archidekt, or TappedOut deck. Select **Build from scratch** to
-open the editor with an empty list. Saved decks open in the same visual editor.
+Open **Decks** to create or import a deck in the center workspace. **Discover**
+shows public lists on the left. **Your decks** shows saved lists and follows on
+the right. Select a saved list to open its revision in the same editor.
+On a narrow screen, use the workspace panel controls to switch between the
+three areas. Choose **Focus mode** to hide both rails while working. **Exit
+focus** restores their filters and selections.
+
+Import a public Moxfield, Archidekt, or TappedOut deck, or choose **Build from
+scratch** to start with an empty list. In the visual editor, **Card grid** shows
+multiple card images alongside their names. The selected card keeps its
+printing and editing controls in both views. Sort by name, mana value, card
+type, quantity, board, or first tag. **Filter by tags** requires every selected
+tag. **Group by tags** shows a card in each of its matching groups.
 Search the current catalog
 by card name or alternate face, choose
 the destination section, and adjust quantities from the list. The overview
@@ -210,19 +219,25 @@ for a portable copy with quantities, sections, tags, printing details, and
 public import provenance. Use **Open text or JSON file** to reopen that copy.
 The **Tokens** section keeps listed token printings for reference outside the
 playable deck. Deck checks exclude those entries.
-Choose **Remove** in **Saved decks** or **Remove saved deck** in the editor.
-Choose **Remove** in the confirmation to remove the list from the library.
-**Cancel** keeps the draft open with your edits. Existing tables and rematches
-keep their submitted deck.
+Choose **Remove saved deck** in the editor and confirm to remove the list from
+the library. Existing tables and rematches keep their submitted deck.
 
-Open **Compare saved drafts** from a saved draft to review its working list
-against another saved draft. The comparison lists quantity changes by section
-and printing. Your working list stays open while you compare. Choose
-**Previous revision** to compare the last two saved versions. **Check
-Commander legality** evaluates those saved versions against one current
+When leaving an editor with unsaved changes, use **Save and leave** to commit a
+revision, **Discard changes** to clear the local draft, or **Keep local draft**
+to continue from this browser later. Reloading restores the local draft for
+that account and selected revision. Review and apply an import before saving
+its contents.
+
+The **Revision summary** at the bottom of a saved deck shows additions,
+removals, printing changes, and primer changes where both revisions have a
+recorded primer. You can open the previous revision in a read-only editor.
+**Check Commander legality** evaluates both saved lists against the current
 catalog and shows the check date.
 
-Open **Decks → Discover decks** to search public lists by deck name or commander.
+Use **Discover** to filter public lists by name, commander, bracket, or creator.
+**Your decks** can filter saved lists by name, commander, or bracket. The
+followed lists also offer a creator filter. Bracket choices reflect the labels
+set by deck owners.
 Open a list to see its cards, printings, and follower count. **Follow deck**
 adds it to **Followed decks** in your library and keeps it current with the
 creator's public edits. You can view or submit a followed deck for play.
@@ -237,8 +252,8 @@ creator note. The public detail shows the saved revision date. Select
 New drafts start with **List in Public decks** checked in the editor. Clear it
 to save privately. You can update the setting and save at any time.
 
-Open **Deck primer** to write and save a Markdown guide. The reader keeps a table
-of contents beside the text, built from its headings. Primers on listed decks
+The **Deck primer** opens as a reader with a table of contents built from its
+headings. Choose **Edit primer** to change and save Markdown. Primers on listed decks
 start public. Set **Primer visibility** to **Private** for owner-only access or
 **Followers only** for the players who follow that deck. A private deck keeps
 its primer visible only to the owner. During a game, open **Your library** to
@@ -251,6 +266,8 @@ review lists suggested additions and cuts with reasons. To keep a generated
 primer, open it in the editor, make any edits, and save it to your deck. Its
 visibility follows your deck and primer settings.
 
+**Copy deck URL** copies the selected saved revision's owner-only workspace
+address. **Copy public URL** copies its Discover address when it is listed.
 **Share saved revision** creates a read-only link to the saved list. Anyone
 with the link can open the list or download its Null Priority JSON. The link
 has its own access control. Rotating or revoking it disables the previous URL.
@@ -261,8 +278,9 @@ face. The row names the selected artwork revision, and the panel shows its
 approved alternate. Save deck changes before managing artwork for the new
 revision.
 
-Open **Alternate artwork** on a saved deck to choose a card face and import an
-original PNG or generate an illustration. If your account has permission to
+**Alternate artwork** opens a separate page for the saved revision. Use the
+browser’s Back button or the deck link to return to the editor. Choose a card
+face and import an original PNG or generate an illustration. If your account has permission to
 use Codex artwork, save a deck theme, optionally describe the illustration,
 and choose **Generate with Codex**. The finished image opens in the candidate
 preview for review. On a server configured for API generation, the generation

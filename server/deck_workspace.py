@@ -18,7 +18,9 @@ from quorune.deck_imports import DeckImportError, fetch_public_deck, public_deck
 from quorune.record import database_fingerprint
 
 from .deck_artwork import ArtworkCarry, ArtworkConflict, ArtworkNotFound
-from .deck_discovery import PORTABLE_DECK_MAX_BYTES, PUBLIC_DECK_MAX_PAGE, PUBLICATION_NOTE_LIMIT, DeckPublicationKind
+from .deck_discovery import (
+    PORTABLE_DECK_MAX_BYTES, PUBLIC_DECK_MAX_PAGE, PUBLICATION_NOTE_LIMIT, DeckPublicationKind, add_commander_art,
+)
 from .deck_primers import PrimerVisibility
 from .deck_readiness import assess_deck, compact_deck_preflight
 from .deck_share import register_deck_share_routes
@@ -58,9 +60,16 @@ class WorkspacePublication(StrictModel):
     note: str = Field(default="", max_length=PUBLICATION_NOTE_LIMIT)
 
 
+class WorkspacePrimerUpdate(StrictModel):
+    markdown: str = Field(max_length=24000)
+    visibility: PrimerVisibility = "public"
+
+
 class WorkspaceSave(WorkspaceDraft):
     public: bool | None = Field(default=None, strict=True)
     publication: WorkspacePublication | None = None
+    bracket: int | None = Field(default=None, strict=True, ge=1, le=5)
+    primer: WorkspacePrimerUpdate | None = None
     carry_artwork: WorkspaceArtworkSelection | None = None
 
     @model_validator(mode="after")
@@ -72,10 +81,6 @@ class WorkspaceSave(WorkspaceDraft):
 
 class WorkspacePrimer(StrictModel):
     markdown: str = Field(max_length=24000)
-
-
-class WorkspacePrimerUpdate(WorkspacePrimer):
-    visibility: PrimerVisibility = "public"
 
 
 class WorkspaceCodexRequest(WorkspaceDraft):
@@ -372,9 +377,14 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
     def public_decks(
         query: str = Query(default="", max_length=200),
         page: int = Query(default=1, ge=1, le=PUBLIC_DECK_MAX_PAGE),
+        bracket: int | None = Query(default=None, ge=1, le=5),
+        creator: str = Query(default="", max_length=200),
+        facets: bool = Query(default=False),
         runtime=Depends(_runtime),
     ):
-        return runtime.store.public_decks(query, page)
+        result = runtime.store.public_decks(query, page, bracket=bracket, creator=creator, facets=facets)
+        add_commander_art(result["decks"], runtime.card_db)
+        return result
 
     @app.get("/api/v1/public/decks/{deck_id}", dependencies=[Depends(_uncached_public_deck_response)])
     def public_deck(
@@ -416,14 +426,18 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
 
     @app.get("/api/v1/me/deck-follows")
     def followed_decks(guest=Depends(_guest), runtime=Depends(_runtime)):
-        return {"decks": runtime.store.followed_decks(guest["guest_id"])}
+        decks = runtime.store.followed_decks(guest["guest_id"])
+        add_commander_art([entry["deck"] for entry in decks if entry["deck"] is not None], runtime.card_db)
+        return {"decks": decks}
 
     @app.post("/api/v1/public/decks/{deck_id}/copy", status_code=201, dependencies=[Depends(_csrf)])
     def copy_public_deck(
         deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         try:
-            return {"deck": runtime.store.copy_public_deck(guest["guest_id"], deck_id)}
+            deck = runtime.store.copy_public_deck(guest["guest_id"], deck_id)
+            add_commander_art([deck], runtime.card_db)
+            return {"deck": deck}
         except (StoreNotFound, StoreForbidden) as exc:
             raise _translate_store_error(exc) from exc
 
@@ -448,16 +462,20 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
 
     @app.get("/api/v1/me/decks/{deck_id}/previous-revision")
     def previous_revision(
-        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), workspace: bool = False,
+        guest=Depends(_guest), runtime=Depends(_runtime),
     ):
         try:
-            pair = runtime.store.saved_deck_revision_pair(guest["guest_id"], deck_id)
+            pair = runtime.store.saved_deck_revision_pair(guest["guest_id"], deck_id, include_archived=workspace)
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
         if pair is None:
             return {"previous": None}
-        revision, previous, current = pair
-        return {"previous": _revision_view(revision, previous), "current": _revision_view(revision + 1, current)}
+        revision, previous, current, primer_changed = pair
+        return {
+            "previous": _revision_view(revision, previous), "current": _revision_view(revision + 1, current),
+            **({"primer_changed": primer_changed} if workspace else {}),
+        }
 
     @app.get("/api/v1/me/decks/{deck_id}/previous-revision/legality")
     def previous_revision_legality(
@@ -469,7 +487,7 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
             raise _translate_store_error(exc) from exc
         if pair is None:
             return {"comparison": None}
-        revision, previous, current = pair
+        revision, previous, current, _ = pair
         loader = _loader(runtime)
         checked_on = date.today()
         return {"comparison": {
@@ -491,13 +509,21 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
                     body.carry_artwork.deck_revision, body.carry_artwork.artwork_revision, runtime.card_db, prior, deck,
                 )
             publication = body.publication
+            primer = body.primer
             saved = runtime.store.save_library_deck(
                 owner, deck, fingerprint=deck_list_fingerprint(deck), previous_id=body.previous_id, artwork_carry=carry,
                 public=True if body.previous_id is None and body.public is None else body.public, publication={"kind": publication.kind, "note": publication.note.strip()}
                 if publication is not None else None,
+                bracket=body.bracket, update_bracket="bracket" in body.model_fields_set,
+                primer={"markdown": primer.markdown.rstrip(), "visibility": primer.visibility}
+                if primer is not None else None,
             )
+            add_commander_art([saved], runtime.card_db)
             outcome = saved.pop("artwork_carry", None)
-            return {"deck": saved, **({"artwork_carry": outcome} if outcome is not None else {})}
+            return {
+                "deck": saved, "definition": deck.to_dict(),
+                **({"artwork_carry": outcome} if outcome is not None else {}),
+            }
         except (ArtworkConflict, ArtworkNotFound):
             raise
         except (StoreNotFound, StoreConflict) as exc:

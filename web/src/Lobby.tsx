@@ -1,16 +1,16 @@
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FullscreenToggle } from "./FullscreenToggle";
-import { type FormEvent, useEffect, useRef, useState } from "react";
 import { ApiError, api, beginGuestSession, roomJoinRequestPending, type Guest, type Room, type SystemStatus, type TableVisibility } from "./api";
 import { AiMatchHistory } from "./AiMatchHistory";
 import { PlayerProfileView, PublicTables } from "./CommunityLobby";
 import { DiscordSignIn } from "./DiscordSignIn";
-import { DeckDiscovery } from "./DeckDiscovery";
+import { DeckLibraryWorkspace } from "./DeckLibraryWorkspace";
 import { ProfileDirectory, PublicPlayerProfile } from "./ProfileCommunity";
 import { InvitationInbox } from "./RoomSocial";
 import { PublicRooms } from "./RoomSocialViews";
 import { BuildIdentity } from "./GameMenu";
-import { parseLobbyRoute, readInviteCode } from "./lobbyRoutes";
-import { SavedDeckLibrary, RecentGames, type SavedDeckSelection } from "./PlayLibrary";
+import { isDeckRoute, parseLobbyRoute, readInviteCode, type LobbyNavigationGuard } from "./lobbyRoutes";
+import { RecentGames, type SavedDeckSelection } from "./PlayLibrary";
 import { ReplayChapterPage } from "./ReplayClipPanel";
 import { ReplayPlaylists, SharedReplayPlaylist } from "./ReplayPlaylists";
 import { PostgameRecapPage } from "./PostgameRecap";
@@ -41,21 +41,107 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
   const browsing = route.kind === "public" || route.kind === "watch";
   const showingAi = route.kind === "ai-games";
   const showingPlaylists = route.kind === "replay-playlists" || route.kind === "shared-replay-playlist";
-  const browsingDecks = ["decks", "discover-decks", "owned-decks", "new-deck", "deck"].includes(route.kind);
+  const browsingDecks = isDeckRoute(route);
+  const deckGuard = useRef<LobbyNavigationGuard | null>(null);
+  const navigate = useRef((_fragment: string, _replace = false) => {});
   const tables = invited || route.kind === "lobby";
   const games = tables || browsing || showingAi || showingPlaylists || route.kind === "recap" || route.kind === "replay-chapter";
 
-  useEffect(() => {
-    const update = () => {
-      const next = parseLobbyRoute(window.location.hash);
+  useLayoutEffect(() => {
+    const positionKey = "quoruneLobbyPosition";
+    let fragment = window.location.hash;
+    let position = Number(window.history.state?.[positionKey] ?? 0);
+    let returning: (() => void) | undefined;
+    let accepting = false;
+    function update(nextFragment: string) {
+      fragment = nextFragment;
+      const next = parseLobbyRoute(nextFragment);
       setInvite(next.kind === "invite" ? next.code : "");
       setInviteProblem("");
       setInviteNotice("");
       setError("");
       setRoute(next);
+    }
+    function write(next: string, replace: boolean) {
+      if (!replace) position += 1;
+      const state = { ...window.history.state, [positionKey]: position };
+      const url = window.location.pathname + window.location.search + next;
+      if (replace) window.history.replaceState(state, "", url);
+      else window.history.pushState(state, "", url);
+      update(next);
+    }
+    function open(next: string, replace = false) {
+      if (next === fragment) return;
+      if (replace || !deckGuard.current) write(next, replace);
+      else deckGuard.current((saved) => {
+        const artworkSuffix = next.startsWith(fragment + "/artwork") ? next.slice(fragment.length) : "";
+        if (saved) write(saved, true);
+        write(saved && artworkSuffix ? saved + artworkSuffix : next, false);
+      });
+    }
+    navigate.current = open;
+    update(fragment);
+    window.history.replaceState({ ...window.history.state, [positionKey]: position }, "");
+    function nativeNavigation() {
+      const next = window.location.hash;
+      if (returning && next === fragment) {
+        const restored = returning;
+        returning = undefined;
+        restored();
+        return;
+      }
+      if (next === fragment || returning) return;
+      const nextPosition: unknown = window.history.state?.[positionKey];
+      if (typeof nextPosition === "number") {
+        const delta = nextPosition - position;
+        if (accepting || !deckGuard.current || !delta) {
+          accepting = false;
+          position = nextPosition;
+          update(next);
+          return;
+        }
+        returning = () => {
+          const guard = deckGuard.current;
+          const resume = (saved?: string) => {
+            if (saved) write(saved, true);
+            accepting = true;
+            window.history.go(delta);
+          };
+          if (guard) guard(resume);
+          else resume();
+        };
+        window.history.go(-delta);
+      } else if (deckGuard.current) {
+        // Direct fragment edits create an unmarked entry. Restore the editor
+        // in that entry until the user settles its pending changes.
+        write(fragment, true);
+        deckGuard.current((saved) => {
+          if (saved) write(saved, true);
+          write(next, true);
+        });
+      } else {
+        position += 1;
+        write(next, true);
+      }
+    }
+    function clicked(event: MouseEvent) {
+      if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+        || !(event.target instanceof Element)) return;
+      const link = event.target.closest<HTMLAnchorElement>('a[href^="#"]');
+      if (!link || link.target || link.hasAttribute("download") || !link.closest(".lobby-shell")) return;
+      const destination = link.getAttribute("href");
+      if (!destination || (destination !== "#" && !destination.startsWith("#/"))) return;
+      event.preventDefault();
+      open(destination === "#" ? "" : destination);
+    }
+    window.addEventListener("popstate", nativeNavigation);
+    window.addEventListener("hashchange", nativeNavigation);
+    window.addEventListener("click", clicked);
+    return () => {
+      window.removeEventListener("popstate", nativeNavigation);
+      window.removeEventListener("hashchange", nativeNavigation);
+      window.removeEventListener("click", clicked);
     };
-    window.addEventListener("hashchange", update);
-    return () => window.removeEventListener("hashchange", update);
   }, []);
 
   async function openRoom(request: () => Promise<{ room: Room; invite_code?: string }>, fromInvite = false) {
@@ -109,7 +195,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
   }
 
   return (
-    <main className="page-shell narrow lobby-shell">
+    <main className={"page-shell narrow lobby-shell" + (browsingDecks ? " lobby-decks" : "")}>
       <header className="lobby-header">
         <div>
           <a className="lobby-brand" href="#">Null Priority</a>
@@ -136,15 +222,8 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
         <a href="#/profiles" aria-current={route.kind === "profiles" || route.kind === "player" ? "page" : undefined}>Find players</a>
         {hasAdministrationAccess(access) && <a href="#/admin">Administration</a>}
       </nav>
-      {route.kind === "decks" && <div className="deck-hub" aria-label="Deck options">
-        <a className="panel" href="#/decks/discover"><strong>Discover decks</strong><span>Browse, follow, and copy public decks.</span></a>
-        <a className="panel" href="#/decks/new"><strong>Create a deck</strong><span>Import a public deck link or start from scratch.</span></a>
-        <a className="panel" href="#/decks/owned"><strong>Your decks</strong><span>Open your saved and followed decks.</span></a>
-      </div>}
-      {(route.kind === "deck" || route.kind === "discover-decks") &&
-        <DeckDiscovery deckId={route.kind === "deck" ? route.deckId : undefined} />}
-      {(route.kind === "owned-decks" || route.kind === "new-deck") && <SavedDeckLibrary
-        create={route.kind === "new-deck"} tableSize={playerCount} onRoom={onRoom} />}
+      {browsingDecks && <DeckLibraryWorkspace key={guest.guest_id} guest={guest} route={route} tableSize={playerCount}
+        onRoom={onRoom} navigate={(fragment, replace) => navigate.current(fragment, replace)} navigationGuard={deckGuard} />}
       {route.kind === "practice" && <SoloPractice onGame={onGame} />}
       {route.kind === "profile" && <PlayerProfileView onGame={onGame} />}
       {route.kind === "profiles" && <ProfileDirectory />}

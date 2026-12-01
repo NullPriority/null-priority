@@ -2488,6 +2488,42 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(cleared, self.client.put(revision_url, headers=auth, json=cleared).json())
         self.assertNotIn("primer", self.client.get(game_url, headers=auth).json())
 
+    def test_workspace_revision_urls_and_primer_snapshots_remain_owner_only(self):
+        owner = self.auth(self.guest("Revision owner")[0])
+        reader = self.auth(self.guest("Another reader")[0])
+        save_url = "/api/v1/me/decks/draft"
+        definition = {
+            "name": "Snapshot deck", "public": False, "bracket": 3,
+            "entries": [{"name": "Krenko, Tin Street Kingpin", "quantity": 1, "board": "commander"}],
+            "primer": {"markdown": "Original private primer", "visibility": "private"},
+        }
+        first = self.client.post(save_url, headers=owner, json=definition).json()["deck"]
+        latest = self.client.post(save_url, headers=owner, json={
+            **definition, "previous_id": first["id"], "name": "Updated private deck",
+            "primer": {"markdown": "Updated private primer", "visibility": "private"},
+        }).json()["deck"]
+        old_url = f"/api/v1/me/decks/{first['id']}?workspace=true"
+        current_url = f"/api/v1/me/decks/{latest['id']}?workspace=true"
+        history_url = f"/api/v1/me/decks/{latest['id']}/previous-revision?workspace=true"
+        old = self.client.get(old_url, headers=owner).json()
+        current = self.client.get(current_url, headers=owner).json()
+        self.assertTrue(old["summary"]["archived"])
+        self.assertEqual("Snapshot deck", old["deck"]["name"])
+        self.assertEqual("Original private primer", old["primer"]["markdown"])
+        self.assertEqual("Updated private primer", current["primer"]["markdown"])
+        self.assertTrue(self.client.get(history_url, headers=owner).json()["primer_changed"])
+        for url in (old_url, current_url, history_url):
+            self.assertEqual(404, self.client.get(url, headers=reader).status_code)
+        with self.client.app.state.runtime.store._connection(write=True) as connection:
+            connection.execute("DELETE FROM deck_primer_revisions WHERE deck_id = ?", (first["id"],))
+        self.assertIsNone(self.client.get(old_url, headers=owner).json()["primer"])
+        self.assertIsNone(self.client.get(history_url, headers=owner).json()["primer_changed"])
+        discovery = self.client.get("/api/v1/public/decks?facets=true").json()
+        self.assertNotIn("Revision owner", discovery["filters"]["creators"])
+        self.assertNotIn(3, discovery["filters"]["brackets"])
+        self.assertEqual(200, self.client.delete(current_url, headers=owner).status_code)
+        self.assertEqual(404, self.client.get(old_url, headers=owner).status_code)
+
     def test_deck_codex_review_and_primer_require_independent_live_permissions(self):
         owner, _ = self.guest("Codex deck author")
         headers = self.auth(owner)

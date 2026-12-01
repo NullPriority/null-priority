@@ -195,6 +195,18 @@ file for the exact active public revision, with `revision.id` and the
 recorded UTC `revision.saved_at`. The owner’s optional public listing note
 belongs to the public detail metadata.
 
+The public deck directory can filter by creator and numeric Commander bracket.
+Its optional facets reflect active public listings. Commander art references use
+the public card catalog. A deck owner can set or clear the bracket on a saved draft.
+
+The owner-only `workspace=true` deck response includes the exact saved revision,
+its library summary, and its primer. It permits read-only access to archived
+revisions while their lineage has an active head. The owner-only previous
+revision response can use the same option to include the primer comparison.
+A null result for the primer comparison means the revision history lacks a
+snapshot. Public discovery, follow, and read-only share permissions continue to
+be determined by their own endpoints.
+
 The saved-deck artwork workspace addresses each card by Oracle ID and face
 index. Requests that create or select artwork carry the digest of the saved
 deck definition. An artwork revision contains only explicitly selected,

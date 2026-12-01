@@ -108,14 +108,13 @@ test("@browser-lifecycle @playtest-rematch finish a game, find saved decks, and 
     await evidence(host, info, "finished-game-actions");
     await host.getByTestId("game-over-banner").getByRole("button", { name: "Leave room" }).click();
     await host.getByRole("link", { name: "Decks", exact: true }).click();
-    await host.getByRole("link", { name: /Your decks/ }).click();
-    const saved = host.getByRole("region", { name: "Saved decks" });
+    const saved = host.getByRole("complementary", { name: "Your decks" });
     await expect(saved).toContainText("Playtest deck A");
     await expect(saved).not.toContainText("Playtest deck B");
     await evidence(host, info, "saved-decks");
-    await saved.getByRole("button", { name: "Edit Playtest deck A" }).click();
+    await saved.getByRole("link", { name: /Playtest deck A/ }).click();
     await expect(host.locator(".visual-deck-editor")).toContainText("Swamp");
-    await host.getByRole("button", { name: "Back to deck library" }).click();
+    await host.getByRole("link", { name: "Back to Your decks" }).click();
     await host.goto("/");
     const recent = host.getByRole("region", { name: "Recent games" });
     await expect(recent).toContainText("Complete");

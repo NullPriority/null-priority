@@ -1,6 +1,6 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { ApiError, api, request, type DeckBoard, type PublicDeckDetailResponse, type PublicDeckSummary } from "./api";
+import { ApiError, api, request, type DeckBoard, type FollowedDeck, type PublicDeckDetailResponse, type SavedDeck } from "./api";
 import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import type { ArtworkFrameSpec } from "./artwork-frame";
 import { DeckPrimerReader } from "./DeckPrimer";
@@ -15,72 +15,12 @@ const boards: { id: DeckBoard; title: string }[] = [
   { id: "tokens", title: "Tokens" },
 ];
 
-type SearchResult = { decks: PublicDeckSummary[]; has_more: boolean };
 type PublicArtworkFace = { name: string; image_url: string; card?: ArtworkFace; frame?: ArtworkFrameSpec };
 
 const publicationLabels = { curated: "Curated list", challenge: "Challenge list" };
 const revisionDateFormat = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium", timeStyle: "medium", timeZone: "UTC",
 });
-
-export function DeckDiscovery({ deckId }: { deckId?: string }) {
-  const [input, setInput] = useState("");
-  const [criteria, setCriteria] = useState({ query: "", page: 1 });
-  const [result, setResult] = useState<SearchResult>();
-  const [problem, setProblem] = useState("");
-
-  useEffect(() => {
-    if (deckId) return;
-    const controller = new AbortController();
-    setResult(undefined);
-    setProblem("");
-    void api.publicDecks(criteria.query, criteria.page, controller.signal).then((response) => {
-      if (!controller.signal.aborted) setResult(response);
-    }).catch(() => {
-      if (!controller.signal.aborted) setProblem("Couldn’t load public decks. Try searching again.");
-    });
-    return () => controller.abort();
-  }, [criteria, deckId]);
-
-  function search(event: FormEvent) {
-    event.preventDefault();
-    setCriteria({ query: input.trim(), page: 1 });
-  }
-
-  if (deckId) return <PublicDeckDetail key={deckId} deckId={deckId} />;
-
-  return <section className="panel deck-discovery" aria-labelledby="deck-discovery-title">
-    <a className="deck-discovery-back" href="#/decks">Back to Decks</a>
-    <h2 id="deck-discovery-title">Public decks</h2>
-    <form className="deck-discovery-search" onSubmit={search} role="search" aria-label="Public decks">
-      <label>Deck name or commander
-        <input type="search" value={input} maxLength={200}
-          onChange={(event) => setInput(event.target.value)} />
-      </label>
-      <button type="submit">Search</button>
-    </form>
-    {problem && <p className="error-banner" role="alert">{problem}</p>}
-    {!problem && !result && <p role="status">Loading public decks…</p>}
-    {result?.decks.length === 0 && <p role="status">
-      {criteria.query ? "No public decks match your search." : "There are no public decks yet."}
-    </p>}
-    {result && result.decks.length > 0 && <ul className="deck-discovery-results">
-      {result.decks.map((deck) => <li key={deck.id}>
-        <a href={"#/decks/" + deck.id}>{deck.name}</a>
-        <p>{deck.commanders.join(" and ") || "Commander not selected"}
-          {deck.publication_kind && <> · <span>{publicationLabels[deck.publication_kind]}</span></>}
-        </p>
-      </li>)}
-    </ul>}
-    {result && (criteria.page > 1 || result.has_more) && <div className="deck-discovery-pagination">
-      <button type="button" className="secondary-button" disabled={criteria.page === 1}
-        onClick={() => setCriteria({ ...criteria, page: criteria.page - 1 })}>Previous page</button>
-      <span>Page {criteria.page}</span>
-      <button type="button" className="secondary-button" disabled={!result.has_more}
-        onClick={() => setCriteria({ ...criteria, page: criteria.page + 1 })}>Next page</button>
-    </div>}
-  </section>;
-}
 
 function PublicDeckArtwork({ deckId }: { deckId: string }) {
   const [faces, setFaces] = useState<PublicArtworkFace[]>([]);
@@ -110,10 +50,15 @@ function PublicDeckArtwork({ deckId }: { deckId: string }) {
   </details>;
 }
 
-function PublicDeckDetail({ deckId }: { deckId: string }) {
+export function PublicDeckDetail({ deckId, followedId, onCopy, onFollow, onPlay }: {
+  deckId: string; followedId?: string;
+  onCopy: (deck: SavedDeck) => void;
+  onFollow: () => void;
+  onPlay: (entry: FollowedDeck) => Promise<void>;
+}) {
   const [detail, setDetail] = useState<PublicDeckDetailResponse>();
   const [problem, setProblem] = useState("");
-  const [busy, setBusy] = useState<"copy" | "follow" | "export">();
+  const [busy, setBusy] = useState<"copy" | "follow" | "export" | "play">();
   const [added, setAdded] = useState(false);
   const pending = useRef(false);
   const deck = detail?.deck;
@@ -142,7 +87,8 @@ function PublicDeckDetail({ deckId }: { deckId: string }) {
     setBusy("copy");
     setProblem("");
     try {
-      await api.copyPublicDeck(deck.id);
+      const copy = await api.copyPublicDeck(deck.id);
+      onCopy(copy.deck);
       setAdded(true);
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
@@ -167,6 +113,7 @@ function PublicDeckDetail({ deckId }: { deckId: string }) {
     try {
       await api.setPublicDeckFollow(currentId, shouldFollow);
       setDetail(await api.publicDeck(currentId));
+      onFollow();
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
         setDetail(undefined);
@@ -174,6 +121,21 @@ function PublicDeckDetail({ deckId }: { deckId: string }) {
       } else {
         setProblem("Couldn’t update this follow. Try again.");
       }
+    } finally {
+      pending.current = false;
+      setBusy(undefined);
+    }
+  }
+
+  async function playFollowed() {
+    if (pending.current || !followedId || !deck) return;
+    pending.current = true;
+    setBusy("play");
+    setProblem("");
+    try {
+      await onPlay({ id: followedId, deck });
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "Couldn’t create the table.");
     } finally {
       pending.current = false;
       setBusy(undefined);
@@ -211,7 +173,7 @@ function PublicDeckDetail({ deckId }: { deckId: string }) {
   }
 
   return <section className="panel deck-discovery" aria-labelledby="public-deck-title">
-    <a className="deck-discovery-back" href="#/decks/discover">Back to public decks</a>
+    <a className="deck-discovery-back" href="#/decks/discover">Back to Discover</a>
     <h2 id="public-deck-title">{deck?.name ?? "Public deck"}</h2>
     {problem && <p className="error-banner" role="alert">{problem}</p>}
     {!problem && !detail && <p role="status">Loading deck…</p>}
@@ -236,15 +198,17 @@ function PublicDeckDetail({ deckId }: { deckId: string }) {
       <button type="button" disabled={busy !== undefined || added} aria-describedby="public-deck-copy-help"
         onClick={() => void addCopy()}>{busy === "copy" ? "Adding deck…" : "Add to Saved decks"}</button>
       {added ? <p id="public-deck-copy-help" role="status">
-        Private copy added. <a href="#/decks/owned">Go to Saved decks</a>
+        Private copy added. <a href="#/decks/owned">Go to Your decks</a>
       </p> : <p id="public-deck-copy-help">Saves an independent private copy you can edit.</p>}
     </div>}
     {deck && <>
       <div className="deck-discovery-copy">
+        {following && followedId && <button type="button" className="secondary-button" disabled={busy !== undefined}
+          onClick={() => void playFollowed()}>{busy === "play" ? "Opening table…" : "Play followed deck"}</button>}
         <button type="button" className="secondary-button" disabled={busy !== undefined}
           onClick={() => void downloadRevision()}>{busy === "export" ? "Downloading…" : "Download this revision"}</button>
       </div>
-      {deck.primer && <details className="deck-primer-panel">
+      {deck.primer && <details className="deck-primer-panel" open>
         <summary>Deck primer</summary>
         <DeckPrimerReader markdown={deck.primer} />
       </details>}

@@ -6,6 +6,7 @@ import { DeckPrintingGallery } from "./DeckPrintingGallery";
 import { DeckCardSearch } from "./DeckCardSearch";
 import { ManaText } from "./ManaText";
 import "./deck-tag-presets.css";
+import "./deck-editor-browse.css";
 
 export const deckBoardLabels: Record<DeckBoard, string> = {
   commander: "Commander", mainboard: "Mainboard", sideboard: "Sideboard",
@@ -14,7 +15,7 @@ export const deckBoardLabels: Record<DeckBoard, string> = {
 const boards = deckBoardLabels;
 const boardOrder = Object.keys(boards) as DeckBoard[];
 const tagPresets = ["Ramp", "Interaction", "Draw"] as const;
-type SortOrder = "list" | "name" | "board" | "mana" | "tag";
+type SortOrder = "list" | "name" | "name-desc" | "board" | "mana" | "mana-desc" | "type" | "quantity" | "tag";
 type PrintingResult = { key: string; data?: DeckPrintingPage; error?: string };
 
 export function deckEditorText(entries: EditableDeckEntry[]): string {
@@ -44,10 +45,12 @@ function tagGroupKey(tag: string) {
 
 export function DeckEditor({
   entries, cardRefs, cardDetails, onChange, onDiscover, rowArtwork, onArtwork, rulesReviewRows, rulesFocus, onRulesFocused,
+  browseControls = false,
 }: {
   entries: EditableDeckEntry[];
   cardRefs: Record<string, string>;
   cardDetails?: Record<string, DeckCardSummary>;
+  browseControls?: boolean;
   onChange: (next: EditableDeckEntry[]) => void;
   onDiscover?: (card: CatalogDeckCard) => void;
   rowArtwork?: ReadonlyMap<number, DeckArtworkRow>;
@@ -61,6 +64,9 @@ export function DeckEditor({
   const [query, setQuery] = useState("");
   const [board, setBoard] = useState<DeckBoard | "all">("all");
   const [tagFilter, setTagFilter] = useState("");
+  const [checkedTags, setCheckedTags] = useState<string[]>([]);
+  const [display, setDisplay] = useState<"list" | "art">("list");
+  const [groupTags, setGroupTags] = useState(false);
   const [page, setPage] = useState(1);
   const [alternateLanguageCard, setAlternateLanguageCard] = useState<string>();
   const [lookup, setLookup] = useState<PrintingResult>();
@@ -68,7 +74,7 @@ export function DeckEditor({
   const [failedImage, setFailedImage] = useState("");
   const [retry, setRetry] = useState(0);
   const cachedPrintings = useRef(new Map<string, DeckPrintingPage>());
-  const entryList = useRef<HTMLOListElement>(null);
+  const entryList = useRef<HTMLDivElement>(null);
   const lastRulesFocus = useRef<typeof rulesFocus>(undefined);
   const details = { ...cardDetails, ...knownDetails };
   const search = query.trim().toLocaleLowerCase();
@@ -83,9 +89,11 @@ export function DeckEditor({
     return new Map([...groups].sort(([, left], [, right]) => left.localeCompare(right)));
   }, [entries]);
   const activeTag = tagGroups.has(tagFilter) ? tagFilter : "";
+  const activeTags = browseControls ? checkedTags.filter((tag) => tagGroups.has(tag)) : activeTag ? [activeTag] : [];
+  const artworkGrid = browseControls && display === "art";
   const matchesFilters = (value: EditableDeckEntry) =>
     (board === "all" || value.board === board) &&
-    (!activeTag || value.tags.some((tag) => tagGroupKey(tag) === activeTag)) &&
+    activeTags.every((active) => value.tags.some((tag) => tagGroupKey(tag) === active)) &&
     [value.name, details[value.name]?.type_line ?? "", ...value.tags]
       .some((text) => text.toLocaleLowerCase().includes(search));
   const preferred = entries[selected];
@@ -107,18 +115,19 @@ export function DeckEditor({
     setQuery("");
     setBoard("all");
     setTagFilter("");
+    setCheckedTags([]);
     select(rulesFocus.index);
   }, [rulesFocus]);
 
   useLayoutEffect(() => {
-    if (!rulesFocus || lastRulesFocus.current === rulesFocus || selected !== rulesFocus.index || query || board !== "all" || tagFilter) return;
+    if (!rulesFocus || lastRulesFocus.current === rulesFocus || selected !== rulesFocus.index || query || board !== "all" || tagFilter || checkedTags.length) return;
     const target = entryList.current?.querySelector<HTMLButtonElement>(`[data-deck-entry="${selected}"]`);
     if (!target) return;
     lastRulesFocus.current = rulesFocus;
     target.scrollIntoView({ block: "nearest" });
     target.focus({ preventScroll: true });
     onRulesFocused?.();
-  }, [rulesFocus, selected, query, board, tagFilter, onRulesFocused]);
+  }, [rulesFocus, selected, query, board, tagFilter, checkedTags, onRulesFocused]);
 
   useEffect(() => {
     if (!sourceName) return;
@@ -153,14 +162,41 @@ export function DeckEditor({
   const listing = entries.map((value, index) => ({ value, index })).filter(({ value }) => matchesFilters(value));
   const byName = (left: typeof listing[number], right: typeof listing[number]) =>
     left.value.name.localeCompare(right.value.name);
-  if (sort === "name") listing.sort(byName);
+  if (sort === "name" || sort === "name-desc") listing.sort(sort === "name" ? byName : (left, right) => byName(right, left));
   if (sort === "board") listing.sort((left, right) =>
     boardOrder.indexOf(left.value.board) - boardOrder.indexOf(right.value.board) || byName(left, right));
-  if (sort === "mana") listing.sort((left, right) =>
-    (details[left.value.name]?.mana_value ?? Number.MAX_SAFE_INTEGER) -
-    (details[right.value.name]?.mana_value ?? Number.MAX_SAFE_INTEGER) || byName(left, right));
+  if (sort === "mana" || sort === "mana-desc") {
+    const direction = sort === "mana" ? 1 : -1;
+    const missing = direction * Number.MAX_SAFE_INTEGER;
+    listing.sort((left, right) => direction * (
+      (details[left.value.name]?.mana_value ?? missing) - (details[right.value.name]?.mana_value ?? missing)
+    ) || byName(left, right));
+  }
+  if (sort === "type") listing.sort((left, right) =>
+    (details[left.value.name]?.type_line.split("—")[0] ?? "").localeCompare(
+      details[right.value.name]?.type_line.split("—")[0] ?? "",
+    ) || byName(left, right));
+  if (sort === "quantity") listing.sort((left, right) => right.value.quantity - left.value.quantity || byName(left, right));
   if (sort === "tag") listing.sort((left, right) =>
     (tagsFor(left.value)[0] ?? "\uffff").localeCompare(tagsFor(right.value)[0] ?? "\uffff") || byName(left, right));
+  type Row = (typeof listing)[number];
+  const tagRows = new Map<string, Row[]>();
+  if (browseControls && groupTags) {
+    for (const row of listing) {
+      const keys = [...new Set(tagsFor(row.value).map(tagGroupKey).filter(Boolean))];
+      for (const key of keys.length ? keys : [""]) {
+        const group = tagRows.get(key);
+        if (group) group.push(row);
+        else tagRows.set(key, [row]);
+      }
+    }
+  }
+  const displayedGroups = browseControls && groupTags
+    ? [...tagGroups.keys(), ""].flatMap((key) => {
+      const rows = tagRows.get(key);
+      return rows?.length ? [{ tag: tagGroups.get(key) ?? "Untagged", rows }] : [];
+    })
+    : [{ tag: undefined, rows: listing }];
   const counts = entries.reduce((byBoard, card) => {
     byBoard[card.board] += card.quantity;
     return byBoard;
@@ -209,6 +245,7 @@ export function DeckEditor({
     setQuery("");
     setBoard("all");
     setTagFilter("");
+    setCheckedTags([]);
     select(existing < 0 ? entries.length : existing);
   }
 
@@ -229,14 +266,18 @@ export function DeckEditor({
           <option value="all">All boards</option>
           {boardOrder.map((value) => <option key={value} value={value}>{boards[value]}</option>)}
         </select></label>
-        {tagGroups.size > 0 && <label>Filter by tag<select value={activeTag} onChange={(event) => setTagFilter(event.target.value)}>
+        {!browseControls && tagGroups.size > 0 && <label>Filter by tag<select value={activeTag} onChange={(event) => setTagFilter(event.target.value)}>
           <option value="">All tags</option>
           {[...tagGroups].map(([group, label]) => <option key={group} value={group}>{label}</option>)}
         </select></label>}
         <label>Order cards<select value={sort} onChange={(event) => setSort(event.target.value as SortOrder)}>
-          <option value="list">List order</option><option value="name">Card name</option>
-          <option value="board">Board</option><option value="mana">Mana value</option>
+          <option value="list">List order</option><option value="name">{browseControls ? "Name A–Z" : "Card name"}</option>
+          <option value="board">Board</option><option value="mana">{browseControls ? "Mana value low to high" : "Mana value"}</option>
           <option value="tag">First tag</option>
+          {browseControls && <>
+            <option value="name-desc">Name Z–A</option><option value="mana-desc">Mana value high to low</option>
+            <option value="type">Card type</option><option value="quantity">Most copies first</option>
+          </>}
         </select></label>
         {!onDiscover && <button type="button" onClick={() => {
           onChange([...entries, { name: "", quantity: 1, board: "mainboard", tags: [] }]);
@@ -246,14 +287,52 @@ export function DeckEditor({
           select(entries.length);
         }}>Add card</button>}
       </div>
+      {browseControls && <div className="deck-editor-browse-controls">
+        <div className="deck-editor-display" role="group" aria-label="Card display">
+          <button type="button" className="secondary-button" aria-pressed={display === "list"} onClick={() => setDisplay("list")}>List</button>
+          <button type="button" className="secondary-button" aria-pressed={artworkGrid} onClick={() => setDisplay("art")}>Card grid</button>
+        </div>
+        {tagGroups.size > 0 && <>
+          <details className="deck-editor-tag-filter">
+            <summary>Filter by tags{activeTags.length ? " (" + activeTags.length + ")" : ""}</summary>
+            <fieldset>
+              <legend>Require all selected tags</legend>
+              {[...tagGroups].map(([key, label]) => <label key={key}>
+                <input type="checkbox" checked={activeTags.includes(key)} onChange={(event) => {
+                  setCheckedTags((current) => event.target.checked ? [...current, key] : current.filter((tag) => tag !== key));
+                }} />{label}
+              </label>)}
+              {activeTags.length > 0 && <button type="button" className="link-button" onClick={() => setCheckedTags([])}>Clear tags</button>}
+            </fieldset>
+          </details>
+          <label className="deck-editor-group-tags"><input type="checkbox" checked={groupTags}
+            onChange={(event) => setGroupTags(event.target.checked)} />Group by tags</label>
+        </>}
+      </div>}
     </header>
-    <div className="deck-editor-body">
-      <ol ref={entryList} className="deck-editor-list" aria-label="Deck entries">
-        {listing.map(({ value, index }) => {
+    <div className={"deck-editor-body" + (artworkGrid ? " deck-editor-art-browse" : "")}>
+      <div ref={entryList} className="deck-editor-browse-list">
+        {displayedGroups.map(({ tag, rows }) => <div className="deck-editor-card-group" key={tag ?? "all"}>
+          {tag && <h4>{tag}</h4>}
+          <ol className={"deck-editor-list" + (artworkGrid ? " deck-editor-card-grid" : "")} aria-label={tag ?? "Deck entries"}>
+        {rows.map(({ value, index }) => {
           const artwork = rowArtwork?.get(index);
+          const cardId = details[value.name]?.cid ?? cardRefs[value.name];
+          const tileArt = artworkGrid && cardId
+            ? cardImageUrl({ n: value.name, cid: cardId, printing: value.printing ?? {} }, "art_crop") : undefined;
           return <li key={index} className={onDiscover ? "workspace-deck-row" : undefined}>
             <button type="button" className="deck-editor-row" data-deck-entry={index}
               aria-pressed={index === selected} onClick={() => select(index)}>
+              {artworkGrid && <span className="deck-editor-tile-art" aria-hidden="true">
+                {tileArt && <img key={tileArt} src={tileArt} alt="" loading="lazy" onError={(event) => {
+                  const element = event.currentTarget;
+                  if (element.dataset.triedFallback) element.hidden = true;
+                  else {
+                    element.dataset.triedFallback = "true";
+                    element.src = cardImageUrl({ n: value.name, cid: cardId ?? "", printing: value.printing ?? {} }, "normal") ?? tileArt;
+                  }
+                }} />}
+              </span>}
               <span className="deck-editor-quantity" aria-label={String(value.quantity) + " copies"}>{value.quantity}</span>
               <span className="deck-editor-card-label">
                 <strong>{value.name || "New card"}</strong>
@@ -270,7 +349,7 @@ export function DeckEditor({
             </button>
             {onDiscover && <div className="workspace-row-actions">
               {artwork && onArtwork && <button type="button" className="secondary-button workspace-row-artwork"
-                aria-label={"Artwork for " + value.name} aria-controls={DECK_ARTWORK_PANEL} onClick={(event) => {
+                data-deck-artwork-oracle={artwork.oracle} aria-label={"Artwork for " + value.name} aria-controls={DECK_ARTWORK_PANEL} onClick={(event) => {
                   select(index);
                   onArtwork(artwork.oracle, event.currentTarget);
                 }}>Artwork</button>}
@@ -285,8 +364,11 @@ export function DeckEditor({
             </div>}
           </li>;
         })}
-        {listing.length === 0 && <li>No cards match.</li>}
-      </ol>
+        {rows.length === 0 && <li>No cards match.</li>}
+          </ol>
+        </div>)}
+        {displayedGroups.length === 0 && <p>No cards match.</p>}
+      </div>
       {entry && <section className="deck-entry-editor" aria-label="Selected card">
         <div className="deck-editor-printing">
           <div className="deck-editor-art">

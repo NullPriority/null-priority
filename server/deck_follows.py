@@ -69,9 +69,11 @@ def followed_deck_rows(
             SELECT lineage_id, MIN(deck_id) AS deck_id FROM revisions
             WHERE removed_at IS NULL GROUP BY lineage_id HAVING COUNT(*) = 1
         )
-        SELECT f.lineage_id, d.deck_id, d.owner_guest_id, d.name, d.definition_json
+        SELECT f.lineage_id, d.deck_id, d.owner_guest_id, d.name, d.definition_json,
+               json_extract(d.preflight_json, '$.library_bracket') AS bracket, g.display_name AS creator
         FROM followed f LEFT JOIN heads h ON h.lineage_id = f.lineage_id
         LEFT JOIN decks d ON d.deck_id = h.deck_id AND d.library_public = 1
+        LEFT JOIN guest_sessions g ON g.guest_id = d.owner_guest_id
         ORDER BY f.followed_at DESC, f.lineage_id
         """,
         {"guest_id": guest_id, "lineage_id": lineage_id},
@@ -83,7 +85,7 @@ def followed_deck_summary(row: sqlite3.Row) -> dict[str, Any]:
     if row["deck_id"] is not None:
         deck = {
             "id": row["deck_id"],
-            "name": row["name"],
+            "name": row["name"], "bracket": row["bracket"], "creator": row["creator"],
             "commanders": json.loads(row["definition_json"]).get("commanders", [])[:4],
         }
     return {"id": row["lineage_id"], "deck": deck}

@@ -1,9 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
-import { api, type DeckPrimerVisibility, type SavedDeckPrimer } from "./api";
+import type { DeckPrimerVisibility, SavedDeckPrimer } from "./api";
 import "./deck-primer.css";
 
-const blankPrimer: SavedDeckPrimer = { markdown: "", visibility: "public" };
+export const blankPrimer: SavedDeckPrimer = { markdown: "", visibility: "public" };
 
 export function DeckPrimerReader({ markdown }: { markdown: string }) {
   const content = useRef<HTMLDivElement>(null);
@@ -36,108 +36,57 @@ export function DeckPrimerReader({ markdown }: { markdown: string }) {
   </div>;
 }
 
-export function DeckPrimerEditor({ deckId, publicDraft, generated, onDirty }: {
-  deckId?: string;
-  publicDraft: boolean;
-  generated?: { markdown: string };
-  onDirty: (dirty: boolean) => void;
+export function DeckPrimerEditor({ deckId, publicDraft, value, saved, editingOnMount, generated, dirty, saving, locked,
+  archived, unknown, onChange, onSave }: {
+  deckId?: string; publicDraft: boolean;
+  value: SavedDeckPrimer; saved: SavedDeckPrimer; editingOnMount: boolean; generated: number;
+  dirty: boolean; saving: boolean; locked: boolean; archived: boolean; unknown: boolean;
+  onChange: (value: SavedDeckPrimer) => void; onSave: () => void;
 }) {
   const title = useId();
-  const [markdown, setMarkdown] = useState("");
-  const [visibility, setVisibility] = useState<DeckPrimerVisibility>("public");
-  const [saved, setSaved] = useState(blankPrimer);
-  const [loading, setLoading] = useState(Boolean(deckId));
-  const [readingFailed, setReadingFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
-  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(editingOnMount);
   const [preview, setPreview] = useState(false);
-  const [status, setStatus] = useState("");
-  const [problem, setProblem] = useState("");
-  const disclosure = useRef<HTMLDetailsElement>(null);
-  const savedValue = useRef(blankPrimer);
-  const dirty = markdown !== saved.markdown || visibility !== saved.visibility;
-
-  useEffect(() => {
-    if (!deckId) return;
-    const controller = new AbortController();
-    setLoading(true);
-    setReadingFailed(false);
-    void api.deckPrimer(deckId, controller.signal).then((result) => {
-      if (controller.signal.aborted) return;
-      const previous = savedValue.current;
-      savedValue.current = result;
-      setMarkdown((current) => current === previous.markdown ? result.markdown : current);
-      setVisibility((current) => current === previous.visibility ? result.visibility : current);
-      setSaved(result);
-    }).catch((caught) => {
-      if (controller.signal.aborted) return;
-      setReadingFailed(true);
-      setProblem(caught instanceof Error ? caught.message : "Could not load the saved primer.");
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [deckId, retry]);
+  const textarea = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     if (!generated) return;
-    if (disclosure.current) disclosure.current.open = true;
-    setMarkdown(generated.markdown);
+    setEditing(true);
     setPreview(false);
-    setStatus("Codex draft loaded. Edit it here and save when ready.");
   }, [generated]);
 
-  useEffect(() => { onDirty(dirty); }, [dirty, onDirty]);
+  useEffect(() => {
+    if (editing && !preview) textarea.current?.focus({ preventScroll: true });
+  }, [editing, preview]);
 
-  async function save() {
-    if (!deckId || saving || loading || readingFailed) return;
-    setSaving(true);
-    setStatus("");
-    setProblem("");
-    try {
-      const result = await api.saveDeckPrimer(deckId, { markdown, visibility });
-      savedValue.current = result;
-      setMarkdown(result.markdown);
-      setVisibility(result.visibility);
-      setSaved(result);
-      setStatus(result.markdown ? "Primer saved." : "Primer cleared.");
-    } catch (caught) {
-      setProblem(caught instanceof Error ? caught.message : "Could not save the primer.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return <details ref={disclosure} className="deck-primer-panel">
-    <summary id={title}>Deck primer</summary>
-    <section aria-labelledby={title}>
+  return <section className="deck-primer-panel deck-primer-workspace" aria-labelledby={title}>
+    <header>
+      <h3 id={title}>Deck primer</h3>
+      {!archived && <button type="button" className="secondary-button" disabled={locked}
+        onClick={() => { setEditing(!editing); setPreview(false); }}>{editing ? "Read primer" : "Edit primer"}</button>}
+    </header>
+    {editing ? <div className="deck-primer-editor">
       <label>Primer visibility
-        <select value={visibility} disabled={saving || loading}
-          onChange={(event) => setVisibility(event.target.value as DeckPrimerVisibility)}>
+        <select value={value.visibility} disabled={locked}
+          onChange={(event) => onChange({ ...value, visibility: event.target.value as DeckPrimerVisibility })}>
           <option value="public">Public</option>
           <option value="private">Private</option>
           <option value="followers">Followers only</option>
         </select>
       </label>
-      <p>{publicDraft ? "This setting controls who can read the primer from Discover and during a game."
-        : "Only you can read the primer while this deck is private."}</p>
+      <p>{publicDraft ? "Controls access from Discover and during a game." : "Only you can read this primer while the deck is private."}</p>
       <div className="deck-workspace-tools">
-        <button type="button" className="secondary-button" aria-pressed={!preview} onClick={() => setPreview(false)}>Edit Markdown</button>
-        <button type="button" className="secondary-button" aria-pressed={preview} onClick={() => setPreview(true)}>Preview primer</button>
+        <button type="button" className="secondary-button" aria-pressed={preview}
+          onClick={() => setPreview(!preview)}>{preview ? "Edit Markdown" : "Preview primer"}</button>
+        <button type="button" disabled={!deckId || locked || !dirty} onClick={onSave}>
+          {saving ? "Saving primer…" : "Save primer"}
+        </button>
       </div>
-      {preview ? markdown.trim() ? <DeckPrimerReader markdown={markdown} /> : <p>No primer text yet.</p>
+      {preview ? value.markdown.trim() ? <DeckPrimerReader markdown={value.markdown} /> : <p>No primer text yet.</p>
         : <label>Primer Markdown
-          <textarea disabled={saving || loading} rows={9} maxLength={24000} value={markdown}
-            onChange={(event) => setMarkdown(event.target.value)} />
+          <textarea ref={textarea} disabled={locked} rows={9} maxLength={24000} value={value.markdown}
+            onChange={(event) => onChange({ ...value, markdown: event.target.value })} />
         </label>}
-      <div className="deck-workspace-tools">
-        <button type="button" disabled={!deckId || loading || readingFailed || saving || !dirty}
-          onClick={() => void save()}>{saving ? "Saving primer…" : "Save primer"}</button>
-        {!deckId && markdown.trim() && <small>Save your deck draft to attach the primer.</small>}
-        {readingFailed && <button type="button" className="secondary-button"
-          onClick={() => { setProblem(""); setRetry((count) => count + 1); }}>Retry loading primer</button>}
-      </div>
-      {loading && <p role="status">Loading primer…</p>}
-      {status && <p role="status">{status}</p>}
-      {problem && <p role="alert" className="deck-workspace-error">{problem}</p>}
-    </section>
-  </details>;
+    </div> : saved.markdown ? <DeckPrimerReader markdown={saved.markdown} />
+      : <p>{unknown ? "Primer history is unavailable for this revision." : "No primer text yet."}</p>}
+  </section>;
 }

@@ -21,7 +21,7 @@ from .decision_bookmarks import initialize_decision_bookmarks
 from .deck_artwork import ArtworkCarry, ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore
 from .deck_artwork_publication import initialize_deck_artwork_publications
 from .deck_discovery import (
-    DeckPublicationEdit, export_public_deck, library_draft_metadata, list_library_decks,
+    DeckPublicationEdit, export_public_deck, library_deck_summary, library_draft_metadata, list_library_decks,
     list_public_decks, public_deck_definition, public_deck_row, update_library_publication,
 )
 from .deck_follows import (
@@ -29,7 +29,7 @@ from .deck_follows import (
 )
 from .deck_primers import (
     DeckPrimer, carry_legacy_primer, initialize_deck_primers, opponent_primer, own_submitted_primer, read_primer,
-    submitted_primer_rows, visible_primer, write_primer,
+    active_revision_id, snapshot_primer, submitted_primer_rows, visible_primer, write_primer,
 )
 from .deck_readiness import has_integrity_blocker
 from .discord_auth import DiscordIdentity
@@ -856,6 +856,7 @@ class ServerStore:
         self, guest_id: str, deck: DeckDefinition, *, fingerprint: str, previous_id: str | None,
         artwork_carry: ArtworkCarry | None = None, public: bool | None = None,
         publication: DeckPublicationEdit | None = None,
+        bracket: int | None = None, update_bracket: bool = False, primer: DeckPrimer | None = None,
     ) -> dict[str, Any]:
         """Save a library draft, or update publication in place for an unchanged deck."""
         if artwork_carry is not None and previous_id is None:
@@ -864,6 +865,7 @@ class ServerStore:
             return self._save_library_deck(
                 connection, guest_id, deck, fingerprint=fingerprint, previous_id=previous_id,
                 artwork_carry=artwork_carry, public=public, publication=publication,
+                bracket=bracket, update_bracket=update_bracket, primer=primer,
             )
 
     @staticmethod
@@ -871,6 +873,7 @@ class ServerStore:
         connection: sqlite3.Connection, guest_id: str, deck: DeckDefinition, *,
         fingerprint: str, previous_id: str | None, public: bool | None,
         artwork_carry: ArtworkCarry | None = None, publication: DeckPublicationEdit | None = None,
+        bracket: int | None = None, update_bracket: bool = False, primer: DeckPrimer | None = None,
     ) -> dict[str, Any]:
         definition = json.dumps(deck.to_dict(), sort_keys=True)
         previous = None
@@ -883,19 +886,25 @@ class ServerStore:
             if previous is None:
                 raise StoreNotFound("Saved revision is no longer available. Reopen the library to get the latest revision.")
         prior_revision, listing = library_draft_metadata(previous, publication)
+        if not update_bracket and previous is not None:
+            bracket = json.loads(previous["preflight_json"]).get("library_bracket")
         visible = public if public is not None else bool(previous and previous["library_public"])
         if previous is not None and previous["definition_json"] == definition:
             if artwork_carry is not None:
                 raise ArtworkConflict("Make a deck change before carrying artwork to a new revision.")
             # A frozen submission needs its own draft before it can carry publication settings.
             if prior_revision is not None or (not visible and listing is None):
-                return update_library_publication(connection, previous, visible, listing)
+                if primer is not None:
+                    write_primer(connection, previous_id, primer)
+                return update_library_publication(connection, previous, visible, listing, bracket)
 
         draft = {"revision": prior_revision["revision"] + 1 if prior_revision else 1,
                  "previous_id": previous_id}
         deck_id = uuid.uuid4().hex
         now = utc_now()
         saved_preflight = {"library_draft": draft, **({"library_publication": listing} if listing is not None else {})}
+        if bracket is not None:
+            saved_preflight["library_bracket"] = bracket
         connection.execute(
             """INSERT INTO decks(deck_id, owner_guest_id, name, deck_list_fingerprint,
                                  definition_json, preflight_json, created_at, library_public)
@@ -916,14 +925,22 @@ class ServerStore:
                 "UPDATE decks SET library_removed_at = ? WHERE deck_id = ? AND owner_guest_id = ?",
                 (now, previous_id, guest_id),
             )
+        if primer is not None:
+            write_primer(connection, deck_id, primer)
+        else:
+            snapshot_primer(connection, deck_id, read_primer(connection, deck_id))
         return {"id": deck_id, "name": deck.name, "commanders": list(deck.commanders),
                 "draft": draft, "public": visible,
+                **({"bracket": bracket} if bracket is not None else {}),
                 **({"publication": listing} if listing is not None else {}),
                 **({"artwork_carry": outcome} if outcome is not None else {})}
 
-    def public_decks(self, query: str, page: int) -> dict[str, Any]:
+    def public_decks(
+        self, query: str, page: int, *, bracket: int | None = None, creator: str = "", facets: bool = False,
+    ) -> dict[str, Any]:
         with self._connection() as connection:
-            return list_public_decks(connection, query, page)
+            connection.execute("BEGIN")
+            return list_public_decks(connection, query, page, bracket=bracket, creator=creator, facets=facets)
 
     def public_deck(self, deck_id: str, *, viewer_id: str | None = None) -> dict[str, Any]:
         with self._connection(write=viewer_id is not None) as connection:
@@ -993,6 +1010,7 @@ class ServerStore:
             deck.metadata["library_copy_id"] = uuid.uuid4().hex
             return self._save_library_deck(
                 connection, guest_id, deck, fingerprint=deck_list_fingerprint(deck), previous_id=None, public=False,
+                bracket=json.loads(row["preflight_json"]).get("library_bracket"),
             )
 
     def saved_deck(self, guest_id: str, deck_id: str) -> DeckDefinition:
@@ -1007,6 +1025,30 @@ class ServerStore:
         if row is None:
             raise StoreNotFound("Saved deck not found")
         return DeckDefinition.from_dict(json.loads(row["definition_json"]))
+
+    def saved_deck_workspace(self, guest_id: str, deck_id: str) -> tuple[dict[str, Any], DeckDefinition, DeckPrimer | None]:
+        with self._connection() as connection:
+            connection.execute("BEGIN")
+            row = connection.execute(
+                """SELECT deck_id, name, definition_json, preflight_json, library_public, library_removed_at
+                   FROM decks WHERE deck_id = ? AND owner_guest_id = ?""",
+                (deck_id, guest_id),
+            ).fetchone()
+            if row is None:
+                raise StoreNotFound("Saved deck not found")
+            summary = library_deck_summary(row)
+            if row["library_removed_at"] is None:
+                primer = read_primer(connection, deck_id)
+            else:
+                if not active_revision_id(connection, deck_id):
+                    raise StoreNotFound("Saved deck not found")
+                summary["archived"] = True
+                summary["public"] = False
+                saved = connection.execute(
+                    "SELECT markdown, visibility FROM deck_primer_revisions WHERE deck_id = ?", (deck_id,),
+                ).fetchone()
+                primer = dict(saved) if saved else None
+        return summary, DeckDefinition.from_dict(json.loads(row["definition_json"])), primer
 
     def saved_deck_primer(self, guest_id: str, deck_id: str, update: DeckPrimer | None = None) -> DeckPrimer:
         with self._connection(write=update is not None) as connection:
@@ -1033,14 +1075,18 @@ class ServerStore:
                     if (primer := opponent_primer(connection, row, guest_id)) is not None]
 
     def saved_deck_revision_pair(
-        self, guest_id: str, deck_id: str,
-    ) -> tuple[int, DeckDefinition, DeckDefinition] | None:
-        """Read both definitions through the active, owned draft in one snapshot."""
+        self, guest_id: str, deck_id: str, *, include_archived: bool = False,
+    ) -> tuple[int, DeckDefinition, DeckDefinition, bool | None] | None:
+        """Read both definitions for an owned revision in an active lineage."""
         with self._connection() as connection:
+            connection.execute("BEGIN")
             row = connection.execute(
                 """
-                SELECT head.definition_json AS current_definition, prior.definition_json AS prior_definition,
-                       json_extract(prior.preflight_json, '$.library_draft.revision') AS prior_revision
+                SELECT head.library_removed_at AS current_removed,
+                       head.definition_json AS current_definition, prior.definition_json AS prior_definition,
+                       json_extract(prior.preflight_json, '$.library_draft.revision') AS prior_revision,
+                       CASE WHEN old.deck_id IS NOT NULL AND new.deck_id IS NOT NULL
+                            THEN old.markdown != new.markdown OR old.visibility != new.visibility END AS primer_changed
                 FROM decks AS head
                 LEFT JOIN decks AS prior
                     ON prior.deck_id = json_extract(head.preflight_json, '$.library_draft.previous_id')
@@ -1049,20 +1095,24 @@ class ServerStore:
                     AND json_extract(prior.preflight_json, '$.library_draft.revision') >= 1
                     AND json_extract(prior.preflight_json, '$.library_draft.revision') + 1
                         = json_extract(head.preflight_json, '$.library_draft.revision')
-                WHERE head.deck_id = ? AND head.owner_guest_id = ? AND head.library_removed_at IS NULL
+                LEFT JOIN deck_primer_revisions old ON old.deck_id = prior.deck_id
+                LEFT JOIN deck_primer_revisions new ON new.deck_id = head.deck_id
+                WHERE head.deck_id = ? AND head.owner_guest_id = ?
                     AND json_type(head.preflight_json, '$.library_draft.revision') = 'integer'
                     AND json_extract(head.preflight_json, '$.library_draft.revision') >= 1
                 """,
                 (deck_id, guest_id),
             ).fetchone()
-        if row is None:
-            raise StoreNotFound("Saved deck not found")
+            if row is None or (row["current_removed"] is not None
+                               and (not include_archived or not active_revision_id(connection, deck_id))):
+                raise StoreNotFound("Saved deck not found")
         if row["prior_definition"] is None:
             return None
         return (
             row["prior_revision"],
             DeckDefinition.from_dict(json.loads(row["prior_definition"])),
             DeckDefinition.from_dict(json.loads(row["current_definition"])),
+            None if row["primer_changed"] is None else bool(row["primer_changed"]),
         )
 
     def deck_share_active(self, guest_id: str, deck_id: str) -> bool:

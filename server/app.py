@@ -1027,6 +1027,7 @@ def _register_catalog_routes(app: FastAPI, resolved: ServerSettings) -> None:
 
 
 def _register_library_routes(app: FastAPI) -> None:
+    from .deck_discovery import add_commander_art
     from .deck_workspace import register_deck_workspace_routes
 
     register_deck_workspace_routes(app, _editor_card_summary)
@@ -1036,16 +1037,22 @@ def _register_library_routes(app: FastAPI) -> None:
         guest: dict[str, Any] = Depends(_guest),
         runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
-        return {"decks": runtime.store.saved_decks(guest["guest_id"])}
+        decks = runtime.store.saved_decks(guest["guest_id"])
+        add_commander_art(decks, runtime.card_db)
+        return {"decks": decks}
 
     @app.get("/api/v1/me/decks/{deck_id}")
     def saved_deck(
         deck_id: str,
+        workspace: bool = False,
         guest: dict[str, Any] = Depends(_guest),
         runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
         try:
-            definition = runtime.store.saved_deck(guest["guest_id"], deck_id)
+            if workspace:
+                summary, definition, primer = runtime.store.saved_deck_workspace(guest["guest_id"], deck_id)
+            else:
+                definition = runtime.store.saved_deck(guest["guest_id"], deck_id)
         except StoreNotFound as exc:
             raise _translate_store_error(exc) from exc
         cards = {
@@ -1057,6 +1064,7 @@ def _register_library_routes(app: FastAPI) -> None:
             "deck": definition.to_dict(),
             "card_refs": {name: summary["cid"] for name, summary in cards.items()},
             "card_details": cards,
+            **({"summary": summary, "primer": primer} if workspace else {}),
         }
 
     @app.delete("/api/v1/me/decks/{deck_id}", dependencies=[Depends(_csrf)])

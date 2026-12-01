@@ -8,7 +8,6 @@ test("@browser-lifecycle filters editing to a visible row", async ({ page }) => 
   await page.getByTestId("display-name").fill("Deck filter reviewer");
   await page.getByTestId("create-guest").click();
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  await page.getByRole("link", { name: /Create a deck/ }).click();
   const workspace = page.getByRole("region", { name: "Deck workspace" });
   await workspace.getByRole("button", { name: "Text and import", exact: true }).click();
   await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();

@@ -166,10 +166,9 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   onBackToRow: () => void;
 }) {
   const path = artworkPath(deckId);
-  const [opened, setOpened] = useState(Boolean(focusedOracle));
   const [data, setData] = useState<ArtworkWorkspace>();
   const [unavailable, setUnavailable] = useState(false);
-  const summary = useRef<HTMLElement>(null);
+  const summary = useRef<HTMLHeadingElement>(null);
   const [theme, setTheme] = useState("");
   const [reference, setReference] = useState("");
   const [referenceImage, setReferenceImage] = useState<string | null>(null);
@@ -217,8 +216,8 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   useEffect(() => { setReferenceImage(null); }, [path, data?.deck_revision]);
 
   useEffect(() => {
-    if (focusedOracle) summary.current?.focus();
-  }, [focusedOracle]);
+    summary.current?.focus();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -262,15 +261,15 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
   }, [data, unavailable, deckId, onRows]);
 
   useEffect(() => {
-    if (!opened || focusedOracle) return;
+    if (focusedOracle) return;
     const controller = new AbortController();
     void request<BatchWorkspace>(path + "/batch", { signal: controller.signal }).then(setBatchWorkspace)
       .catch((caught) => { if (!controller.signal.aborted) reportError(caught, "Couldn’t load the themed batch."); });
     return () => controller.abort();
-  }, [path, opened, focusedOracle]);
+  }, [path, focusedOracle]);
 
   useEffect(() => {
-    if (!opened || focusedOracle || !batch?.active) return;
+    if (focusedOracle || !batch?.active) return;
     const controller = new AbortController();
     const signal = controller.signal;
     let timer: ReturnType<typeof setTimeout>;
@@ -290,7 +289,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
     };
     timer = setTimeout(poll, 1500);
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [path, opened, focusedOracle, batch?.active]);
+  }, [path, focusedOracle, batch?.active]);
 
   useEffect(() => {
     if (!previewRegeneratedSample || !batch || batch.active) return;
@@ -351,7 +350,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
       await operation();
       if (refresh) {
         updateWorkspace(await request<ArtworkWorkspace>(path));
-        if (opened && !focusedOracle) setBatchWorkspace(await request<BatchWorkspace>(path + "/batch"));
+        if (!focusedOracle) setBatchWorkspace(await request<BatchWorkspace>(path + "/batch"));
       }
     } catch (caught) {
       if (codexProvider && caught instanceof ApiError && caught.status === 403) {
@@ -746,18 +745,13 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
       </div>}
     </figure>);
 
-  return <details id={DECK_ARTWORK_PANEL} className="deck-artwork" data-testid="deck-artwork"
-    open={opened} onToggle={(event) => {
-      const isOpen = event.currentTarget.open;
-      if (!isOpen && focusedOracle) onBackToRow();
-      setOpened(isOpen);
-    }}>
-    <summary ref={summary}>Alternate artwork</summary>
+  return <section id={DECK_ARTWORK_PANEL} className="deck-artwork" data-testid="deck-artwork" aria-labelledby="deck-artwork-title">
+    <h2 ref={summary} id="deck-artwork-title" tabIndex={-1}>Alternate artwork</h2>
     {focusedOracle && <div className="deck-artwork-focus">
       <h3>{card?.name ?? "Selected card"}</h3>
       <button type="button" className="link-button" onClick={onBackToRow}>Back to card row</button>
     </div>}
-    {opened && !data && !error && <p role="status">Loading artwork…</p>}
+    {!data && !error && <p role="status">Loading artwork…</p>}
     {error && <p role="alert" className="error-banner">{error}</p>}
     {data && <>
       {showSelectedAbove && <section className="deck-artwork-group" aria-label="Selected artwork">
@@ -771,7 +765,7 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
       <section aria-label="Deck artwork theme" className="deck-artwork-group">
         <ThemeBriefFields theme={theme} reference={reference} disabled={busy} setTheme={setTheme} setReference={setReference} />
         <ArtworkThemeGuide disabled={busy} onUseExample={({ reference, brief }) => { setReference(reference); setTheme(brief); }} />
-        {!focusedOracle && opened && <ArtworkDirectionEditor key={data.deck_revision} path={path}
+        {!focusedOracle && <ArtworkDirectionEditor key={data.deck_revision} path={path}
           revision={data.deck_revision} disabled={busy || Boolean(batch?.active)} readPng={readPng}
           run={run} onReference={setReferenceImage} />}
         <div className="deck-artwork-actions">
@@ -1037,5 +1031,5 @@ export function DeckArtwork({ deckId, savedPublic, focusedOracle, onRows, onBack
       </section>}
       {busy && <p role="status">Updating artwork…</p>}
     </>}
-  </details>;
+  </section>;
 }

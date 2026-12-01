@@ -40,9 +40,8 @@ test("@browser-lifecycle Games and Decks load their lists independently", async 
     await expect(history.getByText(/original rules build/i)).toBeVisible();
     await expect(history.getByText("Checking replay availability…")).toHaveCount(0);
     await page.getByRole("link", { name: "Decks", exact: true }).click();
-    await page.getByRole("link", { name: /Your decks/ }).click();
-    const library = page.getByRole("region", { name: "Saved decks", exact: true });
-    await expect(library.getByRole("button", { name: "Use Deck ready first in a new table" })).toBeEnabled();
+    const library = page.getByRole("complementary", { name: "Your decks", exact: true });
+    await expect(library.getByRole("link", { name: /Deck ready first/ })).toBeEnabled();
     await expect(history).toHaveCount(0);
   } finally {
     finishCompatibility();
@@ -52,65 +51,149 @@ test("@browser-lifecycle Games and Decks load their lists independently", async 
 
 test("@browser-lifecycle keeps saved deck rows readable and actionable at desktop and phone widths", async ({ page }) => {
   const name = "Lantern Archive of the Silver Tide";
-  const commanders = "Kamahl, Heart of Krosa and Tymna the Weaver";
+  const commanders = "Kamahl, Heart of Krosa · Tymna the Weaver";
   const id = "1".repeat(32);
+  const deck = { id, name, commanders: ["Kamahl, Heart of Krosa", "Tymna the Weaver"],
+    bracket: 3, draft: { revision: 1, previous_id: null } };
   await page.route("**/api/v1/me/decks", (route) => route.fulfill({ json: {
-    decks: [
-      { id, name, commanders: ["Kamahl, Heart of Krosa", "Tymna the Weaver"], draft: { revision: 27, previous_id: null } },
-      { id: "2".repeat(32), name: "Unfinished list", commanders: [] },
-    ],
+    decks: [deck, { id: "2".repeat(32), name: "Unfinished list", commanders: [] }],
   } }));
+  await page.route("**/api/v1/me/decks/" + id + "?workspace=true", (route) =>
+    route.fulfill({ json: { deck: { name, entries: [], commanders: deck.commanders }, summary: deck, primer: null } }));
+  await page.route("**/api/v1/me/decks/" + id + "/artwork", (route) =>
+    route.fulfill({ json: { cards: [] } }));
 
   await page.setViewportSize({ width: 1366, height: 850 });
   await page.goto("/");
   await page.getByTestId("display-name").fill("Saved Decks reviewer");
   await page.getByTestId("create-guest").click();
-
   await page.getByRole("link", { name: "Decks", exact: true }).click();
-  await page.getByRole("link", { name: /Your decks/ }).click();
-  const library = page.getByRole("region", { name: "Saved decks", exact: true });
+
+  const library = page.getByRole("complementary", { name: "Your decks", exact: true });
+  const discovery = page.getByRole("complementary", { name: "Discover", exact: true });
+  const workspace = page.getByRole("region", { name: "Deck workspace" });
   const row = library.getByRole("listitem").filter({ hasText: name });
-  const commander = row.getByText(commanders, { exact: true });
-  const edit = row.getByRole("button", { name: `Edit ${name}`, exact: true });
-  const use = row.getByRole("button", { name: `Use ${name} in a new table`, exact: true });
-  const remove = row.getByRole("button", { name: `Remove ${name} from Saved decks`, exact: true });
-
-  await expect(row.getByText(name, { exact: true })).toBeVisible();
-  await expect(commander).toBeVisible();
-  await expect(library.getByText("Commander not selected", { exact: true })).toBeVisible();
+  const edit = row.getByRole("link", { name: new RegExp(name) });
+  await expect(row.getByText(commanders, { exact: true })).toBeVisible();
+  await expect(row.getByText("Bracket 3 · Upgraded")).toBeVisible();
+  await expect(discovery).toBeVisible();
+  await expect(workspace).toBeVisible();
   await expect(library.getByText(/revision\s+\d+/i)).toHaveCount(0);
-  await expect(edit).toBeVisible();
 
-  const desktopCommander = await commander.boundingBox();
-  const desktopEdit = await edit.boundingBox();
-  if (!desktopCommander || !desktopEdit) throw new Error("Desktop row is missing its description or action.");
-  expect(desktopEdit.x).toBeGreaterThan(desktopCommander.x + desktopCommander.width);
+  const desktop = await library.boundingBox();
+  const center = await workspace.boundingBox();
+  expect(desktop?.x).toBeGreaterThan((center?.x ?? 0) + (center?.width ?? 0));
+  const railScroll = library.locator(".deck-rail-scroll");
+  expect(await railScroll.evaluate((element) => element.scrollHeight)).toBe(await railScroll.evaluate((element) => element.clientHeight));
 
   await page.setViewportSize({ width: 360, height: 780 });
-  await expect(use).toBeVisible();
-  await expect(remove).toBeVisible();
-  const phoneCommander = await commander.boundingBox();
-  const phoneEdit = await edit.boundingBox();
-  if (!phoneCommander || !phoneEdit) throw new Error("Phone row is missing its description or action.");
-  expect(phoneEdit.y).toBeGreaterThan(phoneCommander.y + phoneCommander.height);
-  expect(await row.evaluate((element) => element.scrollWidth)).toBe(await row.evaluate((element) => element.clientWidth));
+  await page.getByRole("button", { name: "Your decks", exact: true }).click();
+  await expect(row).toBeVisible();
+  await expect(workspace).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await edit.click();
+  await expect(workspace.getByLabel("Deck name", { exact: true })).toHaveValue(name);
+  await expect(edit).toBeHidden();
+  await expect(page).toHaveURL(new RegExp("/decks/owned/" + id + "$"));
 
   let removalRequests = 0;
-  await page.route(`**/api/v1/me/decks/${id}`, (route) => {
+  await page.route("**/api/v1/me/decks/" + id, (route) => {
     if (route.request().method() !== "DELETE") return route.fallback();
     removalRequests++;
     return route.fulfill({ status: 409, json: { detail: "Deck removal temporarily unavailable." } });
   });
+  const remove = workspace.getByRole("button", { name: "Remove saved deck", exact: true });
   await remove.click();
-  const confirmation = row.getByRole("group", { name: `Remove ${name}?`, exact: true });
-  await expect(confirmation.getByText("Remove this list from Saved decks?")).toBeVisible();
+  const confirmation = page.getByRole("dialog", { name: "Remove saved deck?" });
   await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(remove).toBeVisible();
   expect(removalRequests).toBe(0);
-
   await remove.click();
   await confirmation.getByRole("button", { name: "Remove", exact: true }).click();
-  await expect(page.getByRole("alert").getByText("Deck removal temporarily unavailable.", { exact: true })).toBeVisible();
-  await expect(row).toBeVisible();
+  await expect(confirmation.getByRole("alert")).toHaveText("Deck removal temporarily unavailable.");
   expect(removalRequests).toBe(1);
+});
+
+test("@browser-lifecycle restores local drafts and keeps the focused grid selection and filters", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 880 });
+  await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
+  await page.goto("/");
+  await page.getByTestId("display-name").fill("Deck focus reviewer");
+  await page.getByTestId("create-guest").click();
+  await page.getByRole("link", { name: "Decks", exact: true }).click();
+  const workspace = page.getByRole("region", { name: "Deck workspace" });
+  const library = page.getByRole("complementary", { name: "Your decks" });
+  const discover = page.getByRole("complementary", { name: "Discover" });
+  const name = workspace.getByLabel("Deck name", { exact: true });
+  const visibility = workspace.getByRole("checkbox", { name: "List in Public decks" });
+  await expect(visibility).toBeChecked();
+  await name.fill("Focused deck");
+  await visibility.uncheck();
+  await workspace.getByRole("button", { name: "Deck text or JSON", exact: true }).click();
+  const text = workspace.getByLabel("Deck text or Null Priority JSON");
+  const input = "Commander:\n1 Krenko, Tin Street Kingpin\nMainboard:\n98 Mountain #ramp\n1 Sol Ring #ramp #artifacts";
+  await text.fill(input);
+  await page.reload();
+  await expect(text).toHaveValue(input);
+  await workspace.getByRole("button", { name: "Review import", exact: true }).click();
+  await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
+  await expect(visibility).not.toBeChecked();
+  await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await expect(page).toHaveURL(/\/decks\/owned\/[0-9a-f]{32}$/);
+  const ownedUrl = page.url();
+  const railSearch = library.getByRole("searchbox");
+  await railSearch.fill("Focused");
+  await page.getByRole("button", { name: "Focus mode", exact: true }).click();
+  const exit = page.getByRole("button", { name: "Exit focus", exact: true });
+  await expect(exit).toHaveCount(1);
+  await expect(discover).toBeHidden();
+  await expect(library).toBeHidden();
+  const visual = workspace.getByRole("region", { name: "Visual deck editor" });
+  await visual.getByRole("button", { name: "Card grid", exact: true }).click();
+  const entries = visual.getByRole("list", { name: "Deck entries" });
+  await expect(entries.getByRole("listitem")).toHaveCount(3);
+  await visual.getByLabel("Order cards").selectOption("quantity");
+  await expect(entries.getByRole("listitem").first()).toContainText("Mountain");
+  await entries.getByRole("button", { name: /Sol Ring/ }).first().click();
+  await expect(visual.getByLabel("Card name", { exact: true })).toHaveValue("Sol Ring");
+  await visual.locator("summary", { hasText: "Filter by tags" }).click();
+  const filter = visual.locator(".deck-editor-tag-filter");
+  await filter.getByRole("checkbox", { name: "artifacts", exact: true }).check();
+  await filter.getByRole("checkbox", { name: "ramp", exact: true }).check();
+  await visual.locator("summary", { hasText: "Filter by tags" }).click();
+  await expect(entries.getByRole("listitem")).toHaveCount(1);
+  await visual.getByRole("checkbox", { name: "Group by tags" }).check();
+  await expect(visual.getByRole("list", { name: "artifacts" })).toContainText("Sol Ring");
+  await expect(visual.getByRole("list", { name: "ramp" })).toContainText("Sol Ring");
+  await exit.click();
+  await expect(library).toBeVisible();
+  await expect(railSearch).toHaveValue("Focused");
+  await expect(visual.getByLabel("Card name", { exact: true })).toHaveValue("Sol Ring");
+  await expect(visual.getByRole("button", { name: "Card grid", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+  let deckWrites = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v1/me/decks/draft") deckWrites++;
+  });
+  await name.fill("Working name");
+  await page.getByRole("link", { name: "Games", exact: true }).click();
+  const guard = page.getByRole("dialog", { name: "Unsaved changes" });
+  await guard.getByRole("button", { name: "Keep local draft" }).click();
+  await page.goBack();
+  await expect(name).toHaveValue("Working name");
+  expect(deckWrites).toBe(0);
+  await page.goForward();
+  await guard.getByRole("button", { name: "Discard changes" }).click();
+  await page.goBack();
+  await expect(page).toHaveURL(ownedUrl);
+  await expect(name).toHaveValue("Focused deck");
+  expect(deckWrites).toBe(0);
+  await name.fill("Committed name");
+  await page.getByRole("link", { name: "Games", exact: true }).click();
+  await guard.getByRole("button", { name: "Save and leave" }).click();
+  await expect(page).toHaveURL(/#\/public$/);
+  expect(deckWrites).toBe(1);
+  await page.goBack();
+  await expect(name).toHaveValue("Committed name");
+  await expect(visibility).not.toBeChecked();
 });
