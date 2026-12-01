@@ -188,13 +188,12 @@ avoid a measured demotion. Prefer a subsystem-sized family that removes a
 shared blocker and has one reviewable mutation boundary.
 
 A support delivery may combine multiple such families in one pull request.
-The combined final pinned Commander corpus must gain at least 500 net distinct
-capability-closed cards against the pull request's base. Count overlapping
-families once per Oracle ID, subtract demotions, and verify every remaining
-whole-card sibling and newly reachable interaction. Smaller component
-measurements can contribute to that delivery; ability, residual or downstream
-forecasts alone cannot satisfy the pull-request floor. Correctness-first work
-retains its existing priority and authority.
+Use 500 net distinct capability-closed cards as the planning target for a
+combined support batch. Measure against the pull request's pinned base corpus.
+Count overlapping families once per Oracle ID, subtract demotions, and verify
+every remaining whole-card sibling and newly reachable interaction. CI reports
+the measured gain for batches of any size. Ability, residual and downstream
+forecasts remain separate evidence. Correctness-first work retains priority.
 
 The dependency-ready rules batch is not automatically the foreground task.
 The generated queue ranks deterministic CI, replay/privacy, missing-owner,

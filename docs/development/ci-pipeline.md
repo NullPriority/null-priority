@@ -271,10 +271,10 @@ normal ownership rules and, after the protected squash merge, carry only the
 preserved post-cut work onto verified main. Count distinct gained Oracle IDs
 once across the combined batch; there is no per-developer delivery quota.
 
-Publish according to readiness and risk. Card-support pull requests add at
-least 500 net distinct capability-closed cards and retain every certification
-requirement. Correct family defects before publishing that family; consolidate
-independent defects when warranted without holding unrelated card production.
+Publish according to readiness and risk. Use 500 net distinct
+capability-closed cards as a planning target for combined card-support work.
+CI certifies the exact head for deliveries of any size. Correct family defects
+before publishing that family and consolidate independent defects when useful.
 
 Aim for approximately 80% of active effort on reusable card/effect implementation
 and focused behavioral evidence, and 20% on independent defects, publication,
@@ -743,16 +743,13 @@ Implementation-eligible work always outranks a measurement in the same
 correctness class. Bundle selection reports shared owner, source-context,
 grammar, card, ability, residual, blocker-closure, and cycle-hour fields before
 ranking within the machine-readable correctness-first class order.
-The policy separately declares a 500-card pull-request delivery floor to
-amortize corpus generation and complete certification across a larger delivery.
-Family probe thresholds remain diagnostic selection boundaries, while multiple
-mechanics can accumulate on one delivery branch. `PR / Plan` uses immutable
-base/head Commander receipts to require at least 500 net capability-closed
-cards for a declared support harvest or a positive support delta without
-verified admission recovery. Overlapping
-families count once through the final corpus; support losses reduce the net
-gain. Ability counts, residual reductions and forecasts cannot substitute for
-this check.
+The rules scheduler uses a 500-card planning target to amortize corpus
+generation across combined support work. Family probe thresholds guide which
+mechanics to combine. `PR / Plan` publishes the measured net capability-closed
+gain from immutable base and head Commander receipts, then proceeds to the
+required checks regardless of the number of cards gained. Overlapping families
+count once in the final corpus and support losses reduce the net gain. Ability
+counts, residual reductions and forecasts are reported separately.
 
 A defect batch can declare `admission_recovery_oracle_ids` on its non-harvest
 transition. The scheduler and `PR / Plan` verify the exact IDs against the

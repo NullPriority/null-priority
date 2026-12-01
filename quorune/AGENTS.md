@@ -49,15 +49,13 @@ A valid rules family:
 - regenerates rules, compiler, card, architecture and status artifacts once at
   the final exact head.
 
-Card-support delivery pull requests must add at least 500 net distinct
-capability-closed cards from the pinned Commander snapshot. Multiple mechanics
-may share one delivery pull request; keep each mechanic's contract, ownership,
-evidence and commits independently reviewable. Stage smaller measured families
-on that branch until the combined final corpus meets the delivery floor.
-Count each Oracle ID once and subtract lost support. Parser matches, exact
-ability gains, residual reductions and projected downstream gains do not replace
-the whole-card requirement. Existing correctness-first prioritization and all
-trust, replay, privacy and certification requirements remain in force.
+Plan combined card-support work around a target of 500 net distinct
+capability-closed cards from the pinned Commander snapshot. Smaller deliveries
+and defect fixes run the same applicable CI checks. Keep each mechanic's
+contract, ownership, evidence and commits independently reviewable. Count
+each Oracle ID once and subtract lost support. Measure whole-card closure
+independently from parser matches, ability gains, residual reductions and
+forecasts. Continue to prioritize correctness, trust, replay and privacy.
 
 Do not add a second capability, mechanic, compiler, scheduler or runtime
 component registry. Do not add runtime Oracle parsing or arbitrary executable

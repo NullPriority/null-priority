@@ -61,7 +61,7 @@ generation, certification and protected merges. Use the other existing checkout
 for a frozen publisher-controlled candidate ref, never the shared development
 branch itself. Both developers resume in the shared tree during certification.
 Record the release cut point and preserve post-cut work when reconciling a
-squash merge onto verified main. The 500-card floor applies to the combined batch.
+squash merge onto verified main. Use 500 net closed cards as a combined-batch planning target.
 
 Target retained capability-closed cards per elapsed day and active development
 hour. Aim for approximately 80% of active effort on reusable card/effect
@@ -73,8 +73,8 @@ infer effort percentages or active hours without supporting session data.
 
 Publish according to readiness and risk. Correct defects introduced or exposed
 by a family before publishing it. Consolidate independent defects when warranted
-without holding unrelated card production. Card-support deliveries retain the
-combined 500-card floor and every certification requirement.
+without holding unrelated card production. Use the combined 500-card target to
+plan card-support work. Certification checks source and behavior at any batch size.
 
 Both developers continually select and complete eligible families, keeping one
 active family each and identifying an independent next candidate. Complete the

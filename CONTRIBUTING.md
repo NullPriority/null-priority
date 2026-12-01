@@ -47,14 +47,13 @@ well-bounded issue; otherwise open the relevant issue form with a sanitized
 reproduction and the governing source. Coordinate before beginning a protocol,
 persistence, replay, schema, privacy, or broad rules change.
 
-Card-support pull requests deliver at least 500 net newly capability-closed
-Commander cards from the pinned snapshot. Combine several measured mechanics
-in one delivery pull request when needed. Keep each mechanic scoped to its
-existing typed owners, with independently reviewable commits, behavior
-contracts, tests and unsupported boundaries. Count distinct Oracle IDs in the
-final combined corpus, subtract support losses, and preserve complete
-cross-mechanic interaction evidence. Per-family probe thresholds help select
-work; they do not authorize merging a smaller support delivery.
+Use 500 net newly capability-closed Commander cards from the pinned snapshot
+as a planning target for combined card-support work. CI publishes the exact
+measured gain and runs the required tests for batches of any size, including
+small defect fixes. Keep each mechanic scoped to its typed owners, with
+independently reviewable commits, behavior contracts, tests and unsupported
+boundaries. Count distinct Oracle IDs across the combined corpus, subtract
+support losses, and preserve cross-mechanic interaction evidence.
 
 Include implementation, removal of superseded paths, focused evidence,
 generated artifacts and the documentation needed for the delivery. Split
