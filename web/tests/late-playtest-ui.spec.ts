@@ -81,9 +81,7 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     await expect(host.getByTestId("selected-card-actions")).toContainText("Swamp");
     await host.getByTestId("selected-card-actions").getByRole("button", { name: "Close" }).click();
 
-    const main = host.getByTestId("phase-rail").getByRole("button", { name: "Main 1" });
-    await main.click();
-    await host.getByRole("button", { name: "Advance to first main" }).click();
+    await host.getByRole("button", { name: "First main", exact: true }).click();
     await expect(host.getByText("Priority held · First main phase")).toBeVisible({ timeout: 45_000 });
     await expect(host.getByTestId("exact-step-label")).toHaveText("Main Phase 1");
     const handBox = (await hand.boundingBox())!;

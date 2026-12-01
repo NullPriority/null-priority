@@ -69,6 +69,7 @@ from .game_recap_routes import register_game_recap_routes
 from .game_recaps import initialize_game_recaps
 from .game_reconnect_presence import BrowserGameReconnect, GameReconnectPresence
 from .game_response_time_routes import register_game_response_time_routes
+from .game_rewinds import GameRewinds, register_rewind_routes
 from .game_response_times import GameResponseTimes, initialize_game_response_times
 from .match_profile_metrics import PROFILE_METRIC_KEYS
 from .profile_metrics import ProfileMetrics
@@ -442,6 +443,7 @@ class ServerRuntime:
             initialize_game_recaps(connection)
             initialize_replay_playlists(connection)
             initialize_game_response_times(connection)
+        self.rewinds = GameRewinds(self.store)
         self.profile_metrics = ProfileMetrics(settings.database, settings.game_root)
         self.game_response_times = GameResponseTimes(self.store)
         self.card_db = CardDatabase(settings.card_db)
@@ -637,6 +639,8 @@ class ServerRuntime:
         if actor is not None and not actor.requires_recovery:
             return actor
         async with self._game_load_scope(game_id):
+            if (self.rewinds.public_state(game_id) or {}).get("status") == "applying":
+                await self._restore_game_rewind(game_id)
             actor = self._game_actor(game_id)
             if actor is not None and not actor.requires_recovery:
                 return actor
@@ -679,6 +683,35 @@ class ServerRuntime:
                 raise
             self.spectator_delay.activate(actor)
             return actor
+
+    async def _restore_game_rewind(self, game_id: str) -> None:
+        if (self.rewinds.public_state(game_id) or {}).get("status") != "applying":
+            return
+        self.spectator_delay.reset(game_id)
+        await self.manager.remove(game_id)
+        directory = self.records.game_directory(game_id)
+        restoring = asyncio.create_task(asyncio.to_thread(
+            self.rewinds.restore, game_id, directory, lambda: self._database_for_game(game_id),
+        ))
+        try:
+            await asyncio.shield(restoring)
+        except asyncio.CancelledError:
+            await asyncio.gather(restoring, return_exceptions=True)
+            raise
+        except (ValueError, OSError, sqlite3.DatabaseError):
+            logging.getLogger(__name__).exception("The approved rewind could not be installed")
+            vote = self.rewinds.public_state(game_id)
+            archive = directory.parent / ".rewinds" / game_id / vote["id"] / "original"
+            if directory.is_dir() and not archive.exists():
+                self.rewinds.fail(game_id)
+            else:
+                raise GameActorUnavailable("The approved rewind needs recovery")
+        finally:
+            self.hub.notify(game_id)
+
+    async def apply_game_rewind(self, game_id: str) -> None:
+        async with self._game_load_scope(game_id):
+            await self._restore_game_rewind(game_id)
 
     async def abandon_game(
         self, game_id: str, reason: str, *, admit: Callable[[], object],
@@ -823,10 +856,12 @@ class ServerRuntime:
         reconnecting = self.game_reconnects.seats_for_game(self.store, game_id) if lifecycle["status"] in {"active", "paused"} else []
         clock = self.turn_clocks.snapshot(game_id, lifecycle["turn_sequence"], lifecycle["status"])
         practice = practice_game_view(self.store, game_id, guest_id, lifecycle["state_revision"]) if control["owner"] else None
+        rewind = self.rewinds.public_state(game_id) if control["seat"] is not None else None
         return {
             **control,
             **lifecycle,
             **({"practice": practice} if practice is not None else {}),
+            **({"rewind": rewind} if rewind is not None else {}),
             **({"codex_seats": speeds} if speeds else {}),
             **({"reconnecting_seats": reconnecting} if reconnecting else {}),
             **({"turn_clock": clock} if clock is not None else {}),
@@ -836,6 +871,7 @@ class ServerRuntime:
             "can_resume": bool(
                 (control["owner"] or control["seat"] is not None)
                 and lifecycle["status"] == "paused"
+                and not self.rewinds.pending(game_id)
                 and (lifecycle.get("pause_reason") or {}).get("kind") in BROWSER_RESUMABLE_PAUSE_KINDS
             ),
         }
@@ -1109,17 +1145,28 @@ def _register_library_routes(app: FastAPI) -> None:
         name: str = Query(min_length=1, max_length=200),
         page: int = Query(default=1, ge=1),
         include_other_languages: bool = Query(default=False),
+        set_code: str = Query(default="", pattern=r"^(?:[a-z0-9]{2,10})?$"),
+        sets_only: bool = Query(default=False),
+        token_oracle_id: str | None = Query(default=None, pattern=r"^[0-9a-f-]{36}$"),
         guest: dict[str, Any] = Depends(_guest),
         runtime: ServerRuntime = Depends(_runtime),
     ) -> dict[str, Any]:
         del guest  # Only signed-in guests can request a printing page.
         card = _editor_card(runtime.card_db, name)
+        if token_oracle_id:
+            try:
+                token = runtime.card_db.by_oracle_id(token_oracle_id)
+            except KeyError:
+                token = None
+            card = token if token is not None and token.layout in {"token", "double_faced_token"} and token.name == name else None
         if card is None:
             raise HTTPException(status_code=404, detail="This card name is unavailable in the current catalog")
         images: CardImageCache = request.app.state.images
         try:
+            if sets_only:
+                return {"sets": await images.printing_sets(card.oracle_id, include_other_languages=include_other_languages)}
             options = await images.printing_options(
-                card.oracle_id, page, include_other_languages=include_other_languages,
+                card.oracle_id, page, include_other_languages=include_other_languages, set_code=set_code,
             )
         except (OSError, ValueError) as exc:
             raise HTTPException(status_code=502, detail="The printing lookup is temporarily unavailable") from exc
@@ -1178,6 +1225,7 @@ def _register_library_routes(app: FastAPI) -> None:
 def _editor_card_summary(card) -> dict[str, Any]:
     return {"cid": card.oracle_id[:8], "mana_cost": card.mana_cost,
             "mana_value": card.mana_value, "type_line": card.type_line, "color_identity": list(card.color_identity),
+            "colors": list(card.presentation_face(0)["colors"]),
             "produced_mana": list(card.produced_mana)}
 
 
@@ -1280,6 +1328,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     register_profile_social_routes(app, metric_keys=PROFILE_METRIC_KEYS)
     register_room_presence_routes(app)
     register_codex_lobby_routes(app)
+    register_rewind_routes(app)
 
     @app.post("/api/v1/rooms", status_code=201, dependencies=[Depends(_csrf)])
     async def create_room(
@@ -1588,6 +1637,8 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
         guest_id, token = guest["guest_id"], _bearer(request) or ""
 
         def admit() -> bool:
+            if runtime.rewinds.pending(game_id):
+                raise GameLifecycleConflict("Finish the rewind vote before resuming")
             return runtime.game_control_access(game_id, guest_id, token, "match.resume")
 
         try:

@@ -4164,6 +4164,65 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(200, response.status_code, response.text)
         return response.json()["game_id"], tokens, room_id
 
+    def test_rewind_pauses_until_every_human_approves_and_reopens_verified_boundary(self):
+        import time
+
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        base = f"/api/v1/games/{game_id}"
+        first, second = (self.auth(token) for token in tokens)
+        outsider = self.auth(self.guest("Outside the rewind")[0])
+
+        def observe(auth):
+            response = self.client.get(base + "/state?full=true", headers=auth)
+            self.assertEqual(200, response.status_code, response.text)
+            return response.json()
+
+        for auth in (first, second):
+            packet = observe(auth)["packet"]
+            decision = packet["decision"]
+            reply = self.client.post(base + "/commands", headers=auth, json={
+                "protocol_version": "3.0", "game_id": game_id,
+                "command_id": f"keep-for-rewind-{packet['view_revision']}",
+                "decision_id": decision["id"], "action_id": "keep", "capability": decision["cap"],
+                "expected_view_revision": packet["view_revision"], "choices": {},
+            })
+            self.assertEqual(200, reply.status_code, reply.text)
+            self.assertTrue(reply.json()["receipt"]["ok"], reply.text)
+
+        self.assertEqual(403, self.client.get(base + "/rewind", headers=outsider).status_code)
+        options = self.client.get(base + "/rewind", headers=first).json()
+        self.assertTrue(options["enabled"])
+        self.assertEqual(2, len(options["voters"]))
+        target = next(row for row in options["targets"] if row["command"] == 0)
+        opened = self.client.post(base + "/rewind", headers=first, json={
+            "revision": options["revision"], "command": target["command"],
+        })
+        self.assertEqual(200, opened.status_code, opened.text)
+        proposal = opened.json()["proposal"]
+        self.assertEqual("pending", proposal["status"])
+        self.assertEqual("paused", observe(second)["game"]["status"])
+        self.assertEqual(409, self.client.post(base + "/resume", headers=first, json={}).status_code)
+        ballot = {"proposal_id": proposal["id"], "approve": True}
+        self.assertEqual(403, self.client.post(base + "/rewind/vote", headers=outsider, json=ballot).status_code)
+        self.assertEqual("pending", self.client.post(base + "/rewind/vote", headers=first, json=ballot).json()["proposal"]["status"])
+
+        approved = self.client.post(base + "/rewind/vote", headers=second, json=ballot)
+        self.assertEqual(200, approved.status_code, approved.text)
+        deadline = time.monotonic() + 30
+        while True:
+            result = observe(first)
+            status = result["game"]["rewind"]["status"]
+            if status in {"complete", "failed"} or time.monotonic() >= deadline:
+                break
+            time.sleep(.05)
+        self.assertEqual("complete", status, result["game"])
+        self.assertEqual("paused", result["game"]["status"])
+        self.assertEqual(target["revision"], result["game"]["state_revision"])
+        self.assertEqual("mulligan.declare", result["packet"]["decision"]["kind"])
+        backup = self.settings.game_root / ".rewinds" / game_id / proposal["id"] / "original"
+        self.assertTrue((backup / "manifest.json").is_file())
+        self.assertEqual(200, self.client.post(base + "/resume", headers=first, json={}).status_code)
+
     def test_ready_room_prepares_rules_off_loop_and_start_reuses_them(self):
         from quorune import session as session_module
 

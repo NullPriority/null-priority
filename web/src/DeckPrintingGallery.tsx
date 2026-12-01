@@ -1,7 +1,8 @@
 import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { DeckPrinting, DeckPrintingPage } from "./api";
+import { api, type DeckPrinting, type DeckPrintingPage, type DeckPrintingSet } from "./api";
 import { cardImageUrl, printingLabel } from "./CardSurface";
+import { useArtworkPreload } from "./cardArtworkPreload";
 import "./deck-printing-gallery.css";
 
 const gallerySize = 8;
@@ -25,8 +26,12 @@ function printingWithFinish(current: DeckPrinting | undefined, choice: PrintingC
   };
 }
 
+function printingArtUrl(name: string, cid: string | undefined, printing: DeckPrinting) {
+  return cid ? cardImageUrl({ n: name, cid, printing }, "normal", 0, { allowDefault: false }) : undefined;
+}
+
 function PrintingArt({ name, cid, printing }: { name: string; cid?: string; printing: DeckPrinting }) {
-  const src = cid && cardImageUrl({ n: name, cid, printing }, "normal", 0, { allowDefault: false });
+  const src = printingArtUrl(name, cid, printing);
   const [failed, setFailed] = useState(false);
   return <span className="deck-gallery-art" aria-hidden="true">
     {src && !failed ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
@@ -34,8 +39,53 @@ function PrintingArt({ name, cid, printing }: { name: string; cid?: string; prin
   </span>;
 }
 
+function PrintingSetMenu({ name, tokenOracleId, otherLanguages, selected, choices, onSelect }: {
+  name: string; tokenOracleId?: string; otherLanguages: boolean; selected: string;
+  choices: PrintingChoice[]; onSelect: (code: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState("");
+  const [loaded, setLoaded] = useState<{ key: string; sets: DeckPrintingSet[] }>();
+  const [problem, setProblem] = useState(false);
+  const disclosure = useRef<HTMLDetailsElement>(null);
+  const key = JSON.stringify([name, tokenOracleId, otherLanguages]);
+  useEffect(() => {
+    if (!open || loaded?.key === key) return;
+    const controller = new AbortController();
+    setProblem(false);
+    void api.deckPrintingSets(name, otherLanguages, controller.signal, tokenOracleId).then(({ sets }) => {
+      if (!controller.signal.aborted) setLoaded({ key, sets });
+    }).catch(() => {
+      if (!controller.signal.aborted) setProblem(true);
+    });
+    return () => controller.abort();
+  }, [key, loaded?.key, open, name, otherLanguages, tokenOracleId]);
+  const fallback = new Map(choices.flatMap(({ printing, set_name }) =>
+    printing.set_code ? [[printing.set_code, set_name] as const] : []));
+  const sets = loaded?.key === key ? loaded.sets : [...fallback].map(([code, name]) => ({ code, name }));
+  const query = filter.trim().toLowerCase();
+  function choose(code: string) {
+    onSelect(code);
+    if (disclosure.current) disclosure.current.open = false;
+  }
+  return <details ref={disclosure} className="deck-gallery-set-menu" onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <summary aria-label="Filter printings by set">{selected ? selected.toUpperCase() + " · " + (sets.find(({ code }) => code === selected)?.name ?? "Selected set") : "All sets"}</summary>
+    <div className="deck-gallery-set-options">
+      <label>Search sets<input value={filter} onChange={(event) => setFilter(event.target.value)} /></label>
+      <button type="button" className="secondary-button" aria-pressed={!selected} onClick={() => choose("")}>All sets</button>
+      {sets.filter(({ code, name }) => (code + " " + name).toLowerCase().includes(query)).map(({ code, name }) =>
+        <button key={code} type="button" className="secondary-button" aria-pressed={selected === code} onClick={() => choose(code)}>
+          <img src={"https://svgs.scryfall.io/sets/" + code + ".svg"} alt="" loading="lazy" />
+          <strong>{code.toUpperCase()}</strong><span>{name}</span>
+        </button>)}
+      {problem && <p role="status">Couldn’t load all sets. Close and reopen to retry.</p>}
+      {open && !problem && loaded?.key !== key && <p role="status">Finding all sets…</p>}
+    </div>
+  </details>;
+}
+
 export function DeckPrintingGallery({
-  name, cid, current, options, pending, error, page, otherLanguages, onLanguages, onPage, onRetry, onSelect,
+  name, cid, current, options, pending, error, page, otherLanguages, setCode, tokenOracleId, onSet, onLanguages, onPage, onRetry, onSelect,
 }: {
   name: string;
   cid?: string;
@@ -45,6 +95,9 @@ export function DeckPrintingGallery({
   error?: string;
   page: number;
   otherLanguages: boolean;
+  setCode: string;
+  tokenOracleId?: string;
+  onSet: (code: string) => void;
   onLanguages: (show: boolean) => void;
   onPage: (page: number) => void;
   onRetry: () => void;
@@ -65,6 +118,8 @@ export function DeckPrintingGallery({
   const currentGroup = group < 0 ? groups - 1 : Math.min(group, groups - 1);
   const first = currentGroup * gallerySize;
   const visible = printings.slice(first, first + gallerySize);
+  useArtworkPreload(printings.slice(Math.max(0, first - gallerySize), first + 2 * gallerySize)
+    .map(({ printing }) => printingArtUrl(name, cid, printing)));
   const currentLabel = printingLabel({ printing: current ?? {} }) || (current ? "Manual printing" : "Default printing");
   const canPrevious = !pending && (currentGroup > 0 || page > 1);
   const canNext = Boolean(options && (currentGroup < groups - 1 || options.has_more));
@@ -182,6 +237,9 @@ export function DeckPrintingGallery({
             onLanguages(event.target.checked);
           }} /> Show alternate languages
         </label>
+        {open && <PrintingSetMenu name={name} tokenOracleId={tokenOracleId} otherLanguages={otherLanguages}
+          selected={setCode} choices={printings}
+          onSelect={(code) => { setGroup(0); setComparison(undefined); onSet(code); }} />}
         <button type="button" className="secondary-button" aria-pressed={comparing} onClick={() => {
           setComparing(!comparing);
           setComparison(undefined);

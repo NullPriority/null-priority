@@ -115,3 +115,20 @@
 .pinned-table-viewer .inspector-art img { max-height: min(16rem, 38dvh); object-fit: contain; }
 .pinned-table-viewer .inspector-text { user-select: text; }
 .game-shell:has(.pinned-table-viewer) .floating-card-preview { display: none; }
+
+.choice-dialog .choice-title-card {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.choice-dialog .choice-title-card:hover, .choice-dialog .choice-title-card:focus-visible {
+  color: var(--accent);
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: .18em;
+}

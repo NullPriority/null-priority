@@ -1423,7 +1423,7 @@ class ServerStore:
                     json.dumps(deck.to_dict(), sort_keys=True),
                     json.dumps(preflight, sort_keys=True),
                     now,
-                    now if followed_source is not None else None,
+                    now if followed_source is not None or saved_source_id is not None else None,
                 ),
             )
             connection.execute(

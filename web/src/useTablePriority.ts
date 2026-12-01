@@ -372,6 +372,8 @@ export function useTablePriority({ gameId, view, active, online, blocked, extern
 
   return {
     armed, advancingToFirstMain, canAdvanceToFirstMain: beforeFirstMain && !advancingToFirstMain,
+    canAdvanceAtPriority: beforeFirstMain && ownSeat === activeSeat && priority && Boolean(explicitPass)
+      && !blocked && !externalHold && !advancingToFirstMain,
     advanceToFirstMain, held, protectionHeld: Boolean(protectionHold), turnNumber: number, toggleTurnYield, acknowledgeManualPass, resetYield,
     canResolveStack, resolvingStack, toggleStackResolve,
     canArmPassTurn: Boolean(ownSeat && (!decision || priority || emptyAttack)),

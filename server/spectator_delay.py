@@ -220,6 +220,11 @@ class SpectatorDelay:
     def requires_delayed_delivery(self, game_id: str, guest_id: str, membership: Mapping[str, Any]) -> bool:
         return not may_read_released_spectator_result(self.store, game_id, guest_id, membership)
 
+    def reset(self, game_id: str) -> None:
+        self._buffers.pop(game_id, None)
+        if previous := self._workers.pop(game_id, None):
+            previous[1].cancel()
+
     def activate(self, actor: GameActor) -> None:
         existing = self._workers.get(actor.game_id)
         if existing is not None and existing[0] is actor and not existing[1].done():

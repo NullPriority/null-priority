@@ -188,6 +188,11 @@ together. Sort by name, mana value, card type, quantity, board, or first tag.
 **Filter by tags** requires every selected tag. **Group by tags** shows a card
 in each matching group. To create tags, select a card and enter comma-separated
 labels in **Tags**, or use a quick-tag button.
+Choose **Browse printings** for art and exact printing details. The set menu
+filters printings by set code or name. Scroll the gallery or use **Previous**
+and **Next** to change pages. **Tokens** includes the catalog-linked tokens
+created by deck cards. Selected token printings are saved as deck accessories
+outside the starting deck.
 Search the current catalog
 by card name or alternate face, choose
 the destination section, and adjust quantities from the list. The overview
@@ -980,3 +985,17 @@ and [compiler status](../COMPILER_COVERAGE_STATUS.md).
 Use [local operations](../operations/local-app.md) to run the application,
 [protocol reference](../reference/protocol.md) for client contracts, and
 [visibility](../architecture/visibility.md) for privacy ownership.
+
+## Rewind a match
+
+Open **Rewind** beside Auto-pass and Auto-mana to choose a recorded turn start,
+decision, or resolution. The proposal shows the active seat, turn, phase, and
+how far back it goes. A proposal pauses the table. All human seats must approve,
+and the table needs at least two human players. A decline leaves the original
+checkpoint in place. An approved rewind restores the verified action boundary
+and leaves the table paused for the players to resume.
+
+The game menu has **Match**, **Table settings**, and **About** sections. Open
+**Your library** to combine card type, mana value, and color filters. Choose
+**List** or **Card grid** and use arrow keys to move between cards from the
+selected card row.

@@ -21,10 +21,11 @@ type Submission =
   | { kind: "uncertain"; envelope: CommandEnvelope; label: string };
 
 export function useDecisionInteraction({
-  view, gameId, enabled, onNotice, actionObserver,
+  view, gameId, timeline, enabled, onNotice, actionObserver,
 }: {
   view: ProjectedView | null;
   gameId: string;
+  timeline?: string;
   enabled: boolean;
   onNotice: (message: string) => void;
   actionObserver?: RefObject<((result: ObservedTableAction) => void) | null>;
@@ -35,7 +36,9 @@ export function useDecisionInteraction({
   const [lastMove, setLastMove] = useState<MoveFeedback | null>(null);
   const commitment = useRef<Submission | null>(null);
   const current = useRef(view);
+  const currentTimeline = useRef(timeline);
   current.current = view;
+  currentTimeline.current = timeline;
   const decision = view?.decision;
   const turn = record(view?.state.turn);
   const boundary = `${turn.seq}/${turn.phase}/${turn.step}`;
@@ -66,6 +69,13 @@ export function useDecisionInteraction({
       updateSubmission(null);
     }
   }, [submission, view]);
+
+  useEffect(() => {
+    updateSubmission(null);
+    setDraft(null);
+    setParked(null);
+    setLastMove(null);
+  }, [timeline]);
 
   function openDraft(action: LegalAction) {
     if (!enabled || !view?.decision || commitment.current) return;
@@ -114,9 +124,11 @@ export function useDecisionInteraction({
     envelope: CommandEnvelope, label: string, observed?: Omit<ObservedTableAction, "accepted" | "revision">,
   ) {
     const started = performance.now();
+    const sentTimeline = currentTimeline.current;
     updateSubmission({ kind: "submitting" });
     try {
       const { receipt } = await api.command(gameId, envelope);
+      if (currentTimeline.current !== sentTimeline) return;
       if (observed) actionObserver?.current?.({ ...observed, accepted: receipt.ok, revision: receipt.state_revision });
       setLastMove({
         interactionId: envelope.command_id,
@@ -139,6 +151,7 @@ export function useDecisionInteraction({
       updateSubmission(receipt.state_changed && (current.current?.viewRevision ?? -1) < receipt.state_revision
         ? { kind: "awaiting", revision: receipt.state_revision } : null);
     } catch {
+      if (currentTimeline.current !== sentTimeline) return;
       if (observed) actionObserver?.current?.({ ...observed, accepted: false, revision: envelope.expected_view_revision });
       updateSubmission({ kind: "uncertain", envelope, label });
       onNotice("Delivery is uncertain. Retry the same move to recover its result.");

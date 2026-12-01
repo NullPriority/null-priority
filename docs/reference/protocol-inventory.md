@@ -2,7 +2,7 @@
 title: "Generated protocol inventory"
 status: "generated"
 authoritative_source: "server FastAPI OpenAPI output and versioned schemas/*.json"
-verified: "4c28b976c3a9927fa05e5837ba0fc6b242b7a019adc3629e0ff52aeb2cd4286a"
+verified: "73eff1362efc805d170c1e955e512d68d4245905c3e3e037778ac8ef2ae15609"
 audience: "client, server, and protocol contributors"
 maintenance: "generated"
 generated_source: "coverage/protocol-inventory.json"
@@ -11,13 +11,13 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_protocol_referenc
 
 # Generated protocol inventory
 
-Source fingerprint: `e9ee8d1b582e9377a57e9340636b98a1a43463d95b1409d2b358d3f1789545bb`
+Source fingerprint: `b2b2fa238c9f05b833163ba85afacfdfae268bf7e266e29a57d981de7658f521`
 
 ## Current top-level state
 
 - API title: `Null Priority Server`
 - API version: `0.9.0`
-- HTTP operations: `178`
+- HTTP operations: `182`
 - WebSocket routes: `1`
 - Versioned schemas: `17`
 
@@ -71,6 +71,9 @@ Source fingerprint: `e9ee8d1b582e9377a57e9340636b98a1a43463d95b1409d2b358d3f1789
 | `GET` | `/api/v1/games/{game_id}/replay-chapters` | `list_replay_chapters_api_v1_games__game_id__replay_chapters_get` |
 | `POST` | `/api/v1/games/{game_id}/replay-clips` | `make_replay_clip_api_v1_games__game_id__replay_clips_post` |
 | `POST` | `/api/v1/games/{game_id}/resume` | `resume_game_api_v1_games__game_id__resume_post` |
+| `GET` | `/api/v1/games/{game_id}/rewind` | `rewind_choices_api_v1_games__game_id__rewind_get` |
+| `POST` | `/api/v1/games/{game_id}/rewind` | `propose_rewind_api_v1_games__game_id__rewind_post` |
+| `POST` | `/api/v1/games/{game_id}/rewind/vote` | `vote_rewind_api_v1_games__game_id__rewind_vote_post` |
 | `DELETE` | `/api/v1/games/{game_id}/room-membership` | `leave_game_room_api_v1_games__game_id__room_membership_delete` |
 | `GET` | `/api/v1/games/{game_id}/spectator-requests` | `incoming_requests_api_v1_games__game_id__spectator_requests_get` |
 | `POST` | `/api/v1/games/{game_id}/spectator-requests` | `request_watch_api_v1_games__game_id__spectator_requests_post` |
@@ -96,6 +99,7 @@ Source fingerprint: `e9ee8d1b582e9377a57e9340636b98a1a43463d95b1409d2b358d3f1789
 | `DELETE` | `/api/v1/me/deck-editor/share/{deck_id}` | `revoke_share_api_v1_me_deck_editor_share__deck_id__delete` |
 | `GET` | `/api/v1/me/deck-editor/share/{deck_id}` | `share_status_api_v1_me_deck_editor_share__deck_id__get` |
 | `POST` | `/api/v1/me/deck-editor/share/{deck_id}` | `create_share_api_v1_me_deck_editor_share__deck_id__post` |
+| `POST` | `/api/v1/me/deck-editor/tokens` | `related_tokens_api_v1_me_deck_editor_tokens_post` |
 | `GET` | `/api/v1/me/deck-follows` | `followed_decks_api_v1_me_deck_follows_get` |
 | `GET` | `/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}` | `followed_revision_api_v1_me_deck_follows__lineage_id__revisions__revision_id__get` |
 | `POST` | `/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}/copy` | `copy_followed_revision_api_v1_me_deck_follows__lineage_id__revisions__revision_id__copy_post` |

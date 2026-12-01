@@ -1,0 +1,116 @@
+"""Resolve accessory token variants from the pinned catalog's relationships."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+import re
+from typing import Any
+
+from quorune.carddb import CardDatabase, file_sha256
+from quorune.util import iter_jsonl
+
+from .data import CardImageCache
+
+
+_TOKEN_LAYOUTS = {"token", "double_faced_token"}
+_UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+@dataclass(frozen=True, slots=True)
+class TokenLink:
+    printing_id: str
+    name: str
+    type_line: str
+
+
+def _links(card: dict[str, Any]) -> tuple[TokenLink, ...]:
+    return tuple(
+        TokenLink(part["id"], part["name"], part["type_line"])
+        for part in card.get("all_parts", ())
+        if part.get("component") == "token"
+        and _UUID.fullmatch(str(part.get("id") or ""))
+        and isinstance(part.get("name"), str)
+        and isinstance(part.get("type_line"), str)
+        and (part["type_line"] == "Token" or part["type_line"].startswith("Token "))
+    )
+
+
+@lru_cache(maxsize=2)
+def _token_index(source: str, expected_sha: str):
+    path = Path(source)
+    try:
+        if not path.is_file() or file_sha256(path) != expected_sha:
+            return {}, {}, {}
+        parts, exact, by_type = {}, {}, {}
+        for card in iter_jsonl(path):
+            oracle = card.get("oracle_id")
+            if not oracle:
+                continue
+            if card.get("layout") in _TOKEN_LAYOUTS:
+                name = card.get("name")
+                type_line = card.get("type_line")
+                if isinstance(name, str) and isinstance(type_line, str):
+                    by_type.setdefault((name, type_line), set()).add(oracle)
+                if printing := card.get("id"):
+                    exact[printing] = oracle
+            elif linked := _links(card):
+                parts[oracle] = linked
+        return parts, exact, by_type
+    except (OSError, ValueError):
+        return {}, {}, {}
+
+
+def _deck_token_links(database: CardDatabase, names: list[str]):
+    metadata = database.metadata()
+    parts, exact, by_type = _token_index(metadata.get("oracle_source", ""), metadata.get("oracle_source_sha256", ""))
+    links: dict[TokenLink, set[str]] = {}
+    for name in dict.fromkeys(names):
+        try:
+            card = database.lookup(name, fuzzy=False)
+        except KeyError:
+            continue
+        for link in parts.get(card.oracle_id) or _links(card.raw):
+            links.setdefault(link, set()).add(card.name)
+    return links, exact, by_type
+
+
+async def deck_tokens(database: CardDatabase, images: CardImageCache, names: list[str], card_summary):
+    links, exact, by_type = await asyncio.to_thread(_deck_token_links, database, names)
+    candidates = {}
+    unresolved = set()
+    slots = asyncio.Semaphore(4)
+
+    async def resolve(link: TokenLink, sources: set[str]) -> None:
+        oracle = exact.get(link.printing_id)
+        if oracle is None:
+            variants = by_type.get((link.name, link.type_line), ())
+            if len(variants) == 1:
+                oracle = next(iter(variants))
+            else:
+                try:
+                    async with slots:
+                        oracle = await images.printing_oracle_id(link.printing_id)
+                except (KeyError, OSError, ValueError):
+                    unresolved.add(link.name)
+                    return
+        try:
+            token = database.by_oracle_id(oracle)
+        except KeyError:
+            unresolved.add(link.name)
+            return
+        if token.layout not in _TOKEN_LAYOUTS:
+            return
+        entry = candidates.setdefault(token.oracle_id, {
+            "oracle_id": token.oracle_id, "name": token.name,
+            "card": card_summary(token), "sources": set(),
+        })
+        entry["sources"].update(sources)
+
+    await asyncio.gather(*(resolve(link, sources) for link, sources in links.items()))
+    tokens = sorted(candidates.values(), key=lambda item: (item["name"].casefold(), item["oracle_id"]))
+    for token in tokens:
+        token["sources"] = sorted(token["sources"], key=str.casefold)
+    return {"tokens": tokens, "unresolved": sorted(unresolved, key=str.casefold)}

@@ -23425,6 +23425,22 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/record_rewind.py",
+      "layer": "application",
+      "owning_subsystem": "legacy_application",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/record_state_provenance.py",
       "layer": "application",
       "owning_subsystem": "legacy_application",
@@ -50657,6 +50673,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/deck_tokens.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/deck_workspace.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -50794,6 +50827,23 @@
     },
     {
       "file": "server/game_response_times.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
+      "file": "server/game_rewinds.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
       "allowed_dependency_layers": [
@@ -51439,5 +51489,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "cf9c79efe1e4f3c63f5ef7bc539d065ab0fa0b31a05eb7d156b8fb1c89051232"
+  "fingerprint": "3311d8c806a6ab46355097212f222b2b2ba9bfe5f1ef1acf6e2cd27ce2792dcc"
 }

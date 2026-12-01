@@ -190,6 +190,12 @@ lineage relationship. `/api/v1/me/deck-follows` lists the caller's followed
 decks. Submitting a `followed_deck_id` pins the current public revision and
 checks it again in the room write.
 
+Seated human players use the game's `rewind` resource to load recorded decision
+boundaries, propose a target against a specific current revision, and vote on the
+proposal. The live game projection includes the proposal and a timeline ID
+after a successful rewind. A rewind preserves the original record, requires
+unanimous human votes, and restores an exact verified command prefix.
+
 Add `workspace=true` to public deck detail for card catalog summaries and, for
 a current follower, published revision references. The `/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}` resource reads a revision, and its `copy`
 subresource creates a private library draft. Both require an active follow,

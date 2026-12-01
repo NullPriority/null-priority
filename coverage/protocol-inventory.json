@@ -461,6 +461,39 @@
       "summary": "Resume Game"
     },
     {
+      "method": "GET",
+      "operation_id": "rewind_choices_api_v1_games__game_id__rewind_get",
+      "path": "/api/v1/games/{game_id}/rewind",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Rewind Choices"
+    },
+    {
+      "method": "POST",
+      "operation_id": "propose_rewind_api_v1_games__game_id__rewind_post",
+      "path": "/api/v1/games/{game_id}/rewind",
+      "request_schema": "#/components/schemas/RewindProposal",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Propose Rewind"
+    },
+    {
+      "method": "POST",
+      "operation_id": "vote_rewind_api_v1_games__game_id__rewind_vote_post",
+      "path": "/api/v1/games/{game_id}/rewind/vote",
+      "request_schema": "#/components/schemas/RewindVote",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Vote Rewind"
+    },
+    {
       "method": "DELETE",
       "operation_id": "leave_game_room_api_v1_games__game_id__room_membership_delete",
       "path": "/api/v1/games/{game_id}/room-membership",
@@ -730,6 +763,17 @@
         "422"
       ],
       "summary": "Create Share"
+    },
+    {
+      "method": "POST",
+      "operation_id": "related_tokens_api_v1_me_deck_editor_tokens_post",
+      "path": "/api/v1/me/deck-editor/tokens",
+      "request_schema": "#/components/schemas/WorkspaceTokenList",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Related Tokens"
     },
     {
       "method": "GET",
@@ -2581,7 +2625,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "e9ee8d1b582e9377a57e9340636b98a1a43463d95b1409d2b358d3f1789545bb",
+  "source_fingerprint": "b2b2fa238c9f05b833163ba85afacfdfae268bf7e266e29a57d981de7658f521",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

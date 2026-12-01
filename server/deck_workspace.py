@@ -3,7 +3,7 @@
 import asyncio
 from datetime import date
 import json
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from pydantic import Field, ValidationError, model_validator
@@ -24,6 +24,7 @@ from .deck_discovery import (
 )
 from .deck_primers import PrimerVisibility
 from .deck_readiness import assess_deck, compact_deck_preflight
+from .deck_tokens import deck_tokens
 from .deck_share import register_deck_share_routes
 from .permissions import has_permission, require_live_permission
 from .profile_metrics import DeckPerformance
@@ -37,6 +38,11 @@ class WorkspaceEntry(StrictModel):
     board: DeckBoard
     tags: list[str] = Field(default_factory=list)
     printing: dict[str, Any] | None = None
+    token_oracle_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$")
+
+
+class WorkspaceTokenList(StrictModel):
+    names: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(max_length=2000)
 
 
 class WorkspaceOrigin(StrictModel):
@@ -123,6 +129,13 @@ def _draft_definition(
         if not entry.name:
             raise ValueError("Enter a name for every card before saving")
         entry.tags = list(dict.fromkeys(tag.strip() for tag in entry.tags if tag.strip()))
+        if entry.token_oracle_id:
+            try:
+                token = runtime.card_db.by_oracle_id(entry.token_oracle_id)
+            except KeyError as exc:
+                raise ValueError("Unknown token variant") from exc
+            if entry.board != "tokens" or token.layout not in {"token", "double_faced_token"} or token.name != entry.name:
+                raise ValueError("The selected token variant does not match this entry")
         entries.append(entry)
     metadata = dict(prior.metadata) if prior else {}
     metadata.pop("format_legality", None)
@@ -528,6 +541,10 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
             raise _translate_store_error(exc) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/v1/me/deck-editor/tokens", dependencies=[Depends(_csrf)])
+    async def related_tokens(body: WorkspaceTokenList, request: Request, guest=Depends(_guest), runtime=Depends(_runtime)):
+        return await deck_tokens(runtime.card_db, request.app.state.images, body.names, card_summary)
 
     @app.post("/api/v1/me/deck-editor/import", dependencies=[Depends(_csrf)])
     async def import_list(body: WorkspaceImport, _guest_session=Depends(_guest), runtime=Depends(_runtime)):
