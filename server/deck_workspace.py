@@ -100,7 +100,7 @@ def _codex_deck_prompt(runtime, deck: DeckDefinition, brief: str, purpose: str) 
         try:
             card = runtime.card_db.lookup(entry.name, fuzzy=False)
             cards[entry.name] = {
-                "type": card.type_line, "mana": card.mana_cost, "text": card.oracle_text,
+                "faces": [card.presentation_face(index) for index in range(len(card.faces) or 1)],
                 "colors": card.color_identity,
             }
         except KeyError:

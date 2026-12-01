@@ -114,7 +114,7 @@ def _project_compiled_loop_segment(
         owner.remove_from_zone(moving)
         owner.reset_zone_change(moving, "battlefield")
         moving.zone = "battlefield"
-        owner._commit_battlefield_membership(moving, controller=moving.owner, tapped=False, battle_protector=None)
+        owner._enter_battlefield(moving, controller=moving.owner, tapped=False, battle_protector=None)
         moving.known_to = list(known_seats)
         moving.revealed_to = list(known_seats)
         _adjust_one_counter(engine, moving, 1)
