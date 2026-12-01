@@ -1,7 +1,11 @@
+:root:has(.lobby-shell) { scrollbar-gutter: stable; }
+
 .page-shell.lobby-shell {
   --lobby-gap: clamp(.85rem, 2vw, 1.4rem);
   display: grid;
   gap: var(--lobby-gap);
+  width: min(120rem, 100%);
+  padding-inline: clamp(.75rem, 2vw, 2rem);
   padding-top: clamp(1.25rem, 4vw, 3rem);
 }
 

@@ -680,6 +680,30 @@ class ServerRuntime:
             self.spectator_delay.activate(actor)
             return actor
 
+    async def abandon_game(
+        self, game_id: str, reason: str, *, admit: Callable[[], object],
+    ) -> None:
+        try:
+            actor = await self.actor(game_id)
+        except GameRulesBuildRequired:
+            async with self._game_load_scope(game_id):
+                admit()
+                row = self.store.game_row(game_id)
+                if row["status"] not in {"active", "paused"}:
+                    raise GameLifecycleConflict("Only an active or paused match can be abandoned")
+                if self._game_actor(game_id) is not None:
+                    raise GameLifecycleConflict("The saved match requires operator recovery")
+                # Keep the same load boundary through the manifest commit and index update.
+                # A retry can finish updating the index if the manifest was already closed.
+                try:
+                    revision = self.records.abandon_saved_record(game_id, reason)
+                except (OSError, ValueError) as exc:
+                    raise GameLifecycleConflict("The saved match could not be abandoned from its record") from exc
+                self.store.update_game_state(game_id, revision, "aborted")
+        else:
+            await actor.abort(reason, admit=admit)
+        self.hub.notify(game_id)
+
     def _database_for_game(self, game_id: str) -> CardDatabase:
         manifest_path = self.records.game_directory(game_id) / "manifest.json"
         try:
@@ -1543,10 +1567,8 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
 
         try:
             admit()
-            actor = await runtime.actor(game_id)
-            result = await actor.abort("Match abandoned by a moderator", admit=admit)
-            runtime.hub.notify(game_id)
-            return {"game": {"game_id": game_id, "status": result["status"]}}
+            await runtime.abandon_game(game_id, "Match abandoned by a moderator", admit=admit)
+            return {"game": {"game_id": game_id, "status": "aborted"}}
         except (StoreForbidden, StoreNotFound) as exc:
             raise _translate_store_error(exc) from exc
         except GameLifecycleConflict as exc:

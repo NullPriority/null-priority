@@ -3962,6 +3962,63 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(200, reopened.status_code, reopened.text)
         self.assertEqual(packet["view_revision"], reopened.json()["packet"]["view_revision"])
 
+    def test_mod_abandons_previous_build_without_loading_rules_or_casting_an_outcome(self):
+        game_id, tokens, _ = self.create_ready_game(player_count=2)
+        base = f"/api/v1/games/{game_id}"
+        owner = self.auth(tokens[0])
+        moderator = self.client.post("/api/v1/guests", json={"display_name": "Archived match moderator"}).json()
+        moderator_headers = self.auth(moderator["access_token"])
+        store = self.client.app.state.runtime.store
+        with store._connection(write=True) as connection:
+            connection.execute("INSERT INTO access_roles VALUES (?, ?, ?)",
+                               ("archive-mod", "Archived match moderator", '["match.abandon"]'))
+            connection.execute("INSERT INTO access_grants VALUES (?, ?, ?)",
+                               (moderator["guest"]["guest_id"], "archive-mod", game_id))
+
+        paused = self.client.post(base + "/stop", headers=owner, json={"reason": "Paused before upgrading"})
+        self.assertEqual(200, paused.status_code, paused.text)
+        directory = self.settings.game_root / game_id
+        path = directory / "manifest.json"
+        manifest = json.loads(path.read_bytes())
+        original_fingerprint = manifest["runtime_trust"]["capability_registry_fingerprint"]
+        manifest["runtime_trust"]["capability_registry_fingerprint"] = "0" * 64
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        original_record = {file.name: file.read_bytes() for file in directory.iterdir()
+                           if file.is_file() and file != path}
+        self.restart_client()
+        runtime = self.client.app.state.runtime
+
+        self.assertEqual(403, self.client.post(base + "/abandon", headers=owner).status_code)
+        self.assertEqual("paused", json.loads(path.read_bytes())["status"])
+        self.assertEqual(403, self.client.get(base + "/state?full=true", headers=moderator_headers).status_code)
+        response = self.client.post(base + "/abandon", headers=moderator_headers)
+        self.assertEqual(200, response.status_code, response.text)
+        self.assertEqual({"game": {"game_id": game_id, "status": "aborted"}}, response.json())
+        self.assertIsNone(runtime._game_actor(game_id))
+        closed = json.loads(path.read_bytes())
+        self.assertEqual("aborted", closed["status"])
+        self.assertIsNone(closed["winner"])
+        self.assertFalse(closed["draw"])
+        self.assertNotIn("pause_reason", closed)
+        self.assertEqual("aborted", closed["abort_reason"]["kind"])
+        self.assertEqual(manifest["final_state_hash"], closed["final_state_hash"])
+        self.assertEqual(manifest["runtime_trust"], closed["runtime_trust"])
+        self.assertEqual(original_record, {file.name: file.read_bytes() for file in directory.iterdir()
+                                          if file.is_file() and file != path})
+
+        self.restart_client()
+        history = self.client.get("/api/v1/me/profile?availability=summary", headers=owner).json()
+        row = next(game for game in history["games"] if game["game_id"] == game_id)
+        self.assertEqual(("aborted", None), (row["status"], row["outcome"]))
+        self.assertEqual([0, 0, 0], [history["lifetime"][key] for key in ("wins", "losses", "draws")])
+        self.assertEqual(409, self.client.post(base + "/abandon", headers=moderator_headers).status_code)
+
+        closed["runtime_trust"]["capability_registry_fingerprint"] = original_fingerprint
+        path.write_text(json.dumps(closed), encoding="utf-8")
+        resumed = self.client.post(base + "/resume", headers=owner, json={})
+        self.assertEqual(409, resumed.status_code, resumed.text)
+        self.assertEqual("A finished game cannot be resumed", resumed.json()["detail"])
+
     def create_ready_room(
         self, player_count: int, *, occupied: str | None = None,
     ) -> tuple[str, list[str]]:

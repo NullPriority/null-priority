@@ -195,7 +195,7 @@ export function Lobby({ guest, system, onRoom, onGame, onSignOut }: {
   }
 
   return (
-    <main className={"page-shell narrow lobby-shell" + (browsingDecks ? " lobby-decks" : "")}>
+    <main className="page-shell lobby-shell">
       <header className="lobby-header">
         <div>
           <a className="lobby-brand" href="#">Null Priority</a>

@@ -1,12 +1,3 @@
-.page-shell.lobby-shell.lobby-decks {
-  width: 100%;
-  max-width: 120rem;
-  padding: clamp(.9rem, 2vw, 1.65rem) clamp(.75rem, 2vw, 2rem) 3rem;
-  gap: .9rem;
-}
-.lobby-decks .lobby-header { align-items: center; }
-.lobby-decks .lobby-header h1 { font-size: clamp(1.65rem, 3vw, 2.4rem); margin-block-start: .22rem; }
-
 .deck-library-workspace {
   display: grid;
   grid-template-columns: minmax(12rem, 1fr) minmax(0, 4.55fr) minmax(12rem, 1fr);
@@ -153,11 +144,6 @@
   .deck-library-workspace:not([data-pane="workspace"]) .deck-workspace-main:not(:has(dialog[open])) { display: none; }
 }
 @media (max-width: 36rem) {
-  .lobby-decks .lobby-header { flex-flow: row wrap; align-items: center; text-align: start; }
-  .lobby-decks .lobby-header h1 { font-size: 1.65rem; }
-  .lobby-decks .lobby-identity { margin: 0; }
-  .lobby-decks .lobby-tabs { gap: .1rem; justify-content: start; }
-  .lobby-decks .lobby-tabs a { padding-inline: .54rem; }
   .deck-library-workspace { gap: .55rem; }
   .deck-workspace-mobile-navigation button { min-height: 2.6rem; }
   .deck-workspace-mobile-navigation button { transition: none; }

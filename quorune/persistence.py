@@ -13,8 +13,8 @@ from tempfile import TemporaryDirectory
 from threading import Lock
 from typing import Any
 
-from .record import authoritative_state_hash, write_record_privacy_audit
-from .record_checkpoint import RECORD_JOURNALS, recoverable_journal_appends
+from .record import _atomic_json, authoritative_state_hash, utc_now, write_record_privacy_audit
+from .record_checkpoint import RECORD_JOURNALS, RECORD_SCHEMA_VERSION, recoverable_journal_appends
 from .record_trust import VerifiedRecordRulesCache, runtime_trust_provenance
 from .review_artifacts import write_review_artifacts
 from .rules.evidence import _capability_validation_snapshot
@@ -662,6 +662,38 @@ class DirectoryGamePersistence:
                     (staged / name).replace(directory / name)
                 staged_manifest.replace(directory / "manifest.json")
                 marker_path.unlink()
+
+    def abandon_saved_record(self, game_id: str, reason: str) -> int:
+        """Close the committed record without constructing an engine or changing its checkpoint."""
+        directory = self.game_directory(game_id)
+        manifest_path = directory / "manifest.json"
+        with self._record_lock(game_id):
+            _restore_interrupted_record(directory)
+            manifest = json.loads(manifest_path.read_bytes())
+            checkpoint = json.loads((directory / "checkpoint.json").read_bytes())
+            state = checkpoint.get("state") if isinstance(checkpoint, dict) else None
+            if (not isinstance(manifest, dict) or not isinstance(state, dict)
+                    or manifest.get("schema_version") != RECORD_SCHEMA_VERSION
+                    or checkpoint.get("schema_version") != RECORD_SCHEMA_VERSION
+                    or manifest.get("game_id") != game_id or state.get("game_id") != game_id
+                    or not manifest.get("final_state_hash")
+                    or checkpoint.get("state_hash") != manifest["final_state_hash"]
+                    or type(state.get("revision")) is not int or state["revision"] < 0):
+                raise ValueError("Saved record metadata does not match its committed checkpoint")
+            status = manifest.get("status")
+            if (status not in {"created", "in_progress", "paused", "aborted"}
+                    or state.get("game_over") is not False
+                    or manifest.get("winner") is not None or manifest.get("draw") is not False):
+                raise ValueError("Only an active or paused match can be abandoned")
+            if status != "aborted":
+                now = utc_now()
+                manifest.pop("pause_reason", None)
+                manifest.update(
+                    status="aborted", updated_at=now, ended_at=now,
+                    abort_reason={"kind": "aborted", "label": reason[:500]},
+                )
+                _atomic_json(manifest_path, manifest)
+            return state["revision"]
 
     def recover_interrupted_save(self, game_id: str) -> None:
         directory = self.game_directory(game_id)
