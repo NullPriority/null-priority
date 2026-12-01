@@ -413,6 +413,9 @@ test("@browser-rules pending cascade, controller targets, commander return and p
   await expect(preview).toContainText("Forest");
   const creature = page.getByRole("button", { name: "Inspect Creature with counters", exact: true });
   const stats = creature.getByTestId("card-current-stats");
+  await expect(creature.locator('[data-ability="shroud"] > .ms-ability-shroud')).toBeVisible();
+  await expect(creature.locator('[data-ability="flying"] > .ms-ability-flying')).toBeVisible();
+  await expect(creature).toHaveAccessibleDescription(/Flying, Shroud/);
   await expect(stats).toHaveText("5/6");
   await expect(stats).toHaveAttribute("title", "Current power and toughness 5/6");
   await expect(stats.locator("[data-direction]")).toHaveCount(0);

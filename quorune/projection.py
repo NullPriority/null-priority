@@ -468,7 +468,7 @@ class StateProjector:
                     obj["p"] = effective["p"]
                 if effective.get("q") is not None:
                     obj["q"] = effective["q"]
-                if effective.get("k"):
+                if effective.get("k") and (card.zone != "battlefield" or card.face_down):
                     obj["k"] = list(effective["k"])
                 if effective.get("face") is not None:
                     obj["face"] = effective["face"]
@@ -495,6 +495,9 @@ class StateProjector:
                     obj["temp_pt"] = temporary_pt
         else:
             obj["n"] = "?"
+        if card.zone == "battlefield" and effective is not None and not card.face_down and effective["k"]:
+            # Use evaluated abilities so grants, counters and lost abilities are reflected.
+            obj["k"] = list(effective["k"])
         if public_characteristics and any(is_fixed_target_color_effect(effect) for effect in resolution_effects):
             obj["colors"] = (effective if effective is not None else self._effective(card))["colors"]
         if card.tapped:

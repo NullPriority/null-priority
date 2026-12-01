@@ -23,6 +23,46 @@ const keywordCounters: Record<string, CounterInfo> = {
   vigilance: { glyph: "vigilance", detail: "Attacking doesn't cause it to tap." },
 };
 
+const abilityGlyphs = new Set([
+  "annihilator", "battle-cry", "changeling", "defender", "evolve", "fear", "flash",
+  "forestwalk", "goad", "infect", "intimidate", "islandwalk", "mentor", "mountainwalk",
+  "plainswalk", "protection", "prowess", "skulk", "swampwalk", "toxic", "training", "ward",
+]);
+
+function abilityGlyph(keyword: string): string {
+  const qualified = /^(hexproof|protection) from (white|blue|black|red|green)$/.exec(keyword);
+  if (qualified) return `${qualified[1]}-${qualified[2]}`;
+  if (keyword.startsWith("hexproof from ")) return "hexproof";
+  if (keyword.startsWith("protection from ")) return "protection";
+  if (keyword === "shroud") return "shroud";
+  const stem = keyword.replace(/ [0-9]+$/, "");
+  const counter = Object.hasOwn(keywordCounters, stem) ? keywordCounters[stem] : undefined;
+  const slug = stem.replaceAll(" ", "-");
+  return counter?.glyph ?? (abilityGlyphs.has(slug) ? slug : "static");
+}
+
+export function battlefieldAbilities(value: JsonValue | undefined): string[] {
+  return Array.isArray(value) ? [...new Set(value.flatMap((word) =>
+    typeof word === "string" && word.trim() ? [word.trim().toLowerCase()] : []))].sort() : [];
+}
+
+export function BattlefieldAbilityBadges({ abilities, id }: { abilities: string[]; id: string }) {
+  if (!abilities.length) return null;
+  const labels = abilities.map((ability) => ability.charAt(0).toUpperCase() + ability.slice(1));
+  const maxBadges = abilities.length > 4 ? 3 : 4;
+  return <>
+    <span className="battlefield-ability-badges" aria-hidden="true">
+      {abilities.slice(0, maxBadges).map((ability, index) => <span key={ability} title={labels[index]}
+        className="battlefield-ability-badge" data-ability={ability}>
+        <i className={`ms ms-ability-${abilityGlyph(ability)}`} />
+      </span>)}
+      {abilities.length > maxBadges && <span className="battlefield-ability-badge"
+        title={labels.slice(maxBadges).join(", ")}>+{abilities.length - maxBadges}</span>}
+    </span>
+    <span hidden id={id}>{labels.join(", ")}</span>
+  </>;
+}
+
 const standardCounterDetails: Record<string, string> = {
   lore: "On a Saga, adding lore triggers the chapter abilities it reaches.",
   loyalty: "On a planeswalker, tracks loyalty. At zero loyalty it goes to its owner's graveyard.",

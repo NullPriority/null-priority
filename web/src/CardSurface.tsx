@@ -14,7 +14,7 @@ import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import type { AttackDropHandlers, AttackSourceDrag } from "./BattlefieldAttacks";
 import { ManaText, OracleText, spokenMana } from "./ManaText";
-import { CardConditions } from "./CardConditions";
+import { battlefieldAbilities, BattlefieldAbilityBadges, CardConditions } from "./CardConditions";
 import { ArtworkCardFace } from "./ArtworkCardFace";
 import { useMatchArtwork, useMatchArtworkCrop } from "./MatchArtwork";
 import { artworkCropStyle } from "./artwork-frame";
@@ -226,6 +226,7 @@ export function CardTile({
   const attachmentDescription = useId();
   const tappedDescription = useId();
   const attackDescription = useId();
+  const abilityDescription = useId();
   const interactive = Boolean(choice) || Boolean(onIntent) && (actions.length > 0 || explainUnavailable);
   const actionable = Boolean(choice) || Boolean(onIntent) && actions.length > 0;
   const inspectable = Boolean(onInspect || onOpenInspector);
@@ -238,6 +239,7 @@ export function CardTile({
       .find(({ url }) => url !== undefined && !failedImages.includes(url));
   const image = imageSource?.url;
   const battlefield = table === "battlefield";
+  const abilities = battlefield && !card.fd ? battlefieldAbilities(card.k) : [];
   const printedImage = image && (
     <img
       key={image}
@@ -342,7 +344,7 @@ export function CardTile({
         (battlefield ? describedBattlefieldCounters.length > 0 : plusCounters > 0) ? counterDescription : "",
         loyalty === undefined ? "" : loyaltyDescription, battlefield && statusDescription ? statDescription : "",
         attachment ? attachmentDescription : "", card.tap && table ? tappedDescription : "",
-        attackSource?.description ? attackDescription : "",
+        attackSource?.description ? attackDescription : "", abilities.length ? abilityDescription : "",
       ].filter(Boolean).join(" ") || undefined}
       aria-pressed={choice?.selected}
       aria-keyshortcuts={onOpenInspector ? "I" : undefined}
@@ -411,6 +413,7 @@ export function CardTile({
             <strong>{String(centerCounter[1])}</strong>
           </span>
         </div>}
+        <BattlefieldAbilityBadges abilities={abilities} id={abilityDescription} />
       </div> : printedImage ?? (card.kind === "emblem" && <span className="emblem-placeholder" aria-hidden="true">◆</span>)}
       {battlefield && describedBattlefieldCounters.length > 0 && <span hidden id={counterDescription}>
         {describedBattlefieldCounters.map(describeCounter).join(", ")}

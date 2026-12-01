@@ -142,6 +142,10 @@ class ActivationTargetViewEquivalenceTests(unittest.TestCase):
         s = self.resume(s)
         self.assertIsNone(self.resolve(s))
         self.assertIn('shroud',self.keywords(s,body))
+        def public_abilities():
+            battlefield = s.packet("pilot:B", full=True)["state"]["players"]["A"]["bf"]
+            return next(card for card in battlefield if card["id"] == body.ref).get("k", ())
+        self.assertIn("shroud", [keyword.casefold() for keyword in public_abilities()])
         self.reject(s,self.activation_command(s,source,costs=[lands[1]],targets=[body.ref]))
         self.reject(s,{'action_id':'cast:'+own_spell.ref,'pay':'auto','targets':[body.ref]})
         self.priority(s,'B')
@@ -152,6 +156,7 @@ class ActivationTargetViewEquivalenceTests(unittest.TestCase):
         self.advance(s,lambda x:x.state.active_player == 'B' and x.state.phase == 'precombat_main' and x.state.priority_player == 'B')
         self.assertNotIn('shroud',self.keywords(s,source))
         self.assertNotIn('shroud',self.keywords(s,body))
+        self.assertNotIn("shroud", [keyword.casefold() for keyword in public_abilities()])
         self.activate(s,source,costs=[lands[2]],targets=[body.ref])
         self.assertIsNone(self.resolve(s))
         self.assertIn('shroud',self.keywords(s,body))
