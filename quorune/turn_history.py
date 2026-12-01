@@ -43,6 +43,7 @@ def reset_turn_history(history: TurnHistory, turn_sequence: int) -> TurnHistory:
         draw_identity_history_version=history.draw_identity_history_version,
         exert_occurrence_history_version=history.exert_occurrence_history_version,
         equip_activation_history_version=history.equip_activation_history_version,
+        crew_history_version=history.crew_history_version,
         loyalty_permission_history_version=history.loyalty_permission_history_version,
     )
 

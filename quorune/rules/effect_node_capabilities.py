@@ -314,7 +314,9 @@ def effect_node_capabilities(
     target_schema: Mapping[str, Any] | None,
     mechanics: set[str],
 ) -> set[str]:
-    resolvers = _effect_node_resolvers()
+    from .reanimation_counter_allocation import node_capabilities as counter_allocation_capabilities
+
+    resolvers = (*_effect_node_resolvers(), counter_allocation_capabilities)
     try:
         dependencies: set[str] = set(attachment_information_capabilities(effects))
     except AttachmentReferenceError:

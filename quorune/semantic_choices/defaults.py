@@ -102,6 +102,8 @@ from .fixed_counter_movement import FixedCounterMovementHandler
 from .departure_counter_transfer import DepartureCounterTransferHandler
 from .controlled_arrival_proliferate import ControlledArrivalProliferateHandler
 from .source_counter_distribution import SourceCounterDistributionHandler
+from .player_counter_allocation import PlayerCounterAllocationHandler
+from .voyage_exile import VoyageExileChoiceHandler
 from .graft import GraftCounterMovementHandler
 from .amass import AMASS_CHOICE_HANDLERS
 from .apnap_commit import APNAP_COMMIT_CHOICE_HANDLERS
@@ -281,6 +283,8 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             DepartureCounterTransferHandler(),
             ControlledArrivalProliferateHandler(),
             SourceCounterDistributionHandler(),
+            PlayerCounterAllocationHandler(),
+            VoyageExileChoiceHandler(),
             *AMASS_CHOICE_HANDLERS,
             KeepPermanentsByTypeHandler(),
             *APNAP_COMMIT_CHOICE_HANDLERS,

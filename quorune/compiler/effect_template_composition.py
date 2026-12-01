@@ -440,7 +440,9 @@ def reviewed_effect_template_composition(
     if optional_target is not None:return optional_target.compiled()
     named = named_zone_search_sequence_template(text,
         compile_prefix=partial(reviewed_effect_template_composition, **context))
-    return named if named is not None else _reviewed_effect_template_composition(text, **context)
+    from .reanimation_allocation_templates import reanimation_allocation_template
+
+    return named or reanimation_allocation_template(text) or _reviewed_effect_template_composition(text, **context)
 
 
 def _has_committed_followup(text):

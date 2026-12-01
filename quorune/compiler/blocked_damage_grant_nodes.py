@@ -21,9 +21,12 @@ _GRANT = re.compile(
 
 
 def composed_temporary_ability_nodes(**scope):
+    from .crew_nodes import first_crew_combat_draw_nodes
     from .temporary_quoted_ability_nodes import temporary_quoted_ability_nodes
+    from .voyage_nodes import voyage_or_vehicle_land_nodes
 
-    return blocked_damage_grant_nodes(**scope) or temporary_quoted_ability_nodes(**scope)
+    return (blocked_damage_grant_nodes(**scope) or voyage_or_vehicle_land_nodes(**scope)
+            or first_crew_combat_draw_nodes(**scope) or temporary_quoted_ability_nodes(**scope))
 
 
 def blocked_damage_grant_nodes(*, record, face_id, node_id, line, material_line, span,

@@ -467,6 +467,8 @@ def semantic_intent_identity(intent: Any) -> tuple[str, dict[str, Any]]:
                 _REASON_FIELD: intent.reason,
                 "source_ref": intent.source_ref,
                 **({BOUND_COUNTER_SHARES: dict(intent.target_shares)} if intent.target_shares is not None else {}),
+                **({"resolution_allocation_version": intent.resolution_allocation_version}
+                   if intent.resolution_allocation_version is not None else {}),
             },
         )
     if isinstance(intent, PlacePlayerCountersIntent):
@@ -677,7 +679,7 @@ def _validate_counter_target_set_intent_identity(
         raise SemanticChoiceError(
             "Counter-target intent identity must be an object"
         )
-    actual = set(value) - {BOUND_COUNTER_SHARES}
+    actual = set(value) - {BOUND_COUNTER_SHARES, "resolution_allocation_version"}
     if actual != _COUNTER_TARGET_SET_INTENT_FIELDS:
         missing = sorted(_COUNTER_TARGET_SET_INTENT_FIELDS - actual)
         unknown = sorted(actual - _COUNTER_TARGET_SET_INTENT_FIELDS)
@@ -715,11 +717,17 @@ def _validate_counter_target_set_intent_identity(
             "Counter-target intent identity is malformed"
         )
     result = {}
+    allocation_version = value.get("resolution_allocation_version")
+    if "resolution_allocation_version" in value:
+        if allocation_version is None or BOUND_COUNTER_SHARES not in value:
+            raise SemanticChoiceError("A resolution allocation requires a version and sealed shares")
+        result["resolution_allocation_version"] = allocation_version
     if BOUND_COUNTER_SHARES in value:
         try:
             shares = validate_bound_counter_shares(
                 value[BOUND_COUNTER_SHARES], refs=refs, counter_name=counter_name,
                 amount=amount, maximum_targets=maximum,
+                resolution_allocation_version=allocation_version,
             )
         except (TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc

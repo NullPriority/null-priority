@@ -400,7 +400,10 @@ def dispatch_zone_change_occurrence(
             context = capture_discard_graveyard_arrival(host, card, context, occurrence)
             _dispatch_opponent_source_discard(host, card, occurrence, context, pending)
         if event.kind == "permanent.enter":
+            from .rules.voyage_exile import collect_voyage_land_entry
+
             context = _committed_entry_context(host, context, card, occurrence)
+            collect_voyage_land_entry(host, occurrence, context, pending)
         if event.kind == "permanent.sacrificed":
             from .rules.sacrifice_battlefield_return import capture_sacrifice_arrivals
 
@@ -440,6 +443,9 @@ def dispatch_zone_change_occurrence(
                 DEPARTURE_COUNTER_SNAPSHOT_FIELD, DEPARTURE_COUNTER_TRANSFER_CAPABILITY,
             )
 
+            from .rules.linked_vehicle_token import collect_linked_vehicle_token_leave
+
+            collect_linked_vehicle_token_leave(host, occurrence, pending)
             collect_reanimating_aura_departure(host, occurrence, pending)
             context = departure_counter_copy_context(host, event.kind, context, occurrence)
             if event_has_capability_subscriber(host, event.kind, DEPARTURE_COUNTER_TRANSFER_CAPABILITY):

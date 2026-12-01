@@ -173,6 +173,9 @@ def current_opponent_library_exile_play_permission(state, seat, card):
         return private
     from .rules.opponents_graveyards_exile_cast import current_graveyard_exile_cast_permission
 
+    from .rules.vehicle_damage_land_play import current_vehicle_damage_land_permission
+
+    land_only = current_vehicle_damage_land_permission(state, seat, card)
     identity = card.annotations.get(INCARNATION_PLAY_FIELD)
     player = state.players.get(seat)
     if (
@@ -182,7 +185,7 @@ def current_opponent_library_exile_play_permission(state, seat, card):
         or tuple(identity) != (seat, card.logical_object_id)
         or player is None or not player.in_game
     ):
-        return current_graveyard_exile_cast_permission(state, seat, card)
+        return current_graveyard_exile_cast_permission(state, seat, card) or land_only
     return {
         "player": seat, "zone": "exile", "without_mana_cost": False,
         "allow_land": True, "allow_spell": True, "duration": "while_exiled",

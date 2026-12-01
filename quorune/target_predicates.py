@@ -313,6 +313,35 @@ def _spell_or_ability_target_matches(predicate, row, *, types, supertypes, color
     return None
 
 
+def _qualified_battlefield_target_matches(
+    host, predicate, row, card, *, types, supertypes, controller, source_ref, source_incarnation,
+):
+    from .crew import CREWED_SOURCE_TARGET_PREDICATE, has_crewed_source_this_turn
+
+    if predicate == CREWED_SOURCE_TARGET_PREDICATE:
+        return (
+            isinstance(card, CardInstance) and card.zone == "battlefield" and "creature" in types
+            and "legendary" not in supertypes and has_crewed_source_this_turn(
+                host.state, crew_member=card.logical_object_id, source_incarnation=source_incarnation,
+            )
+        )
+    if predicate in {CONTROLLER_ISLAND_TARGET_PREDICATE, ISLAND_COUNT_POWER_TARGET_PREDICATE}:
+        return _island_qualified_target_matches(host, predicate, row, types, controller)
+    if predicate == ACTIVATED_TAP_COST_TARGET_PREDICATE:
+        return (
+            isinstance(card, CardInstance) and card.zone == "battlefield" and not card.phased_out
+            and row.get("category") == "permanent" and "creature" in types
+            and any(ability.tap_source for ability in host._activated_abilities(card))
+        )
+    if predicate == OTHER_AURA_ATTACHED_PREDICATE:
+        return bool(
+            source_ref and isinstance(card, CardInstance)
+            and row.get("category") == "permanent" and "creature" in types
+            and _other_aura_attached(host, card, source_ref)
+        )
+    return None
+
+
 def target_predicate_matches(
     host: TargetPredicateHost,
     group: TargetGroup,
@@ -371,20 +400,12 @@ def target_predicate_matches(
             return matches_announced_stack_target(item)
         return matches_single_announced_stack_target(item)
     card = row.get("card")
-    if predicate in {CONTROLLER_ISLAND_TARGET_PREDICATE, ISLAND_COUNT_POWER_TARGET_PREDICATE}:
-        return _island_qualified_target_matches(host, predicate, row, types, controller)
-    if predicate == ACTIVATED_TAP_COST_TARGET_PREDICATE:
-        return (
-            isinstance(card, CardInstance) and card.zone == "battlefield" and not card.phased_out
-            and row.get("category") == "permanent" and "creature" in types
-            and any(ability.tap_source for ability in host._activated_abilities(card))
-        )
-    if predicate == OTHER_AURA_ATTACHED_PREDICATE:
-        return bool(
-            source_ref and isinstance(card, CardInstance)
-            and row.get("category") == "permanent" and "creature" in types
-            and _other_aura_attached(host, card, source_ref)
-        )
+    qualified = _qualified_battlefield_target_matches(
+        host, predicate, row, card, types=types, supertypes=supertypes, controller=controller,
+        source_ref=source_ref, source_incarnation=source_incarnation,
+    )
+    if qualified is not None:
+        return qualified
     from .ability_source_information import ABILITY_SOURCE_FILTERS
     if predicate in ABILITY_SOURCE_FILTERS:
         return _ability_source_target_matches(predicate, row, source_incarnation)

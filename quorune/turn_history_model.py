@@ -18,6 +18,8 @@ TurnHistoryEventKind = Literal[
     "trigger_optional_result_used",
     "trigger_mode_chosen",
     "ability_resolved",
+    "vehicle_crew_resolved",
+    "creature_crewed_vehicle",
     "crime_committed",
     "spell_mana_spent",
     "spell_cast",
@@ -49,6 +51,27 @@ TurnHistoryEventKind = Literal[
     "land_played",
     "permanent_counter_received",
 ]
+
+
+CREW_RESOLVED_HISTORY = "vehicle_crew_resolved"
+CREW_PAYMENT_HISTORY = "creature_crewed_vehicle"
+CREW_HISTORY_EVENTS = frozenset({CREW_RESOLVED_HISTORY, CREW_PAYMENT_HISTORY})
+
+
+def _validate_crew_fact(event):
+    if event.kind not in CREW_HISTORY_EVENTS:
+        return
+    if (any(type(value) is not str or not value for value in (event.actor, event.object_incarnation))
+            or event.target is not None or event.origin is not None or event.types):
+        raise ValueError("Crew history requires its original actor and source incarnation")
+    if event.kind == CREW_PAYMENT_HISTORY:
+        valid = (type(event.target_object_incarnation) is str and bool(event.target_object_incarnation)
+                 and event.target_kind == "permanent" and type(event.amount) is int and event.amount == 0)
+    else:
+        valid = (event.target_object_incarnation is None and event.target_kind is None
+                 and type(event.amount) is int and event.amount >= 0)
+    if not valid:
+        raise ValueError("Crew history does not carry its closed payment or resolution fact")
 
 
 LAND_PLAY_HISTORY_EVENT = "land_played"
@@ -138,6 +161,7 @@ class TurnHistoryEvent:
     def __post_init__(self):
         validate_event_rules_names(self.kind, self.rules_names)
         _validate_counter_placement_fact(self)
+        _validate_crew_fact(self)
         if self.kind == PLANESWALKER_LOYALTY_PAID and (
             any(type(value) is not str or not value for value in (self.actor, self.object_incarnation))
             or self.origin is not None or self.target is not None or self.target_kind is not None
@@ -401,6 +425,7 @@ class TurnHistory:
     draw_identity_history_version: int | None = None
     exert_occurrence_history_version: int | None = None
     equip_activation_history_version: int | None = None
+    crew_history_version: int | None = None
     loyalty_permission_history_version: int | None = None
     plus_one_counter_placement_history_version: int | None = None
     controlled_creature_counter_history_version: int | None = None
@@ -409,11 +434,19 @@ class TurnHistory:
     permanent_counter_receipt_history_version: int | None = None
     permanent_entry_token_history_version: int | None = None
 
-    def __post_init__(self) -> None:
+    def _validate_envelope(self) -> None:
         if self.schema_version != 1 or type(self.schema_version) is not int:
             raise ValueError("Unsupported turn-history schema version")
         if type(self.turn_sequence) is not int or self.turn_sequence < 0:
             raise ValueError("Turn-history sequence must be nonnegative")
+        if self.crew_history_version is not None and (
+                type(self.crew_history_version) is not int or self.crew_history_version != 1):
+            raise ValueError("Unsupported Crew history version")
+        if self.crew_history_version is None and any(event.kind in CREW_HISTORY_EVENTS for event in self.events):
+            raise ValueError("Crew facts require complete turn history")
+
+    def __post_init__(self) -> None:
+        self._validate_envelope()
         if self.departure_history_version is not None and (
             type(self.departure_history_version) is not int
             or self.departure_history_version != 1
@@ -594,6 +627,7 @@ class TurnHistory:
             **({"public_movement_history_version": 1}
                if self.public_movement_history_version is not None else {}),
             **({'first_life_gain_history_version': 1} if self.first_life_gain_history_version is not None else {}),
+            **({"crew_history_version": 1} if self.crew_history_version is not None else {}),
             **({"venture_history_version": 1} if self.venture_history_version is not None else {}),
             **({"land_play_history_version": 1} if self.land_play_history_version is not None else {}),
             **({"draw_identity_history_version": 1} if self.draw_identity_history_version is not None else {}),
@@ -622,6 +656,8 @@ class TurnHistory:
     def from_dict(cls, data: dict[str, Any]) -> "TurnHistory":
         previous = data.get("previous_turn")
         _validate_serialized_spell_cast_values(data)
+        if "crew_history_version" in data and data["crew_history_version"] is None:
+            raise ValueError("Unsupported Crew history version")
         if "land_play_history_version" in data and data["land_play_history_version"] is None:
             raise ValueError("Unsupported land-play history version")
         if "exert_occurrence_history_version" in data and data["exert_occurrence_history_version"] is None:
@@ -680,6 +716,7 @@ class TurnHistory:
             death_name_history_version=decode_death_name_history_version(data),
             public_movement_history_version=data.get("public_movement_history_version"),
             first_life_gain_history_version=data.get('first_life_gain_history_version'),
+            crew_history_version=data.get("crew_history_version"),
             venture_history_version=data.get("venture_history_version"),
             land_play_history_version=data.get("land_play_history_version"),
             draw_identity_history_version=data.get("draw_identity_history_version"),

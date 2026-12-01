@@ -29,6 +29,8 @@ from ..keyword_abilities import FIXED_CHARACTERISTIC_KEYWORDS
 from ..model import CardInstance
 from ..milling import mill_cards, MillRequest
 from ..linked_exile_return import resolve_linked_exile_return, return_linked_exiled_objects
+from ..rules.vehicle_damage_land_play import OPERATION as EXILE_VEHICLE_DAMAGE, resolve_vehicle_damage_land_play
+from ..rules.voyage_exile import APPLY as APPLY_VOYAGE_CHOICE, resolve_voyage_choice
 from ..rules.opponents_graveyards_exile_cast import apply_exile_pool_cast, apply_return_exile_pool
 from .library_top_exile import apply_exile_top_library_card
 from ..object_predicate import ObjectQueryError, ObjectQuerySpec
@@ -1538,6 +1540,8 @@ HANDLERS = {
     'recover_source_result': apply_recover_source_result,
     'linked_exile_return': resolve_linked_exile_return,
     'return_linked_exiled_objects': return_linked_exiled_objects,
+    EXILE_VEHICLE_DAMAGE: resolve_vehicle_damage_land_play,
+    APPLY_VOYAGE_CHOICE: resolve_voyage_choice,
     'prepare_graveyard_creature_aura': _apply_prepare_graveyard_creature_aura,
     'reanimate_attached_creature_aura': _apply_reanimate_attached_creature_aura,
     'attach': _apply_attach_instruction,

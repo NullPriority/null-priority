@@ -620,6 +620,16 @@ def _activation_intrinsic_choice_schema(
     if has_bounded_sacrifice(ability):
         from .bounded_type_sacrifice import bounded_sacrifice_choice
         return bounded_sacrifice_choice(host, seat)
+    from ..linked_vehicle_token import COUNT as VEHICLE_COMPONENT_COUNT, has_vehicle_component_cost
+
+    if has_vehicle_component_cost(ability):
+        choice, = hint["choose_cost"]
+        return {"cost_cards": {
+            "type": "object_ref_array",
+            "label": "Exile four other artifact creatures and/or Vehicles you control",
+            "legal_refs": choice["legal_refs"], "distinct": True,
+            "minimum": VEHICLE_COMPONENT_COUNT, "maximum": VEHICLE_COMPONENT_COUNT,
+        }}
     from ..forage import forage_choice_schema, has_forage_cost
 
     forage = has_forage_cost(ability)

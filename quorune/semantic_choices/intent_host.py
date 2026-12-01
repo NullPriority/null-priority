@@ -1222,6 +1222,7 @@ class SemanticChoiceIntentHostMixin:
                 counter_name=intent.counter_name,
                 amount=intent.amount,
                 target_shares=intent.target_shares,
+                resolution_allocation_version=intent.resolution_allocation_version,
                 reason=intent.reason,
                 source_ref=intent.source_ref,
                 replacement_selections=tuple(

@@ -28,6 +28,9 @@ CREW_MECHANIC_ID = "crew"
 RESOLVED_CREW_EVENT = "vehicle.crewed"
 RESOLVED_CREW_CAPABILITY = "trigger.event.resolved_vehicle_crew"
 RESOLVED_CREW_VARIANT = "fixed_source_crew_resolution"
+CREWED_SOURCE_TARGET_PREDICATE = "crewed_source_this_turn"
+CREW_RESOLVED_COPY_CAPABILITY = "continuous.resolution.temporary_first_crew_copy"
+FIRST_CREW_COPY_VARIANT = "first_source_crew_copy"
 
 CREW_CAPABILITY_ID = "activation.crew.fixed_power"
 _ABILITY_ID = re.compile(r"^ab[1-9][0-9]*$")
@@ -355,14 +358,51 @@ def crew_candidates(
     return tuple(result)
 
 
+def has_crewed_source_this_turn(state, *, crew_member, source_incarnation) -> bool:
+    from .turn_history_model import CREW_PAYMENT_HISTORY
+
+    history = state.turn_history
+    return (
+        getattr(history, "crew_history_version", None) == 1
+        and history.turn_sequence == state.turn_sequence
+        and type(crew_member) is str and type(source_incarnation) is str
+        and any(event.kind == CREW_PAYMENT_HISTORY and event.object_incarnation == crew_member
+            and event.target_object_incarnation == source_incarnation for event in history.events)
+    )
+
+
+def _record_crew_payment(host, plan) -> None:
+    from .turn_history_model import CREW_PAYMENT_HISTORY
+
+    if plan.kind != "crew" or getattr(host.state.turn_history, "crew_history_version", None) != 1:
+        return
+    for candidate in plan.selected:
+        host._record_turn_history(CREW_PAYMENT_HISTORY, actor=plan.seat,
+            object_incarnation=candidate.logical_object_id, target_kind="permanent",
+            target_object_incarnation=plan.source_logical_object_id)
+
+
+def _record_crew_resolution(host, item, source) -> dict[str, object]:
+    from .turn_history_model import CREW_RESOLVED_HISTORY
+
+    if getattr(host.state.turn_history, "crew_history_version", None) != 1:
+        return {}
+    paid = item.context.get("crew", {}).get("crewed_by", ()) if item.kind == "activated_ability" else ()
+    count = len(paid)
+    incarnation = source.logical_object_id
+    first = not any(event.object_incarnation == incarnation
+                    for event in host._current_turn_history(CREW_RESOLVED_HISTORY))
+    host._record_turn_history(CREW_RESOLVED_HISTORY, actor=item.controller,
+                              object_incarnation=incarnation, amount=count)
+    return {"first_crew_this_turn": first, "crew_paid_creature_count": count}
+
+
 def dispatch_resolved_crew(host, item) -> None:
     """Publish a current original source after its actual Crew ability resolves."""
     if item.kind not in {"activated_ability", "activated_ability_copy"} or not item.semantic_key:
         return
     from .rules.event_subscriptions import event_has_capability_subscriber
 
-    if not event_has_capability_subscriber(host, RESOLVED_CREW_EVENT, RESOLVED_CREW_CAPABILITY):
-        return
     program = host.semantics.get(item.semantic_key)
     if (program is None
             or not any(handler.get("handler_id") == CREW_HANDLER_ID for handler in program.handlers)):
@@ -371,10 +411,18 @@ def dispatch_resolved_crew(host, item) -> None:
     if (source is None or source.zone != "battlefield" or source.phased_out
             or source.logical_object_id != item.context.get("source_logical_object_id")):
         return
-    host._dispatch_semantic_event(RESOLVED_CREW_EVENT, {
-        "card": source.ref, "controller": source.controller,
-        "resolved_ability": item.ref,
-    })
+    history = _record_crew_resolution(host, item, source)
+    from .rules.crew_capability_shapes import FIRST_CREW_DRAW_CAPABILITY
+
+    subscriptions = (
+        RESOLVED_CREW_CAPABILITY,
+        *((FIRST_CREW_DRAW_CAPABILITY, CREW_RESOLVED_COPY_CAPABILITY) if history else ()),
+    )
+    if any(event_has_capability_subscriber(host, RESOLVED_CREW_EVENT, capability) for capability in subscriptions):
+        host._dispatch_semantic_event(RESOLVED_CREW_EVENT, {
+            "card": source.ref, "controller": source.controller,
+            "resolved_ability": item.ref, **history,
+        })
 
 
 def available_crew_power(candidates: Sequence[CrewCandidate]) -> int:
@@ -511,6 +559,7 @@ def commit_crew_cost(
             log=False,
             semantic_events=False,
         )
+    _record_crew_payment(host, plan)
     dispatch_tapped_cost_group(
         host, (host.state.cards[candidate.object_id] for candidate in plan.selected),
         reason=reason,

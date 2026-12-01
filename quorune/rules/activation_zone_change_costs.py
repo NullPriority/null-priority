@@ -137,6 +137,24 @@ def activation_zone_change_cost_reference(
     if 'random_discard' in cost_summary and any(field in cost_summary for field in ('choose_cost','discard_self','exile_self','sac_self',SOURCE_LIBRARY_BOTTOM_OFFER,SOURCE_HAND_RETURN_OFFER)):
         return None
     source_ref = response.get("source")
+    from .linked_vehicle_token import COST_KIND as VEHICLE_COMPONENT_COST, COUNT as VEHICLE_COMPONENT_COUNT
+
+    offered_choices = cost_summary.get("choose_cost")
+    if (isinstance(offered_choices, (list, tuple)) and len(offered_choices) == 1
+            and isinstance(offered_choices[0], Mapping) and offered_choices[0].get("k") == VEHICLE_COMPONENT_COST):
+        chosen = offered_choices[0]
+        refs = response.get("cost_cards", response.get("cost_objects"))
+        legal_refs = chosen.get("legal_refs")
+        if (response.get("from") != "battlefield" or origin != "battlefield" or destination != "exile"
+                or type(source_ref) is not str or not source_ref
+                or type(chosen.get("n")) is not int or chosen["n"] != VEHICLE_COMPONENT_COUNT
+                or chosen.get("z") != "battlefield" or "cost_cards" in response and "cost_objects" in response
+                or not isinstance(refs, (list, tuple)) or len(refs) != VEHICLE_COMPONENT_COUNT
+                or not isinstance(legal_refs, (list, tuple))
+                or any(type(ref) is not str or ref == source_ref or ref not in legal_refs for ref in refs)
+                or len(refs) != len(set(refs))):
+            return None
+        return object_ref if object_ref == source_ref or object_ref in refs else None
     source_flags = {
         field
         for field in ("discard_self", "exile_self", "sac_self", SOURCE_LIBRARY_BOTTOM_OFFER, SOURCE_HAND_RETURN_OFFER)

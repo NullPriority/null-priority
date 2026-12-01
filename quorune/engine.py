@@ -2479,7 +2479,8 @@ class CommanderEngine(
         if opponent_library_permission is not None:
             return {
                 **permission, "allow_land": bool(permission.get("allow_land", True) or opponent_library_permission["allow_land"]),
-                "allow_spell": True, "without_mana_cost": bool(permission.get("without_mana_cost") and permission.get("allow_spell", True)),
+                "allow_spell": bool(permission.get("allow_spell", True) or opponent_library_permission["allow_spell"]),
+                "without_mana_cost": bool(permission.get("without_mana_cost") and permission.get("allow_spell", True)),
             }
         return permission
 

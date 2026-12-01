@@ -560,6 +560,9 @@ def _pay_object_and_mana_costs(
         announce_selected_untaps, pay_selected_untaps, selected_untap_source_reservation,
     )
 
+    from ..linked_vehicle_token import has_vehicle_component_cost, pay_components
+
+    vehicle_cost = has_vehicle_component_cost(ability)
     counter_choice = mana_first_counter_cost_choice(ability)
     untap_choice = selected_untap_choice(ability)
     blight = counter_choice is not None and counter_choice.kind == BLIGHT_ACTIVATION_COST_KIND
@@ -569,6 +572,8 @@ def _pay_object_and_mana_costs(
     elif untap_choice is not None:
         selections = announce_selected_untaps(host, proposal.seat, source, untap_choice, response)
         untap_source_incarnation = source.logical_object_id
+        paid_objects, special_cost_context = [], None
+    elif vehicle_cost:
         paid_objects, special_cost_context = [], None
     else:
         paid_objects, special_cost_context = _pay_activation_object_choices(host, proposal, source, ability, response)
@@ -586,6 +591,8 @@ def _pay_object_and_mana_costs(
     payer_protection = {"preserve_source_id": payer_identity[0]} if counter_choice is not None else {}
     if untap_choice is not None:
         payer_protection = selected_untap_source_reservation(source, selections)
+    elif vehicle_cost:
+        payer_protection = {"preserve_source_id": source.object_id}
     if has_mana_payment:
         mana_payment = host._pay_for_cost(
             proposal.seat,
@@ -607,6 +614,8 @@ def _pay_object_and_mana_costs(
     elif untap_choice is not None:
         paid_objects = pay_selected_untaps(host, proposal.seat, source, ability, selections,
                                           source_incarnation=untap_source_incarnation)
+    elif vehicle_cost:
+        paid_objects, special_cost_context = pay_components(host, proposal, source, ability, response)
     return paid_objects, activations, spent, special_cost_context
 
 
