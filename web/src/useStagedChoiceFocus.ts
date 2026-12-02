@@ -1,0 +1,69 @@
+import { type KeyboardEvent, type RefObject, useRef } from "react";
+import type { ProjectedView } from "./protocol";
+
+type StagedInteraction = {
+  actionId: string;
+  view: ProjectedView | null;
+  opener?: HTMLElement;
+};
+
+export function dismissInlineChoiceOnEscape(event: KeyboardEvent, dismissChoice: () => void) {
+  if (event.key !== "Escape") return;
+  event.preventDefault();
+  dismissChoice();
+}
+
+export function useStagedChoiceFocus(
+  viewRef: RefObject<ProjectedView | null>,
+  tableRef: RefObject<HTMLElement | null>,
+  hasParkedAction: boolean,
+) {
+  const stagedChoiceRef = useRef<HTMLFormElement | null>(null);
+  const stagedInteraction = useRef<StagedInteraction | null>(null);
+
+  function focusOpenedChoice(actionId: string, view: ProjectedView | null, opener?: HTMLElement) {
+    const interaction = { actionId, view, opener };
+    stagedInteraction.current = interaction;
+    const previousFocus = document.activeElement;
+
+    window.requestAnimationFrame(() => {
+      const staged = stagedChoiceRef.current;
+      const focus = document.activeElement;
+      if (stagedInteraction.current !== interaction || viewRef.current !== view || !staged
+        || staged.closest(":modal") || (focus !== document.body && focus !== previousFocus)) return;
+      staged.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+    });
+  }
+
+  function restoreChoiceLauncher(actionId: string | undefined, view: ProjectedView | null) {
+    const interaction = stagedInteraction.current;
+    const opener = interaction?.opener;
+    const focusAtClose = document.activeElement;
+    if (!interaction || !opener || interaction.actionId !== actionId || interaction.view !== view
+      || !stagedChoiceRef.current?.contains(focusAtClose)) return;
+    const offerId = `action-${interaction.actionId}`;
+
+    window.requestAnimationFrame(() => {
+      const table = tableRef.current;
+      const focus = document.activeElement;
+      if (!table || stagedInteraction.current !== interaction || viewRef.current !== interaction.view
+        || stagedChoiceRef.current || (focus !== document.body && focus !== opener && focus !== focusAtClose)) return;
+      if (table.contains(opener) && !opener.matches(":disabled")) {
+        opener.focus({ preventScroll: true });
+      } else if (opener.dataset.testid === offerId) {
+        table.querySelector<HTMLElement>(`#decision-tray [data-testid="${CSS.escape(offerId)}"]:not(:disabled)`)
+          ?.focus({ preventScroll: true });
+      }
+    });
+  }
+
+  function focusCurrentChoice() {
+    window.requestAnimationFrame(() => {
+      const tray = tableRef.current?.querySelector<HTMLElement>(hasParkedAction ? ".manual-cast-draft" : "#decision-tray");
+      const first = tray?.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled)");
+      (first ?? tray)?.focus({ preventScroll: true });
+    });
+  }
+
+  return { stagedChoiceRef, focusCurrentChoice, focusOpenedChoice, restoreChoiceLauncher };
+}

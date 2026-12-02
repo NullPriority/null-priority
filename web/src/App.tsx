@@ -61,6 +61,7 @@ import { handZoneOffers, type HandZoneOffer } from "./handZoneOffers";
 import { HandRail, HandWidthDivider } from "./HandRail";
 import { ManaText } from "./ManaText";
 import { useDecisionInteraction } from "./useDecisionInteraction";
+import { dismissInlineChoiceOnEscape, useStagedChoiceFocus } from "./useStagedChoiceFocus";
 import type { ObservedTableAction } from "./useTableLoop";
 import { LoopControls } from "./LoopControls";
 import { DetectedLoopPrompt } from "./DetectedLoopPrompt";
@@ -177,8 +178,6 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const [dragRelease, setDragRelease] = useState(0);
   const [bottomDockRef, shellStyle] = useTableDockClearance();
   const choiceDialogRef = useRef<HTMLFormElement | null>(null);
-  const stagedChoiceRef = useRef<HTMLFormElement | null>(null);
-  const stagedInteraction = useRef<{ actionId: string; view: ProjectedView | null; opener?: HTMLElement } | null>(null);
   const actionPickerRef = useRef<HTMLElement | null>(null);
   const zoneDialogRef = useRef<HTMLElement | null>(null);
   const previewDialogRef = useRef<HTMLElement | null>(null);
@@ -205,6 +204,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     pendingRetry, submitting, awaitingProjection, parkedAction, parkDraft, resumeDraft,
     canResumeDraft, dismissParkedDraft,
   } = useDecisionInteraction({ view, gameId, timeline: rewindTimeline, enabled: liveDecision, onNotice: setNotice, actionObserver: loopObserver });
+  const { stagedChoiceRef, focusCurrentChoice, focusOpenedChoice, restoreChoiceLauncher } =
+    useStagedChoiceFocus(viewRef, activityDialogHost, Boolean(parkedAction));
   const selectedAction = draft?.action ?? null;
   const busyDeciding = submitting || Boolean(pendingRetry || selectedAction || parkedAction || actionChoices.length);
   const { loop, priorityAutomation } = useTablePriorityLoop({
@@ -568,17 +569,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       if (act(action, choices) && action.action === "pass") priorityAutomation.acknowledgeManualPass();
       return false;
     }
-    const interaction = { actionId: action.id, view, opener };
-    stagedInteraction.current = interaction;
-    const previousFocus = document.activeElement;
+    focusOpenedChoice(action.id, view, opener);
     openDraft(action);
-    window.requestAnimationFrame(() => {
-      const staged = stagedChoiceRef.current;
-      const focus = document.activeElement;
-      if (stagedInteraction.current !== interaction || viewRef.current !== view || !staged
-        || staged.closest(":modal") || (focus !== document.body && focus !== previousFocus)) return;
-      staged.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
-    });
     return true;
   }
 
@@ -588,24 +580,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       return;
     }
     closeDraft();
-    const interaction = stagedInteraction.current;
-    const opener = interaction?.opener;
-    const focusAtClose = document.activeElement;
-    if (!interaction || !opener || interaction.actionId !== selectedAction?.id || interaction.view !== view
-      || !stagedChoiceRef.current?.contains(focusAtClose)) return;
-    const offerId = `action-${interaction.actionId}`;
-    window.requestAnimationFrame(() => {
-      const table = activityDialogHost.current;
-      const focus = document.activeElement;
-      if (!table || stagedInteraction.current !== interaction || viewRef.current !== interaction.view
-        || stagedChoiceRef.current || (focus !== document.body && focus !== opener && focus !== focusAtClose)) return;
-      if (table.contains(opener) && !opener.matches(":disabled")) {
-        opener.focus({ preventScroll: true });
-      } else if (opener.dataset.testid === offerId) {
-        table.querySelector<HTMLElement>(`#decision-tray [data-testid="${CSS.escape(offerId)}"]:not(:disabled)`)
-          ?.focus({ preventScroll: true });
-      }
-    });
+    restoreChoiceLauncher(selectedAction?.id, view);
   }
 
   function chooseCardAction(actions: LegalAction[], card?: JsonValue, opener?: HTMLElement) {
@@ -999,15 +974,6 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       onToggle={() => setTablePreference("inspectorCollapsed", !tablePreferences.inspectorCollapsed)}
       onPopOut={() => setActivityCollapsed(true)} onExpand={() => pinInspector(inspectionTarget)} />;
   }
-  function focusCurrentChoice() {
-    window.requestAnimationFrame(() => {
-      const tray = parkedAction ? activityDialogHost.current?.querySelector<HTMLElement>(".manual-cast-draft")
-        : document.getElementById("decision-tray");
-      const first = tray?.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled), select:not(:disabled)");
-      (first ?? tray)?.focus({ preventScroll: true });
-    });
-  }
-
   function selectPaletteOffer(actionId: string) {
     const latest = viewRef.current;
     const currentAction = latest?.decision?.legal_actions.find(({ id }) => id === actionId);
@@ -1159,12 +1125,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       data-seat={decisionSeat} role={presentation ? undefined : "dialog"} aria-modal={presentation ? undefined : true}
       aria-labelledby="choice-dialog-title" aria-describedby="choice-dialog-description"
       data-testid="choice-dialog" onSubmit={submitChoice}
-      onKeyDown={(event) => {
-        if (presentation && !presentation.expanded && event.key === "Escape") {
-          event.preventDefault();
-          dismissChoice();
-        }
-      }}>
+      onKeyDown={presentation?.expanded === false ? (event) => dismissInlineChoiceOnEscape(event, dismissChoice) : undefined}>
       <header>
         <div>
           <SeatLabel seat={decisionSeat} />
