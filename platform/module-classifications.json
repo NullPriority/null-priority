@@ -50448,11 +50448,9 @@
     },
     {
       "file": "quorune/work_selection_history_metrics.py",
-      "layer": "application",
-      "owning_subsystem": "legacy_application",
+      "layer": "rules",
+      "owning_subsystem": "rules_governance",
       "allowed_dependency_layers": [
-        "adapter",
-        "application",
         "domain",
         "rules",
         "semantics"
@@ -52020,5 +52018,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "514cb0936cc88f27114d75ef2b04f7a98ccc40cc78cff0ab6d1043875494106e"
+  "fingerprint": "4a4d315112ebb4fae08341897cdf13b2bb6e3cba1113bb4ed5d17a997c1d5d96"
 }

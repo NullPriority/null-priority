@@ -1324,6 +1324,7 @@
       "patterns": [
         "platform/rules-subsystems.json",
         "quorune/work_selection_evidence.py",
+        "quorune/work_selection_history_metrics.py",
         "scripts/harvest_outcome_history.py",
         "scripts/pr_evidence.py",
         "scripts/validate_pr_body.py"
@@ -21394,6 +21395,7 @@
       "patterns": [
         "quorune/work_selection_common.py",
         "quorune/work_selection_evidence.py",
+        "quorune/work_selection_history_metrics.py",
         "scripts/harvest_outcome_history.py",
         "scripts/update_work_selection_cohort_measurements.py",
         "platform/rules-subsystems.json"

@@ -791,6 +791,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/work_selection_common.py",
         "quorune/frontier_storage.py",
         "quorune/work_selection_evidence.py",
+        "quorune/work_selection_history_metrics.py",
         "quorune/work_selection_measurement.py",
         "quorune/saga_lifecycle.py",
         "quorune/saga_progression.py",
@@ -1541,6 +1542,7 @@ def _owner(relative: str, layer: str) -> str:
         "quorune/work_selection_common.py",
         "quorune/frontier_storage.py",
         "quorune/work_selection_evidence.py",
+        "quorune/work_selection_history_metrics.py",
         "quorune/work_selection_measurement.py",
     }:
         return "rules_governance"
