@@ -38624,7 +38624,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 620237,
+      "logical_lines": 620240,
       "methods": {
         "dunder": 1536,
         "private": 1395,
@@ -38692,8 +38692,8 @@
           "file": "quorune/projection.py",
           "functions_and_methods": 49,
           "language": "python",
-          "logical_lines": 1521,
-          "physical_lines": 1632
+          "logical_lines": 1524,
+          "physical_lines": 1635
         },
         {
           "file": "quorune/trigger_discovery.py",
@@ -65616,8 +65616,8 @@
           "file": "quorune/projection.py",
           "functions_and_methods": 49,
           "language": "python",
-          "logical_lines": 1521,
-          "physical_lines": 1632
+          "logical_lines": 1524,
+          "physical_lines": 1635
         },
         {
           "file": "quorune/trigger_discovery.py",
@@ -65627,7 +65627,7 @@
           "physical_lines": 1653
         }
       ],
-      "physical_lines": 705011,
+      "physical_lines": 705014,
       "python_file_count": 3628,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -121595,7 +121595,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "6f126f6afce621e1e5dbefa96d665490a0f5c351d7553476b1e5108610c97de2",
+      "fingerprint": "fdaf5aaea652a5404aa22b2f6a02fb832c6be783537c2f49c910deef600e9fa8",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {

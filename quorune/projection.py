@@ -1429,7 +1429,10 @@ class StateProjector:
             if not self._event_visible(item, "spectator"):
                 return None
             source = self.state.cards.get(item.card_object_id or item.source_object_id)
-            return source if source is not None and not source.face_down and self._public_activity_identity(source) else None
+            if source is None or source.face_down:
+                return None
+            visible = self._card_visible(source, "spectator")
+            return source if public_activity_identity(self.state, source, visible) else None
         return next((card for card in self.state.cards.values()
                      if card.ref == ref and not card.face_down and public_activity_identity(self.state, card, self._card_visible(card, "spectator"))), None)
 
