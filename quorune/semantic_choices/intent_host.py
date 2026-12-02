@@ -705,6 +705,7 @@ class SemanticChoiceIntentHostMixin:
                 self,
                 intent.player,
                 intent.amount,
+                recorded_by_caller=True,
             )
         except LifeStateError as exc:
             raise GameRuleError(str(exc)) from exc
@@ -1221,6 +1222,7 @@ class SemanticChoiceIntentHostMixin:
                 counter_name=intent.counter_name,
                 amount=intent.amount,
                 target_shares=intent.target_shares,
+                resolution_allocation_version=intent.resolution_allocation_version,
                 reason=intent.reason,
                 source_ref=intent.source_ref,
                 replacement_selections=tuple(

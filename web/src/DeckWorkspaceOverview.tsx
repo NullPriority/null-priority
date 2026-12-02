@@ -27,13 +27,13 @@ function ManaHistogram({ label, rows, unit }: {
   </ul>;
 }
 
-export function DeckWorkspaceOverview({ entries, details, check, checking, checkProblem, onReviewRow }: {
+export function DeckWorkspaceOverview({ entries, details, check, checking = false, checkProblem, onReviewRow }: {
   entries: EditableDeckEntry[];
   details: Record<string, DeckCardSummary>;
-  check: WorkspaceDeckCheck | null;
-  checking: boolean;
+  check?: WorkspaceDeckCheck | null;
+  checking?: boolean;
   checkProblem?: string;
-  onReviewRow: (index: number) => void;
+  onReviewRow?: (index: number) => void;
 }) {
   const starting = entries.filter(({ board }) => board === "commander" || board === "mainboard");
   const count = starting.reduce((total, entry) => total + entry.quantity, 0);
@@ -104,6 +104,7 @@ export function DeckWorkspaceOverview({ entries, details, check, checking, check
     {missingSources > 0 && <small>{missingSources} {missingSources === 1 ? "copy needs" : "copies need"} mana source details.</small>}
     {unclassified > 0 && <small>{unclassified} {unclassified === 1 ? "card needs" : "cards need"} catalog details.</small>}
     <DeckOpeningHand entries={entries} details={details} />
+    {onReviewRow && <>
     <h4>Current checks</h4>
     {check ? <>
       {check.issues.length === 0 && check.legality_issues.length === 0 && <p>Commander legality passed.</p>}
@@ -136,5 +137,6 @@ export function DeckWorkspaceOverview({ entries, details, check, checking, check
     </> : checking ? <p role="status">Checking Commander legality and rules coverage…</p>
       : checkProblem ? <p role="alert">{checkProblem} Use Check deck to retry.</p>
       : <p>Run Check deck to see Commander legality and Null Priority readiness.</p>}
+    </>}
   </aside>;
 }

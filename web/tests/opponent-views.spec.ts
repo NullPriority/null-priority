@@ -86,6 +86,7 @@ test("@browser-lifecycle opponents can be focused and crowded card groups page w
     await observer.setViewportSize({ width: 1280, height: 720 });
     const settings = observer.getByTestId("table-settings");
     await openGameMenu(observer);
+    await observer.getByRole("button", { name: "Table settings", exact: true }).click();
     await settings.locator("summary").first().click();
     await settings.getByRole("slider", { name: "Hand panel height" }).fill("220");
     await observer.getByTestId("open-game-menu").click();
@@ -162,6 +163,7 @@ test("@browser-lifecycle table card size changes the commander and normal clicks
     await expect.poll(async () => (await hand.boundingBox())!.height).toBe(before);
     const settings = host.getByTestId("table-settings");
     await host.getByTestId("open-game-menu").click();
+    await host.getByRole("button", { name: "Table settings", exact: true }).click();
     await settings.locator("summary").first().click();
     await settings.getByText("Table colors", { exact: true }).click();
     await settings.getByLabel("Accent").fill("#966cff");

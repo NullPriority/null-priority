@@ -311,6 +311,10 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'emblem-then-tapped-land-type-search': ('activation.loyalty.emblem_then_land_search',),
     'quantified-counter-target-set': ('counter.producer.quantified_target_set',),
     'announced-three-counter-target-allocation': ('counter.producer.announced_three_target_allocation',),
+    'reanimate-player-counter-allocation': ('resolution.effect.reanimate_player_counter_allocation',),
+    'paid-vehicle-components-linked-token': ('activation.exile_vehicle_components.linked_token',),
+    'voyage-exile-land-entry': ('zone.exile.voyage_counter_return',),
+    'vehicle-combat-damage-land-play': ('zone.exile.vehicle_damage_land_play',),
     'next-eligible-spell-alternative-cost': ('casting.cost.next_eligible_spell_alternative',),
     'all-kind-counter-doubling': ('counter.producer.all_kind_doubling',),
     'player-all-kind-counter-doubling': ('counter.producer.player_all_kind_doubling',),
@@ -1294,7 +1298,14 @@ def _shape_gated_covered_mechanics(supplied: set[str]) -> set[str]:
         "hand.reveal.colored_count_result": "colored-hand-reveal-results",
         "casting.fact.fixed_alternative_paid": "paid-alternative-cast-results",
     }
-    return {
+    covered: set[str] = set()
+    if "continuous.resolution.target_vehicle_animation" in supplied:
+        covered.update({"fixed-targeted-vehicle-animation", "cr-115-targets", "cr-611-continuous-effects"})
+    if "token.creation.fixed_vehicle_crew" in supplied:
+        covered.update({"fixed-vehicle-token", "cr-111-tokens"})
+    if "resolution.target_controller.sacrifice_artifact_creature_search" in supplied:
+        covered.update({"target-artifact-creature-controller-sacrifice", "cr-701-sacrifice"})
+    return covered | {
         mechanic
         for capability, mechanic in mapping.items()
         if capability in supplied

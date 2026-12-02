@@ -1,5 +1,6 @@
 from __future__ import annotations
 from .received_damage_bindings import RECEIVED_PERMANENT_VARIANTS
+from ..crew import FIRST_CREW_COPY_VARIANT, RESOLVED_CREW_VARIANT
 from .qualified_zone_event_bindings import ATTACHED_PLAYER_CREATURE_ENTRY_VARIANT
 from .designation_event_bindings import DESIGNATION_EVENT_VARIANTS
 from ..rules.phase_occurrence_model import PHASE_IN_TOKEN_VARIANT, SPELL_TARGET_PHASE_OUT_VARIANT
@@ -23,6 +24,7 @@ ATTACHED_CREATURE_ATTACK_VARIANTS = frozenset({"enchanted_creature_attacks", "eq
 PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
     {
         'source_attacks_unblocked',
+        'source_or_controlled_commander_attacks_alone',
         PHASE_IN_TOKEN_VARIANT,
         SPELL_TARGET_PHASE_OUT_VARIANT,
         "source_transforms_into",
@@ -40,6 +42,8 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         DUNGEON_COMPLETION_TRIGGER_VARIANT,
         'source_damage_death_history',
         'public_anywhere_graveyard_card',
+        RESOLVED_CREW_VARIANT,
+        FIRST_CREW_COPY_VARIANT,
         'creature_graveyard_owner',
         'public_land_play',
         'other_land_play_source_sacrifice',

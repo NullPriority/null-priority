@@ -41,6 +41,29 @@
 .room-player-invites > summary { cursor: pointer; font-weight: 650; }
 .room-player-invite-body { display: grid; justify-items: start; gap: .6rem; margin-top: .65rem; }
 .room-player-invite-body p { margin: 0; }
+.room-player-invite-kind { max-inline-size: 17rem; }
+.room-online-players {
+  display: grid;
+  gap: .35rem;
+  inline-size: min(100%, 38rem);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.room-online-players li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: .65rem;
+  padding: .5rem .65rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+}
+.room-online-players li > div { min-width: 0; overflow-wrap: anywhere; }
+.room-online-players strong, .room-online-players small { display: block; }
+.room-online-players small { margin-block-start: .17rem; color: var(--muted); }
+.room-online-players button { flex-shrink: 0; padding: .38rem .7rem; }
 .room-player-invite-form { display: flex; align-items: end; flex-wrap: wrap; gap: .55rem; }
 .room-player-invite-form label { min-width: min(12rem, 100%); }
 .match-menu-actions .room-player-invites { margin: 0; }

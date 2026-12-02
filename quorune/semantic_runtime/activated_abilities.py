@@ -373,6 +373,12 @@ class ActivatedAbilityCatalogHandler:
                 if not required:
                     raise ValueError("Bounded sacrifice requires complete-card admission")
                 validate_paid_type_ability(compiled)
+            from ..rules.linked_vehicle_token import has_vehicle_component_cost, validate_closed_ability
+
+            if has_vehicle_component_cost(compiled):
+                if not required:
+                    raise ValueError("Vehicle component exile requires complete-card admission")
+                validate_closed_ability(compiled)
             if compiled.chooses_activation_x and not required:
                 raise ValueError('Announced activation X requires complete-card admission')
             if compiled.ability_local_mana_reduction is not None and not required:
@@ -427,7 +433,10 @@ def activated_ability_catalog_descriptor(
 
     from ..rules.selected_untap_price import selected_untap_choice
 
+    from ..rules.linked_vehicle_token import has_vehicle_component_cost
+
     requires_complete_card_program = (requires_complete_card_program or has_forage_cost(ability) or ability.chooses_activation_x
+        or has_vehicle_component_cost(ability)
         or has_bounded_sacrifice(ability) or ability.ability_local_mana_reduction is not None
         or selected_untap_choice(ability) is not None
         or ability.source_library_bottom or ability.source_hand_return or ability.reconfigure

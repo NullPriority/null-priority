@@ -68,3 +68,12 @@ def search_leaf_matches(row, record, query: ObjectQuerySpec, selector: Mapping[s
             )
         )
     raise GameRuleError(f"Unsupported search predicate {predicate!r}")
+
+
+def validate_search_excluded_types(selector, zones):
+    from ..errors import GameRuleError
+    from ..library_search_model import is_noncreature_artifact_search_selector
+
+    if "excluded_types" in selector and (
+            tuple(zones) != ("library",) or not is_noncreature_artifact_search_selector(selector)):
+        raise GameRuleError("Semantic search selector type exclusions are unsupported")

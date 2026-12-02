@@ -321,6 +321,14 @@ def compile_activation_result(ability, *, source_name, text, compile_fixed, publ
 
 def _compile_fixed_or_announced_activation(ability, source_name, text, compile_fixed, public_timing):
     """Compose the remaining fixed, paid, and announced-value activation results."""
+    from ..rules.linked_vehicle_token import (
+        MECHANIC as VEHICLE_TOKEN_MECHANIC, TEMPLATE as VEHICLE_TOKEN_TEMPLATE,
+        has_vehicle_component_cost, token_effect, validate_closed_ability,
+    )
+
+    if has_vehicle_component_cost(ability):
+        validate_closed_ability(ability)
+        return VEHICLE_TOKEN_TEMPLATE, (token_effect(),), None, (VEHICLE_TOKEN_MECHANIC,)
     from .activation_x_costs import announced_x_activation_effect
     from .temporary_keyword_removal_templates import chosen_temporary_keyword_removal_template
     if ("third time this ability has resolved this turn" in text.casefold()
@@ -427,7 +435,17 @@ def _combat_damaged_controller_destruction_gate(**scope):
 def activation_result_dependency_gate(**scope):
     """Resolve explicit activation result gates that inspect the original price."""
     from .selected_untap_gate import selected_untap_win_gate
+    from ..rules.linked_vehicle_token import CAPABILITY, MECHANIC, node_capabilities
 
+    if MECHANIC in scope["mechanics"]:
+        required = node_capabilities(**{
+            key: scope[key] for key in ("effects", "target_schema", "mechanics", "active_zone", "cost_schema")
+        })
+        if not required:
+            return DependencyGate(blockers=(f"capability:{CAPABILITY}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+        )
     for gate in (_additional_loyalty_use_gate, _equipment_unattach_protection_gate,
                  selected_untap_win_gate,
                  _combat_damaged_controller_destruction_gate):

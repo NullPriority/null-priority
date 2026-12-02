@@ -164,10 +164,12 @@ def _protection_predicate_verdict(
         or (predicate.color_count == "multicolored" and color_count < 2)
     ):
         return ProtectionVerdict.ALLOWED
-    if predicate.minimum_mana_value is not None:
+    minimum, maximum = predicate.minimum_mana_value, predicate.maximum_mana_value
+    if minimum is not None or maximum is not None:
         if source.mana_value is None:
             return ProtectionVerdict.UNRESOLVED
-        if source.mana_value < predicate.minimum_mana_value:
+        if ((minimum is not None and source.mana_value < minimum)
+                or (maximum is not None and source.mana_value > maximum)):
             return ProtectionVerdict.ALLOWED
     return ProtectionVerdict.BLOCKED
 

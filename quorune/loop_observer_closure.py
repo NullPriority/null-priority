@@ -31,24 +31,33 @@ class LoopObserverCertificate:
     occurrence_types: tuple[str, ...]
 
 
-def _domains(host: Any, plan: NativeLoopResourcePlan, moving: Any, feeder: Any) -> tuple[LoopOccurrenceDomain, ...]:
+def _domains(host: Any, plan: NativeLoopResourcePlan, moving: Any, feeder: Any,
+             *, resolves_damage: bool = True) -> tuple[LoopOccurrenceDomain, ...]:
     actor = moving.controller
     count = crime_count_this_turn(host.state, actor)
     facts = dict(card=moving.ref, controller=actor, previous_controller=actor, owner=moving.owner)
     departure = {**facts, "from": "battlefield", "to": "graveyard"}
     arrival = {**facts, "from": "graveyard", "to": "battlefield"}
-    raw_damage = plan.damage.events[0].payload
-    dealt = {
-        key: raw_damage[key] for key in (
-            "target", "target_kind", "combat", "source", "source_controller",
-            "target_controller", "source_subtypes", "source_types", "amount",
+    damage_domains = ()
+    if resolves_damage:
+        raw_damage = plan.damage.events[0].payload
+        dealt = {
+            key: raw_damage[key] for key in (
+                "target", "target_kind", "combat", "source", "source_controller",
+                "target_controller", "source_subtypes", "source_types", "amount",
+            )
+        }
+        dealt.update(card=moving.ref, player=plan.target)
+        received = {
+            "target": plan.target, "target_kind": "player",
+            "target_controller": plan.target, "player": plan.target, "combat": False, "amount": 1,
+        }
+        damage_domains = (
+            LoopOccurrenceDomain("life.lost", {"player": plan.target, "amount": 1}, {}),
+            LoopOccurrenceDomain("life.first_own_turn_loss", {"player": plan.target, "amount": 1}, {}),
+            LoopOccurrenceDomain("damage.dealt", dealt, {}),
+            LoopOccurrenceDomain("damage.received", received, {}),
         )
-    }
-    dealt.update(card=moving.ref, player=plan.target)
-    received = {
-        "target": plan.target, "target_kind": "player",
-        "target_controller": plan.target, "player": plan.target, "combat": False, "amount": 1,
-    }
     return (
         LoopOccurrenceDomain("player.committed_crime", {
             "player": actor, "active_player": host.state.active_player,
@@ -69,10 +78,7 @@ def _domains(host: Any, plan: NativeLoopResourcePlan, moving: Any, feeder: Any) 
         *(LoopOccurrenceDomain(event, {}, {}) for event in (
             COUNTER_PLACEMENT_EVENT, SINGLE_COUNTER_EVENT, COUNTER_TRANSITION_EVENT, RECIPIENT_COUNTER_EVENT,
         )),
-        LoopOccurrenceDomain("life.lost", {"player": plan.target, "amount": 1}, {}),
-        LoopOccurrenceDomain("life.first_own_turn_loss", {"player": plan.target, "amount": 1}, {}),
-        LoopOccurrenceDomain("damage.dealt", dealt, {}),
-        LoopOccurrenceDomain("damage.received", received, {}),
+        *damage_domains,
     )
 
 
@@ -93,7 +99,8 @@ def _would_observe(host: Any, domains: tuple[LoopOccurrenceDomain, ...]) -> set[
     return observers
 
 
-def certify_loop_observers(host: Any, plan: NativeLoopResourcePlan, moving: Any, feeder: Any) -> LoopObserverCertificate:
+def certify_loop_observers(host: Any, plan: NativeLoopResourcePlan, moving: Any, feeder: Any,
+                           *, resolves_damage: bool = True) -> LoopObserverCertificate:
     """Seal the represented event subscribers before any of the repeats run.
 
     The grant/zone proof fixes the program sources. The three native read
@@ -102,7 +109,7 @@ def certify_loop_observers(host: Any, plan: NativeLoopResourcePlan, moving: Any,
     Unmodelled event fields remain unknown and can never justify skipping a
     subscriber. Inherent rules and state-based actions require separate proof.
     """
-    domains = _domains(host, plan, moving, feeder)
+    domains = _domains(host, plan, moving, feeder, resolves_damage=resolves_damage)
     paid = replace(moving, counters={})
     state = copy(host.state)
     state.cards = {**state.cards, moving.object_id: paid}

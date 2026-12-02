@@ -341,6 +341,10 @@ def _context_facts(
     return None, frozenset(), frozenset(), frozenset(), False, False
 
 
+def is_spell_mana_spend_context(spend_context: str | None) -> bool:
+    return _context_facts(spend_context)[0] == "spell"
+
+
 def mana_restriction_allows(
     restriction: str,
     spend_context: str | None,

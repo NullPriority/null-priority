@@ -1557,6 +1557,8 @@ def fixed_public_event_binding_spec(
     card_name: str | None = None,
 ) -> FixedPublicEventBindingSpec | None:
     from .blight_templates import opponent_blight_entry_spec
+    from .crew_nodes import resolved_source_crew_spec
+    from .qualified_attack_batches import controlled_commander_solo_attack_spec
 
     from .opposing_owner_entry_life import opposing_owner_entry_binding
 
@@ -1585,6 +1587,8 @@ def fixed_public_event_binding_spec(
     return (
         fixed_public_life_event_binding_spec(material_line, card_name=card_name)
         or _anywhere_graveyard_spec(material_line)
+        or resolved_source_crew_spec(material_line)
+        or controlled_commander_solo_attack_spec(material_line)
         or _source_any_damage_spec(material_line,card_name=card_name)
         or _transform_into_spec(material_line, card_name=card_name)
         or _class_level_spec(material_line)

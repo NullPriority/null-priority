@@ -16,6 +16,60 @@ DEPENDENCIES = (CAPABILITY, "state_query.commander.designation", "trigger.event.
                 "trigger.effect.fixed_event", "trigger.placement.apnap")
 
 
+SOLO_FIELD = "declared_source_or_controlled_commander_alone"
+SOLO_CAPABILITY = "trigger.event.declared_source_or_controlled_commander_alone"
+
+
+def controlled_commander_solo_condition():
+    return {"field": SOLO_FIELD, "op": "eq", "value": True}
+
+
+def controlled_commander_solo_reanimation_capabilities(*, effects, target_schema, mechanic_ids):
+    from .reanimation_capability_shapes import fixed_target_reanimation_node_capabilities
+
+    if thaw_value(target_schema) != {
+        "zones": ["graveyard"], "categories": ["card"], "owner_relation": "you",
+        "count": 1, "types_any": ["artifact"],
+    }:
+        return ()
+    return fixed_target_reanimation_node_capabilities(
+        effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids,
+    )
+
+
+def controlled_commander_solo_runtime_dependencies(program):
+    condition = thaw_value(program.event_condition)
+    carries_scope = isinstance(condition, dict) and condition.get("field") == SOLO_FIELD
+    if not carries_scope and SOLO_CAPABILITY not in program.capability_dependencies:
+        return ()
+    required = controlled_commander_solo_reanimation_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    if (not required or (program.event, program.active_zone) != (EVENT, "battlefield")
+            or condition != controlled_commander_solo_condition() or program.handlers
+            or program.cost_schema is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("Solo source-or-controlled-commander attack requires its distinct single declaration and target")
+    return (SOLO_CAPABILITY, "state_query.commander.designation", "trigger.event.normalized_public_action", *required)
+
+
+def controlled_commander_attacks_alone(host, source, condition, context):
+    if thaw_value(condition) != controlled_commander_solo_condition():
+        raise ValueError("Solo source-or-commander qualification requires its exact predicate")
+    event = AttackTransitionEvent.from_dict(context.get("attack_transition"))
+    if event.transition_id != context.get("event_id") or event.active_player != context.get("controller"):
+        raise ValueError("Solo source-or-commander qualification requires its sealed declaration")
+    if len(event.assignments) != 1 or event.active_player != source.controller:
+        return False
+    member = next((row for row in event.participants if row.object_id == event.assignments[0].attacker_object_id), None)
+    attacker = host.state.cards.get(member.object_id) if member is not None else None
+    if (attacker is None or attacker.zone != "battlefield" or attacker.phased_out
+            or member.logical_object_id != attacker.logical_object_id
+            or member.reference != context.get("card") or member.reference != attacker.ref
+            or attacker.controller != event.active_player):
+        raise ValueError("The sealed solo attacker no longer identifies its actual controlled object")
+    return attacker.object_id == source.object_id or attacker.is_commander
+
+
 def source_commander_attack_condition():
     return {"all": [
         {"field": "controller", "op": "eq", "value": "$source.controller"},

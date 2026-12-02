@@ -2,10 +2,15 @@
 
 PUBLIC_ZONE_FRONT_FACE_VERSION = 2
 PRIVATE_HAND_ENTRY_FRONT_FACE_VERSION = 3
+BATTLEFIELD_FRONT_FACE_VERSION = 4
+
+
+def private_hand_entry_front_faces_enabled(value: int | None) -> bool:
+    return value in (PRIVATE_HAND_ENTRY_FRONT_FACE_VERSION, BATTLEFIELD_FRONT_FACE_VERSION)
 
 
 def public_zone_front_faces_enabled(value: int | None) -> bool:
-    return value in (PUBLIC_ZONE_FRONT_FACE_VERSION, PRIVATE_HAND_ENTRY_FRONT_FACE_VERSION)
+    return value == PUBLIC_ZONE_FRONT_FACE_VERSION or private_hand_entry_front_faces_enabled(value)
 
 
 def characteristic_query_boundary_version(value):

@@ -168,6 +168,8 @@ def _search_query(
     if basic:
         return None
 
+    if normalized == "noncreature artifact" and destination == "battlefield":
+        return ObjectQuerySpec(types_all=("artifact",), excluded_types=("creature",))
     if normalized == "permanent":
         return _permanent_query()
     if normalized == "snow permanent":

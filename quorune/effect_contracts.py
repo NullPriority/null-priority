@@ -80,6 +80,8 @@ EFFECT_FAMILY_CONTRACTS = (
                 "exile_top_library_card",
                 "linked_exile_return",
                 "return_linked_exiled_objects",
+                "apply_voyage_choice",
+                "exile_vehicle_damage_land_play",
                 "recover_source_result",
                 "mill",
                 "modify_all_matching_permanents_until_end_of_turn",

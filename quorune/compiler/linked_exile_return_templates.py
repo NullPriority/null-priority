@@ -97,6 +97,10 @@ def linked_face_ability_compilers(record, material_rows, effect_template, compil
     trigger_compiler = linked_death_upkeep_compiler(
         trigger_compiler, material_rows=material_rows, card_name=card_name, permanent=permanent,
     )
+    compile_ability = linked_death_upkeep_compiler(
+        compile_ability, material_rows=material_rows, card_name=card_name, permanent=permanent,
+        graveyard_pair_only=True,
+    )
     from .linked_library_imprint import linked_artifact_library_trigger_compiler, linked_library_imprint_trigger_compiler
 
     trigger_compiler = linked_library_imprint_trigger_compiler(

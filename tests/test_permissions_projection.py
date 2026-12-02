@@ -98,6 +98,32 @@ class ProjectionCollectionTests(unittest.TestCase):
         self.assertFalse(older["has_more"])
         self.assertIsNone(projector.event_page("spectator", newest=True, before=1)["next_before"])
 
+    def test_activity_shows_library_placement_counts_without_exposing_looked_at_cards(self):
+        def event(event_id, code, actor, details, visibility):
+            return Event(event_id, 5, 2, "A", "precombat_main", "main", actor, code,
+                         "Private card name", details, visibility=visibility, importance=3)
+
+        scry = event(1, "library.scry", "A", {
+            "count": 2, "bottom_count": 1, "objects": ["Private card name"],
+        }, ["A", "analyst"])
+        private = event(2, "library.look", "A", {"player": "A", "count": 2}, ["A", "analyst"])
+        surveil = event(3, "library.surveil", "B", {
+            "player": "B", "count": 3, "looked_count": 3, "graveyard_count": 1,
+        }, ["spectator"])
+        invalid = event(4, "library.scry", "A", {"count": 1, "bottom_count": 2}, ["A"])
+        state = SimpleNamespace(players={"A": None, "B": None}, cards={}, stack=[],
+                                events=[scry, private, surveil, invalid], event_sequence=4,
+                                pending_decision=None, capabilities={})
+        projector = StateProjector(None, state)
+        rows = projector.event_page("spectator")["events"]
+        self.assertEqual([1, 3], [row["id"] for row in rows])
+        self.assertEqual("Seat A scried. Kept 1 on top and put 1 on the bottom.", rows[0]["summary"])
+        self.assertEqual("Seat B surveilled. Kept 2 on top and chose 1 for the graveyard.", rows[1]["summary"])
+        latest = projector._events("spectator", 0)
+        self.assertEqual([1, 3], [row["id"] for row in latest])
+        self.assertTrue(all(row["pub"] and "d" not in row and "cards" not in row for row in latest))
+        self.assertNotIn("Private card name", json.dumps([rows, latest]))
+
     def test_elimination_activity_explains_public_loss_facts(self):
         reasons = [
             (SimpleNamespace(life=0, poison=0, attempted_empty_draw=False, commander_damage_received={}), "reaching 0 life"),

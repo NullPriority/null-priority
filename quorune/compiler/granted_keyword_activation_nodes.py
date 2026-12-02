@@ -35,8 +35,32 @@ def equip_keyword_catalog_node(node, *, cost_text, registry, profile):
         capability_profile=closure.profile, capability_fingerprint=closure.fingerprint)
 
 
+_ATTACHED_VEHICLE_CREW = re.compile(
+    r"Enchanted permanent is a Vehicle artifact with crew (?P<threshold>0|[1-9][0-9]*) "
+    r"and it loses all other card types\.?",
+    re.IGNORECASE,
+)
+
+
+def _attached_vehicle_and_crew_handler(fragment, capabilities):
+    from .continuous_templates import _attached_characteristics_descriptor, _attached_modifier
+
+    modifier = _attached_modifier()
+    modifier["type_operations"] = [
+        {"op": "set_types", "field": "card_types", "values": ["Artifact"]},
+        {"op": "add_types", "field": "subtypes", "values": ["Vehicle"]},
+    ]
+    modifier["add_ability_fragments"].append(dict(fragment))
+    _, handler, required = _attached_characteristics_descriptor([], modifier)
+    return ("continuous-attached-vehicle-granted-crew-v1", handler,
+            tuple(sorted(set(required) | set(capabilities))))
+
+
 def fixed_keyword_activation_shell(text, *, source_name):
     """Separate one complete fixed activation keyword from a closed grant shell."""
+    attached = _ATTACHED_VEHICLE_CREW.fullmatch(text)
+    if attached is not None:
+        return True, "Crew " + attached["threshold"], _attached_vehicle_and_crew_handler
     if '"' in text:
         return None
     matches = tuple(_KEYWORD.finditer(text))

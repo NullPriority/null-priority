@@ -34,7 +34,8 @@ interface Props {
   labelFor: (value: string) => string;
   view?: ProjectedView;
   tableTargets?: { field: string; groupIds: ReadonlySet<string> };
-  onInspect?: (card: JsonValue) => void;
+  onInspect?: (card: JsonValue, anchor?: HTMLElement) => void;
+  onEndInspection?: () => void;
   costLabels?: Readonly<Record<string, string>>;
 }
 
@@ -532,6 +533,7 @@ export function TargetControl({
   tableTargetGroups,
   view,
   onInspect,
+  onEndInspection,
 }: {
   field: ChoiceField;
   values: ChoiceValues;
@@ -540,6 +542,7 @@ export function TargetControl({
   tableTargetGroups?: ReadonlySet<string>;
   view?: ProjectedView;
   onInspect?: Props["onInspect"];
+  onEndInspection?: Props["onEndInspection"];
 }) {
   const cards = view && projectedChoiceCards(view);
   const schema = record(field.schema);
@@ -602,6 +605,7 @@ export function TargetControl({
         const id = text(group.id || "target");
         if (tableTargetGroups?.has(id)) return null;
         const selected = list(targets[id]).map(String);
+        const minimum = Number(group.min ?? 1);
         const maximum = Number(group.max ?? 1);
         const full = maximum === 0 || (maximum > 1 && selected.length >= maximum
           && (group.maximum_from === "x" || group.min === 0));
@@ -615,26 +619,29 @@ export function TargetControl({
         }
         return (
           <div key={id} className="target-group" role="group" aria-label={label}>
-            <strong>{label} ({text(group.min ?? 1)}–{text(group.max ?? 1)})</strong>
+            <strong>{label} · Choose {minimum === maximum ? maximum : `${minimum}–${maximum}`}</strong>
             {group.maximum_from === "x" && group.max === 0 && selected.length === 0
               && <p className="choice-help">Set X above 0 to select targets.</p>}
             <div className="seat-target-options">
               {[...bySeat].sort(([a], [b]) => a.localeCompare(b)).map(([seat, refs]) =>
                 <div key={seat} className="seat-target-group" role={seat ? "group" : undefined} data-seat={seat || undefined}
+                  data-player-only={refs.length === 1 && refs[0] === seat ? "" : undefined}
                   aria-label={seat ? `Seat ${seat} targets` : undefined}>
                   <SeatLabel seat={seat} />
                   {refs.map((ref) => {
                     const card = cards?.get(ref);
-                    const inspect = card !== undefined && onInspect ? () => onInspect(card) : undefined;
-                    return <label key={ref} className="choice-option" onMouseEnter={inspect} onFocus={inspect}>
-                    <input
-                      type="checkbox"
-                      data-testid={`choice-target-${testValue(ref)}`}
-                      checked={selected.includes(ref)}
-                      disabled={full && !selected.includes(ref)}
-                      onChange={(event) => toggleTarget(group, ref, event.target.checked)}
-                    />
-                    <span>{labelFor(ref)}</span>
+                    const inspect = card !== undefined && onInspect
+                      ? (event: { currentTarget: HTMLLabelElement }) => onInspect(card, event.currentTarget) : undefined;
+                    return <label key={ref} className="choice-option" onMouseEnter={inspect} onFocus={inspect}
+                      onMouseLeave={inspect ? onEndInspection : undefined} onBlur={inspect ? onEndInspection : undefined}>
+                      <input
+                        type="checkbox"
+                        data-testid={`choice-target-${testValue(ref)}`}
+                        checked={selected.includes(ref)}
+                        disabled={full && !selected.includes(ref)}
+                        onChange={(event) => toggleTarget(group, ref, event.target.checked)}
+                      />
+                      <span>{labelFor(ref)}</span>
                     </label>;
                   })}
                 </div>)}
@@ -1062,6 +1069,7 @@ function ChoiceControl({
   tableTargetGroups,
   view,
   onInspect,
+  onEndInspection,
 }: {
   field: ChoiceField;
   values: ChoiceValues;
@@ -1070,6 +1078,7 @@ function ChoiceControl({
   tableTargetGroups?: ReadonlySet<string>;
   view?: ProjectedView;
   onInspect?: Props["onInspect"];
+  onEndInspection?: Props["onEndInspection"];
 }) {
   const name = text(field.name);
   const control = text(field.control);
@@ -1085,7 +1094,7 @@ function ChoiceControl({
   if (control === "ordered_partition") return <OrderedPartition field={field} value={value} onValue={set} labelFor={labelFor} view={view} onInspect={onInspect} />;
   if (control === "targets") return <>
     <TargetControl field={field} values={values} onChange={onChange} labelFor={labelFor} tableTargetGroups={tableTargetGroups}
-      view={view} onInspect={onInspect} />
+      view={view} onInspect={onInspect} onEndInspection={onEndInspection} />
     {!tableTargetGroups && selectedTargetCostLabel(field, values) && <p role="status">{selectedTargetCostLabel(field, values)}</p>}
   </>;
   if (control === "assignment_map") return <AssignmentMap field={field} value={value} onValue={set} labelFor={labelFor} />;
@@ -1144,7 +1153,7 @@ function ChoiceControl({
     : <p className="choice-warning">A newer browser build can show this optional control.</p>;
 }
 
-export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTargets, costLabels, onInspect }: Props) {
+export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTargets, costLabels, onInspect, onEndInspection }: Props) {
   const costGroup = useId();
   if (form.v !== 1) return null;
   const variants = activeVariants(form, values);
@@ -1170,7 +1179,7 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
   const cards = view && fields.some(cardPicker)
     ? projectedChoiceCards(view) : null;
   return (
-    <div className="choice-form-fields">
+    <div className="choice-form-fields" onMouseLeave={onEndInspection}>
       {variantOptions.length > 1 && (showPrices ? (
         <fieldset className="choice-field" data-testid={`choice-${selector}`}>
           <legend>{text(variants.label || "Casting cost")}</legend>
@@ -1210,14 +1219,14 @@ export function ChoiceFormView({ form, values, onChange, labelFor, view, tableTa
         }
         if (view && cards && cardPicker(field)) {
           return <CardChoiceGrid key={name} field={field} value={values[name]}
-            onValue={onValue} labelFor={labelFor} view={view} cards={cards} onInspect={onInspect} />;
+            onValue={onValue} labelFor={labelFor} view={view} cards={cards} onInspect={onInspect} onEndInspection={onEndInspection} />;
         }
         if (view && field.control === "assignment_map" && (name === "attackers" || name === "blocks")) {
           return <CombatAssignment key={name} field={field} value={values[name]} onValue={onValue}
             view={view} labelFor={labelFor} onInspect={onInspect} />;
         }
         return <ChoiceControl key={name} field={field} values={values} onChange={onChange} labelFor={labelFor}
-          view={view} onInspect={onInspect} tableTargetGroups={tableTargets?.field === name ? tableTargets.groupIds : undefined} />;
+          view={view} onInspect={onInspect} onEndInspection={onEndInspection} tableTargetGroups={tableTargets?.field === name ? tableTargets.groupIds : undefined} />;
       })}
     </div>
   );

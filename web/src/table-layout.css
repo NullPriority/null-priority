@@ -390,6 +390,8 @@
   overflow: hidden;
 }
 .lane-creatures { --battlefield-lane-scale: var(--creatures-lane-scale, 1); }
+.lane-planeswalkers { --battlefield-lane-scale: var(--planeswalkers-lane-scale, 1); }
+.lane-planeswalkers:not(:first-child) { border-block-start: 1px solid var(--line); }
 .lane-lands { --battlefield-lane-scale: var(--lands-lane-scale, 1); }
 .lane-support { --battlefield-lane-scale: var(--support-lane-scale, 1); }
 .battlefield-lane > .card-page-heading { position: relative; z-index: 1; min-height: 16px; }
@@ -486,7 +488,7 @@
   gap: .18rem;
   align-items: flex-start;
 }
-.battlefield-creatures { --preferred-card-height: clamp(82px, calc(var(--table-unit) * 10.3), 188px); }
+:is(.battlefield-creatures, .battlefield-planeswalkers) { --preferred-card-height: clamp(82px, calc(var(--table-unit) * 10.3), 188px); }
 .battlefield-card-slot:has(.battlefield-card-footer) { --battlefield-caption-height: 1.36rem; }
 .battlefield-row .battlefield-card-slot {
   --battlefield-card-height: max(1px, min(

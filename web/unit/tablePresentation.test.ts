@@ -4,7 +4,7 @@ import { activityAction, activityRowSummary, activityTurns } from "../src/activi
 import { deckSubmissionNotice } from "../src/deckSubmissionNotice.ts";
 import type { LegalAction } from "../src/generated/protocol.ts";
 
-import { actionTitle, activationCostLabel, cardActionCost, decisionDetail, isMandatorySelection, needsActivationConfirmation, orderedTableSeats, phyrexianCastCostLabels, presentTurn, publicEventSummary, summarizeTableActivity, visibleActionLabel } from "../src/tablePresentation.ts";
+import { actionTitle, activationCostLabel, cardActionCost, decisionDetail, isMandatorySelection, needsActivationConfirmation, orderedTableSeats, manaCostOptionLabels, presentTurn, publicEventSummary, summarizeTableActivity, visibleActionLabel, visibleStackLabel } from "../src/tablePresentation.ts";
 
 const pass = { id: "pass", action: "pass", label: "Pass priority" };
 
@@ -102,11 +102,35 @@ test("printed Phyrexian choices label the mana and life from the offer", () => {
       { id: "flashback", requirements: { U: 1 } },
     ],
   };
-  assert.deepEqual(phyrexianCastCostLabels(action), {
+  assert.deepEqual(manaCostOptionLabels(action), {
     "printed-phyrexian-1": "Pay {R}",
     "printed-phyrexian-2": "Pay 2 life",
     "printed-phyrexian-3": "Pay {1}{B} and 2 life",
   });
+});
+
+test("stack trigger captions replace visible references and keep unavailable cards generic", () => {
+  assert.equal(visibleStackLabel("Blitz — sacrifice D87", (ref) => ref === "D87" ? "Etali, Primal Conqueror" : undefined),
+    "Blitz — sacrifice Etali, Primal Conqueror");
+  assert.equal(visibleStackLabel("Sacrifice D87", () => undefined), "Sacrifice an unavailable card");
+});
+
+test("hybrid mana choices show precisely what each option spends", () => {
+  const offer: LegalAction = {
+    id: "cast:A20", action: "cast",
+    cost_options: [
+      { id: "hybrid-1", kind: "hybrid", requirements: { B: 2 } },
+      { id: "hybrid-2", kind: "hybrid", requirements: { B: 1, G: 1 } },
+      { id: "hybrid-3", kind: "hybrid", requirements: { G: 2 } },
+      { id: "flashback", requirements: { U: 1 } },
+    ],
+  };
+  assert.deepEqual(manaCostOptionLabels(offer), {
+    "hybrid-1": "Pay {B}{B}", "hybrid-2": "Pay {B}{G}", "hybrid-3": "Pay {G}{G}",
+  });
+  assert.deepEqual(manaCostOptionLabels({ ...offer, action: "activate", cost_options: [
+    { id: "hybrid-1", requirements: { GENERIC: 2 } }, { id: "hybrid-2", requirements: { R: 1 } },
+  ] }), { "hybrid-1": "Pay {2}", "hybrid-2": "Pay {R}" });
 });
 
 test("fixed material activation costs are reviewed before commitment", () => {

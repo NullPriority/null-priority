@@ -142,7 +142,8 @@ from .face_down_characteristics_model import (
 from .library_selection_knowledge_model import library_selection_knowledge_version
 from .ability_fragment_primitives import SAGA_INTRINSIC_ABILITY_VERSION, saga_intrinsic_ability_version
 from .rad_counter_model import RAD_TRIGGER_VERSION, RAD_VERSION_FIELD, rad_trigger_version, read_rad_trigger_version
-from .characteristic_query_boundary_model import PRIVATE_HAND_ENTRY_FRONT_FACE_VERSION, characteristic_query_boundary_version
+from .life_state import LIFE_PAYMENT_LOG_VERSION, life_payment_log_version
+from .characteristic_query_boundary_model import BATTLEFIELD_FRONT_FACE_VERSION, characteristic_query_boundary_version
 from .stack_resolution_authority_model import (
     COPIED_SPELL_ENTRY_AUTHORITY_VERSION,
     stack_resolution_authority_version,
@@ -1327,7 +1328,8 @@ class GameState:
     land_mana_tap_event_version: int | None = LAND_MANA_TAP_VERSION
     saga_intrinsic_ability_version: int | None = SAGA_INTRINSIC_ABILITY_VERSION
     rad_trigger_version: int | None = RAD_TRIGGER_VERSION
-    characteristic_query_boundary_version: int | None = PRIVATE_HAND_ENTRY_FRONT_FACE_VERSION
+    life_payment_log_version: int | None = LIFE_PAYMENT_LOG_VERSION
+    characteristic_query_boundary_version: int | None = BATTLEFIELD_FRONT_FACE_VERSION
     stack_resolution_authority_version: int | None = COPIED_SPELL_ENTRY_AUTHORITY_VERSION
     token_copy_value_version: int | None = 1
     predefined_token_name_version: int | None = 1
@@ -1535,6 +1537,7 @@ class GameState:
         face_down_characteristics_version(self.face_down_characteristics_version)
         face_down_departure_reveal_version(self.face_down_departure_reveal_version)
         library_selection_knowledge_version(self.library_selection_knowledge_version)
+        life_payment_log_version(self.life_payment_log_version)
         characteristic_query_boundary_version(self.characteristic_query_boundary_version)
         stack_resolution_authority_version(self.stack_resolution_authority_version)
         token_copy_value_version(self.token_copy_value_version)
@@ -1604,6 +1607,7 @@ class GameState:
             **self._face_status_provenance_fields(),
             **({'library_selection_knowledge_version':self.library_selection_knowledge_version} if self.library_selection_knowledge_version is not None else {}),
             **committed_library_search_fields(self.committed_library_search_version),
+            **({"life_payment_log_version": self.life_payment_log_version} if self.life_payment_log_version is not None else {}),
             **({'characteristic_query_boundary_version':self.characteristic_query_boundary_version} if self.characteristic_query_boundary_version is not None else {}),
             **({"stack_resolution_authority_version": self.stack_resolution_authority_version}
                if self.stack_resolution_authority_version is not None else {}),
@@ -1716,6 +1720,7 @@ class GameState:
             land_mana_tap_event_version=read_land_mana_tap_event_version(data),
             saga_intrinsic_ability_version=saga_intrinsic_ability_version(data.get("saga_intrinsic_ability_version")),
             rad_trigger_version=read_rad_trigger_version(data),
+            life_payment_log_version=life_payment_log_version(data.get("life_payment_log_version")),
             characteristic_query_boundary_version=characteristic_query_boundary_version(data.get('characteristic_query_boundary_version')),
             stack_resolution_authority_version=stack_resolution_authority_version(data.get("stack_resolution_authority_version")),
             token_copy_value_version=token_copy_value_version(data.get('token_copy_value_version')),

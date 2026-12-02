@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { ApiError, api, roomJoinRequestPending, type OnlinePlayer, type PlayerInvitation, type PublicRoom, type Room } from "./api";
 import { roomFormat, useVisibleRoomPoll } from "./RoomSocial";
 
@@ -68,15 +68,13 @@ export function RoomPlayerInvites({ roomId, watchOnly = false, allowWatch = true
 }) {
   const [expanded, setExpanded] = useState(false);
   const [listing, setListing] = useState<{ roomId: string; kind: PlayerInvitation["kind"]; players: OnlinePlayer[] }>();
-  const [selected, setSelected] = useState("");
   const [kind, setKind] = useState<PlayerInvitation["kind"]>("seat");
   const [searchFailed, setSearchFailed] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState("");
   const [problem, setProblem] = useState("");
   const [sent, setSent] = useState("");
   const invitationKind = watchOnly ? "watch" : allowWatch ? kind : "seat";
-  const players = listing?.roomId === roomId ? listing.players : undefined;
-  const currentPlayer = players?.find((player) => player.id === selected);
+  const players = listing?.roomId === roomId && listing.kind === invitationKind ? listing.players : undefined;
 
   const refreshPlayers = useVisibleRoomPoll(expanded, PLAYER_POLL_INTERVAL, async (signal) => {
     try {
@@ -87,7 +85,6 @@ export function RoomPlayerInvites({ roomId, watchOnly = false, allowWatch = true
         || first.display_name.localeCompare(second.display_name) || first.id.localeCompare(second.id)
       ));
       setListing({ roomId, kind: invitationKind, players: ordered });
-      setSelected((value) => ordered.some((player) => player.id === value) ? value : "");
       setSearchFailed(false);
     } catch (caught) {
       if (!signal.aborted) {
@@ -100,22 +97,20 @@ export function RoomPlayerInvites({ roomId, watchOnly = false, allowWatch = true
 
   useEffect(() => { refreshPlayers(); }, [roomId, invitationKind, refreshPlayers]);
 
-  async function send(event: FormEvent) {
-    event.preventDefault();
-    if (!currentPlayer || sending) return;
+  async function send(player: OnlinePlayer) {
+    if (sending) return;
     setProblem("");
     setSent("");
-    setSending(true);
+    setSending(player.id);
     try {
-      await api.invitePlayer(roomId, currentPlayer.id, invitationKind);
-      setSent("Invitation sent to " + currentPlayer.display_name + ".");
-      setSelected("");
+      await api.invitePlayer(roomId, player.id, invitationKind);
+      setSent("Invitation sent to " + player.display_name + ".");
     } catch (caught) {
       setProblem(caught instanceof ApiError && [403, 404, 409].includes(caught.status)
         ? "That player or seat is no longer available." : "Couldn’t send that invitation.");
       refreshPlayers();
     } finally {
-      setSending(false);
+      setSending("");
     }
   }
 
@@ -127,30 +122,32 @@ export function RoomPlayerInvites({ roomId, watchOnly = false, allowWatch = true
       {searchFailed && <p role="status">Couldn’t refresh available players.</p>}
       {!players && !searchFailed && <p role="status">Finding available players…</p>}
       {players?.length === 0 && !searchFailed && <p>No players are available for invitations.</p>}
-      {players && players.length > 0 && <form className="room-player-invite-form" onSubmit={send}>
-        <label>Available player
-          <select value={currentPlayer?.id ?? ""} disabled={sending}
-            onChange={(event) => setSelected(event.target.value)}>
-            <option value="" disabled>Choose a player</option>
-            {players.map((player) => {
-              const ready = !searchFailed && invitationKind === "seat" && listing?.kind === invitationKind
-                ? player.pod_ready : undefined;
-              return <option key={player.id} value={player.id}>{player.display_name}
-                {player.friend && " \u00b7 Friend"}
-                {ready && ` · Ready · ${roomFormat(ready.format_profile)} · ${ready.expected_minutes} min`}
-              </option>;
-            })}
-          </select>
-        </label>
-        {!watchOnly && allowWatch && <label>Invitation type
-          <select value={kind} disabled={sending} onChange={(event) => setKind(event.target.value === "watch" ? "watch" : "seat")}>
-            <option value="seat">Invite to play</option>
-            <option value="watch">Invite to watch</option>
-          </select>
-        </label>}
-        <button type="submit" className="secondary-button" disabled={!currentPlayer || sending}>Send invitation</button>
-      </form>}
-      <button type="button" className="quiet-button" disabled={sending}
+      {!watchOnly && allowWatch && <label className="room-player-invite-kind">Invitation type
+        <select value={kind} disabled={Boolean(sending)} onChange={(event) => {
+          setSearchFailed(false);
+          setKind(event.target.value === "watch" ? "watch" : "seat");
+        }}>
+          <option value="seat">Invite to play</option>
+          <option value="watch">Invite to watch</option>
+        </select>
+      </label>}
+      {players && players.length > 0 && <ul className="room-online-players" aria-label="Available players">
+        {players.map((player) => {
+          const ready = !searchFailed && invitationKind === "seat" ? player.pod_ready : undefined;
+          const availability = [
+            player.friend ? "Friend" : "",
+            ready ? "Ready · " + roomFormat(ready.format_profile) + " · " + ready.expected_minutes + " min" : "",
+          ].filter(Boolean).join(" · ");
+          return <li key={player.id}>
+            <div><strong>{player.display_name}</strong>{availability && <small>{availability}</small>}</div>
+            <button type="button" className="secondary-button" disabled={Boolean(sending)}
+              aria-label={"Invite " + player.display_name} onClick={() => void send(player)}>
+              {sending === player.id ? "Inviting…" : "Invite"}
+            </button>
+          </li>;
+        })}
+      </ul>}
+      <button type="button" className="quiet-button" disabled={Boolean(sending)}
         onClick={() => { setProblem(""); refreshPlayers(); }}>Refresh available players</button>
     </div>
   </details>;

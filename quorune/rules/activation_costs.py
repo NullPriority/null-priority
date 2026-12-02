@@ -497,6 +497,10 @@ def activation_choice_candidates(
     ability: Any = None,
 ) -> tuple[str, ...]:
     """Return the canonical legal objects for one activation cost choice."""
+    from .linked_vehicle_token import COST_KIND as VEHICLE_COMPONENT_COST, component_candidates
+
+    if choice.kind == VEHICLE_COMPONENT_COST:
+        return component_candidates(host, actor, source)
     from .selected_untap_price import COST_KIND
     if choice.kind == COST_KIND:
         from .activation.selected_untap_payment import selected_untap_candidates

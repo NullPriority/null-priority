@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 from math import isfinite
 from pathlib import Path
@@ -15,7 +16,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from quorune.loop_shortcut import LoopShortcut
+from quorune.persistence import DirectoryGamePersistence
 from quorune.record import authoritative_state_hash, replay_record
+from quorune.runtime import GameActor
+from quorune.service import GameService
 from test_commander_deck_card_support import CommanderDeckCardTests
 from test_loop_shortcut import LoopShortcutTests, demonstrated_counter_token_cycle
 from test_source_counter_placement_activations import SourceCounterPlacementGameplayTests
@@ -28,6 +32,16 @@ def damage(fixture, repeats):
     life["B"] += 2
     game, *_ = fixture.demonstrated_loop(life=life)
     return game, {"targets": list("BCD")}
+
+
+def damage_deferred(fixture, repeats):
+    game, *_ = fixture.demonstrated_deferred_damage_loop(target_life=repeats + 40)
+    return game, {"repeat_count": repeats}
+
+
+def damage_queued(fixture, repeats):
+    game, *_ = fixture.demonstrated_deferred_damage_loop(queue_damage=True, target_life=40)
+    return game, {"repeat_count": repeats}
 
 
 def mana(fixture, repeats, replacement=("Vizier of Remedies", "A")):
@@ -46,6 +60,11 @@ def mana(fixture, repeats, replacement=("Vizier of Remedies", "A")):
 
 def mana_halving(fixture, repeats):
     return mana(fixture, repeats, replacement=("Vorinclex, Monstrous Raider", "B"))
+
+
+def mana_triggered(fixture, repeats):
+    game, _ = fixture.demonstrated_triggered_mana_cycle()
+    return game, {"repeat_count": repeats}
 
 
 def extra_turn_copy(fixture, repeats):
@@ -188,8 +207,11 @@ def mill(fixture, repeats):
 
 CASES = {
     "damage": (LoopShortcutTests, damage, None),
+    "damage-deferred": (LoopShortcutTests, damage_deferred, None),
+    "damage-queued": (LoopShortcutTests, damage_queued, None),
     "mana": (SourceCounterPlacementGameplayTests, mana, "978-4762"),
     "mana-halving": (SourceCounterPlacementGameplayTests, mana_halving, None),
+    "mana-triggered": (LoopShortcutTests, mana_triggered, None),
     "extra-turn-copy": (CommanderDeckCardTests, extra_turn_copy, None),
     "paid-mana-copy": (CommanderDeckCardTests, paid_mana_copy, "4131-4235"),
     "paid-mana-copy-auto-pass": (CommanderDeckCardTests, paid_mana_copy_auto_pass, "4131-4235"),
@@ -217,56 +239,119 @@ CASES = {
 }
 
 
+async def _run_actor(game, folder, selection, repeats, *, warm):
+    service = GameService(game)
+    persistence = DirectoryGamePersistence(folder)
+    if warm:
+        persistence.save(service)
+    published = []
+    actor = GameActor(service, persistence=persistence, publish_command_change=published.append)
+    try:
+        start = perf_counter()
+        offer = await actor.loop_shortcut("pilot:A")
+        if offer is None:
+            raise RuntimeError("Witnessed loop did not produce an offer")
+        key = {"id": offer["id"]}
+        proposal = await actor.loop_shortcut("pilot:A", {**key, **selection})
+        if proposal is None or proposal["repeat_count"] != repeats or not proposal["opponents"]:
+            raise RuntimeError("Offer did not bind the requested repeats and voting seats")
+        for seat in proposal["opponents"][:-1]:
+            await actor.loop_shortcut(f"pilot:{seat}", {**key, "pass_repeats": repeats})
+        ballot = perf_counter() - start
+        command_offset = len(game.commands)
+        publication_offset = len(published)
+        starting_stack = len(game.state.stack)
+        start = perf_counter()
+        await actor.loop_shortcut(f"pilot:{proposal['opponents'][-1]}", {**key, "pass_repeats": repeats})
+        result = await actor.loop_shortcut("pilot:A")
+        while result is not None and result["stage"] == "executing":
+            result = await actor.loop_shortcut("pilot:A")
+        observed = await actor.observe("pilot:A", full=True)
+        seconds = perf_counter() - start
+        playback = (await actor.inspect()).get("loop_result") or {}
+        if (playback.get("id") != offer["id"] or playback.get("completed") != repeats or playback.get("reason")
+                or not observed.get("state") or len(published) <= publication_offset + 1):
+            raise RuntimeError(f"Loop did not publish its durable, completed result: {playback!r}")
+        if offer.get("deferred_abilities") and len(game.state.stack) != starting_stack + repeats * offer["deferred_abilities"]:
+            raise RuntimeError("The loop changed its unresolved stack count")
+        if offer.get("entry_damage") or (offer.get("deferred_abilities") and offer.get("life_loss")):
+            for outcome in playback["life_playback"]:
+                expected = outcome["starting_life"] + repeats * outcome["delta"]
+                if game.state.players[outcome["seat"]].life != expected:
+                    raise RuntimeError("Published loop damage does not match the final state")
+        return offer, ballot, seconds, command_offset
+    finally:
+        await actor.close()
+
+
+def _run_engine(game, selection, repeats, *, native):
+    owner = LoopShortcut()
+    start = perf_counter()
+    offer = owner.view(game, "pilot:A")
+    if offer is None:
+        raise RuntimeError("Witnessed loop did not produce an offer")
+    key = {"id": offer["id"]}
+    proposal = owner.respond(game, "pilot:A", {**key, **selection})
+    if proposal.repeat_count != repeats:
+        raise RuntimeError("Offer did not bind the requested repeats")
+    for seat in proposal.opponents:
+        owner.respond(game, f"pilot:{seat}", {**key, "pass_repeats": repeats})
+    ballot = perf_counter() - start
+    command_offset = len(game.commands)
+    start = perf_counter()
+    execute = owner.execute if native else owner.execute_approved
+    execute(game, proposal, {})
+    seconds = perf_counter() - start
+    if proposal.completed_repeats != repeats or proposal.reason is not None:
+        raise RuntimeError(f"Only {proposal.completed_repeats} repeats completed. {proposal.reason}")
+    return offer, ballot, seconds, command_offset
+
 def run_case(name, repeats, budget, *, execution_path="approved", journal_mode="fixture"):
     fixture_class, build, variant = CASES[name]
     fixture_class.setUpClass()
     try:
         fixture = fixture_class()
         game, selection = build(fixture, repeats)
-        # This fixture benchmarks the steady-state native journal. An active
-        # table has already saved ordinary commands before proposing the loop.
-        journal_warmed = name in {"recast", "counter-recharge", "draw-damage", "draw-native-tail", "paid-mana-copy", "paid-mana-copy-auto-pass"}
+        # Live games have already persisted the board and demonstrated actions.
+        actor_path = execution_path == "actor"
+        warm_fixtures = {"recast", "counter-recharge", "draw-damage", "draw-native-tail",
+                         "paid-mana-copy", "paid-mana-copy-auto-pass"}
+        journal_warmed = actor_path or name in warm_fixtures
         if journal_mode != "fixture":
             journal_warmed = journal_mode == "warm"
-        if journal_warmed:
-            with TemporaryDirectory(prefix="quorune-loop-warmup-") as folder:
-                game.save(folder, reuse_semantic_snapshot=True, include_review=False)
-        owner = LoopShortcut()
-        start = perf_counter()
-        offer = owner.view(game, "pilot:A")
-        if offer is None:
-            raise RuntimeError(f"{name} did not offer a witnessed shortcut")
-        key = {"id": offer["id"]}
-        proposal = owner.respond(game, "pilot:A", {**key, **selection})
-        fixture.assertEqual(repeats, proposal.repeat_count)
-        for seat in proposal.opponents:
-            owner.respond(game, f"pilot:{seat}", {**key, "pass_repeats": repeats})
-        ballot_seconds = perf_counter() - start
-        command_start = len(game.commands)
-        start = perf_counter()
-        execute = owner.execute if execution_path == "native" else owner.execute_approved
-        execute(game, proposal, {})
-        execution = perf_counter() - start
-        fixture.assertEqual(repeats, proposal.completed_repeats, proposal.reason)
-        fixture.assertIsNone(proposal.reason)
-        if name == "damage":
-            fixture.assertEqual("A", game.state.winner)
-        added = game.commands[command_start:]
-        start = perf_counter()
         with TemporaryDirectory(prefix="quorune-loop-benchmark-") as folder:
-            game.save(folder)
-            replay = replay_record(folder, fixture.db, verify=True)
+            if actor_path:
+                offer, ballot_seconds, elapsed, command_start = asyncio.run(
+                    _run_actor(game, folder, selection, repeats, warm=journal_warmed),
+                )
+                record = Path(folder) / game.state.game_id
+                replay_start = perf_counter()
+            else:
+                record = Path(folder)
+                if journal_warmed:
+                    game.save(record, reuse_semantic_snapshot=True, include_review=False)
+                offer, ballot_seconds, elapsed, command_start = _run_engine(
+                    game, selection, repeats, native=execution_path == "native",
+                )
+                replay_start = perf_counter()
+                game.save(record)
+            if name == "damage":
+                fixture.assertEqual("A", game.state.winner)
+            replay = replay_record(record, fixture.db, verify=True)
             fixture.assertTrue(replay["ok"], {key: value for key, value in replay.items() if key != "events"})
             fixture.assertEqual(authoritative_state_hash(game.state), replay["final_state_hash"])
+        replay_seconds = perf_counter() - replay_start
+        added = game.commands[command_start:]
         return {
             "case": name,
             "execution_path": execution_path,
             "spellbook_variant": variant,
-            "completed_repeats": proposal.completed_repeats,
+            "completed_repeats": repeats,
             "casts_per_repeat": offer.get("casts_per_repeat"),
             "ballot_seconds": round(ballot_seconds, 3),
-            "execution_seconds": round(execution, 3),
-            "save_and_replay_seconds": round(perf_counter() - start, 3),
+            **({"approval_to_observed_seconds": round(elapsed, 3), "replay_seconds": round(replay_seconds, 3)}
+               if actor_path else
+               {"execution_seconds": round(elapsed, 3), "save_and_replay_seconds": round(replay_seconds, 3)}),
             "command_rows": len(added),
             "journal_warmed": journal_warmed,
             "witnessed_trigger_passes": sum(
@@ -280,7 +365,7 @@ def run_case(name, repeats, budget, *, execution_path="approved", journal_mode="
             ),
             "compact_versions": [row["payload"]["version"] for row in added if row["action"] == "loop_shortcut"],
             "budget_seconds": budget,
-            "within_budget": execution <= budget,
+            "within_budget": elapsed < budget,
             "replay_verified": True,
         }
     finally:
@@ -291,8 +376,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--case", action="append", choices=tuple(CASES), help="Repeat to select several cases. Default is all cases.")
     parser.add_argument(
-        "--execution-path", choices=("approved", "native"), default="approved",
-        help="Measure production shortcut dispatch or bypass compact executors and replay native commands.",
+        "--execution-path", choices=("actor", "approved", "native"), default="approved",
+        help="Measure the persisted table result, the approved executor alone, or native repeats.",
     )
     parser.add_argument(
         "--journal-mode", choices=("fixture", "warm", "cold"), default="fixture",

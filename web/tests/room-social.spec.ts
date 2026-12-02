@@ -106,22 +106,21 @@ test("pod readiness is explicit, clears in the seat picker, and keeps invitation
 
     await page.goto("/");
     await page.getByText("Invite an online player", { exact: true }).click();
-    const picker = page.getByRole("combobox", { name: "Available player" });
-    const readyLabel = "Ready guest · Ready · Commander table · 75 min";
-    await expect(picker.getByRole("option", { name: readyLabel, exact: true })).toHaveCount(1);
+    const picker = page.getByRole("list", { name: "Available players" });
+    const readyLabel = "Ready · Commander table · 75 min";
+    await expect(picker.getByText(readyLabel, { exact: true })).toHaveCount(1);
     pickerUnavailable = true;
     await page.getByRole("button", { name: "Refresh available players" }).click();
     await expect(page.getByText("Couldn’t refresh available players.")).toBeVisible();
-    await expect(picker.getByRole("option", { name: readyLabel, exact: true })).toHaveCount(0);
+    await expect(picker.getByText(readyLabel, { exact: true })).toHaveCount(0);
     pickerUnavailable = false;
     await page.getByRole("button", { name: "Refresh available players" }).click();
-    await expect(picker.getByRole("option", { name: readyLabel, exact: true })).toHaveCount(1);
+    await expect(picker.getByText(readyLabel, { exact: true })).toHaveCount(1);
     await page.getByRole("combobox", { name: "Invitation type" }).selectOption("watch");
-    await expect(picker.getByRole("option", { name: "Ready guest", exact: true })).toHaveCount(1);
-    await expect(picker.getByRole("option", { name: readyLabel, exact: true })).toHaveCount(0);
+    await expect(picker.getByText("Ready guest", { exact: true })).toHaveCount(1);
+    await expect(picker.getByText(readyLabel, { exact: true })).toHaveCount(0);
     await page.getByRole("combobox", { name: "Invitation type" }).selectOption("seat");
-    await picker.selectOption({ label: readyLabel });
-    await page.getByRole("button", { name: "Send invitation", exact: true }).click();
+    await picker.getByRole("button", { name: "Invite Ready guest", exact: true }).click();
     await expect(page.getByText("Invitation sent to Ready guest.")).toBeVisible();
     expect(invitations).toEqual([{ player_id: playerId, kind: "seat" }]);
     await expect(receiver.getByRole("complementary", { name: "Table invitation notification" })
@@ -131,7 +130,7 @@ test("pod readiness is explicit, clears in the seat picker, and keeps invitation
     await expect(form.getByRole("button", { name: "Mark ready" })).toBeVisible();
     expect(updates).toEqual([choice, null]);
     await page.getByRole("button", { name: "Refresh available players" }).click();
-    await expect(picker.getByRole("option", { name: "Ready guest", exact: true })).toHaveCount(1);
+    await expect(picker.getByText("Ready guest", { exact: true })).toHaveCount(1);
     expect(invitations).toHaveLength(1);
   } finally {
     await receiver.close();
@@ -209,9 +208,8 @@ test("public join and directed invites use the checked room routes", async ({ pa
   await expect(page.getByRole("heading", { name: "Commander table", exact: true })).toBeVisible();
   await expect(page.getByTestId("seat-B")).toHaveClass(/mine/);
   await page.getByText("Invite an online player", { exact: true }).click();
-  await page.getByRole("combobox", { name: "Available player" }).selectOption({ label: "Mora" });
   await page.getByRole("combobox", { name: "Invitation type" }).selectOption({ label: "Invite to watch" });
-  await page.getByRole("button", { name: "Send invitation" }).click();
+  await page.getByRole("button", { name: "Invite Mora", exact: true }).click();
   await expect(page.getByText("Invitation sent to Mora.")).toBeVisible();
   expect(writes).toEqual([{}, {}, { player_id: online.id, kind: "watch" }]);
 });
@@ -270,7 +268,7 @@ test("the room host can review join requests and sends the current seat removal 
   await page.getByTestId("remove-seat-B").click();
   await expect(page.getByTestId("seat-B")).toContainText("Open seat");
   await page.getByText("Invite an online player", { exact: true }).click();
-  await expect(page.getByRole("combobox", { name: "Available player" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Available players" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Invitation type" })).toHaveCount(0);
   expect(writes).toEqual([{ decision: "permit_once" }, { decision: "ban" }, removalToken]);
   hosted.status = "closed";
@@ -446,10 +444,9 @@ test("online guests can decline or accept a real host invitation", async ({ page
     await receiver.getByTestId("create-guest").click();
     const inbox = receiver.getByRole("region", { name: "Table invitations" });
     await expect(inbox.getByRole("checkbox", { name: "Available for invitations" })).toBeChecked();
-    const player = picker.getByRole("combobox", { name: "Available player" });
-    await expect(player.getByRole("option", { name: "Social online guest" })).toHaveCount(1);
-    const send = picker.getByRole("button", { name: "Send invitation" });
-    await player.selectOption({ label: "Social online guest" });
+    const player = picker.getByRole("list", { name: "Available players" });
+    await expect(player.getByText("Social online guest", { exact: true })).toHaveCount(1);
+    const send = player.getByRole("button", { name: "Invite Social online guest", exact: true });
     await send.click();
     await expect(picker.getByRole("status")).toHaveText("Invitation sent to Social online guest.");
 
@@ -465,7 +462,6 @@ test("online guests can decline or accept a real host invitation", async ({ page
     await expect(receiver.getByTestId("seat-A")).toHaveClass(/mine/);
     const existingRoomId = await receiver.evaluate(() => sessionStorage.getItem("commander-room"));
     expect(existingRoomId).toBeTruthy();
-    await player.selectOption({ label: "Social online guest" });
     await send.click();
     await expect(prompt.getByRole("status")).toContainText("You’re invited to join a table hosted by Social test host.");
     await expect(receiver.getByTestId("seat-A")).toHaveClass(/mine/);

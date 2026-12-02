@@ -72,7 +72,8 @@ def _require_native_stability(engine: CommanderEngine, state: Any) -> None:
         raise ValueError("Native state-based actions change an approved loop checkpoint.")
 
 
-def certify_loop_state_based_actions(host: Any, plan: NativeLoopResourcePlan, moving: Any, feeder: Any) -> LoopStateBasedCertificate:
+def certify_loop_state_based_actions(host: Any, plan: NativeLoopResourcePlan, moving: Any, feeder: Any,
+                                    *, grow_feeder: bool = True) -> LoopStateBasedCertificate:
     """Verify fixed stationary facts and the extrema of the growing/loss axes.
 
     The companion grant and zone certificates seal nonnumeric characteristic
@@ -104,7 +105,8 @@ def certify_loop_state_based_actions(host: Any, plan: NativeLoopResourcePlan, mo
     last.players = {**state.players, plan.target: replace(state.players[plan.target], life=life - life_loss)}
     last.cards = {
         **state.cards,
-        feeder.object_id: replace(feeder, counters={"+1/+1": feeder.counters.get("+1/+1", 0) + plan.repetitions}),
+        feeder.object_id: (replace(feeder, counters={"+1/+1": feeder.counters.get("+1/+1", 0) + plan.repetitions})
+                           if grow_feeder else feeder),
         moving.object_id: replace(moving, zone_change_counter=moving.zone_change_counter + 2 * plan.repetitions),
     }
     for checkpoint in (state, paid_state, grave_host.state, last):

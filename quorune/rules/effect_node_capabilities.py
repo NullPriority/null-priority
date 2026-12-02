@@ -180,6 +180,7 @@ def _effect_node_resolvers():
     from .occurrence_object_results import occurrence_object_node_capabilities,block_counterpart_zone_capabilities
     from .qualified_entry_effects import flying_entry_haste_node_capabilities
     from .attack_event_results import attack_event_characteristic_capabilities
+    from .crew_capability_shapes import vehicle_animation_node_capabilities
 
     return (
         devour_entry_result_node_capabilities,
@@ -204,6 +205,7 @@ def _effect_node_resolvers():
         occurrence_object_node_capabilities,
         flying_entry_haste_node_capabilities,
         entry_permanent_result_capabilities,
+        vehicle_animation_node_capabilities,
         attack_event_characteristic_capabilities,
         temporary_player_rule_node_capabilities,
         random_graveyard_return_node_capabilities,
@@ -312,7 +314,9 @@ def effect_node_capabilities(
     target_schema: Mapping[str, Any] | None,
     mechanics: set[str],
 ) -> set[str]:
-    resolvers = _effect_node_resolvers()
+    from .reanimation_counter_allocation import node_capabilities as counter_allocation_capabilities
+
+    resolvers = (*_effect_node_resolvers(), counter_allocation_capabilities)
     try:
         dependencies: set[str] = set(attachment_information_capabilities(effects))
     except AttachmentReferenceError:

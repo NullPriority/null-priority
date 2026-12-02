@@ -130,3 +130,30 @@ def source_commander_attack_node(*, node_id, line, material_line, span, card_nam
         capability_profile=closure.profile if closure else None,
         capability_fingerprint=closure.fingerprint if closure else None,
     )
+
+
+def controlled_commander_solo_attack_spec(material_line):
+    from ..rules.source_commander_attack import (
+        SOLO_CAPABILITY, controlled_commander_solo_condition, controlled_commander_solo_reanimation_capabilities,
+    )
+    from .reanimation_templates import fixed_target_reanimation_effect_template
+    from .public_event_binding_spec import public_event_binding as _spec
+
+    match = re.fullmatch(
+        r"Whenever this creature or a commander you control attacks alone, (?P<body>.+)",
+        material_line, re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    result = fixed_target_reanimation_effect_template(match["body"])
+    if result is None:
+        return None
+    _, effects, targets, mechanics = result.compiled()
+    if not controlled_commander_solo_reanimation_capabilities(
+        effects=effects, target_schema=targets, mechanic_ids=mechanics,
+    ):
+        return None
+    return _spec("creature.attacks", "source_or_controlled_commander_attacks_alone", match["body"],
+                 "controlled-commander-solo-reanimation-trigger-v1", "trigger-event-normalized-public-action",
+                 condition=controlled_commander_solo_condition(),
+                 capabilities=(SOLO_CAPABILITY, "state_query.commander.designation"))

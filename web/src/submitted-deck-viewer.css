@@ -42,7 +42,28 @@
   box-shadow: var(--shadow);
 }
 .submitted-deck-dialog::backdrop { background: rgb(0 0 0 / 70%); }
-.submitted-deck-window { width: min(100%, 56rem); margin-inline: auto; }
+.submitted-deck-window { width: 100%; min-height: 100dvh; }
+.submitted-deck-window .submitted-deck-content {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+.submitted-deck-window .submitted-deck-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) clamp(14rem, 27vw, 28rem);
+}
+.submitted-deck-window .submitted-deck-list { max-height: calc(100dvh - 15rem); }
+.submitted-deck-window .submitted-deck-card img { width: min(100%, 23rem); max-block-size: 64dvh; object-fit: contain; }
+.submitted-deck-content .submitted-deck-mode input { inline-size: 1rem; block-size: 1rem; min-block-size: 0; margin: 0; }
+.submitted-deck-filters > label { flex: 1 1 8rem; min-inline-size: 0; }
+.submitted-deck-filters .submitted-deck-search { flex-basis: 13rem; margin: 0; }
+.submitted-deck-display { display: flex; align-self: end; gap: .35rem; }
+.submitted-deck-display button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.submitted-deck-grid ul { grid-template-columns: repeat(auto-fill, minmax(min(100%, 7.5rem), 1fr)); gap: .55rem; }
+.submitted-deck-grid button { grid-template-columns: auto minmax(0, 1fr); align-content: start; height: 100%; text-align: start; }
+.submitted-deck-grid button > img { grid-column: 1 / -1; width: 100%; aspect-ratio: 63 / 88; object-fit: contain; }
+.submitted-deck-list:not(.submitted-deck-grid) button { grid-template-columns: auto minmax(0, 1fr) auto; }
 .submitted-deck-content { padding: clamp(.75rem, 3vw, 1.5rem); }
 .submitted-deck-content > header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .submitted-deck-content h2, .submitted-deck-content h3 { margin: 0; overflow-wrap: anywhere; }
@@ -83,6 +104,6 @@
 .submitted-deck-card p { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .submitted-deck-card img { display: block; width: min(100%, 15rem); height: auto; justify-self: center; }
 @media (max-width: 520px) {
-  .submitted-deck-body { grid-template-columns: minmax(0, 1fr); }
+  .submitted-deck-body, .submitted-deck-window .submitted-deck-body { grid-template-columns: minmax(0, 1fr); }
   .submitted-deck-list { max-height: 34dvh; }
 }

@@ -340,7 +340,10 @@ def _apply_create_token(
     reason: str,
 ) -> Any:
     from ..rules.announced_token_sweep import TOKEN_SWEEP_FIELD
+    from ..rules.linked_vehicle_token import FIELD as LINKED_VEHICLE_TOKEN, create_linked_vehicle_token
 
+    if LINKED_VEHICLE_TOKEN in effect:
+        return create_linked_vehicle_token(host, effect, actor=actor, reason=reason)
     if TOKEN_SWEEP_FIELD in effect:
         raise GameRuleError("A cast-X token sweep requires its trusted resolving spell")
     from ..fixed_token_production import CREATED_TOKEN_HASTE_FIELD

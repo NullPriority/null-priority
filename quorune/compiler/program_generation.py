@@ -1177,7 +1177,21 @@ def _closed_effect_recognizers():
         _is_closed_variable_library_selection_program,
         source_and_selection_recognizers,
     )
+    from ..rules.crew_capability_shapes import first_crew_draw_runtime_dependencies, is_closed_vehicle_animation_program
+    from ..rules.reanimation_counter_allocation import program_dependencies as counter_allocation_dependencies
+    from ..rules.linked_vehicle_token import program_dependencies as linked_vehicle_token_dependencies
+    from ..rules.voyage_exile import program_dependencies as voyage_exile_dependencies
+    from ..rules.vehicle_damage_land_play import program_dependencies as vehicle_damage_access_dependencies
+    from ..rules.token_creation_capability_shapes import is_closed_fixed_vehicle_token_program
+
     return (
+        is_closed_vehicle_animation_program,
+        first_crew_draw_runtime_dependencies,
+        counter_allocation_dependencies,
+        linked_vehicle_token_dependencies,
+        voyage_exile_dependencies,
+        vehicle_damage_access_dependencies,
+        is_closed_fixed_vehicle_token_program,
         *source_and_selection_recognizers(),
         is_closed_hand_or_top_reveal_program,
         _is_closed_targeted_graveyard_cast_program,

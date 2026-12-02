@@ -461,6 +461,39 @@
       "summary": "Resume Game"
     },
     {
+      "method": "GET",
+      "operation_id": "rewind_choices_api_v1_games__game_id__rewind_get",
+      "path": "/api/v1/games/{game_id}/rewind",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Rewind Choices"
+    },
+    {
+      "method": "POST",
+      "operation_id": "propose_rewind_api_v1_games__game_id__rewind_post",
+      "path": "/api/v1/games/{game_id}/rewind",
+      "request_schema": "#/components/schemas/RewindProposal",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Propose Rewind"
+    },
+    {
+      "method": "POST",
+      "operation_id": "vote_rewind_api_v1_games__game_id__rewind_vote_post",
+      "path": "/api/v1/games/{game_id}/rewind/vote",
+      "request_schema": "#/components/schemas/RewindVote",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Vote Rewind"
+    },
+    {
       "method": "DELETE",
       "operation_id": "leave_game_room_api_v1_games__game_id__room_membership_delete",
       "path": "/api/v1/games/{game_id}/room-membership",
@@ -732,6 +765,17 @@
       "summary": "Create Share"
     },
     {
+      "method": "POST",
+      "operation_id": "related_tokens_api_v1_me_deck_editor_tokens_post",
+      "path": "/api/v1/me/deck-editor/tokens",
+      "request_schema": "#/components/schemas/WorkspaceTokenList",
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Related Tokens"
+    },
+    {
       "method": "GET",
       "operation_id": "followed_decks_api_v1_me_deck_follows_get",
       "path": "/api/v1/me/deck-follows",
@@ -740,6 +784,28 @@
         "200"
       ],
       "summary": "Followed Decks"
+    },
+    {
+      "method": "GET",
+      "operation_id": "followed_revision_api_v1_me_deck_follows__lineage_id__revisions__revision_id__get",
+      "path": "/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}",
+      "request_schema": null,
+      "response_statuses": [
+        "200",
+        "422"
+      ],
+      "summary": "Followed Revision"
+    },
+    {
+      "method": "POST",
+      "operation_id": "copy_followed_revision_api_v1_me_deck_follows__lineage_id__revisions__revision_id__copy_post",
+      "path": "/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}/copy",
+      "request_schema": null,
+      "response_statuses": [
+        "201",
+        "422"
+      ],
+      "summary": "Copy Followed Revision"
     },
     {
       "method": "GET",
@@ -2559,7 +2625,7 @@
       "type": "object"
     }
   ],
-  "source_fingerprint": "f07182bdfbfa67005c4a93efad9e93ed0e2d12921620f7d58b997574e514062e",
+  "source_fingerprint": "3d79802fe03c62501bf324cedc9f80724c63e4715334d22a5924fae28cff4d7f",
   "top_blockers": [],
   "websocket_routes": [
     "/api/v1/games/{game_id}/stream"

@@ -11,6 +11,15 @@ from .state_planner import (
 )
 
 
+LIFE_PAYMENT_LOG_VERSION = 1
+
+
+def life_payment_log_version(value: int | None) -> int | None:
+    if value is not None and (type(value) is not int or value != LIFE_PAYMENT_LOG_VERSION):
+        raise ValueError("Unsupported life-payment log version")
+    return value
+
+
 class LifeStateError(ValueError):
     """A typed life-total change cannot be planned or committed exactly."""
 
@@ -234,11 +243,14 @@ def pay_life_cost(
     host: LifeStateHost,
     player: str,
     amount: int,
+    *,
+    source_ref: str | None = None,
+    recorded_by_caller: bool = False,
 ) -> LifeTransition:
     """Pay a nonreplaceable life cost through the canonical state owner."""
 
     prepared = prepare_life_payment(host, player, amount)
-    return commit_life_payment(host, prepared)
+    return commit_life_payment(host, prepared, source_ref=source_ref, recorded_by_caller=recorded_by_caller)
 
 
 def available_life_for_payment(host: LifeStateHost, player: str) -> int:
@@ -313,6 +325,9 @@ def dispatch_life_payment_loss(host: LifeStateHost, payment: LifeTransition, *, 
 def commit_life_payment(
     host: LifeStateHost,
     prepared: PreparedLifePayment,
+    *,
+    source_ref: str | None = None,
+    recorded_by_caller: bool = False,
 ) -> LifeTransition:
     """Commit a replay-validated nonreplaceable life payment."""
 
@@ -322,4 +337,12 @@ def commit_life_payment(
     first_loss_player = first_own_turn_loss_player_before_commit(host)
     payment, = apply_life_changes(host, prepared.plan)
     dispatch_life_payment_loss(host, payment, first_loss_player=first_loss_player)
+    log = getattr(host, "_log", None)
+    if (not recorded_by_caller and payment.before > payment.after and callable(log)
+            and getattr(host.state, "life_payment_log_version", None) == LIFE_PAYMENT_LOG_VERSION):
+        amount = payment.before - payment.after
+        log(payment.player, "life.pay", f"{payment.player} paid {amount} life.",
+            {"player": payment.player, "amount": amount, "before": payment.before, "after": payment.after,
+             **({"source": source_ref} if source_ref else {})},
+            importance=1, changed_players=[payment.player])
     return payment

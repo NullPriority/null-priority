@@ -772,6 +772,20 @@ def _activated_effect_dependency_gate(
     active_zone: str,
     cost_schema: Mapping[str, Any],
 ) -> DependencyGate:
+    from ..rules.crew_capability_shapes import (
+        VEHICLE_ANIMATION_CAPABILITY, VEHICLE_ANIMATION_MECHANIC, vehicle_animation_node_capabilities,
+    )
+
+    if VEHICLE_ANIMATION_MECHANIC in mechanics:
+        required = vehicle_animation_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if not required:
+            return DependencyGate(blockers=(f"capability:{VEHICLE_ANIMATION_CAPABILITY}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+
     from ..hideaway_model import HIDEAWAY_PLAY_CAPABILITY, HIDEAWAY_PLAY_MECHANIC
     from ..rules.hideaway_play import hideaway_play_activation_capabilities
     from ..rules.delayed_land_untap import CAPABILITY as DELAYED_LAND_UNTAP, MECHANIC as DELAYED_UNTAP_MECHANIC

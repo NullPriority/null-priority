@@ -11,6 +11,7 @@ test("@browser-rules authenticated table preferences restore in a fresh browser 
   const [owner, opponent] = pages;
   try {
     await owner.getByTestId("open-game-menu").click({ timeout: 15_000 });
+    await owner.getByRole("button", { name: "Table settings", exact: true }).click();
     const settings = owner.getByTestId("table-settings");
     await settings.locator(":scope > summary").click();
     const settingsOwner = settings.getByRole("region", { name: "Settings owner" });
@@ -42,6 +43,7 @@ test("@browser-rules authenticated table preferences restore in a fresh browser 
     }, tabIdentity);
     await fresh.goto("/");
     await fresh.getByTestId("open-game-menu").click({ timeout: 15_000 });
+    await fresh.getByRole("button", { name: "Table settings", exact: true }).click();
     const restored = fresh.getByTestId("table-settings");
     await restored.locator(":scope > summary").click();
     await expect(fresh.getByRole("separator", { name: "Resize hand and action panels" })).toHaveAttribute("aria-valuenow", "35");
@@ -51,6 +53,7 @@ test("@browser-rules authenticated table preferences restore in a fresh browser 
     await evidence(fresh, info, "table-settings-owner-phone");
 
     await opponent.getByTestId("open-game-menu").click({ timeout: 15_000 });
+    await opponent.getByRole("button", { name: "Table settings", exact: true }).click();
     const otherSettings = opponent.getByTestId("table-settings");
     await otherSettings.locator(":scope > summary").click();
     await expect(otherSettings.getByRole("region", { name: "Settings owner" })).toContainText("Playtester B");
@@ -95,6 +98,7 @@ test("@browser-rules account table settings stay applied when entering another r
 
     await saveChange(() => owner.getByRole("slider", { name: "Table card size", exact: true }).press("ArrowRight"));
     await openGameMenu(owner);
+    await owner.getByRole("button", { name: "Table settings", exact: true }).click();
     const settings = owner.getByTestId("table-settings");
     await settings.locator(":scope > summary").click();
     await saveChange(() => settings.getByRole("slider", { name: "Hand panel height" }).press("ArrowRight"));

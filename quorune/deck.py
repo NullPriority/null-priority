@@ -39,6 +39,7 @@ class DeckEntry:
     board: str = "mainboard"
     tags: list[str] = field(default_factory=list)
     printing: CardPrinting | None = None
+    token_oracle_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -47,6 +48,7 @@ class DeckEntry:
             "board": self.board,
             "tags": list(self.tags),
             **({"printing": self.printing.to_dict()} if self.printing else {}),
+            **({"token_oracle_id": self.token_oracle_id} if self.token_oracle_id else {}),
         }
 
     @classmethod

@@ -2435,11 +2435,13 @@ class CommanderEngine(
         spend_context: str | None = None,
         snow_required: int = 0,
         preserve_source_id: str | None = None,
+        unavailable_for_reply: frozenset[str] = frozenset(),
     ) -> ManaCostPayment:
         from .cost_payments import pay_for_cost
 
         return pay_for_cost(self, seat, requirements, response, exclude_sources=exclude_sources,
-            spend_context=spend_context, snow_required=snow_required, preserve_source_id=preserve_source_id)
+            spend_context=spend_context, snow_required=snow_required, preserve_source_id=preserve_source_id,
+            unavailable_for_reply=unavailable_for_reply)
 
     def _check_priority(self, seat: str) -> None:
         if self.state.priority_player != seat:
@@ -2477,7 +2479,8 @@ class CommanderEngine(
         if opponent_library_permission is not None:
             return {
                 **permission, "allow_land": bool(permission.get("allow_land", True) or opponent_library_permission["allow_land"]),
-                "allow_spell": True, "without_mana_cost": bool(permission.get("without_mana_cost") and permission.get("allow_spell", True)),
+                "allow_spell": bool(permission.get("allow_spell", True) or opponent_library_permission["allow_spell"]),
+                "without_mana_cost": bool(permission.get("without_mana_cost") and permission.get("allow_spell", True)),
             }
         return permission
 

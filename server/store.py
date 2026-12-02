@@ -21,15 +21,13 @@ from .decision_bookmarks import initialize_decision_bookmarks
 from .deck_artwork import ArtworkCarry, ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore
 from .deck_artwork_publication import initialize_deck_artwork_publications
 from .deck_discovery import (
-    DeckPublicationEdit, export_public_deck, library_deck_summary, library_draft_metadata, list_library_decks,
-    list_public_decks, public_deck_definition, public_deck_row, update_library_publication,
+    DeckPublicationEdit, library_draft_metadata, list_library_decks, public_deck_row, update_library_publication,
 )
-from .deck_follows import (
-    FollowedDeckSource, draft_lineage_id, followed_deck_rows, followed_deck_summary, public_deck_view,
-)
+from .deck_follows import FollowedDeckSource, draft_lineage_id
+from .deck_library_store import DeckLibraryStore
 from .deck_primers import (
     DeckPrimer, carry_legacy_primer, initialize_deck_primers, opponent_primer, own_submitted_primer, read_primer,
-    active_revision_id, snapshot_primer, submitted_primer_rows, visible_primer, write_primer,
+    active_revision_id, snapshot_primer, submitted_primer_rows, write_primer,
 )
 from .deck_readiness import has_integrity_blocker
 from .discord_auth import DiscordIdentity
@@ -47,6 +45,7 @@ from .spectator_admission import (
 )
 from .spectator_delay import initialize_spectator_delay
 from .spectator_share import clear_game_spectator_shares, initialize_spectator_share
+from .store_errors import RoomJoinNeedsApproval, StoreConflict, StoreForbidden, StoreNotFound
 from .table_settings import TableSettingsPatch, read_table_settings, write_table_settings
 
 
@@ -72,22 +71,6 @@ class DiscordAttempt:
     verifier: str = field(repr=False)
     link_guest_id: str | None
     link_credential_hash: str | None = field(repr=False)
-
-
-class StoreConflict(ValueError):
-    pass
-
-
-class RoomJoinNeedsApproval(StoreConflict):
-    pass
-
-
-class StoreNotFound(KeyError):
-    pass
-
-
-class StoreForbidden(PermissionError):
-    pass
 
 
 class DiscordAttemptExpired(StoreForbidden):
@@ -180,7 +163,7 @@ def _require_spectator_access(
             raise StoreForbidden("Guest cannot access this game")
 
 
-class ServerStore:
+class ServerStore(DeckLibraryStore):
     """Small SQLite control-plane store; game state stays in Game Record v3."""
 
     def __init__(self, path: str | Path, *, admin_guest_id: str | None = None) -> None:
@@ -935,31 +918,6 @@ class ServerStore:
                 **({"publication": listing} if listing is not None else {}),
                 **({"artwork_carry": outcome} if outcome is not None else {})}
 
-    def public_decks(
-        self, query: str, page: int, *, bracket: int | None = None, creator: str = "", facets: bool = False,
-    ) -> dict[str, Any]:
-        with self._connection() as connection:
-            connection.execute("BEGIN")
-            return list_public_decks(connection, query, page, bracket=bracket, creator=creator, facets=facets)
-
-    def public_deck(self, deck_id: str, *, viewer_id: str | None = None) -> dict[str, Any]:
-        with self._connection(write=viewer_id is not None) as connection:
-            if viewer_id is None:
-                connection.execute("BEGIN")
-            detail = public_deck_view(connection, deck_id, viewer_id)
-            if detail and detail["deck"] is not None:
-                deck = detail["deck"]
-                if row := public_deck_row(connection, deck["id"]):
-                    if primer := visible_primer(connection, row, viewer_id):
-                        deck["primer"] = primer
-        if detail is None:
-            raise StoreNotFound("Public deck not found")
-        return detail
-
-    def public_deck_export(self, deck_id: str) -> bytes | None:
-        with self._connection() as connection:
-            return export_public_deck(connection, deck_id)
-
     def set_public_deck_follow(self, guest_id: str, deck_id: str, *, following: bool) -> bool:
         with self._connection(write=True) as connection:
             lineage_id = draft_lineage_id(connection, deck_id)
@@ -982,73 +940,6 @@ class ServerStore:
                 (guest_id, lineage_id, utc_now()),
             )
             return True
-
-    def followed_decks(self, guest_id: str) -> list[dict[str, Any]]:
-        with self._connection() as connection:
-            return [followed_deck_summary(row) for row in followed_deck_rows(connection, guest_id)]
-
-    def followed_deck_for_play(self, guest_id: str, lineage_id: str) -> FollowedDeckSource:
-        with self._connection() as connection:
-            rows = followed_deck_rows(connection, guest_id, lineage_id)
-        if not rows or rows[0]["deck_id"] is None:
-            raise StoreNotFound("Followed deck is no longer public or in your library")
-        row = rows[0]
-        return FollowedDeckSource(lineage_id, row["deck_id"], public_deck_definition(row))
-
-    def copy_public_deck(self, guest_id: str, deck_id: str) -> dict[str, Any]:
-        """Check current publication and save the private copy under one write lock."""
-        with self._connection(write=True) as connection:
-            row = public_deck_row(connection, deck_id)
-            if row is None:
-                raise StoreNotFound("Public deck not found")
-            if row["owner_guest_id"] == guest_id:
-                raise StoreForbidden("You already own this deck")
-            deck = public_deck_definition(row)
-            deck.source = "browser-editor"
-            # The library groups identical definitions used in multiple tables.
-            # Give intentional copies independent definitions without retaining source identity.
-            deck.metadata["library_copy_id"] = uuid.uuid4().hex
-            return self._save_library_deck(
-                connection, guest_id, deck, fingerprint=deck_list_fingerprint(deck), previous_id=None, public=False,
-                bracket=json.loads(row["preflight_json"]).get("library_bracket"),
-            )
-
-    def saved_deck(self, guest_id: str, deck_id: str) -> DeckDefinition:
-        with self._connection() as connection:
-            row = connection.execute(
-                """
-                SELECT definition_json FROM decks
-                WHERE deck_id = ? AND owner_guest_id = ? AND library_removed_at IS NULL
-                """,
-                (deck_id, guest_id),
-            ).fetchone()
-        if row is None:
-            raise StoreNotFound("Saved deck not found")
-        return DeckDefinition.from_dict(json.loads(row["definition_json"]))
-
-    def saved_deck_workspace(self, guest_id: str, deck_id: str) -> tuple[dict[str, Any], DeckDefinition, DeckPrimer | None]:
-        with self._connection() as connection:
-            connection.execute("BEGIN")
-            row = connection.execute(
-                """SELECT deck_id, name, definition_json, preflight_json, library_public, library_removed_at
-                   FROM decks WHERE deck_id = ? AND owner_guest_id = ?""",
-                (deck_id, guest_id),
-            ).fetchone()
-            if row is None:
-                raise StoreNotFound("Saved deck not found")
-            summary = library_deck_summary(row)
-            if row["library_removed_at"] is None:
-                primer = read_primer(connection, deck_id)
-            else:
-                if not active_revision_id(connection, deck_id):
-                    raise StoreNotFound("Saved deck not found")
-                summary["archived"] = True
-                summary["public"] = False
-                saved = connection.execute(
-                    "SELECT markdown, visibility FROM deck_primer_revisions WHERE deck_id = ?", (deck_id,),
-                ).fetchone()
-                primer = dict(saved) if saved else None
-        return summary, DeckDefinition.from_dict(json.loads(row["definition_json"])), primer
 
     def saved_deck_primer(self, guest_id: str, deck_id: str, update: DeckPrimer | None = None) -> DeckPrimer:
         with self._connection(write=update is not None) as connection:
@@ -1395,7 +1286,7 @@ class ServerStore:
                     json.dumps(deck.to_dict(), sort_keys=True),
                     json.dumps(preflight, sort_keys=True),
                     now,
-                    now if followed_source is not None else None,
+                    now if followed_source is not None or saved_source_id is not None else None,
                 ),
             )
             connection.execute(

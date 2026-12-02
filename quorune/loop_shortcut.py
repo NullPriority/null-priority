@@ -12,6 +12,7 @@ from uuid import uuid4
 from .card_overrides.shortcuts import find_ballista_roles, match_ballista_roles
 from .characteristic_read_frames import pinned_oracle_program_reads
 from .loop_blink_outcome import BLINK_CYCLE_EVENTS, public_blink_cycle_outcome, untap_return_trigger_boundary
+from .loop_deferred_damage import DeferredDamage, deferred_damage_outcome
 from .loop_entry_ping import EntryPing, observed_entry_ping
 from .loop_draw_outcome import (
     DRAW_CYCLE_EVENTS, DrawCycleOutcome, public_draw_prefix_matches, public_draw_receipt, verify_draw_repeat,
@@ -419,6 +420,18 @@ class _LinkedSpellCycle:
         return self.turn, "linked-copy", self.plan
 
 
+@dataclass(frozen=True, slots=True)
+class _DeferredDamageCycle:
+    turn: int
+    proposer: str
+    steps: tuple[_ObservedStep, ...]
+    target: str
+    outcome: DeferredDamage | None = None
+
+    def key(self) -> tuple[Any, ...]:
+        return self.turn, "deferred-damage", self.proposer, self.target, self.steps
+
+
 _ObservedCycle = (
     _ManaCycle | _TokenCycle | _RecastCycle | _LifeCycle | _BlinkCycle | _CounterTokenCycle | _CombatCycle | _MillCycle
     | _KnownTopTurnCycle
@@ -427,7 +440,7 @@ _ObservedCycle = (
     | _BounceCycle
     | _DrawCycle
     | _RechargeCycle
-    | _SacrificeTokenCycle | _LinkedSpellCycle
+    | _SacrificeTokenCycle | _LinkedSpellCycle | _DeferredDamageCycle
 )
 
 _COMBAT_WINDOWS = {"beginning_combat": "before-attacks", "declare_blockers": "before-damage"}
@@ -1339,6 +1352,7 @@ def _replay_observed_priority_cycle(
     token_spell_copy: TokenSpellCopy | None = None,
     known_top_turn: KnownTopTurn | None = None,
     batch_pass_rounds: bool = False,
+    batch_announcements: bool = True,
     turn_advance: int = 0,
 ) -> _ObservedReplay | None:
     """Apply one demonstrated cycle through fresh native offers or restore its boundary."""
@@ -1494,7 +1508,7 @@ def _replay_observed_priority_cycle(
                     scope = _witnessed_pass_round(session.state, steps, index)
                 elif step.kind == "semantic.target":
                     scope = _witnessed_trigger_target_pass(session.state, steps, index)
-                else:
+                elif batch_announcements:
                     scope = _witnessed_announcement_pass(session.state, steps, index)
             if isinstance(scope, ObservedPriorityScope) and scope.graveyard_spell and "cost_option" not in choices:
                 options = offer.get("cost_options")
@@ -1917,7 +1931,7 @@ def _detached_session(session: CommanderSession, state: GameState | None = None)
 def _certify_observed_cycle(
     session: CommanderSession, cycle: _ObservedCycle,
 ) -> _ObservedCycle | None:
-    if isinstance(cycle, _KnownTopTurnCycle):
+    if isinstance(cycle, _KnownTopTurnCycle) or isinstance(cycle, _DeferredDamageCycle) and cycle.outcome is not None:
         return cycle
     if isinstance(cycle, _TokenSpellCopyCycle):
         return cycle
@@ -1978,6 +1992,12 @@ def _certify_observed_cycle(
             )
             if outcome is not None:
                 certified = replace(cycle, outcome=outcome)
+        elif isinstance(cycle, _DeferredDamageCycle):
+            damage = deferred_damage_outcome(
+                before, after, cycle.proposer, cycle.target, _CYCLE_JOURNAL_FIELDS, engine=reference.engine,
+            )
+            if damage is not None:
+                certified = replace(cycle, outcome=damage)
         elif isinstance(cycle, _CombatCycle):
             combat = public_combat_cycle_outcome(before, after, cycle.proposer, _CYCLE_JOURNAL_FIELDS)
             if combat is not None:
@@ -2178,6 +2198,10 @@ class _Proposal:
             outcome = {"kind": "extra_turns", "target": pattern.proposer, "turns_per_repeat": 1, "advances_turns": True}
         elif isinstance(pattern, _ExtraTurnCopyCycle):
             outcome = {"kind": "extra_turns", "target": pattern.outcome.target, "turns_per_repeat": 1}
+        elif isinstance(pattern, _DeferredDamageCycle):
+            assert pattern.outcome is not None
+            outcome = {"kind": "damage", "target": pattern.target, "life_loss": pattern.outcome.amount,
+                       "deferred_abilities": len(pattern.outcome.pending), "queued_damage": pattern.outcome.queued_amount}
         elif isinstance(pattern, _DrawCycle):
             result = pattern.outcome
             outcome = {"kind": "draw", "target": result.target, "life_loss": result.damage, "draw_count": 1}
@@ -2270,6 +2294,12 @@ class LoopShortcut:
                     maximum = min(maximum, pattern.outcome.safe_repeats(session.state, pattern.proposer))
                     if maximum < 1:
                         return
+                elif isinstance(pattern, _DeferredDamageCycle):
+                    assert pattern.outcome is not None
+                    if pattern.outcome.amount:
+                        maximum = min(maximum, (session.state.players[pattern.target].life - 1) // pattern.outcome.amount)
+                        if maximum < 1:
+                            return
                 elif isinstance(pattern, _RechargeCycle):
                     result = pattern.outcome
                     maximum = min(maximum, (session.state.players[result.target].life - 1) // result.damage)
@@ -2293,6 +2323,12 @@ class LoopShortcut:
 
     @staticmethod
     def _display_steps(state: GameState, pattern: _Pattern | _ObservedCycle) -> tuple[tuple[str, str, str | None], ...]:
+        if isinstance(pattern, _DeferredDamageCycle):
+            assert pattern.outcome is not None
+            return tuple(
+                (step.offer.get("source"), str(step.offer.get("label") or "Activate the demonstrated ability."), None)
+                for step in pattern.steps if step.offer.get("action") == "activate"
+            ) + (("", "Leave the newly queued abilities on the stack. Their choices remain open.", None),)
         if isinstance(pattern, _KnownTopTurnCycle):
             result = pattern.outcome
             return ((result.mana_source, "Produce the demonstrated mana.", None),
@@ -2517,6 +2553,19 @@ class LoopShortcut:
             return paid_copy if paid_copy.key() != self._rejected else None
         mana = any(step.offer.get("mana_ability") for step in steps)
         tokens = any(event.code == "token.create" and event.actor == seat for event in state.events[-50:])
+        if (state.stack and state.stack[-1].kind == "activated_ability" and state.stack[-1].controller == seat
+                and steps and all(step.kind == "priority" and step.offer.get("action") in {"activate", "pass"}
+                                  for step in steps)):
+            targets = set()
+            for step in steps:
+                groups = step.choices.get("targets")
+                if isinstance(groups, Mapping):
+                    targets.update(target for group in groups.values() if isinstance(group, (list, tuple))
+                                   for target in group if type(target) is str and target in state.active_seats() and target != seat)
+            if len(targets) == 1:
+                candidate = _DeferredDamageCycle(state.turn_sequence, seat, steps, targets.pop())
+                if candidate.key() != self._rejected and (verified := _certify_observed_cycle(session, candidate)):
+                    return verified
         if not (mana or tokens):
             return None
         public_sources = {
@@ -3143,6 +3192,12 @@ class LoopShortcut:
             if execute_with_compact_sacrifice_record(session, proposal, holds):
                 self._complete_prefix(session, proposal, proposal.completed_repeats)
                 return
+        if isinstance(proposal.pattern, _DeferredDamageCycle) and proposal.responses and min(proposal.responses.values()) >= 3:
+            from .loop_deferred_damage_record import execute_deferred_damage_record
+
+            if execute_deferred_damage_record(session, proposal, holds):
+                self._complete_prefix(session, proposal, proposal.completed_repeats)
+                return
         if isinstance(proposal.pattern, _RechargeCycle) and proposal.responses and min(proposal.responses.values()) >= 3:
             from .loop_recharge_record import execute_with_compact_recharge_record
 
@@ -3376,6 +3431,10 @@ class LoopShortcut:
                     return public_counter_token_outcome(
                         before, after, pattern.proposer, pattern.object_id, _CYCLE_JOURNAL_FIELDS, pattern.trigger_witness,
                     ) == pattern.outcome
+                if isinstance(pattern, _DeferredDamageCycle):
+                    return deferred_damage_outcome(
+                        before, after, pattern.proposer, pattern.target, _CYCLE_JOURNAL_FIELDS, engine=session.engine,
+                    ) == pattern.outcome
                 if isinstance(pattern, _CombatCycle):
                     return public_combat_cycle_outcome(before, after, pattern.proposer, _CYCLE_JOURNAL_FIELDS) == pattern.outcome
                 if isinstance(pattern, _MillCycle):
@@ -3470,6 +3529,7 @@ class LoopShortcut:
         paid_copy = isinstance(pattern, _ManaCycle) and pattern.paid_copy is not None
         legacy_scopes = not (isinstance(pattern, (
             _CombatCycle, _BounceCycle, _ExtraTurnCopyCycle, _TokenSpellCopyCycle, _KnownTopTurnCycle,
+            _DeferredDamageCycle,
         )) or paid_copy)
         replay = partial(
             _replay_observed_priority_cycle,
@@ -3481,6 +3541,7 @@ class LoopShortcut:
             token_spell_copy=pattern.outcome if isinstance(pattern, _TokenSpellCopyCycle) else None,
             known_top_turn=pattern.outcome if isinstance(pattern, _KnownTopTurnCycle) else None,
             turn_advance=int(isinstance(pattern, _KnownTopTurnCycle)),
+            batch_announcements=not isinstance(pattern, _DeferredDamageCycle),
         )
         leading_trigger_passes = isinstance(pattern, (_LifeCycle, _BlinkCycle, _CounterTokenCycle, _MillCycle, _DrawCycle))
         narrow_mana_followups = isinstance(pattern, _BlinkCycle)

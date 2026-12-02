@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from enum import StrEnum
 
 from ..activation_condition_model import ActivationCondition, ActivationConditionKind
+from ..crew import CREW_RESOLVED_COPY_CAPABILITY, CREWED_SOURCE_TARGET_PREDICATE, RESOLVED_CREW_EVENT
 from ..entry_designations import CHOSEN_CREATURE_TYPE_TARGET_PREDICATE
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..token_copy_recipes import TokenCopyExceptionSpec, apply_copy_exception
@@ -40,6 +41,21 @@ _ARTIFACT_EFFECT = {
 }
 
 _GRAVEYARD_EFFECT = {**_EFFECT, TEMPORARY_SELF_COPY_VERSION: 3}
+_CREWED_CREATURE = {
+    "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+    "types_any": ["creature"], "supertypes_none": ["legendary"],
+    "predicate": CREWED_SOURCE_TARGET_PREDICATE,
+}
+_CREWED_COPY_EXCEPTION = TokenCopyExceptionSpec(
+    add_card_types=("artifact",), add_subtypes=("vehicle",), power=4, toughness=3, add_keywords=("Flying",),
+)
+_CREWED_EFFECT = {**_EFFECT, TEMPORARY_SELF_COPY_VERSION: 4,
+                  "copy_exception": _CREWED_COPY_EXCEPTION.to_dict()}
+FIRST_CREW_COPY_CONDITION = {"all": [
+    {"field": "card", "op": "eq", "value": "$source.ref"},
+    {"field": "first_crew_this_turn", "op": "eq", "value": True},
+]}
+FIRST_CREW_COPY_TEMPLATE = "first-crew-nonlegendary-payer-temporary-copy-v1"
 _GRAVEYARD_CONDITION = ActivationCondition(ActivationConditionKind.GRAVEYARD_DISTINCT_TYPES, minimum=4)
 _GRAVEYARD_PRICE = {
     "text": "{2}{G}{G}", "mana": {**dict.fromkeys(("GENERIC", *"WUBRGC"), 0), "GENERIC": 2, "G": 2},
@@ -72,6 +88,14 @@ def is_temporary_graveyard_copy_activation(ability, cost):
     )
 
 
+def first_crew_copy_effect():
+    return thaw_value(FrozenMap(_CREWED_EFFECT))
+
+
+def first_crew_copy_target_schema():
+    return thaw_value(FrozenMap(_CREWED_CREATURE))
+
+
 def temporary_self_copy_effect():
     return dict(_EFFECT)
 
@@ -102,7 +126,8 @@ def temporary_self_copy_scope(effects, target_schema, *, projection=False):
     required = _CONTROLLED_CREATURE if projection else _LINKED_CREATURE
     if not ((instruction == _EFFECT and target == _PUBLIC_UNION)
             or (instruction == _ARTIFACT_EFFECT and target == required)
-            or (instruction == _GRAVEYARD_EFFECT and target == temporary_graveyard_copy_target_schema())):
+            or (instruction == _GRAVEYARD_EFFECT and target == temporary_graveyard_copy_target_schema())
+            or (instruction == _CREWED_EFFECT and target == _CREWED_CREATURE)):
         raise ValueError("Temporary self-copy requires its represented public target scope")
     group, = target_plan(target).groups
     if (group.min_targets, group.max_targets) != (1, 1):
@@ -115,6 +140,10 @@ def _copy_capabilities(effects):
         return (TEMPORARY_SELF_COPY_CAPABILITY, TEMPORARY_ARTIFACT_COPY_CAPABILITY, "target.revalidate_resolution")
     if effects[0][TEMPORARY_SELF_COPY_VERSION] == 3:
         return (TEMPORARY_SELF_COPY_CAPABILITY, TEMPORARY_GRAVEYARD_COPY_CAPABILITY, "target.revalidate_resolution")
+    if effects[0][TEMPORARY_SELF_COPY_VERSION] == 4:
+        return (TEMPORARY_SELF_COPY_CAPABILITY, CREW_RESOLVED_COPY_CAPABILITY, "target.revalidate_resolution",
+                "activation.crew.fixed_power", "trigger.effect.fixed_event", "trigger.placement.apnap",
+                "combat.block.flying")
     return (TEMPORARY_SELF_COPY_CAPABILITY, "target.revalidate_resolution")
 
 
@@ -132,6 +161,12 @@ def temporary_self_copy_runtime_dependencies(program):
     if not any(is_versioned_self_copy(effect) for effect in program.effects):
         return ()
     temporary_self_copy_scope(program.effects, program.target_schema)
+    if program.effects[0][TEMPORARY_SELF_COPY_VERSION] == 4:
+        if ((program.event, program.active_zone) != (RESOLVED_CREW_EVENT, "battlefield")
+                or thaw_value(program.event_condition) != FIRST_CREW_COPY_CONDITION
+                or program.handlers or program.cost_schema is not None or program.trigger_limit is not None):
+            raise ValueError("Crew-linked copy requires its first Crew trigger and exact paid creature target")
+        return _copy_capabilities(program.effects)
     if program.event != "activate" or program.active_zone != "battlefield":
         raise ValueError("Temporary self-copy requires an activated battlefield source")
     if self_copy_model_zone(program.effects[0]) == "graveyard":
@@ -157,14 +192,16 @@ def is_closed_temporary_self_copy_program(program):
 
 def validate_bound_self_copy(effect):
     version = effect[TEMPORARY_SELF_COPY_VERSION]
-    expected = _ARTIFACT_EFFECT if version == 2 else _EFFECT
+    expected = {2: _ARTIFACT_EFFECT, 4: _CREWED_EFFECT}.get(version, _EFFECT)
     if (set(effect) - {"_runtime_source", "reason"} != set(expected)
-            or type(version) is not int or version not in (1, 2, 3)
+            or type(version) is not int or version not in (1, 2, 3, 4)
             or type(effect["target"]) is not str or not effect["target"]
             or effect["source"] is not None and (type(effect["source"]) is not str or not effect["source"])):
         raise ValueError("Bound temporary self-copy requires its original source and one target")
     if version == 2 and TokenCopyExceptionSpec.from_dict(effect["copy_exception"]) != _ARTIFACT_EXCEPTION:
         raise ValueError("Linked temporary copy requires exactly the artifact addition")
+    if version == 4 and TokenCopyExceptionSpec.from_dict(effect["copy_exception"]) != _CREWED_COPY_EXCEPTION:
+        raise ValueError("Crew-linked temporary copy requires its exact fixed artifact, Vehicle, stats and flying exceptions")
 
 
 def self_copy_model_zone(effect):
@@ -172,8 +209,18 @@ def self_copy_model_zone(effect):
 
 
 def apply_temporary_artifact_copy_exception(effect, values):
-    if effect.get(TEMPORARY_SELF_COPY_VERSION) == 2:
+    version = effect.get(TEMPORARY_SELF_COPY_VERSION)
+    if version == 2:
         return apply_copy_exception(values, _ARTIFACT_EXCEPTION)
+    if version == 4:
+        from dataclasses import replace
+        from ..characteristic_evaluation import type_parts
+
+        types, subtypes, _ = type_parts(str(values.get("type_line") or ""))
+        exception = _CREWED_COPY_EXCEPTION
+        if "creature" not in types and "vehicle" not in subtypes:
+            exception = replace(exception, power=0, toughness=0)
+        return apply_copy_exception(values, exception)
     return values
 
 

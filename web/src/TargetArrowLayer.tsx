@@ -66,7 +66,7 @@ function anchor(document: Document, ref: string, zone?: string, seat?: string, s
 function combatAnchor(document: Document, ref: string, seat?: string): Bounds | null {
   const id = CSS.escape(ref);
   const selectors = [
-    '.player-board [data-card-ref="' + id + '"]',
+    '.player-board .battlefield-card[data-card-ref="' + id + '"]',
     '.player-board > header [data-player-ref="' + id + '"]',
   ];
   if (ref === seat) selectors.push('[data-seat-anchor="' + id + '"]');
@@ -104,28 +104,40 @@ function arrow(ctx: CanvasRenderingContext2D, from: Bounds, target: Bounds, aimi
   const to = stackLink ? { x: target.right + 1, y: destination.y }
     : adjacent ? { x: destination.x, y: target.top - 3 } : edge(target, origin, 3);
   if (Math.hypot(to.x - start.x, to.y - start.y) < 8) return false;
-  const bend = adjacent ? 40 : Math.min(66, Math.abs(to.x - start.x) * 0.16 + 12);
-  const gutter = Math.min(viewportWidth - 4, Math.max(start.x, to.x) + 11);
+  const distance = Math.hypot(to.x - start.x, to.y - start.y);
+  const bend = adjacent ? 28 : Math.min(51, distance * .11 + 9);
+  const gutter = Math.min(viewportWidth - 5, Math.max(start.x, to.x) + 15);
   const endControl = stackLink ? { x: gutter, y: to.y }
     : { x: (start.x + to.x) / 2, y: (start.y + to.y) / 2 - bend };
-  ctx.strokeStyle = color ?? (aiming || stackLink ? "#efd58d" : "#c8f3a8");
-  ctx.fillStyle = ctx.strokeStyle;
-  ctx.lineWidth = 2.4;
+  const hue = color ?? "#c8e0cf";
+  ctx.save();
   ctx.lineCap = "round";
-  ctx.setLineDash(aiming ? [6, 5] : []);
+  ctx.lineJoin = "round";
+  ctx.setLineDash(aiming ? [5, 5] : []);
   ctx.beginPath();
   ctx.moveTo(start.x, start.y);
   if (stackLink) ctx.bezierCurveTo(gutter, start.y, endControl.x, endControl.y, to.x, to.y);
   else ctx.quadraticCurveTo(endControl.x, endControl.y, to.x, to.y);
+  ctx.strokeStyle = "rgb(5 10 7 / 80%)";
+  ctx.lineWidth = 4.25;
   ctx.stroke();
+  ctx.strokeStyle = hue;
+  ctx.lineWidth = aiming ? 1.4 : 1.85;
+  ctx.stroke();
+  ctx.setLineDash([]);
   const angle = Math.atan2(to.y - endControl.y, to.x - endControl.x);
+  ctx.fillStyle = hue;
   ctx.beginPath();
   ctx.moveTo(to.x, to.y);
-  for (const offset of [-0.46, 0.46]) {
-    ctx.lineTo(to.x - Math.cos(angle + offset) * 11, to.y - Math.sin(angle + offset) * 11);
+  for (const offset of [-0.38, 0.38]) {
+    ctx.lineTo(to.x - Math.cos(angle + offset) * 9, to.y - Math.sin(angle + offset) * 9);
   }
   ctx.closePath();
   ctx.fill();
+  ctx.beginPath();
+  ctx.arc(start.x, start.y, 1.9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
   return true;
 }
 
@@ -154,6 +166,16 @@ export function TargetArrowLayer({
     const document = surface.ownerDocument;
     const window = document.defaultView!;
     const boundsFor = (ref: string, source = false) => anchor(document, ref, zones.get(ref), seats.get(ref), source);
+    const palette = new Map<string, string | undefined>();
+    const colorFor = (ref: string) => {
+      const seat = seats.get(ref);
+      if (!seat) return undefined;
+      if (!palette.has(seat)) {
+        const marker = document.querySelector('[data-seat="' + CSS.escape(seat) + '"]');
+        palette.set(seat, marker ? window.getComputedStyle(marker).getPropertyValue("--seat-color").trim() || undefined : undefined);
+      }
+      return palette.get(seat);
+    };
     const candidateZones = new Set(candidates.map((ref) => zones.get(ref)));
     const selectedZones = new Set(targets.map((ref) => zones.get(ref)));
     let frame = 0;
@@ -181,7 +203,7 @@ export function TargetArrowLayer({
       const drawCombat = (link: CombatLink) => {
         const from = combatBounds(link.from);
         const to = combatBounds(link.to);
-        const color = link.kind === "block" ? "#8bd9ff" : link.staged ? "#ffd489" : "#ffae87";
+        const color = colorFor(link.from);
         if (!from || !to || !arrow(context, from, to, Boolean(link.staged), false, window.innerWidth, color)) return;
         if (link.kind === "block") blocks++;
         else attacks++;
@@ -205,12 +227,13 @@ export function TargetArrowLayer({
         const origin = traceOrigin ? anchor(document, traceOrigin) : null;
         if (traceOrigin && origin) {
           context.save();
-          context.strokeStyle = "#a5e2f4";
+          const traceColor = colorFor(traceOrigin) ?? colorFor(sourceRef);
+          context.strokeStyle = traceColor ?? "#c8e0cf";
           context.lineWidth = 2.4;
           context.setLineDash([5, 4]);
           context.strokeRect(origin.left, origin.top, origin.right - origin.left, origin.bottom - origin.top);
           if (traceOrigin !== sourceRef) {
-            arrow(context, origin, source, true, stackPositions.has(traceOrigin), window.innerWidth, "#a5e2f4");
+            arrow(context, origin, source, true, stackPositions.has(traceOrigin), window.innerWidth, traceColor);
           }
           context.restore();
           tracedSource = traceOrigin;
@@ -218,7 +241,7 @@ export function TargetArrowLayer({
         for (const target of new Set(targets)) {
           const bounds = boundsFor(target);
           const stackLink = stackPositions.has(sourceRef) && stackPositions.has(target);
-          if (bounds && arrow(context, source, bounds, false, stackLink, window.innerWidth)) count++;
+          if (bounds && arrow(context, source, bounds, false, stackLink, window.innerWidth, colorFor(sourceRef))) count++;
         }
         const point = pointer.current;
         const focused = document.activeElement;
@@ -230,10 +253,10 @@ export function TargetArrowLayer({
         const zoneId = zone?.getAttribute("data-target-zone") ?? "";
         if (candidates.includes(aimedAt) && !targets.includes(aimedAt)) {
           const bounds = boundsFor(aimedAt);
-          if (bounds && arrow(context, source, bounds, true, false, window.innerWidth)) count++;
+          if (bounds && arrow(context, source, bounds, true, false, window.innerWidth, colorFor(sourceRef))) count++;
         } else if (zone && candidateZones.has(zoneId) && !selectedZones.has(zoneId)) {
           const bounds = visibleBounds(zone);
-          if (bounds && arrow(context, source, bounds, true, false, window.innerWidth)) count++;
+          if (bounds && arrow(context, source, bounds, true, false, window.innerWidth, colorFor(sourceRef))) count++;
         }
       }
       surface.dataset.arrowCount = String(count);

@@ -93,22 +93,32 @@ export function SubmittedDeckList({ result, library }: {
 }) {
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<number | string>();
-  const [sort, setSort] = useState("type");
+  const [cardType, setCardType] = useState("");
+  const [mana, setMana] = useState("");
+  const [color, setColor] = useState("");
+  const [display, setDisplay] = useState<"list" | "grid">("list");
+  const cardButtons = useRef(new Map<number, HTMLButtonElement>());
   const filter = query.trim().toLocaleLowerCase();
   const matches = (library?.candidates ?? result.deck.entries).map((entry, index) => ({ entry, index }))
-    .filter(({ entry }) => entry.name.toLocaleLowerCase().includes(filter));
+    .filter(({ entry }) => {
+      const detail = result.card_details[entry.name];
+      const types = (detail?.type_line ?? "").split(" — ", 1)[0].split(/\s+/);
+      const colors = detail?.colors ?? detail?.color_identity ?? [];
+      return entry.name.toLocaleLowerCase().includes(filter)
+        && (!cardType || types.includes(cardType))
+        && (!mana || (mana === "7+" ? (detail?.mana_value ?? -1) >= 7 : detail?.mana_value === Number(mana)))
+        && (!color || (color === "C" ? Boolean(detail && !colors.length) : colors.includes(color)));
+    });
   const byName = (left: typeof matches[number], right: typeof matches[number]) =>
     left.entry.name.localeCompare(right.entry.name);
   const byMana = (left: typeof matches[number], right: typeof matches[number]) =>
     (result.card_details[left.entry.name]?.mana_value ?? Infinity)
       - (result.card_details[right.entry.name]?.mana_value ?? Infinity) || byName(left, right);
   const groups = library
-    ? sort === "type"
-      ? [...tutorGroups.map(([, label]) => label), "Other"].map((label) => ({
-        id: label, label, rows: matches.filter(({ entry }) =>
-          tutorGroup(result.card_details[entry.name]?.type_line ?? "") === label).sort(byMana),
-      }))
-      : [{ id: sort, label: "Possible cards", rows: [...matches].sort(sort === "mana" ? byMana : byName) }]
+    ? [...tutorGroups.map(([, label]) => label), "Other"].map((label) => ({
+      id: label, label, rows: matches.filter(({ entry }) =>
+        tutorGroup(result.card_details[entry.name]?.type_line ?? "") === label).sort(byMana),
+    }))
     : boards.map(({ id, label }) => ({
       id, label, rows: matches.filter(({ entry }) => entry.board === id).sort(byName),
     }));
@@ -117,6 +127,17 @@ export function SubmittedDeckList({ result, library }: {
   const detail = selected && Object.hasOwn(result.card_details, selected.entry.name)
     ? result.card_details[selected.entry.name] : undefined;
 
+  const readingOrder = groups.flatMap(({ rows }) => rows);
+  const navigateCard = (direction: number) => {
+    if (!selected) return;
+    const current = readingOrder.findIndex(({ index }) => index === selected.index);
+    const next = readingOrder[current + direction];
+    if (!next) return;
+    setSelection(library ? next.entry.name : next.index);
+    const button = cardButtons.current.get(next.index);
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
   return <>
     <p className="submitted-deck-name">{library ? `${library.count} cards in library` : result.deck.name}</p>
     {library && library.count > 0 && <p className="library-estimate">
@@ -130,23 +151,49 @@ export function SubmittedDeckList({ result, library }: {
         <span>Search cards</span>
         <input type="search" value={query} autoComplete="off" onChange={(event) => setQuery(event.target.value)} />
       </label>
-      {library && <label className="submitted-deck-sort">Sort by
-        <select value={sort} onChange={(event) => setSort(event.target.value)}>
-          <option value="type">Card type, then mana value</option>
-          <option value="mana">Mana value</option>
-          <option value="name">Name</option>
-        </select>
-      </label>}
+      <label>Card type<select value={cardType} onChange={(event) => setCardType(event.target.value)}>
+        <option value="">Any type</option>
+        {tutorGroups.map(([type, label]) => <option key={type} value={type}>{label}</option>)}
+      </select></label>
+      <label>Mana value<select value={mana} onChange={(event) => setMana(event.target.value)}>
+        <option value="">Any mana value</option>
+        {[0, 1, 2, 3, 4, 5, 6, "7+"].map((value) => <option key={value}>{value}</option>)}
+      </select></label>
+      <label>Color<select value={color} onChange={(event) => setColor(event.target.value)}>
+        <option value="">Any color</option>
+        {Object.entries({ W: "White", U: "Blue", B: "Black", R: "Red", G: "Green", C: "Colorless" })
+          .map(([symbol, label]) => <option key={symbol} value={symbol}>{label}</option>)}
+      </select></label>
+      <div className="submitted-deck-display" role="group" aria-label="Card display">
+        <button type="button" className="secondary-button" aria-pressed={display === "list"} onClick={() => setDisplay("list")}>List</button>
+        <button type="button" className="secondary-button" aria-pressed={display === "grid"} onClick={() => setDisplay("grid")}>Card grid</button>
+      </div>
+      {(query || cardType || mana || color) && <button type="button" className="link-button" onClick={() => {
+        setQuery(""); setCardType(""); setMana(""); setColor("");
+      }}>Clear filters</button>}
     </div>
-    {selected ? <div className="submitted-deck-body">
-      <div className="submitted-deck-list">
+    {selected ? <div className="submitted-deck-body" onKeyDown={(event) => {
+      const direction = ({ ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 } as Record<string, number>)[event.key];
+      if (!direction || event.altKey || event.ctrlKey || event.metaKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      navigateCard(direction);
+    }}>
+      <div className={"submitted-deck-list" + (display === "grid" ? " submitted-deck-grid" : "")}>
         {groups.filter(({ rows }) => rows.length).map(({ id, label, rows }) => <section key={id}>
           <h3>{label} · {rows.reduce((sum, { entry }) => sum + entry.quantity, 0)}</h3>
           <ul>{rows.map(({ entry, index }) => {
             const printing = printingLabel({ printing: entry.printing });
+            const rowDetails = result.card_details[entry.name];
+            const image = display === "grid" && rowDetails?.cid
+              ? cardImageUrl({ n: entry.name, cid: rowDetails.cid, printing: entry.printing }, "small") : undefined;
             return <li key={index}>
-              <button type="button" aria-pressed={index === selected.index} onClick={() => setSelection(library ? entry.name : index)}>
-                <span>{entry.quantity} ×</span><span>{entry.name}{printing && <small>{printing}</small>}</span>
+              <button type="button" aria-pressed={index === selected.index}
+                ref={(button) => { if (button) cardButtons.current.set(index, button); else cardButtons.current.delete(index); }}
+                onClick={() => setSelection(library ? entry.name : index)}>
+                {image && <img src={new URL(image, window.location.origin).href} alt="" loading="lazy" />}
+                <span>{entry.quantity} ×</span><span>{entry.name}{printing && display === "list" && <small>{printing}</small>}</span>
+                {display === "list" && rowDetails?.mana_cost && <ManaText text={rowDetails.mana_cost} />}
               </button>
             </li>;
           })}</ul>

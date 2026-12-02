@@ -221,7 +221,7 @@ export type DeckPrinting = {
 
 export type DeckBoard = "commander" | "mainboard" | "sideboard" | "companion" | "maybeboard" | "tokens";
 export type EditableDeckEntry = {
-  name: string; quantity: number; board: DeckBoard; tags: string[]; printing?: DeckPrinting;
+  name: string; quantity: number; board: DeckBoard; tags: string[]; printing?: DeckPrinting; token_oracle_id?: string;
 };
 
 export type PublicDeckSummary = DeckTileData & { publication_kind?: DeckPublication["kind"] };
@@ -234,8 +234,10 @@ export type PublicDeck = PublicDeckSummary & {
 };
 
 export type FollowedDeck = { id: string; deck: PublicDeckSummary | null };
-export type PublicDeckDetailResponse = {
-  deck: PublicDeck;
+export type PublicDeckSnapshot = { deck: PublicDeck; card_details?: Record<string, DeckCardSummary> };
+export type PublicDeckDetailResponse = PublicDeckSnapshot & {
+  followed_id?: string;
+  revisions?: { id: string; revision: number; name: string; saved_at: string }[];
   is_owner: boolean;
   can_follow: boolean;
   following: boolean;
@@ -246,10 +248,13 @@ export type PublicDeckDetailResponse = {
 export type DeckCardSummary = {
   cid: string; mana_cost: string; mana_value: number; type_line: string;
   color_identity?: string[];
+  colors?: string[];
   produced_mana?: string[];
 };
 
 export type CatalogDeckCard = DeckCardSummary & { name: string };
+export type DeckToken = { oracle_id: string; name: string; card: DeckCardSummary; sources: string[] };
+export type DeckTokenResult = { tokens: DeckToken[]; unresolved: string[] };
 export type WorkspaceDeck = {
   name: string; commanders: string[]; entries: EditableDeckEntry[];
   source?: string | null; metadata?: { format?: string; import_provider?: string };
@@ -313,6 +318,7 @@ export type WorkspaceDeckCheck = {
   legality_issues: { message: string; confirmable: boolean }[];
   preflight: DeckPreflight | null;
 };
+export type DeckPrintingSet = { code: string; name: string };
 export type DeckPrintingPage = DeckCardSummary & {
   name: string; has_more: boolean;
   printings: { printing: DeckPrinting; set_name: string; finishes: string[] }[];
@@ -496,7 +502,20 @@ export interface LoopResult {
   mill_playback?: { seat: string; per_repeat: number; starting_library: number; starting_graveyard: number; refs: readonly string[] };
 }
 
+export type RewindTarget = {
+  command: number; revision: number; turn: number; active_seat: string | null;
+  phase: string; step: string; seat?: string; decision?: string; action?: string;
+  turn_start: boolean; resolved: string[];
+};
+export type RewindProposalState = {
+  id: string; timeline_id?: string | null; status: "freezing" | "pending" | "applying" | "complete" | "declined" | "failed";
+  from_revision: number; from_turn: number; proposer: string; target: RewindTarget;
+  voters: { seat: string; name: string }[]; votes: Record<string, boolean>;
+};
+export type RewindOptions = { enabled: boolean; revision?: number; turn?: number; targets: RewindTarget[] };
+
 export interface GameLifecycle {
+  rewind?: RewindProposalState;
   practice?: { setup_id: string; name: string; blocked: boolean };
   codex_seats?: CodexSeatSpeed[];
   reconnecting_seats?: string[];
@@ -546,7 +565,9 @@ export interface DetectedLoop {
   revision: number;
   proposer: string;
   target: string | null;
-  kind?: "mana" | "tokens" | "recast" | "life" | "counter_tokens" | "combat" | "mill" | "sacrifice_tokens" | "draw" | "extra_turns";
+  kind?: "damage" | "mana" | "tokens" | "recast" | "life" | "counter_tokens" | "combat" | "mill" | "sacrifice_tokens" | "draw" | "extra_turns";
+  deferred_abilities?: number;
+  queued_damage?: number;
   mill_count?: number;
   recast_card?: string;
   life_loss?: number;
@@ -637,6 +658,16 @@ export type DeckSubmission = {
 };
 
 export const api = {
+  rewindOptions: (game: string, offset: number, signal: AbortSignal) => request<RewindOptions>(
+    "/api/v1/games/" + encodeURIComponent(game) + "/rewind?offset=" + offset, { signal, cache: "no-store" }),
+  proposeRewind: (game: string, revision: number, command: number) => request<{ proposal: RewindProposalState }>(
+    "/api/v1/games/" + encodeURIComponent(game) + "/rewind", {
+      method: "POST", body: JSON.stringify({ revision, command }),
+    }),
+  voteRewind: (game: string, proposal_id: string, approve: boolean) => request<{ proposal: RewindProposalState }>(
+    "/api/v1/games/" + encodeURIComponent(game) + "/rewind/vote", {
+      method: "POST", body: JSON.stringify({ proposal_id, approve }),
+    }),
   system: () => request<SystemStatus>("/api/v1/system"),
   me: () => request<{ guest: Guest }>("/api/v1/me"),
   signOut: () => request<{ signed_out: boolean }>("/api/v1/auth/logout", { method: "POST" }),
@@ -673,7 +704,7 @@ export const api = {
       "/api/v1/public/decks?" + filters, { cache: "no-store", signal },
     ),
   publicDeck: (deckId: string, signal?: AbortSignal) =>
-    request<PublicDeckDetailResponse>("/api/v1/public/decks/" + encodeURIComponent(deckId), { cache: "no-store", signal }),
+    request<PublicDeckDetailResponse>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "?workspace=true", { cache: "no-store", signal }),
   setPublicDeckFollow: (deckId: string, following: boolean) =>
     request<{ following: boolean }>("/api/v1/public/decks/" + encodeURIComponent(deckId) + "/follow", {
       method: following ? "PUT" : "DELETE",
@@ -741,12 +772,22 @@ export const api = {
   deleteSavedDeck: (deckId: string) => request<{ deleted: boolean }>(
     `/api/v1/me/decks/${encodeURIComponent(deckId)}`, { method: "DELETE" },
   ),
-  deckPrintings: (name: string, page: number, includeOtherLanguages: boolean, signal: AbortSignal) =>
+  deckTokens: (names: readonly string[], signal: AbortSignal) =>
+    request<DeckTokenResult>("/api/v1/me/deck-editor/tokens", { method: "POST", body: JSON.stringify({ names }), signal }),
+  deckPrintings: (name: string, page: number, includeOtherLanguages: boolean, signal: AbortSignal, setCode = "", tokenOracleId?: string) =>
     request<DeckPrintingPage>(
-      `/api/v1/me/deck-editor/printings?${new URLSearchParams({
+      "/api/v1/me/deck-editor/printings?" + new URLSearchParams({
         name, page: String(page), include_other_languages: String(includeOtherLanguages),
-      })}`,
-      { signal },
+        ...(setCode ? { set_code: setCode } : {}),
+        ...(tokenOracleId ? { token_oracle_id: tokenOracleId } : {}),
+      }), { signal },
+    ),
+  deckPrintingSets: (name: string, includeOtherLanguages: boolean, signal: AbortSignal, tokenOracleId?: string) =>
+    request<{ sets: DeckPrintingSet[] }>(
+      "/api/v1/me/deck-editor/printings?" + new URLSearchParams({
+        name, sets_only: "true", include_other_languages: String(includeOtherLanguages),
+        ...(tokenOracleId ? { token_oracle_id: tokenOracleId } : {}),
+      }), { signal },
     ),
   recentGames: (signal?: AbortSignal, availability: "summary" | "verified" = "verified") =>
     request<{ games: RecentGame[] }>("/api/v1/me/games" + (availability === "summary" ? "?availability=summary" : ""), { signal }),

@@ -71,16 +71,29 @@
   position: fixed;
   inset: 0;
   z-index: 1;
-  inline-size: 100%;
-  block-size: 100dvh;
-  padding: clamp(.45rem, 2dvw, 1.5rem);
-  overflow: hidden;
-  background: var(--surface);
+  inline-size: min(90rem, calc(100vw - 2rem));
+  block-size: fit-content;
+  max-block-size: 88dvh;
+  margin: auto;
+  padding: clamp(.65rem, 1.5dvw, 1.2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--surface) 91%, transparent);
+  box-shadow: var(--shadow);
+  container: expanded-choice / inline-size;
+}
+.game-shell .adaptive-decision-surface:modal:not([data-measuring])::backdrop {
+  background: rgb(4 10 6 / 34%);
+}
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]):has(.card-choice-layout) {
+  inline-size: min(111rem, calc(100vw - 2rem));
 }
 
 .game-shell .adaptive-decision-surface:modal:not([data-measuring]) > .decision-panel {
   display: block;
-  max-inline-size: 84rem;
+  max-inline-size: none;
   margin-inline: auto;
   padding: 0;
   overflow: hidden;
@@ -102,7 +115,7 @@
 .game-shell .adaptive-decision-surface:modal:not([data-measuring]) :is(.contextual-fields, .adaptive-choice-body) {
   flex: 1 1 auto;
   min-block-size: 0;
-  max-block-size: none;
+  max-block-size: min(66dvh, 47rem);
   overflow: auto;
   overscroll-behavior: contain;
 }
@@ -148,12 +161,12 @@
 .game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-preview .inspector-text p {
   font-size: clamp(.88rem, 1.1vw, 1.06rem);
 }
-@media (max-width: 750px) {
+@container expanded-choice (max-width: 46rem) {
   .game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-layout {
     grid-template-columns: minmax(0, 1fr);
   }
   .game-shell .adaptive-decision-surface:modal:not([data-measuring]) .card-choice-options {
-    --picker-card-height: clamp(100px, 29dvh, min(208px, calc(52vw - 28px)));
+    --picker-card-height: clamp(100px, 29dvh, min(208px, calc(52cqi - 28px)));
     block-size: min(52dvh, 25rem);
     gap: .35rem;
   }

@@ -340,6 +340,53 @@ test("battlefield packs six permanents before paging and still pages crowded lan
   await expect(tiles.first()).not.toHaveAttribute("data-card-ref", original!);
 });
 
+test("crowded creatures with an attachment leave every card accessible after resizing", async ({ page }) => {
+  await page.setViewportSize({ width: 1678, height: 1020 });
+  const fixture = await table(page);
+  const creatures = ["Henzie", "Broadside Bombardiers", "Orcish Bowmasters", "Formidable Speaker",
+    "Badgermole Cub", "Orc Army", "Protean Hulk", "Imperial Recruiter"];
+  const battlefield = [
+    ...creatures.map((n, index) => ({ id: `B${index + 1}`, n, t: "Creature", p: 2, q: 2, cid: `creature-${index}` })),
+    ...Array.from({ length: 8 }, (_, index) => ({ id: `B${20 + index}`, n: `Land ${index + 1}`, t: "Land", tap: index % 2 })),
+    { id: "B30", n: "Attached card", t: "Artifact", at: "B7" },
+    { id: "B31", n: "Support permanent", t: "Artifact" },
+  ];
+  await fixture.publish(null, "active", [], [], battlefield);
+  await page.getByRole("button", { name: "Seat B", exact: true }).click();
+  const group = page.getByTestId("player-B").getByRole("group", { name: "Creatures", exact: true });
+  const track = group.locator("[data-packed-battlefield]");
+  const recruiter = track.getByRole("button", { name: "Inspect Imperial Recruiter", exact: true });
+  for (const [width, height] of [[1678, 1020], [1412, 900], [1190, 808], [940, 660], [670, 550]]) {
+    await page.setViewportSize({ width, height });
+    const previous = group.getByRole("button", { name: "Previous Creatures page" });
+    const next = group.getByRole("button", { name: "Next Creatures page" });
+    while (await previous.count() && await previous.isEnabled()) await previous.click();
+    for (let pageIndex = 0; pageIndex < creatures.length; pageIndex++) {
+      await expect.poll(() => track.evaluate((row) => {
+        const bounds = row.getBoundingClientRect();
+        return Array.from(row.querySelectorAll(".battlefield-card-art")).flatMap((node) => {
+          const face = node.getBoundingClientRect();
+          if (face.bottom <= bounds.bottom + 1 && face.right <= bounds.right + 1) return [];
+          return [{
+            card: node.closest("[data-card-ref]")?.getAttribute("data-card-ref"),
+            face: [face.width, face.height, face.right, face.bottom],
+            track: [bounds.width, bounds.height, bounds.right, bounds.bottom],
+          }];
+        });
+      }), { message: `Card faces must fit within their lane at ${width}×${height}` }).toEqual([]);
+      if (await recruiter.count()) break;
+      await expect(next).toBeEnabled();
+      await next.click();
+    }
+    const face = recruiter.locator(".battlefield-card-art");
+    await face.scrollIntoViewIfNeeded();
+    await expect(face).toBeInViewport({ ratio: .99 });
+    const stats = recruiter.getByTestId("card-current-stats");
+    await stats.scrollIntoViewIfNeeded();
+    await expect(stats).toBeInViewport({ ratio: .99 });
+  }
+});
+
 test("Pass turn holds for a legal response that can save a threatened permanent", async ({ page }) => {
   const fixture = await table(page);
   const creature = { id: "A1", n: "Threatened creature", t: "Creature", p: 2, q: 2 };

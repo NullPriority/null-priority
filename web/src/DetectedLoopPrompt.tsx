@@ -76,6 +76,9 @@ export function DetectedLoopPrompt({ loop, seat, disabled, error, onResponse, vi
         : draw ? `Seat ${loop.proposer} draws ${drawCount === 1 ? "a card" : `${drawCount} cards`} and deals ${loop.life_loss} damage to Seat ${loop.target} each repeat.`
         : extraTurns ? `${loop.advances_turns ? "Play" : "Queue"} ${turnsPerRepeat === 1 ? "an extra turn" : `${turnsPerRepeat} extra turns`} for Seat ${loop.target} each repeat.`
         : sacrificeTokens ? `Seat ${loop.proposer} queues one targeted ability each repeat.`
+        : loop.queued_damage ? `Each repeat queues ${loop.queued_damage} damage to Seat ${loop.target}. All ${loop.deferred_abilities} abilities stay on the stack.`
+        : loop.deferred_abilities ? `Seat ${loop.target} takes ${loop.life_loss} damage each repeat. ${loop.deferred_abilities === 1
+          ? "One ability stays on the stack" : `${loop.deferred_abilities} abilities stay on the stack`} each time.`
         : `Seat ${loop.proposer} proposes repeating the sequence to deal 1 damage per repeat.`}</p>
       {loop.entry_damage && <p data-testid="loop-entry-damage">
         Each repeat deals {loop.entry_damage.amount} damage to seats {loop.entry_damage.opponents.join(", ")}.

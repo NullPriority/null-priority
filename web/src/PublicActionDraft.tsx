@@ -7,7 +7,7 @@ import {
 } from "./choices";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
-import { actionTitle, cardActionCost, modeLabel, phyrexianCastCostLabels } from "./tablePresentation";
+import { actionTitle, cardActionCost, modeLabel, manaCostOptionLabels } from "./tablePresentation";
 import { ManaText } from "./ManaText";
 import { SeatLabel } from "./SeatLabel";
 
@@ -164,7 +164,7 @@ export function PublicActionDraft({
         <p><ManaText text={spellText} /></p>
       </details>}
       <ChoiceFormView form={remaining} values={values} onChange={onValues} labelFor={labelFor} view={view}
-        tableTargets={tableTargets} costLabels={phyrexianCastCostLabels(action)} />
+        tableTargets={tableTargets} costLabels={manaCostOptionLabels(action)} />
     </div>}
     {errors.length > 0 && <p className="choice-warning" role="alert">{errors.join(" ")}</p>}
   </>;

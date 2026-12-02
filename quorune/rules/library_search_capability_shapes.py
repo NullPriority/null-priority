@@ -537,7 +537,12 @@ def fixed_library_search_node_capabilities(
         ):
             return ()
         query_selector = selector
-    query = _query(query_selector, permanent_only=True)
+    from ..library_search_model import (
+        NONCREATURE_ARTIFACT_SEARCH_QUERY, is_noncreature_artifact_search_selector,
+    )
+
+    query = (NONCREATURE_ARTIFACT_SEARCH_QUERY if is_noncreature_artifact_search_selector(query_selector)
+             else _query(query_selector, permanent_only=True))
     if (
         effect.get("op") != "search"
         or effect.get("zone") != "library"

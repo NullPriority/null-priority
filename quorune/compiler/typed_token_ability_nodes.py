@@ -74,6 +74,48 @@ def _fixed_token_keyword_shell(text: str) -> tuple[str, tuple[str, ...]] | None:
     return prefix + ".", (match["keyword"],)
 
 
+_VEHICLE_TOKEN = re.compile(
+    r"Create (?:a|one) (?P<power>[0-9]+)/(?P<toughness>[0-9]+) colorless Vehicle artifact token"
+    r"(?: named (?P<name>[A-Z][A-Za-z0-9' -]*?))? with (?P<flying>flying and )?"
+    r"crew (?P<crew>0|[1-9][0-9]*)\.$",
+    re.IGNORECASE,
+)
+
+
+def _vehicle_token_shell(match, text, grant_effect_templates, compile_effect):
+    from ..fixed_token_production import fixed_ordinary_token_name
+    from ..rules.token_creation_capability_shapes import FIXED_VEHICLE_TOKEN_MECHANIC
+
+    base = text[:match.start()] + "Create a colorless Vehicle artifact token."
+    printed_definition = "create a colorless vehicle artifact token."
+    keywords = ["Flying"] if match["flying"] else []
+    definition = {
+        "op": "create_token", "controller": "$controller", "quantity": 1,
+        "name": match["name"] or fixed_ordinary_token_name(("Vehicle",)),
+        "characteristics": {
+            "type_line": "Token Artifact — Vehicle", "colors": [],
+            "power": match["power"], "toughness": match["toughness"], "keywords": keywords,
+            **({"literal_token_name_version": 1} if match["name"] else {}),
+        },
+    }
+    mechanics = ("cr-111-tokens", FIXED_VEHICLE_TOKEN_MECHANIC,
+                 *(("fixed-named-token",) if match["name"] else ()), *(value.casefold() for value in keywords))
+    result = ("fixed-vehicle-token-v1", (definition,), None, mechanics)
+
+    def with_vehicle(fallback):
+        def compile_definition(body, **fields):
+            if body.strip().casefold() == printed_definition:
+                return result
+            return fallback(body, **fields)
+        return compile_definition
+
+    def with_grants(*scope):
+        source, trigger = grant_effect_templates(*scope)
+        return with_vehicle(source), with_vehicle(trigger)
+
+    return (base, ("Crew " + match["crew"],)), with_grants, with_vehicle(compile_effect)
+
+
 def _token_ability_shell(text: str) -> tuple[str, tuple[str, ...]] | None:
     """Separate explicit token abilities from a completely represented shell."""
 
@@ -339,6 +381,14 @@ def _inner_node(
         if copy_recipe else None)
     if cleanup is not None:
         return cleanup, compiled_text
+    if token_type_line == "Token Artifact — Vehicle" and re.fullmatch(r"Crew (?:0|[1-9][0-9]*)", quoted):
+        from .crew_nodes import ordinary_crew_keyword_node
+
+        node = ordinary_crew_keyword_node(
+            node_id=node_id, line=quoted, material_line=quoted, span=span, mechanics=("crew",),
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
+        return (node, quoted) if node is not None and node.exact and not residuals else None
     from .keyword_event_effect_nodes import fixed_keyword_event_effect_spec
     from .granted_keyword_event_nodes import _keyword_inner_node
     keyword = fixed_keyword_event_effect_spec(compiled_text)
@@ -593,7 +643,13 @@ def _decorate_outer_nodes(
             return None
         # Decorating the created token refines the body, not the subscription.
         # Retain explicit container/event owners already proven by the shell.
-        dependencies = tuple(sorted(set(dependencies) | set(outer.capability_dependencies)))
+        from ..rules.token_creation_capability_shapes import FIXED_VEHICLE_TOKEN_MECHANIC, token_definition_payload_dependencies
+
+        owned_vehicle = {
+            dependency for effect in _created_token_effects(effects)
+            for dependency in token_definition_payload_dependencies(effect, mechanics)
+        } if FIXED_VEHICLE_TOKEN_MECHANIC in mechanics else set()
+        dependencies = tuple(sorted(set(dependencies) | set(outer.capability_dependencies) | owned_vehicle))
         closure = capability_registry.closure(
             dependencies, profile=capability_profile
         )
@@ -742,8 +798,13 @@ def typed_token_ability_nodes(
     from .named_equipment_token_templates import named_equipment_ability_shell, equipment_token_children
     equipment_shell = named_equipment_ability_shell(material_line)
     post_entry = _COPY_DEATH_DRAW_GRANT.fullmatch(material_line)
+    vehicle = _VEHICLE_TOKEN.search(material_line)
     if post_entry is not None:
         parsed = (post_entry["creation"] + " It gains haste. " + post_entry["cleanup"], (post_entry["ability"],))
+    elif vehicle is not None:
+        parsed, grant_effect_templates, effect_template = _vehicle_token_shell(
+            vehicle, material_line, grant_effect_templates, effect_template,
+        )
     else:
         parsed = equipment_shell[:2] if equipment_shell is not None else _token_ability_shell(material_line)
     if parsed is None or capability_registry is None:

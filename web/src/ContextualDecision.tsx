@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DecisionPresentation } from "./AdaptiveDecisionSurface";
 import { asList, asRecord, cardName, CardTile } from "./CardSurface";
+import { projectedChoiceCards } from "./CardChoiceGrid";
 import { ChoiceFormView } from "./ChoiceForm";
 import { LibraryLookDecision, libraryLookOperation } from "./LibraryLookDecision";
 import { choiceCompatibilityErrors, executableChoices, forcedModalChoices, initialModalChoices, validateChoices, type ChoiceValues } from "./choices";
@@ -50,7 +51,8 @@ type ContextualDecisionProps = {
   submitting: boolean;
   autoPass: boolean;
   labelFor: (ref: string) => string;
-  onInspect?: (card: JsonValue) => void;
+  onInspect?: (card: JsonValue, anchor?: HTMLElement) => void;
+  onEndInspection?: () => void;
   presentation?: DecisionPresentation;
   onSubmit: (action: LegalAction, choices: ChoiceValues) => void;
   onBlockDraft?: (decision: string, blocks: JsonValue | undefined) => void;
@@ -66,7 +68,7 @@ export function ContextualDecision(props: ContextualDecisionProps) {
 }
 
 function StandardDecision({
-  action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onBlockDraft, presentation,
+  action, view, disabled, submitting, autoPass, labelFor, onSubmit, onInspect, onEndInspection, onBlockDraft, presentation,
 }: ContextualDecisionProps) {
   const decision = view.decision!;
   const form = action.form!;
@@ -114,6 +116,11 @@ function StandardDecision({
     : namedDecision && typeof decision.ctx.name === "string" ? decision.ctx.name : "";
   const title = checkingLandEntry && land ? `How should ${cardName(land)} enter?`
     : isCombat ? isAttack ? "Declare attackers" : "Select blockers" : String(context.title ?? decisionHeading(decision));
+  const traceSource = asRecord(asRecord(trigger.trace).source);
+  const sourceCard = typeof traceSource.ref === "string"
+    ? projectedChoiceCards(view).get(traceSource.ref) ?? trigger : trigger;
+  const sourceName = typeof asRecord(sourceCard).cid === "string" ? cardName(sourceCard) : "";
+  const sourceOffset = sourceName ? title.indexOf(sourceName) : -1;
   const detail = isCombat
     ? isAttack ? "Choose a creature, then its defender." : `Defending seat ${decision.actor}. Assign each blocker to an incoming attacker.`
     : checkingLandEntry ? "" : decision.kind === "trigger.order"
@@ -174,14 +181,25 @@ function StandardDecision({
         <SeatLabel seat={decision.actor} />
         {source && source !== title && <span>{source}</span>}
       </div>
-      <h2><ManaText text={title} /></h2>
+      <h2>{onInspect && sourceOffset >= 0 ? <>
+        <ManaText text={title.slice(0, sourceOffset)} />
+        <button type="button" className="choice-title-card" aria-label={`Inspect ${sourceName}`}
+          onMouseEnter={(event) => onInspect(sourceCard, event.currentTarget)}
+          onFocus={(event) => onInspect(sourceCard, event.currentTarget)}
+          onClick={(event) => onInspect(sourceCard, event.currentTarget)}
+          onMouseLeave={onEndInspection} onBlur={onEndInspection}>
+          {sourceName}
+        </button>
+        <ManaText text={title.slice(sourceOffset + sourceName.length)} />
+      </> : <ManaText text={title} />}</h2>
       {detail && detail !== title && <p><ManaText text={detail} /></p>}
     </header>
     {!minimized && checkingLandEntry && land && <div className="land-entry-card">
       <CardTile value={land} view={view} compact showPrintedCost={false} />
     </div>}
     {!minimized && !checkingLandEntry && !isOptional && !binary && <div className="contextual-fields">
-      <ChoiceFormView form={displayedForm} values={values} onChange={save} labelFor={labelFor} view={view} onInspect={onInspect} />
+      <ChoiceFormView form={displayedForm} values={values} onChange={save} labelFor={labelFor} view={view}
+        onInspect={onInspect} onEndInspection={onEndInspection} />
     </div>}
     {displayedErrors.length > 0 && <p className="choice-warning" role="alert">{displayedErrors.join(" ")}</p>}
     <footer>

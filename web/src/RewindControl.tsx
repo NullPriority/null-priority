@@ -1,0 +1,175 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { api, type RewindOptions, type RewindProposalState, type RewindTarget } from "./api";
+import "./game-rewind.css";
+
+const phases: Record<string, string> = {
+  precombat_main: "First main", postcombat_main: "Second main",
+  end_step: "End step", cleanup: "Cleanup", main: "Main phase",
+};
+
+function readable(value?: string) {
+  if (!value) return "";
+  return phases[value] ?? value.replace(/[_\.]+/g, " ").replace(/^./, (letter) => letter.toUpperCase());
+}
+function boundary(target: RewindTarget) {
+  const location = target.turn ? (target.active_seat ? "Seat " + target.active_seat + " · " : "") + "Turn " + target.turn : "Game setup";
+  const phase = phases[target.phase] ?? readable(target.step);
+  return phase ? location + " · " + phase : location;
+}
+function targetDetail(target: RewindTarget) {
+  if (target.resolved.length) return "Before " + target.resolved.join(", ") + " resolved";
+  if (target.turn_start && target.turn > 0) return "Start of turn";
+  const seat = target.seat ? "Seat " + target.seat + " · " : "";
+  return seat + "Before " + readable(target.decision || target.action || "recorded decision").toLowerCase();
+}
+function distance(from: number, to: number) {
+  const count = Math.max(0, from - to);
+  return count === 0 ? "Earlier this turn" : count + (count === 1 ? " turn back" : " turns back");
+}
+
+export function RewindControl({ gameId, seat, revision, proposal }: {
+  gameId: string; seat: string; revision: number; proposal?: RewindProposalState;
+}) {
+  const title = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const [retry, setRetry] = useState(0);
+  const [mode, setMode] = useState<"turn" | "decision" | "resolution">("turn");
+  const [options, setOptions] = useState<RewindOptions>();
+  const [selection, setSelection] = useState<number>();
+  const [localId, setLocalId] = useState("");
+  const [problem, setProblem] = useState("");
+  const [sending, setSending] = useState(false);
+  const pending = proposal?.status === "pending";
+  const applying = proposal?.status === "applying" || proposal?.status === "freezing";
+  const active = pending || applying;
+  const voted = proposal?.votes[seat] === true;
+  const approveCount = proposal?.voters.filter(({ seat: who }) => proposal.votes[who] === true).length ?? 0;
+
+  useEffect(() => {
+    if (!open || active) return;
+    const abort = new AbortController();
+    setOptions(undefined);
+    setSelection(undefined);
+    void api.rewindOptions(gameId, offset, abort.signal).then((data) => {
+      if (!abort.signal.aborted) setOptions(data);
+    }).catch(() => {
+      if (!abort.signal.aborted) setProblem("Couldn’t load the saved decision timeline.");
+    });
+    return () => abort.abort();
+  }, [active, gameId, offset, open, retry]);
+
+  function refresh() {
+    setProblem("");
+    setOffset(0);
+    setRetry((value) => value + 1);
+  }
+  function show() {
+    refresh();
+    setOpen(true);
+    dialog.current?.showModal();
+  }
+  async function submit(target: RewindTarget) {
+    if (sending || options?.revision === undefined) return;
+    setSending(true);
+    setProblem("");
+    try {
+      const { proposal: next } = await api.proposeRewind(gameId, options.revision, target.command);
+      setLocalId(next.id);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "Couldn’t start the rewind vote.");
+    } finally {
+      setSending(false);
+    }
+  }
+  async function vote(approve: boolean) {
+    if (!proposal || sending) return;
+    setSending(true);
+    setProblem("");
+    try {
+      await api.voteRewind(gameId, proposal.id, approve);
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : "Couldn’t save your vote.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const visible = options?.targets.filter((target) => mode === "decision"
+    || (mode === "turn" ? target.turn_start : target.resolved.length > 0)) ?? [];
+  const selected = visible.find(({ command }) => command === selection);
+  const stale = options?.revision !== undefined && options.revision !== revision;
+  const waitingForStream = localId && proposal?.id !== localId;
+  return <>
+    <button ref={opener} type="button" className="table-control-toggle rewind-toggle"
+      aria-haspopup="dialog" data-active={active || undefined} onClick={show}>
+      {pending && !voted ? "Vote to rewind" : active ? "Rewind vote" : "Rewind"}
+    </button>
+    {createPortal(<dialog className="rewind-dialog" ref={dialog} aria-labelledby={title}
+      onClose={() => { setOpen(false); opener.current?.focus({ preventScroll: true }); }}>
+      {open && <>
+        <header className="rewind-header">
+          <h2 id={title}>Rewind match</h2>
+          <button type="button" className="secondary-button" onClick={() => dialog.current?.close()}>Close</button>
+        </header>
+        {problem && <p role="alert" className="error-banner">{problem}</p>}
+        {proposal && (active || ["complete", "declined", "failed"].includes(proposal.status)) && <section className="rewind-vote">
+          <div className="rewind-proposal-heading">
+            <strong>{boundary(proposal.target)}</strong>
+            <span>{distance(proposal.from_turn, proposal.target.turn)}</span>
+          </div>
+          <p>{targetDetail(proposal.target)} · Proposed by {proposal.voters.find(({ seat: who }) => who === proposal.proposer)?.name ?? "Seat " + proposal.proposer}</p>
+          <ul aria-label="Human votes">
+            {proposal.voters.map(({ seat: who, name }) => <li key={who}>
+              <span>Seat {who} · {name}</span>
+              <strong>{proposal.votes[who] === true ? "Approved" : proposal.votes[who] === false ? "Declined" : "Waiting"}</strong>
+            </li>)}
+          </ul>
+          {pending && <p role="status">{approveCount} of {proposal.voters.length} human players approved.</p>}
+          {applying && <p role="status">{proposal.status === "freezing" ? "Pausing the table…" : "Restoring the verified checkpoint…"}</p>}
+          {proposal.status === "complete" && <p role="status">Match rewound. The table is paused at the chosen decision.</p>}
+          {proposal.status === "declined" && <p role="status">Rewind declined. Resume to continue the current game.</p>}
+          {proposal.status === "failed" && <p role="status">The rewind could not be applied. The table keeps its previous checkpoint.</p>}
+          {pending && <div className="rewind-actions">
+            <button type="button" disabled={sending || voted} onClick={() => void vote(true)}>Approve rewind</button>
+            <button type="button" className="secondary-button" disabled={sending}
+              onClick={() => void vote(false)}>{proposal.proposer === seat ? "Cancel proposal" : "Decline"}</button>
+          </div>}
+        </section>}
+        {!active && !waitingForStream && <section className="rewind-picker">
+          {!options && !problem && <p role="status">Loading saved decisions…</p>}
+          {options && !options.enabled && <p>Rewind requires at least two human players in an active match.</p>}
+          {options?.enabled && <>
+            <p>A proposal pauses play. Every human player must approve before the match is rewound.</p>
+            <div className="rewind-filters" role="group" aria-label="Rewind timeline">
+              {([["turn", "Turn starts"], ["decision", "All decisions"], ["resolution", "Resolutions"]] as const).map(([value, label]) =>
+                <button type="button" key={value} className="secondary-button" aria-pressed={mode === value}
+                  onClick={() => setMode(value)}>{label}</button>)}
+              {stale && <button type="button" className="link-button" onClick={refresh}>Refresh timeline</button>}
+            </div>
+            {visible.length > 0 ? <ul className="rewind-targets">
+              {visible.map((target) => <li key={target.command}>
+                <button type="button" className="secondary-button" aria-pressed={selected?.command === target.command}
+                  onClick={() => setSelection(target.command)}>
+                  <strong>{boundary(target)}</strong><span>{targetDetail(target)}</span>
+                </button>
+              </li>)}
+            </ul> : <p>No matching checkpoints on this page.</p>}
+            {(offset > 0 || options.targets.length === 60) && <div className="rewind-actions">
+              <button type="button" className="secondary-button" disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 60))}>More recent</button>
+              <button type="button" className="secondary-button" disabled={options.targets.length < 60} onClick={() => setOffset(offset + 60)}>Earlier</button>
+            </div>}
+            {selected && <div className="rewind-confirmation">
+              <div><strong>{distance(options.turn ?? 0, selected.turn)}</strong><span>{boundary(selected)} · {targetDetail(selected)}</span></div>
+              <button type="button" disabled={stale || sending} onClick={() => void submit(selected)}>Propose rewind</button>
+            </div>}
+          </>}
+        </section>}
+        {waitingForStream && <p role="status">Opening the rewind vote…</p>}
+      </>}
+    </dialog>, document.body)}
+  </>;
+}

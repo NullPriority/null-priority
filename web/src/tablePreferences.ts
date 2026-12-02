@@ -59,6 +59,7 @@ export const CARD_SIZE_ZONES = [
 ] as const;
 export const BATTLEFIELD_LANES = [
   ["creatures", "Creatures"],
+  ["planeswalkers", "Planeswalkers"],
   ["lands", "Lands"],
   ["support", "Other permanents"],
 ] as const;

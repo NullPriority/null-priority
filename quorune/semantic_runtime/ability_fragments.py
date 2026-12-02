@@ -1506,6 +1506,7 @@ class AbilityFragmentRegistry(
 
 @lru_cache(maxsize=1)
 def default_ability_fragment_registry() -> AbilityFragmentRegistry:
+    from .crew_abilities import crew_toughness_fragment_handlers
     from .ward_blight_fragment import WardBlightAbilityFragmentHandler
 
     from .all_colors import AllColorsDefinitionHandler, AllNonbasicLandTypesDefinitionHandler
@@ -1552,6 +1553,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
                 rule_references=("609.4", "611.3b", "702.122a", "702.122b", "702.171a", "702.171c"),
                 capability_dependencies=(CREW_SADDLE_POWER_BONUS_CAPABILITY,), saddle_mounts=True,
             ),
+            *crew_toughness_fragment_handlers(),
             EnchantedPlayerAttackRequirementHandler(),
             BoundStaticDeclarationRulesHandler(),
             AttachedActivationRuleHandler(),

@@ -147,6 +147,26 @@ def _semantic_program_requirements(program):
 
 def _add_program_specific_dependencies(program, required, blockers):
     from ..activation_x import source_discard_activation_x_program_dependencies
+    from ..rules.reanimation_counter_allocation import program_dependencies as counter_allocation_dependencies
+    from ..rules.linked_vehicle_token import program_dependencies as linked_vehicle_token_dependencies
+
+    from ..rules.vehicle_damage_land_play import program_dependencies as vehicle_damage_access_dependencies
+    from ..rules.voyage_exile import program_dependencies as voyage_exile_dependencies
+
+    for resolver in (vehicle_damage_access_dependencies, voyage_exile_dependencies):
+        try:
+            required.update(resolver(program))
+        except (TypeError, ValueError) as exc:
+            blockers.add(f"runtime_exile_occurrence:invalid:{exc}")
+    try:
+        required.update(linked_vehicle_token_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_linked_vehicle_token:invalid:{exc}")
+
+    try:
+        required.update(counter_allocation_dependencies(program))
+    except (TypeError, ValueError) as exc:
+        blockers.add(f"runtime_reanimation_counter_allocation:invalid:{exc}")
     try:required.update(source_discard_activation_x_program_dependencies(program))
     except (TypeError,ValueError) as exc:blockers.add(f'runtime_hand_activation_x:invalid:{exc}')
     from ..semantic_runtime.activated_abilities import hybrid_announced_x_program_dependencies
@@ -354,6 +374,9 @@ def bind_card_program_runtime(
     }
     from ..rules.nonhuman_undying_anthem import nonhuman_undying_anthem_linkage_blockers
     blockers.update(nonhuman_undying_anthem_linkage_blockers(card_program.abilities))
+    from ..rules.linked_death_upkeep import linked_graveyard_combat_pair_blockers
+
+    blockers.update(linked_graveyard_combat_pair_blockers(card_program.abilities))
     abilities_by_key = {ability.key: ability for ability in card_program.abilities}
     for ability in card_program.abilities:
         try:
@@ -376,6 +399,12 @@ def bind_card_program_runtime(
             validate_power_bounded_combat_draw_child(ability, abilities_by_key.get)
         except (TypeError, ValueError, KeyError) as exc:
             blockers.add(f"ability:{ability.ability_id}:runtime_power_bounded_combat_draw_child:invalid:{exc}")
+        from ..rules.crew_capability_shapes import validate_first_crew_draw_child
+
+        try:
+            validate_first_crew_draw_child(ability, abilities_by_key.get)
+        except (TypeError, ValueError, KeyError) as exc:
+            blockers.add(f"ability:{ability.ability_id}:runtime_first_crew_draw_child:invalid:{exc}")
         try:
             validate_untap_tap_damage_child(ability, abilities_by_key.get)
         except (TypeError, ValueError, KeyError) as exc:

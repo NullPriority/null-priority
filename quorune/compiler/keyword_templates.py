@@ -42,6 +42,18 @@ def printed_keyword_parts(material_line: str) -> tuple[str, ...]:
         r";|,(?!\s*(?:and\s+)?from\b)", material_line.rstrip("."), flags=re.I))
 
 
+def exact_keyword_material(material_line, keywords):
+    if "protection" not in {keyword.casefold() for keyword in keywords}:
+        return material_line
+    from ..ability_fragments import parse_protection_line
+    from .oracle_source_text import without_ability_word_label
+
+    unlabeled = without_ability_word_label(material_line)
+    if unlabeled is not None and unlabeled != material_line and parse_protection_line(unlabeled):
+        return unlabeled
+    return material_line
+
+
 def keyword_mechanics(
     text: str,
     card_keywords: Sequence[str],

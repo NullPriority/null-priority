@@ -14,7 +14,7 @@ from .game_response_time import GameResponseTime, GameResponseWindowClock, Recei
 from .loop_native_forecast import NativeForecastBoundary, NativeLoopForecast
 from .loop_shortcut import (
     LoopIntervention, LoopShortcut, _BlinkCycle, _BounceCycle, _CombatCycle, _CounterTokenCycle, _DrawCycle, _ExtraTurnCopyCycle, _KnownTopTurnCycle, _LifeCycle, _LinkedSpellCycle, _ManaCycle, _MillCycle, _RechargeCycle,
-    _Proposal, _TokenCycle, _TokenSpellCopyCycle,
+    _DeferredDamageCycle, _Proposal, _TokenCycle, _TokenSpellCopyCycle,
 )
 from .match_artwork_subject import (
     MatchArtworkSubject, projected_token_art_keys, public_token_art_keys, visible_match_artwork_subject,
@@ -436,6 +436,13 @@ class GameActor:
                 {"seat": target, "starting_life": starting_life[target], "delta": -loss},
                 {"seat": pattern.proposer, "starting_life": starting_life[pattern.proposer], "delta": pattern.outcome.gain},
             ]
+        if isinstance(proposal.pattern, _DeferredDamageCycle) and starting_life is not None and proposal.completed_repeats:
+            pattern = proposal.pattern
+            assert pattern.outcome is not None
+            if pattern.outcome.amount:
+                self._last_loop_result["life_playback"] = [
+                    {"seat": pattern.target, "starting_life": starting_life[pattern.target], "delta": -pattern.outcome.amount},
+                ]
         if isinstance(proposal.pattern, _DrawCycle) and starting_life is not None and proposal.completed_repeats:
             outcome = proposal.pattern.outcome
             self._last_loop_result["life_playback"] = [
@@ -482,7 +489,7 @@ class GameActor:
             event_start = len(session.state.events)
             starting_life = {part.target: session.state.players[part.target].life for part in proposal.segments}
             starting_mill_zones = None
-            if isinstance(proposal.pattern, _LifeCycle):
+            if isinstance(proposal.pattern, (_LifeCycle, _DeferredDamageCycle)):
                 starting_life = {seat: session.state.players[seat].life
                                  for seat in (proposal.pattern.proposer, proposal.pattern.target)}
             elif isinstance(proposal.pattern, (_CombatCycle, _MillCycle, _RechargeCycle, _DrawCycle)) and proposal.pattern.outcome is not None:

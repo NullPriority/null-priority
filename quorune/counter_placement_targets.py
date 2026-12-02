@@ -317,6 +317,7 @@ def resolve_counter_placement_targets(
     source_ref: str | None = None,
     replacement_selections: Sequence[str | dict[str, Any]] = (),
     target_shares: Mapping[str, int] | None = None,
+    resolution_allocation_version: int | None = None,
 ) -> tuple[CounterPlacementResult, ...]:
     """Resolve one fixed target set through the canonical counter owner."""
 
@@ -344,6 +345,7 @@ def resolve_counter_placement_targets(
             target_shares = validate_bound_counter_shares(
                 target_shares, refs=refs, counter_name=normalized_counter,
                 amount=amount, maximum_targets=maximum_targets,
+                resolution_allocation_version=resolution_allocation_version,
             )
         except ValueError as exc:
             raise CounterPlacementTargetSetError(str(exc)) from exc

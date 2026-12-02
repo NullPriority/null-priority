@@ -182,9 +182,17 @@ focus** restores their filters and selections.
 Import a public Moxfield, Archidekt, or TappedOut deck, or choose **Build from
 scratch** to start with an empty list. In the visual editor, **Card grid** shows
 multiple card images alongside their names. The selected card keeps its
-printing and editing controls in both views. Sort by name, mana value, card
-type, quantity, board, or first tag. **Filter by tags** requires every selected
-tag. **Group by tags** shows a card in each of its matching groups.
+printing and editing controls in both views. Commander and Mainboard are
+selected on open. Toggle any of the section counts to show those sections
+together. Sort by name, mana value, card type, quantity, board, or first tag.
+**Filter by tags** requires every selected tag. **Group by tags** shows a card
+in each matching group. To create tags, select a card and enter comma-separated
+labels in **Tags**, or use a quick-tag button.
+Choose **Browse printings** for art and exact printing details. The set menu
+filters printings by set code or name. Scroll the gallery or use **Previous**
+and **Next** to change pages. **Tokens** includes the catalog-linked tokens
+created by deck cards. Selected token printings are saved as deck accessories
+outside the starting deck.
 Search the current catalog
 by card name or alternate face, choose
 the destination section, and adjust quantities from the list. The overview
@@ -238,16 +246,16 @@ Use **Discover** to filter public lists by name, commander, bracket, or creator.
 **Your decks** can filter saved lists by name, commander, or bracket. The
 followed lists also offer a creator filter. Bracket choices reflect the labels
 set by deck owners.
-Open a list to see its cards, printings, and follower count. **Follow deck**
-adds it to **Followed decks** in your library and keeps it current with the
-creator's public edits. You can view or submit a followed deck for play.
-Choose **Unfollow** from the deck or your library. If the creator takes the
-list private, you can still unfollow it from the unavailable entry. **Save a
-copy** makes a separate private draft you can edit. The creator sees how many
-distinct signed-in players opened the deck detail.
+Discover opens decks in the read-only visual editor. **Follow** adds the deck
+to **Followed** and keeps it current with the creator's public edits. You can
+play the latest public revision or open an earlier published revision with
+**Deck revision**. **Add to Saved decks** makes a private, editable copy of
+the revision you’re viewing. Choose **Unfollow** on the deck or in your library.
+If the creator takes the deck private, the card lists become unavailable. The
+creator sees how many signed-in players opened the public deck.
 Set **Public deck type** to **Curated list** or **Challenge list** to add a
-creator note. The public detail shows the saved revision date. Select
-**Download this revision** for a portable copy of that card list.
+creator note. **Export deck** offers decklist text and a portable file for the
+current public revision.
 
 New drafts start with **List in Public decks** checked in the editor. Clear it
 to save privately. You can update the setting and save at any time.
@@ -977,3 +985,17 @@ and [compiler status](../COMPILER_COVERAGE_STATUS.md).
 Use [local operations](../operations/local-app.md) to run the application,
 [protocol reference](../reference/protocol.md) for client contracts, and
 [visibility](../architecture/visibility.md) for privacy ownership.
+
+## Rewind a match
+
+Open **Rewind** beside Auto-pass and Auto-mana to choose a recorded turn start,
+decision, or resolution. The proposal shows the active seat, turn, phase, and
+how far back it goes. A proposal pauses the table. All human seats must approve,
+and the table needs at least two human players. A decline leaves the original
+checkpoint in place. An approved rewind restores the verified action boundary
+and leaves the table paused for the players to resume.
+
+The game menu has **Match**, **Table settings**, and **About** sections. Open
+**Your library** to combine card type, mana value, and color filters. Choose
+**List** or **Card grid** and use arrow keys to move between cards from the
+selected card row.

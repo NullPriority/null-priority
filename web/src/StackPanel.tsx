@@ -4,7 +4,7 @@ import { CardPageControls } from "./CardPages";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import type { TableObjectSelection } from "./PublicActionDraft";
-import { modeLabel } from "./tablePresentation";
+import { modeLabel, visibleStackLabel } from "./tablePresentation";
 import { SeatLabel, tableSeat } from "./SeatLabel";
 import "./stack-trace.css";
 
@@ -224,7 +224,12 @@ export function StackPanel({ stack, view, labelFor, positions, targets, onFocusI
             } : undefined} />
           {object.label && object.label !== object.n
             && !(object.kind === "spell_copy" && object.label === `${object.n} copy`)
-            ? <strong>{String(object.label)}</strong> : null}
+            ? <strong>{visibleStackLabel(String(object.label), (ref) => {
+              const source = asRecord(asRecord(object.trace).source);
+              if (source.ref === ref && typeof object.n === "string" && object.n !== "?") return object.n;
+              const name = labelFor(ref);
+              return name === "Unavailable object" || name === "?" ? undefined : name;
+            })}</strong> : null}
           {refs.length > 0 && <p className="stack-relationship">Targets {links(refs, id)}</p>}
           {sources.length > 0 && <p className="stack-relationship">Targeted by {links(sources, id, true)}</p>}
           {modes.length > 0 && <p>{modes.join(" · ")}</p>}

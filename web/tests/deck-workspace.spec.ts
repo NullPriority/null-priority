@@ -184,7 +184,9 @@ test("@browser-lifecycle links checked rules reasons to each affected printing a
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   const editor = workspace.getByRole("region", { name: "Visual deck editor", exact: true });
-  await editor.getByLabel("Show board").selectOption("commander");
+  const sections = editor.getByRole("list", { name: "Visible deck sections" });
+  const mainboard = sections.getByRole("button", { name: "Mainboard 99", exact: true });
+  await mainboard.click();
   const lead = editor.getByRole("checkbox", { name: "Lead", exact: true });
   await editor.locator("summary", { hasText: "Filter by tags" }).click();
   await lead.check();
@@ -204,8 +206,12 @@ test("@browser-lifecycle links checked rules reasons to each affected printing a
   await expect(selected.getByText("M21 #269", { exact: true })).toBeVisible();
   await expect(editor.locator('[data-deck-entry="1"]')).toBeFocused();
   await expect(editor.getByLabel("Filter cards, types, and tags")).toHaveValue("");
-  await expect(editor.getByLabel("Show board")).toHaveValue("all");
+  await expect(mainboard).toHaveAttribute("aria-pressed", "true");
+  await expect(sections.getByRole("button", { name: "Maybeboard 1", exact: true })).toHaveAttribute("aria-pressed", "false");
+  const tagFilter = editor.locator("summary", { hasText: "Filter by tags" });
+  await tagFilter.click();
   await expect(lead).not.toBeChecked();
+  await tagFilter.click();
   await review.getByRole("button", { name: "Mountain · Mainboard · DMU #272", exact: true }).click();
   await expect(selected.getByText("DMU #272", { exact: true })).toBeVisible();
   await expect(editor.locator('[data-deck-entry="2"]')).toBeFocused();
@@ -250,6 +256,17 @@ test("@browser-lifecycle filters exact saved tag groups alongside board and text
   await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
   await library.getByRole("link", { name: /Tagged starter list/ }).click();
 
+  const sections = editor.getByRole("list", { name: "Visible deck sections" });
+  const commanderFilter = sections.getByRole("button", { name: "Commander 1", exact: true });
+  const mainboardFilter = sections.getByRole("button", { name: "Mainboard 3", exact: true });
+  const maybeboardFilter = sections.getByRole("button", { name: "Maybeboard 1", exact: true });
+  await expect(commanderFilter).toHaveAttribute("aria-pressed", "true");
+  await expect(mainboardFilter).toHaveAttribute("aria-pressed", "true");
+  await expect(maybeboardFilter).toHaveAttribute("aria-pressed", "false");
+  await expect(island).toHaveCount(0);
+  await maybeboardFilter.click();
+  await expect(island).toBeVisible();
+
   const tagsDisclosure = editor.locator("summary", { hasText: "Filter by tags" });
   await tagsDisclosure.click();
   const rampOption = editor.getByRole("checkbox", { name: "Ramp", exact: true });
@@ -263,8 +280,8 @@ test("@browser-lifecycle filters exact saved tag groups alongside board and text
   await commander.click();
   await expect(selected.getByLabel("Tags", { exact: true })).toHaveValue("#Ramp");
 
-  const board = editor.getByLabel("Show board");
-  await board.selectOption("mainboard");
+  await commanderFilter.click();
+  await maybeboardFilter.click();
   await expect(rows.getByRole("button", { name: /copies/ })).toHaveCount(1);
   await mountain.click();
   await expect(selected.getByLabel("Tags", { exact: true })).toHaveValue("ramp,Draw");

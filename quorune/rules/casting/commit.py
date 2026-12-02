@@ -152,6 +152,7 @@ class CastCommitHost(Protocol):
         exclude_sources: set[str] | None = None,
         spend_context: Any = None,
         snow_required: int = 0,
+        unavailable_for_reply: frozenset[str] = frozenset(),
     ) -> ManaCostPayment: ...
 
     def _spell_mana_spend_context(self, type_line: str) -> Any: ...
@@ -269,7 +270,7 @@ def _pay_life_additional_cost(
 ) -> None:
     amount = int(response.get("x", 0))
     try:
-        pay_life_cost(host, proposal.seat, amount)
+        pay_life_cost(host, proposal.seat, amount, recorded_by_caller=True)
     except LifeStateError as exc:
         raise CastProposalError(
             "The selected life payment is no longer payable",
@@ -298,7 +299,7 @@ def _pay_fixed_life_additional_cost(
     amount: int,
 ) -> None:
     try:
-        pay_life_cost(host, proposal.seat, amount)
+        pay_life_cost(host, proposal.seat, amount, recorded_by_caller=True)
     except LifeStateError as exc:
         raise CastProposalError(
             "The fixed life payment is no longer payable",
@@ -1464,10 +1465,12 @@ def _commit_cast_costs_and_stack(
     else:
         mana_response, mana_replay = blight_cast_mana_response(blight_payment, response)
         payer_protection = {"preserve_source_id": blight_payment.payer_id} if blight_payment is not None else {}
+        from ...mana_followup import selected_zone_cost_refs
         with blight_cast_replacement_scope(blight_payment):
             mana_payment = host._pay_for_cost(
                 proposal.seat, requirements, mana_response, exclude_sources=excluded,
-                spend_context=spend_context, **payer_protection, **cast_snow_payment_kwargs(selected_option),
+                spend_context=spend_context, unavailable_for_reply=selected_zone_cost_refs(selected_option),
+                **payer_protection, **cast_snow_payment_kwargs(selected_option),
             )
         if mana_replay is not None:
             mana_replay.validate()

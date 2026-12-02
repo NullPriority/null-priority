@@ -272,7 +272,8 @@ def base_card_characteristics(
         )
         face = record.faces[1 if flipped_battlefield else 0]
     if (face is None and public_zone_front_faces and record.layout in {'modal_dfc', 'transform'}
-            and len(record.faces) == 2 and card.zone in {'graveyard', 'exile', 'command'}
+            and len(record.faces) == 2
+            and (card.zone in {'graveyard', 'exile', 'command'} or (card.zone == 'battlefield' and not card.active_face))
             and not card.face_down and card.annotations.get('prospective_cast_face') is not True):
         face = record.faces[0]
     elif face is None and card.active_face:

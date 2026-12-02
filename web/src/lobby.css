@@ -1,11 +1,14 @@
-:root:has(.lobby-shell) { scrollbar-gutter: stable; }
+:root:has(.lobby-shell, .room-shell) { scrollbar-gutter: stable; }
+
+.page-shell:is(.lobby-shell, .room-shell) {
+  width: 100%;
+  padding-inline: clamp(.75rem, 2vw, 2.5rem);
+}
 
 .page-shell.lobby-shell {
   --lobby-gap: clamp(.85rem, 2vw, 1.4rem);
   display: grid;
   gap: var(--lobby-gap);
-  width: 100%;
-  padding-inline: clamp(.75rem, 2vw, 2.5rem);
   padding-top: clamp(1.25rem, 4vw, 3rem);
 }
 
@@ -182,6 +185,10 @@
   gap: .65rem 1rem;
   padding: .75rem 0;
   border-top: 1px solid var(--line);
+}
+
+.lobby-shell .community-tables .community-table-list > li {
+  padding-inline: clamp(.75rem, 1.5vw, 1rem);
 }
 
 .community-table-list strong,

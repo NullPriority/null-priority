@@ -364,10 +364,10 @@ class CardImageCache:
         self._databases = databases
         self._downloads: dict[str, asyncio.Task[tuple[Path, str]]] = {}
         self._printing_lock = asyncio.Lock()
-        self._printing_option_requests: dict[tuple[str, int, bool], asyncio.Task[dict[str, Any]]] = {}
+        self._printing_option_requests: dict[tuple[str, int, bool, str], asyncio.Task[dict[str, Any]]] = {}
         self._printing_slots = asyncio.Semaphore(4)
         self._next_printing_lookup = 0.0
-        self._printing_options: dict[tuple[str, int, bool], tuple[float, dict[str, Any]]] = {}
+        self._printing_options: dict[tuple[str, int, bool, str], tuple[float, dict[str, Any]]] = {}
         self._printing_metadata: dict[str, tuple[float, dict[str, Any]]] = {}
         self._metadata_requests: dict[str, asyncio.Task[dict[str, Any]]] = {}
         self._downloaded = sum(1 for path in root.rglob("*") if path.is_file()) if root.exists() else 0
@@ -469,6 +469,14 @@ class CardImageCache:
             pending.add_done_callback(forget)
         return await asyncio.shield(pending)
 
+    async def printing_oracle_id(self, printing_id: str) -> str:
+        path = self._printing_path(CardPrinting(scryfall_id=printing_id))
+        card = await self._metadata_for_printing(path)
+        oracle = card.get("oracle_id")
+        if not isinstance(oracle, str) or not re.fullmatch(r"[0-9a-f-]{36}", oracle):
+            raise KeyError("The printing has no Oracle identity")
+        return oracle
+
     def _source(
         self, oracle_prefix: str, face: int, size: str, *,
         token_name: str | None = None, token_art: str | None = None,
@@ -505,23 +513,31 @@ class CardImageCache:
 
     @staticmethod
     def _printing_page(
-        oracle_id: str, page: int, include_other_languages: bool = False, *,
+        oracle_id: str, page: int, include_other_languages: bool = False, set_code: str = "", *,
         budget: HttpsFetchBudget,
     ) -> dict[str, Any]:
         if not re.fullmatch(r"[0-9a-f-]{36}", oracle_id):
             raise ValueError("Invalid Oracle identity")
         language_filter = "" if include_other_languages else " lang:en"
+        if set_code and not re.fullmatch(r"[a-z0-9]{2,10}", set_code):
+            raise ValueError("Invalid set code")
+        set_filter = f" set:{set_code}" if set_code else ""
         query = urllib.parse.urlencode({
-            "q": f"oracleid:{oracle_id}{language_filter}", "unique": "prints", "order": "released",
-            "include_multilingual": str(include_other_languages).lower(), "page": page,
+            "q": f"oracleid:{oracle_id}{language_filter}{set_filter}", "unique": "prints", "order": "released",
+            "include_multilingual": str(include_other_languages).lower(), "include_extras": "true", "page": page,
         })
-        with open_public_https_get(
-            f"https://api.scryfall.com/cards/search?{query}",
-            headers={"Accept": "application/json", "User-Agent": SCRYFALL_USER_AGENT},
-            allowed_hosts=_SCRYFALL_API_HOSTS, timeout=_PRINTING_OPTIONS_TIMEOUT,
-            provider="The Scryfall API", budget=budget,
-        ) as response:
-            payload = json.loads(budget.read(response, 8 * 1024 * 1024))
+        try:
+            with open_public_https_get(
+                f"https://api.scryfall.com/cards/search?{query}",
+                headers={"Accept": "application/json", "User-Agent": SCRYFALL_USER_AGENT},
+                allowed_hosts=_SCRYFALL_API_HOSTS, timeout=_PRINTING_OPTIONS_TIMEOUT,
+                provider="The Scryfall API", budget=budget,
+            ) as response:
+                payload = json.loads(budget.read(response, 8 * 1024 * 1024))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404 and set_code:
+                return {"printings": [], "has_more": False}
+            raise
         rows = []
         for raw in payload.get("data", ()):
             if raw.get("oracle_id") != oracle_id or (not include_other_languages and raw.get("lang") != "en"):
@@ -540,18 +556,18 @@ class CardImageCache:
         budget.remaining()
         return {"printings": rows, "has_more": payload.get("has_more") is True}
 
-    async def _load_printing_options(self, key: tuple[str, int, bool]) -> dict[str, Any]:
+    async def _load_printing_options(self, key: tuple[str, int, bool, str]) -> dict[str, Any]:
         budget = HttpsFetchBudget(_PRINTING_OPTIONS_TIMEOUT)
-        result = await self._query_printing(budget, self._printing_page, *key)
+        result = await self._query_printing(budget, self._printing_page, *(key if key[-1] else key[:-1]))
         if len(self._printing_options) >= 32 and key not in self._printing_options:
             self._printing_options.pop(next(iter(self._printing_options)))
         self._printing_options[key] = (time.monotonic() + 3600, result)
         return result
 
     async def printing_options(
-        self, oracle_id: str, page: int, *, include_other_languages: bool = False,
+        self, oracle_id: str, page: int, *, include_other_languages: bool = False, set_code: str = "",
     ) -> dict[str, Any]:
-        key = oracle_id, page, include_other_languages
+        key = oracle_id, page, include_other_languages, set_code
         cached = self._printing_options.get(key)
         if cached is not None and cached[0] > time.monotonic():
             return cached[1]
@@ -569,6 +585,19 @@ class CardImageCache:
             pending.add_done_callback(forget)
         # One picker closing must not cancel the same page for other clients.
         return await asyncio.shield(pending)
+
+    async def printing_sets(self, oracle_id: str, *, include_other_languages: bool = False) -> list[dict[str, str]]:
+        """Use every catalog page, including older sets outside the first page."""
+        sets: dict[str, str] = {}
+        for page in range(1, 65):
+            result = await self.printing_options(oracle_id, page, include_other_languages=include_other_languages)
+            for row in result["printings"]:
+                code = row["printing"].get("set_code")
+                if code and re.fullmatch(r"[a-z0-9]{2,10}", code):
+                    sets.setdefault(code, row["set_name"])
+            if not result["has_more"]:
+                break
+        return [{"code": code, "name": name} for code, name in sets.items()]
 
     @staticmethod
     def _download(source: str, destination: Path, budget: HttpsFetchBudget | None = None) -> str:

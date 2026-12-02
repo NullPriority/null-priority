@@ -55,17 +55,17 @@
   --battlefield-slot-width: var(--battlefield-card-height);
 }
 .battlefield-row:not(.battlefield-land-grid) { --preferred-card-height: clamp(66px, calc(var(--table-unit) * 8.8), 154px); }
-.battlefield-row.battlefield-creatures {
+.battlefield-row:is(.battlefield-creatures, .battlefield-planeswalkers) {
   --preferred-card-height: clamp(84px, calc(var(--table-unit) * 11.2), 190px);
   --battlefield-height-fill: 1;
 }
 
 /* Match the printed image to the frame after an attachment rail caps it. */
-.battlefield-creatures .battlefield-printed-face {
+:is(.battlefield-creatures, .battlefield-planeswalkers) .battlefield-printed-face {
   width: var(--frame-width);
   height: var(--frame-height);
 }
-.battlefield-creatures .battlefield-card.tapped .battlefield-printed-face {
+:is(.battlefield-creatures, .battlefield-planeswalkers) .battlefield-card.tapped .battlefield-printed-face {
   width: var(--frame-height);
   height: var(--frame-width);
 }

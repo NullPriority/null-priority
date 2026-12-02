@@ -81,9 +81,7 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     await expect(host.getByTestId("selected-card-actions")).toContainText("Swamp");
     await host.getByTestId("selected-card-actions").getByRole("button", { name: "Close" }).click();
 
-    const main = host.getByTestId("phase-rail").getByRole("button", { name: "Main 1" });
-    await main.click();
-    await host.getByRole("button", { name: "Advance to first main" }).click();
+    await host.getByRole("button", { name: "First main", exact: true }).click();
     await expect(host.getByText("Priority held · First main phase")).toBeVisible({ timeout: 45_000 });
     await expect(host.getByTestId("exact-step-label")).toHaveText("Main Phase 1");
     const handBox = (await hand.boundingBox())!;
@@ -100,7 +98,8 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     expect((await stackToggle.boundingBox())!.y).toBeLessThan((await battlefield.boundingBox())!.y);
     expect((await passTurn.boundingBox())!.x).toBeGreaterThan(handBox.x + handBox.width);
     await expect(passTurn).toBeInViewport({ ratio: 1 });
-    expect((await passTurn.boundingBox())!.y).toBeGreaterThanOrEqual(actionsBox.y + actionsBox.height);
+    const passBox = (await passTurn.boundingBox())!;
+    expect(passBox.y + passBox.height).toBeLessThanOrEqual(actionsBox.y + 1);
     const desktop = await measureLayout("desktop-layout");
     expect(desktop.headerHeight).toBeLessThanOrEqual(45);
     expect(desktop.battlefieldTop).toBeLessThanOrEqual(78);
@@ -114,6 +113,7 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     const initialWidth = (await opponent.boundingBox())!.width;
     const initialRailWidth = (await sidebar.boundingBox())!.width;
     await openGameMenu(host);
+    await host.getByRole("button", { name: "Table settings", exact: true }).click();
     await settings.locator("summary").first().click();
     await settings.getByLabel("Use art crops at medium hand height").check();
     const handHeight = settings.getByRole("slider", { name: "Hand panel height" });
@@ -189,6 +189,7 @@ test("@browser-lifecycle table layout, companion windows and explicit first-main
     await host.reload();
     await expect(hand.locator(".hand-scroll")).not.toHaveClass(/art-focused/);
     await openGameMenu(host);
+    await host.getByRole("button", { name: "Table settings", exact: true }).click();
     await settings.locator("summary").first().click();
     await expect(settings.getByLabel("Use art crops at medium hand height")).toBeChecked();
     await host.getByTestId("open-game-menu").click();
@@ -326,6 +327,56 @@ test("@browser-rules pending cascade, controller targets, commander return and p
   }));
   await page.screenshot({ path: info.outputPath("targets-by-seat.png") });
 
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await mount("player-target");
+  const expand = page.getByRole("button", { name: "Expand choice" });
+  const picker = page.getByRole("dialog", { name: "Bojuka Bog targets" });
+  await expect(picker.or(expand)).toBeVisible();
+  if (await expand.isVisible()) await expand.click();
+  await expect(picker).toBeVisible();
+  const bounds = (await picker.boundingBox())!;
+  expect(bounds.x).toBeGreaterThan(16);
+  expect(bounds.y).toBeGreaterThan(16);
+  expect(bounds.height).toBeLessThan(450);
+  const firstPlayer = picker.getByTestId("choice-target-A");
+  const lastPlayer = picker.getByTestId("choice-target-D");
+  await expect(lastPlayer).toBeInViewport({ ratio: 1 });
+  const firstBounds = (await firstPlayer.boundingBox())!;
+  const lastBounds = (await lastPlayer.boundingBox())!;
+  expect(lastBounds.y).toBe(firstBounds.y);
+  expect(lastBounds.x).toBeGreaterThan(firstBounds.x);
+  await page.screenshot({ path: info.outputPath("player-target-overlay.png") });
+  await page.setViewportSize({ width: 660, height: 720 });
+  const mid = await Promise.all(["A", "B", "C", "D"].map((seat) => picker.getByTestId(`choice-target-${seat}`).boundingBox()));
+  expect(mid[0]!.y).toBe(mid[1]!.y);
+  expect(mid[2]!.y).toBe(mid[3]!.y);
+  expect(mid[0]!.x).toBe(mid[2]!.x);
+  expect(mid[3]!.y).toBeGreaterThan(mid[0]!.y);
+  await page.screenshot({ path: info.outputPath("player-target-overlay-two-columns.png") });
+  await page.setViewportSize({ width: 310, height: 700 });
+  const narrow = await Promise.all([firstPlayer.boundingBox(), lastPlayer.boundingBox()]);
+  expect(narrow[0]!.x).toBe(narrow[1]!.x);
+  expect(narrow[1]!.y).toBeGreaterThan(narrow[0]!.y);
+  await expect(lastPlayer).toBeInViewport({ ratio: 1 });
+  await lastPlayer.check();
+  await picker.getByTestId("submit-choice").click();
+  await expect(page.locator("body")).toHaveAttribute("data-answer", JSON.stringify({ targets: { player: ["D"] } }));
+  await page.setViewportSize({ width: 800, height: 625 });
+
+  await mount("graveyard-target");
+  const necromancy = page.getByRole("button", { name: "Inspect Necromancy", exact: true });
+  const targetPreview = page.locator(".floating-card-preview");
+  await necromancy.hover();
+  await expect(targetPreview).toContainText("Necromancy");
+  const graveyardChoice = page.getByRole("checkbox", { name: "Gravecrawler", exact: true });
+  await graveyardChoice.hover();
+  await expect(targetPreview).toContainText("Gravecrawler");
+  await graveyardChoice.focus();
+  await expect(targetPreview).toContainText("Gravecrawler");
+  await page.keyboard.press("Space");
+  await page.getByTestId("submit-choice").click();
+  await expect(page.locator("body")).toHaveAttribute("data-answer", JSON.stringify({ targets: { creature: ["B15"] } }));
+
   await mount("commander");
   const destinations = page.getByTestId("choice-replacement");
   await expect(destinations.locator("option")).toHaveText(["Move to command zone", "Return to hand"]);
@@ -376,6 +427,9 @@ test("@browser-rules pending cascade, controller targets, commander return and p
   await expect(preview).toContainText("Forest");
   const creature = page.getByRole("button", { name: "Inspect Creature with counters", exact: true });
   const stats = creature.getByTestId("card-current-stats");
+  await expect(creature.locator('[data-ability="shroud"] > .ms-ability-shroud')).toBeVisible();
+  await expect(creature.locator('[data-ability="flying"] > .ms-ability-flying')).toBeVisible();
+  await expect(creature).toHaveAccessibleDescription(/Flying, Shroud/);
   await expect(stats).toHaveText("5/6");
   await expect(stats).toHaveAttribute("title", "Current power and toughness 5/6");
   await expect(stats.locator("[data-direction]")).toHaveCount(0);
@@ -505,6 +559,7 @@ test("@browser-lifecycle high-contrast seat patterns distinguish all four boards
     }));
     await expect.poll(() => mark(badge("A")).then((cue) => cue.display)).toBe("none");
     await openGameMenu(host);
+    await host.getByRole("button", { name: "Table settings", exact: true }).click();
     const settings = host.getByTestId("table-settings");
     await settings.locator("summary").first().click();
     await settings.getByRole("checkbox", { name: "High-contrast seat patterns" }).check();
@@ -547,6 +602,7 @@ test("@browser-lifecycle saves and applies named table layouts without replacing
   );
   async function openSettings() {
     await openGameMenu(host);
+    await host.getByRole("button", { name: "Table settings", exact: true }).click();
     const settings = host.getByTestId("table-settings");
     if ((await settings.getAttribute("open")) === null) await settings.locator("summary").first().click();
     return settings;

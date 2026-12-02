@@ -130,7 +130,7 @@ export function HandWidthDivider({ width, onResize, onToggleFit }: {
 }
 
 export function HandRail({
-  cards, zoneOffers, view, selection, selectedRef, actionsForCard, onIntent, onInspect, onDrag, onDrop, artFocused, onResize,
+  cards, zoneOffers, view, selection, selectedRef, highlightedRef, actionsForCard, onIntent, onInspect, onDrag, onDrop, artFocused, onResize,
 }: {
   cards: JsonValue[];
   artFocused: boolean;
@@ -139,6 +139,7 @@ export function HandRail({
   view: ProjectedView;
   selection: TableObjectSelection | null;
   selectedRef: string;
+  highlightedRef?: string;
   actionsForCard: (ref: string) => LegalAction[];
   onIntent: (actions: LegalAction[], card: JsonValue) => void;
   onInspect: (card: JsonValue) => void;
@@ -166,7 +167,7 @@ export function HandRail({
     return <CardTile key={ref || index} value={card} view={view} origin={origin} artCrop={cropArt} reserveManaCost
       actions={selection ? [] : actionsForCard(ref)} onIntent={selection ? undefined : onIntent}
       onInspect={onInspect} onDragCard={onDrag} onDropCard={onDrop}
-      selected={selectedRef === ref || chosen} choice={choice} explainUnavailable={!origin} />;
+      selected={selectedRef === ref || chosen} highlight={highlightedRef === ref} choice={choice} explainUnavailable={!origin} />;
   }
 
   return <>

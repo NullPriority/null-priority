@@ -88,7 +88,12 @@ def _target_controller_pair_dependencies(effects, schema, mechanics) -> tuple[st
 
 
 def has_target_controller_search_role(effect: Mapping[str, Any]) -> bool:
-    if not isinstance(effect, Mapping) or effect.get("op") != OPTIONAL_EFFECT_OPERATION:
+    if not isinstance(effect, Mapping):
+        return False
+    if effect.get("op") == "search":
+        role = effect.get("searching_player")
+        return isinstance(role, Mapping) and role.get("kind") == TARGET_CONTROLLER_INFORMATION_KIND
+    if effect.get("op") != OPTIONAL_EFFECT_OPERATION:
         return False
     nested = effect.get("effects")
     search_player = (
@@ -109,6 +114,8 @@ def _target_controller_search_dependencies(effects, schema, mechanics) -> tuple[
                or has_target_controller_search_role(effect) for effect in effects[2:])
     ):
         return ()
+    if effects[0].get("op") == "sacrifice":
+        return _controller_artifact_creature_sacrifice_dependencies(effects, schema, mechanics)
     wrapper = effects[1]
     nested = wrapper.get("effects")
     if (
@@ -135,6 +142,30 @@ def _target_controller_search_dependencies(effects, schema, mechanics) -> tuple[
     if not all(parts):
         return ()
     return (TARGET_CONTROLLER_INFORMATION_CAPABILITY, *(dependency for part in parts for dependency in part))
+
+
+def _controller_artifact_creature_sacrifice_dependencies(effects, schema, mechanics):
+    from ..compiler.bound_effect_programs import (
+        ARTIFACT_CREATURE_CONTROLLER_SACRIFICE_CAPABILITY,
+        ARTIFACT_CREATURE_CONTROLLER_SACRIFICE_MECHANIC, target_artifact_creature_controller_sacrifice,
+    )
+    from ..compiler.library_search_templates import fixed_library_search_effect_template
+    from ..target_controller_information import target_controller_reference
+
+    _, expected_effects, expected_schema, _ = target_artifact_creature_controller_sacrifice()
+    template = fixed_library_search_effect_template(
+        "Search your library for a noncreature artifact card, put it onto the battlefield, then shuffle."
+    )
+    if (len(effects) != 2 or ARTIFACT_CREATURE_CONTROLLER_SACRIFICE_MECHANIC not in mechanics
+            or thaw_value(schema) != expected_schema or thaw_value(effects[:1]) != list(expected_effects)
+            or template is None):
+        return ()
+    search = {**template.compiled()[1][0], "searching_player": target_controller_reference(),
+              "count": {"minimum": 0, "maximum": 1}, "optional": True}
+    if thaw_value(effects[1]) != search:
+        return ()
+    return (ARTIFACT_CREATURE_CONTROLLER_SACRIFICE_CAPABILITY, TARGET_CONTROLLER_INFORMATION_CAPABILITY,
+            "target.revalidate_resolution", "library.search.fixed_to_battlefield")
 
 
 def _untap_and_combat_prevention_dependencies(effects, schema, mechanics):

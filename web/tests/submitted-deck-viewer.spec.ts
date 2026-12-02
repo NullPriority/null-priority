@@ -48,9 +48,9 @@ test("@browser-lifecycle opens only the seated player's submitted deck and prese
     await openDeck.click();
     const library = host.getByRole("dialog", { name: "Your library", exact: true });
     await expect(library.getByText("92 cards in library", { exact: true })).toBeVisible();
-    await expect(library.getByLabel("Sort by")).toHaveValue("type");
-    await library.getByLabel("Sort by").selectOption("name");
-    await expect(library.getByRole("heading", { name: /Possible cards/ })).toBeVisible();
+    await library.getByRole("combobox", { name: "Card type" }).selectOption("Land");
+    await library.getByRole("combobox", { name: "Mana value" }).selectOption("0");
+    await expect(library.getByRole("heading", { name: /Lands/ })).toBeVisible();
     const popupReady = host.waitForEvent("popup");
     await library.getByRole("button", { name: "Open in window", exact: true }).click();
     const popup = await popupReady;
@@ -71,6 +71,10 @@ test("@browser-lifecycle opens only the seated player's submitted deck and prese
     const selected = popup.getByRole("region", { name: "Selected card" });
     await expect(selected).toContainText("Basic Land");
     await expect(selected.locator("img")).toHaveAttribute("src", /^https?:\/\/.+\/api\/v1\/cards\/.+edition=m21&collector=269/);
+    await popup.getByRole("button", { name: /Swamp/ }).press("ArrowUp");
+    await expect(selected.getByRole("heading", { name: "Forest" })).toBeVisible();
+    await popup.getByRole("button", { name: "Card grid", exact: true }).click();
+    await expect(popup.getByRole("button", { name: "Card grid", exact: true })).toHaveAttribute("aria-pressed", "true");
     const search = popup.getByRole("searchbox", { name: "Search cards" });
     await search.fill("foREST");
     await expect(popup.getByRole("button", { name: /Forest/ })).toBeVisible();

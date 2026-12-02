@@ -3,7 +3,7 @@
 import asyncio
 from datetime import date
 import json
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Request, Response
 from pydantic import Field, ValidationError, model_validator
@@ -24,6 +24,7 @@ from .deck_discovery import (
 )
 from .deck_primers import PrimerVisibility
 from .deck_readiness import assess_deck, compact_deck_preflight
+from .deck_tokens import deck_tokens
 from .deck_share import register_deck_share_routes
 from .permissions import has_permission, require_live_permission
 from .profile_metrics import DeckPerformance
@@ -37,6 +38,11 @@ class WorkspaceEntry(StrictModel):
     board: DeckBoard
     tags: list[str] = Field(default_factory=list)
     printing: dict[str, Any] | None = None
+    token_oracle_id: str | None = Field(default=None, pattern=r"^[0-9a-f-]{36}$")
+
+
+class WorkspaceTokenList(StrictModel):
+    names: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(max_length=2000)
 
 
 class WorkspaceOrigin(StrictModel):
@@ -123,6 +129,13 @@ def _draft_definition(
         if not entry.name:
             raise ValueError("Enter a name for every card before saving")
         entry.tags = list(dict.fromkeys(tag.strip() for tag in entry.tags if tag.strip()))
+        if entry.token_oracle_id:
+            try:
+                token = runtime.card_db.by_oracle_id(entry.token_oracle_id)
+            except KeyError as exc:
+                raise ValueError("Unknown token variant") from exc
+            if entry.board != "tokens" or token.layout not in {"token", "double_faced_token"} or token.name != entry.name:
+                raise ValueError("The selected token variant does not match this entry")
         entries.append(entry)
     metadata = dict(prior.metadata) if prior else {}
     metadata.pop("format_legality", None)
@@ -256,6 +269,16 @@ def _public_deck_viewer(request: Request, runtime=Depends(_runtime)) -> str | No
 
 
 def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
+    def catalog_card_details(card_db, names):
+        details = {}
+        for name in dict.fromkeys(names):
+            try:
+                details[name] = card_summary(card_db.lookup(name, fuzzy=False))
+            except KeyError:
+                # A draft may contain a name the catalog cannot resolve.
+                pass
+        return details
+
     register_deck_share_routes(app)
 
     @app.get("/api/v1/me/decks/{deck_id}/primer")
@@ -328,73 +351,7 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
         except (ValidationError, ValueError) as exc:
             raise HTTPException(502, "Codex returned an unusable deck result. Try again.") from exc
 
-    @app.get("/api/v1/public/decks", dependencies=[Depends(_uncached_public_deck_response)])
-    def public_decks(
-        query: str = Query(default="", max_length=200),
-        page: int = Query(default=1, ge=1, le=PUBLIC_DECK_MAX_PAGE),
-        bracket: int | None = Query(default=None, ge=1, le=5),
-        creator: str = Query(default="", max_length=200),
-        facets: bool = Query(default=False),
-        runtime=Depends(_runtime),
-    ):
-        result = runtime.store.public_decks(query, page, bracket=bracket, creator=creator, facets=facets)
-        add_commander_art(result["decks"], runtime.card_db)
-        return result
-
-    @app.get("/api/v1/public/decks/{deck_id}", dependencies=[Depends(_uncached_public_deck_response)])
-    def public_deck(
-        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
-        viewer_id: str | None = Depends(_public_deck_viewer),
-        runtime=Depends(_runtime),
-    ):
-        try:
-            return runtime.store.public_deck(deck_id, viewer_id=viewer_id)
-        except StoreNotFound as exc:
-            raise _translate_store_error(exc) from exc
-
-    @app.get("/api/v1/public/decks/{deck_id}/export", dependencies=[Depends(_uncached_public_deck_response)])
-    def export_deck(deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), runtime=Depends(_runtime)) -> Response:
-        payload = runtime.store.public_deck_export(deck_id)
-        if payload is None:
-            raise HTTPException(404, "This deck revision is no longer public.")
-        if len(payload) > PORTABLE_DECK_MAX_BYTES:
-            raise HTTPException(413, "This revision exceeds the portable deck file size limit.")
-        return Response(payload, media_type="application/json", headers={
-            "Content-Disposition": f'attachment; filename="null-priority-deck-{deck_id}.json"',
-            "X-Content-Type-Options": "nosniff",
-        })
-
-    @app.put("/api/v1/public/decks/{deck_id}/follow", dependencies=[Depends(_csrf)])
-    def follow_public_deck(
-        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
-    ):
-        try:
-            return {"following": runtime.store.set_public_deck_follow(guest["guest_id"], deck_id, following=True)}
-        except (StoreNotFound, StoreForbidden) as exc:
-            raise _translate_store_error(exc) from exc
-
-    @app.delete("/api/v1/public/decks/{deck_id}/follow", dependencies=[Depends(_csrf)])
-    def unfollow_public_deck(
-        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
-    ):
-        return {"following": runtime.store.set_public_deck_follow(guest["guest_id"], deck_id, following=False)}
-
-    @app.get("/api/v1/me/deck-follows")
-    def followed_decks(guest=Depends(_guest), runtime=Depends(_runtime)):
-        decks = runtime.store.followed_decks(guest["guest_id"])
-        add_commander_art([entry["deck"] for entry in decks if entry["deck"] is not None], runtime.card_db)
-        return {"decks": decks}
-
-    @app.post("/api/v1/public/decks/{deck_id}/copy", status_code=201, dependencies=[Depends(_csrf)])
-    def copy_public_deck(
-        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
-    ):
-        try:
-            deck = runtime.store.copy_public_deck(guest["guest_id"], deck_id)
-            add_commander_art([deck], runtime.card_db)
-            return {"deck": deck}
-        except (StoreNotFound, StoreForbidden) as exc:
-            raise _translate_store_error(exc) from exc
+    _register_public_deck_routes(app, catalog_card_details)
 
     @app.get("/api/v1/me/decks/{deck_id}/performance")
     def deck_performance(
@@ -486,18 +443,16 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    @app.post("/api/v1/me/deck-editor/tokens", dependencies=[Depends(_csrf)])
+    async def related_tokens(body: WorkspaceTokenList, request: Request, guest=Depends(_guest), runtime=Depends(_runtime)):
+        return await deck_tokens(runtime.card_db, request.app.state.images, body.names, card_summary)
+
     @app.post("/api/v1/me/deck-editor/import", dependencies=[Depends(_csrf)])
     async def import_list(body: WorkspaceImport, _guest_session=Depends(_guest), runtime=Depends(_runtime)):
         try:
             def load():
                 deck = _import_definition(runtime, body)
-                details = {}
-                for name in dict.fromkeys(entry.name for entry in deck.entries):
-                    try:
-                        details[name] = card_summary(runtime.card_db.lookup(name, fuzzy=False))
-                    except KeyError:
-                        # An imported draft may contain unresolved names.
-                        pass
+                details = catalog_card_details(runtime.card_db, (entry.name for entry in deck.entries))
                 return {"deck": deck.to_dict(), "card_details": details}
 
             return await asyncio.to_thread(load)
@@ -512,3 +467,106 @@ def register_deck_workspace_routes(app: FastAPI, card_summary) -> None:
             raise _translate_store_error(exc) from exc
         except (KeyError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+def _register_public_deck_routes(app: FastAPI, catalog_card_details) -> None:
+    @app.get("/api/v1/public/decks", dependencies=[Depends(_uncached_public_deck_response)])
+    def public_decks(
+        query: str = Query(default="", max_length=200),
+        page: int = Query(default=1, ge=1, le=PUBLIC_DECK_MAX_PAGE),
+        bracket: int | None = Query(default=None, ge=1, le=5),
+        creator: str = Query(default="", max_length=200),
+        facets: bool = Query(default=False),
+        runtime=Depends(_runtime),
+    ):
+        result = runtime.store.public_decks(query, page, bracket=bracket, creator=creator, facets=facets)
+        add_commander_art(result["decks"], runtime.card_db)
+        return result
+
+    @app.get("/api/v1/public/decks/{deck_id}", dependencies=[Depends(_uncached_public_deck_response)])
+    def public_deck(
+        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+        workspace: bool = Query(default=False),
+        viewer_id: str | None = Depends(_public_deck_viewer),
+        runtime=Depends(_runtime),
+    ):
+        try:
+            result = runtime.store.public_deck(deck_id, viewer_id=viewer_id, include_revisions=workspace)
+            if workspace and (deck := result["deck"]):
+                result["card_details"] = catalog_card_details(
+                    runtime.card_db, (entry["name"] for entry in deck["entries"]),
+                )
+            return result
+        except StoreNotFound as exc:
+            raise _translate_store_error(exc) from exc
+
+    @app.get("/api/v1/public/decks/{deck_id}/export", dependencies=[Depends(_uncached_public_deck_response)])
+    def export_deck(deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), runtime=Depends(_runtime)) -> Response:
+        payload = runtime.store.public_deck_export(deck_id)
+        if payload is None:
+            raise HTTPException(404, "This deck revision is no longer public.")
+        if len(payload) > PORTABLE_DECK_MAX_BYTES:
+            raise HTTPException(413, "This revision exceeds the portable deck file size limit.")
+        return Response(payload, media_type="application/json", headers={
+            "Content-Disposition": f'attachment; filename="null-priority-deck-{deck_id}.json"',
+            "X-Content-Type-Options": "nosniff",
+        })
+
+    @app.put("/api/v1/public/decks/{deck_id}/follow", dependencies=[Depends(_csrf)])
+    def follow_public_deck(
+        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+    ):
+        try:
+            return {"following": runtime.store.set_public_deck_follow(guest["guest_id"], deck_id, following=True)}
+        except (StoreNotFound, StoreForbidden) as exc:
+            raise _translate_store_error(exc) from exc
+
+    @app.delete("/api/v1/public/decks/{deck_id}/follow", dependencies=[Depends(_csrf)])
+    def unfollow_public_deck(
+        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+    ):
+        return {"following": runtime.store.set_public_deck_follow(guest["guest_id"], deck_id, following=False)}
+
+    @app.get("/api/v1/me/deck-follows")
+    def followed_decks(guest=Depends(_guest), runtime=Depends(_runtime)):
+        decks = runtime.store.followed_decks(guest["guest_id"])
+        add_commander_art([entry["deck"] for entry in decks if entry["deck"] is not None], runtime.card_db)
+        return {"decks": decks}
+
+    @app.get("/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}",
+             dependencies=[Depends(_uncached_public_deck_response)])
+    def followed_revision(
+        lineage_id: str = Path(pattern=r"^[0-9a-f]{32}$"), revision_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+        guest=Depends(_guest), runtime=Depends(_runtime),
+    ):
+        try:
+            deck = runtime.store.followed_deck_revision(guest["guest_id"], lineage_id, revision_id)
+            return {"deck": deck, "card_details": catalog_card_details(
+                runtime.card_db, (entry["name"] for entry in deck["entries"]),
+            )}
+        except StoreNotFound as exc:
+            raise _translate_store_error(exc) from exc
+
+    @app.post("/api/v1/me/deck-follows/{lineage_id}/revisions/{revision_id}/copy", status_code=201,
+              dependencies=[Depends(_csrf)])
+    def copy_followed_revision(
+        lineage_id: str = Path(pattern=r"^[0-9a-f]{32}$"), revision_id: str = Path(pattern=r"^[0-9a-f]{32}$"),
+        guest=Depends(_guest), runtime=Depends(_runtime),
+    ):
+        try:
+            deck = runtime.store.copy_followed_deck_revision(guest["guest_id"], lineage_id, revision_id)
+            add_commander_art([deck], runtime.card_db)
+            return {"deck": deck}
+        except (StoreNotFound, StoreForbidden) as exc:
+            raise _translate_store_error(exc) from exc
+
+    @app.post("/api/v1/public/decks/{deck_id}/copy", status_code=201, dependencies=[Depends(_csrf)])
+    def copy_public_deck(
+        deck_id: str = Path(pattern=r"^[0-9a-f]{32}$"), guest=Depends(_guest), runtime=Depends(_runtime),
+    ):
+        try:
+            deck = runtime.store.copy_public_deck(guest["guest_id"], deck_id)
+            add_commander_art([deck], runtime.card_db)
+            return {"deck": deck}
+        except (StoreNotFound, StoreForbidden) as exc:
+            raise _translate_store_error(exc) from exc

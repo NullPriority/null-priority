@@ -1,0 +1,152 @@
+"""Store operations for reading and copying public and saved decks."""
+
+from __future__ import annotations
+
+from contextlib import AbstractContextManager
+import json
+import sqlite3
+from typing import Any, TYPE_CHECKING
+import uuid
+
+from quorune import DeckDefinition, deck_list_fingerprint
+
+from .deck_discovery import (
+    export_public_deck, library_deck_summary, list_public_decks,
+    public_deck_definition, public_deck_details, public_deck_row,
+)
+from .deck_follows import (
+    FollowedDeckSource, draft_lineage_id, followed_deck_rows, followed_deck_summary,
+    followed_revision_row, public_deck_view, published_revision_rows,
+)
+from .deck_primers import DeckPrimer, active_revision_id, read_primer, visible_primer
+from .store_errors import StoreForbidden, StoreNotFound
+
+
+class DeckLibraryStore:
+    """Share the owning store's connections and revision writer."""
+
+    if TYPE_CHECKING:
+        def _connection(self, *, write: bool = False) -> AbstractContextManager[sqlite3.Connection]: ...
+
+        def _save_library_deck(
+            self, connection: sqlite3.Connection, guest_id: str, definition: DeckDefinition, **kwargs: Any,
+        ) -> dict[str, Any]: ...
+
+    def public_decks(
+        self, query: str, page: int, *, bracket: int | None = None, creator: str = "", facets: bool = False,
+    ) -> dict[str, Any]:
+        with self._connection() as connection:
+            connection.execute("BEGIN")
+            return list_public_decks(connection, query, page, bracket=bracket, creator=creator, facets=facets)
+
+    def public_deck(
+        self, deck_id: str, *, viewer_id: str | None = None, include_revisions: bool = False,
+    ) -> dict[str, Any]:
+        with self._connection(write=viewer_id is not None) as connection:
+            if viewer_id is None:
+                connection.execute("BEGIN")
+            detail = public_deck_view(connection, deck_id, viewer_id)
+            if detail and detail["deck"] is not None:
+                deck = detail["deck"]
+                if row := public_deck_row(connection, deck["id"]):
+                    if primer := visible_primer(connection, row, viewer_id):
+                        deck["primer"] = primer
+                    if include_revisions and detail["following"]:
+                        detail["followed_id"] = draft_lineage_id(connection, deck["id"])
+                        detail["revisions"] = [
+                            {"id": revision["deck_id"], "revision": revision["revision"],
+                             "name": revision["name"], "saved_at": revision["created_at"]}
+                            for revision in published_revision_rows(connection, deck["id"])
+                        ]
+        if detail is None:
+            raise StoreNotFound("Public deck not found")
+        return detail
+
+    def public_deck_export(self, deck_id: str) -> bytes | None:
+        with self._connection() as connection:
+            return export_public_deck(connection, deck_id)
+
+    def followed_decks(self, guest_id: str) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            return [followed_deck_summary(row) for row in followed_deck_rows(connection, guest_id)]
+
+    def followed_deck_for_play(self, guest_id: str, lineage_id: str) -> FollowedDeckSource:
+        with self._connection() as connection:
+            rows = followed_deck_rows(connection, guest_id, lineage_id)
+        if not rows or rows[0]["deck_id"] is None:
+            raise StoreNotFound("Followed deck is no longer public or in your library")
+        row = rows[0]
+        return FollowedDeckSource(lineage_id, row["deck_id"], public_deck_definition(row))
+
+    def followed_deck_revision(
+        self, guest_id: str, lineage_id: str, revision_id: str,
+    ) -> dict[str, Any]:
+        with self._connection() as connection:
+            connection.execute("BEGIN")
+            row = followed_revision_row(connection, guest_id, lineage_id, revision_id)
+            if row is None:
+                raise StoreNotFound("This followed revision is unavailable")
+            return public_deck_details(row)
+
+    def copy_followed_deck_revision(self, guest_id: str, lineage_id: str, revision_id: str) -> dict[str, Any]:
+        with self._connection(write=True) as connection:
+            row = followed_revision_row(connection, guest_id, lineage_id, revision_id)
+            return self._copy_public_deck_row(connection, guest_id, row)
+
+    def copy_public_deck(self, guest_id: str, deck_id: str) -> dict[str, Any]:
+        """Check current publication and save the private copy under one write lock."""
+        with self._connection(write=True) as connection:
+            return self._copy_public_deck_row(connection, guest_id, public_deck_row(connection, deck_id))
+
+    def _copy_public_deck_row(
+        self, connection: sqlite3.Connection, guest_id: str, row: sqlite3.Row | None,
+    ) -> dict[str, Any]:
+        if row is None:
+            raise StoreNotFound("Public deck not found")
+        if row["owner_guest_id"] == guest_id:
+            raise StoreForbidden("You already own this deck")
+        deck = public_deck_definition(row)
+        deck.source = "browser-editor"
+        # Keep intentional copies independent of other matching decks.
+        deck.metadata["library_copy_id"] = uuid.uuid4().hex
+        return self._save_library_deck(
+            connection, guest_id, deck, fingerprint=deck_list_fingerprint(deck), previous_id=None, public=False,
+            bracket=json.loads(row["preflight_json"]).get("library_bracket"),
+        )
+
+    def saved_deck(self, guest_id: str, deck_id: str) -> DeckDefinition:
+        with self._connection() as connection:
+            row = connection.execute(
+                """
+                SELECT definition_json FROM decks
+                WHERE deck_id = ? AND owner_guest_id = ? AND library_removed_at IS NULL
+                """,
+                (deck_id, guest_id),
+            ).fetchone()
+        if row is None:
+            raise StoreNotFound("Saved deck not found")
+        return DeckDefinition.from_dict(json.loads(row["definition_json"]))
+
+    def saved_deck_workspace(self, guest_id: str, deck_id: str) -> tuple[dict[str, Any], DeckDefinition, DeckPrimer | None]:
+        with self._connection() as connection:
+            connection.execute("BEGIN")
+            row = connection.execute(
+                """SELECT deck_id, name, definition_json, preflight_json, library_public, library_removed_at
+                   FROM decks WHERE deck_id = ? AND owner_guest_id = ?""",
+                (deck_id, guest_id),
+            ).fetchone()
+            if row is None:
+                raise StoreNotFound("Saved deck not found")
+            summary = library_deck_summary(row)
+            if row["library_removed_at"] is None:
+                primer = read_primer(connection, deck_id)
+            else:
+                if not active_revision_id(connection, deck_id):
+                    raise StoreNotFound("Saved deck not found")
+                summary["archived"] = True
+                summary["public"] = False
+                saved = connection.execute(
+                    "SELECT markdown, visibility FROM deck_primer_revisions WHERE deck_id = ?", (deck_id,),
+                ).fetchone()
+                primer = dict(saved) if saved else None
+        return summary, DeckDefinition.from_dict(json.loads(row["definition_json"])), primer

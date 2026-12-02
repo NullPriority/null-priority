@@ -45,6 +45,7 @@ export function CardChoiceGrid({
   view,
   cards,
   onInspect,
+  onEndInspection,
 }: {
   field: ChoiceField;
   value: JsonValue | undefined;
@@ -53,6 +54,7 @@ export function CardChoiceGrid({
   view: ProjectedView;
   cards: Map<string, JsonValue>;
   onInspect?: (card: JsonValue) => void;
+  onEndInspection?: () => void;
 }) {
   const options = list(field.options).map(record);
   const singleChoice = field.control === "ref" || field.control === "select";
@@ -119,6 +121,8 @@ export function CardChoiceGrid({
                 disabled={!active && (option.available === false || max === 0 || (max !== 1 && selected.length >= max))}
                 onMouseEnter={() => inspect(ref, card, option.available !== false)}
                 onFocus={() => inspect(ref, card, option.available !== false)}
+                onMouseLeave={onEndInspection}
+                onBlur={onEndInspection}
                 onClick={() => {
                   inspect(ref, card, option.available !== false);
                   if (singleChoice) onValue(active && min === 0 ? "" : ref);

@@ -258,6 +258,10 @@ def fixed_affected_permanent_query(
             kwargs["excluded_types"] = ("land",)
         return ObjectQuerySpec(**kwargs), exclude_source
 
+    if phrase == "artifact creatures":
+        kwargs["types_all"] = ("artifact", "creature")
+        return ObjectQuerySpec(**kwargs), exclude_source
+
     if phrase == "multicolored permanents":
         kwargs["minimum_color_count"] = 2
         return ObjectQuerySpec(**kwargs), exclude_source

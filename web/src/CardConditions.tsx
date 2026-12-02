@@ -23,6 +23,56 @@ const keywordCounters: Record<string, CounterInfo> = {
   vigilance: { glyph: "vigilance", detail: "Attacking doesn't cause it to tap." },
 };
 
+// The projected keyword list can also include ability words and keyword actions.
+// Only map keywords with a dedicated glyph and a use on the battlefield.
+const battlefieldKeywordGlyphs = new Set([
+  "annihilator", "battle-cry", "changeling", "defender", "evolve", "fear",
+  "forestwalk", "infect", "intimidate", "islandwalk", "mentor", "mountainwalk",
+  "plainswalk", "protection", "prowess", "shroud", "skulk", "swampwalk", "toxic",
+  "training", "undying", "ward",
+]);
+
+type BattlefieldAbilityBadge = { keyword: string; glyph: string; label: string };
+
+function abilityGlyph(keyword: string): string | undefined {
+  const qualified = /^(hexproof|protection) from (white|blue|black|red|green)$/.exec(keyword);
+  if (qualified) return `${qualified[1]}-${qualified[2]}`;
+  if (keyword.startsWith("hexproof from ")) return "hexproof";
+  if (keyword.startsWith("protection from ")) return "protection";
+  const stem = keyword.replace(/^(annihilator|toxic) [0-9]+$/, "$1");
+  const counter = Object.hasOwn(keywordCounters, stem) ? keywordCounters[stem] : undefined;
+  const slug = stem.replaceAll(" ", "-");
+  return counter?.glyph ?? (battlefieldKeywordGlyphs.has(slug) ? slug : undefined);
+}
+
+export function battlefieldAbilities(value: JsonValue | undefined): BattlefieldAbilityBadge[] {
+  if (!Array.isArray(value)) return [];
+  const keywords = new Set(value.filter((entry): entry is string => typeof entry === "string")
+    .map((entry) => entry.trim().toLowerCase()));
+  return [...keywords].sort().flatMap((keyword) => {
+    const glyph = abilityGlyph(keyword);
+    const label = keyword.charAt(0).toUpperCase() + keyword.slice(1);
+    return glyph ? [{ keyword, glyph, label }] : [];
+  });
+}
+
+export function BattlefieldAbilityBadges({ abilities, id }: { abilities: BattlefieldAbilityBadge[]; id: string }) {
+  if (!abilities.length) return null;
+  const labels = abilities.map(({ label }) => label);
+  const maxBadges = abilities.length > 4 ? 3 : 4;
+  return <>
+    <span className="battlefield-ability-badges" aria-hidden="true">
+      {abilities.slice(0, maxBadges).map(({ keyword, glyph, label }) => <span key={keyword} title={label}
+        className="battlefield-ability-badge" data-ability={keyword}>
+        <i className={`ms ms-ability-${glyph}`} />
+      </span>)}
+      {abilities.length > maxBadges && <span className="battlefield-ability-badge"
+        title={labels.slice(maxBadges).join(", ")}>+{abilities.length - maxBadges}</span>}
+    </span>
+    <span hidden id={id}>{labels.join(", ")}</span>
+  </>;
+}
+
 const standardCounterDetails: Record<string, string> = {
   lore: "On a Saga, adding lore triggers the chapter abilities it reaches.",
   loyalty: "On a planeswalker, tracks loyalty. At zero loyalty it goes to its owner's graveyard.",

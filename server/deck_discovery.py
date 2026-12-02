@@ -91,8 +91,8 @@ def update_library_publication(
 
 
 def list_library_decks(connection: sqlite3.Connection, guest_id: str) -> list[dict[str, Any]]:
-    # Prefer a saved draft to an identical frozen table submission. Keep the
-    # group's latest use for library ordering and the room-only fallback.
+    # A submitted revision belongs to its existing library deck or follow.
+    # Keep unlinked table imports available as library fallback entries.
     rows = connection.execute(
         """
         WITH library AS (
@@ -103,7 +103,18 @@ def list_library_decks(connection: sqlite3.Connection, guest_id: str) -> list[di
                        ORDER BY (json_type(preflight_json, '$.library_draft') = 'object') DESC,
                                 created_at DESC, deck_id DESC
                    ) AS position
-            FROM decks WHERE owner_guest_id = ? AND library_removed_at IS NULL
+            FROM decks d WHERE d.owner_guest_id = ? AND d.library_removed_at IS NULL
+              AND (
+                  json_type(d.preflight_json, '$.library_draft') = 'object'
+                  OR (
+                      json_extract(d.preflight_json, '$.primer_followed_deck_id') IS NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM decks source
+                          WHERE source.deck_id = json_extract(d.preflight_json, '$.primer_source_deck_id')
+                            AND source.owner_guest_id = d.owner_guest_id
+                      )
+                  )
+              )
         )
         SELECT deck_id, name, definition_json, preflight_json, library_public
         FROM library WHERE position = 1 ORDER BY latest DESC, deck_id DESC LIMIT 16
@@ -198,7 +209,9 @@ def _public_printing(printing: CardPrinting | None) -> dict[str, Any]:
 def public_deck_definition(row: sqlite3.Row) -> DeckDefinition:
     original = DeckDefinition.from_dict(json.loads(row["definition_json"]))
     entries = [
-        DeckEntry(entry.name, entry.quantity, entry.board, printing=CardPrinting.from_dict(_public_printing(entry.printing)))
+        DeckEntry(entry.name, entry.quantity, entry.board,
+                  printing=CardPrinting.from_dict(_public_printing(entry.printing)),
+                  token_oracle_id=entry.token_oracle_id)
         for entry in original.entries
     ]
     return DeckDefinition(original.name, entries, list(original.commanders))
@@ -217,6 +230,7 @@ def public_deck_details(row: sqlite3.Row) -> dict[str, Any]:
             {
                 "name": entry.name, "quantity": entry.quantity, "board": entry.board,
                 **({"printing": _public_printing(entry.printing)} if entry.printing else {}),
+                **({"token_oracle_id": entry.token_oracle_id} if entry.token_oracle_id else {}),
             }
             for entry in deck.entries
         ],

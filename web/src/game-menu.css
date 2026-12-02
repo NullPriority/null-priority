@@ -1,0 +1,51 @@
+.game-menu-panel {
+  position: absolute;
+  inset-block-start: calc(100% + .55rem);
+  inset-inline-end: 0;
+  inline-size: min(34rem, calc(100vw - 1.25rem));
+  max-block-size: min(75dvh, calc(100dvh - 5rem));
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  font: .86rem/1.45 system-ui, sans-serif;
+}
+.game-menu-tabs, .game-menu-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+.game-menu-tabs {
+  padding: .5rem .65rem;
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--line);
+}
+.game-menu-tabs button { flex: 1 0 auto; }
+.game-menu-panel button {
+  min-block-size: 2.25rem;
+  padding: .35rem .65rem;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: .8rem;
+}
+.game-menu-tabs button[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--surface);
+}
+.game-menu-content {
+  overflow: auto;
+  padding: .75rem;
+  overscroll-behavior: contain;
+  white-space: normal;
+}
+.game-menu-content > section:not([hidden]) { display: grid; gap: .65rem; }
+.game-menu-quick { padding-block-end: .6rem; border-bottom: 1px solid var(--line); }
+.match-menu-actions { align-items: start; }
+.game-menu-panel .match-menu-actions > button, .game-menu-danger > button { justify-self: start; }
+@media (max-width: 620px) {
+  .game-menu-panel { position: fixed; inset-inline-end: .6rem; inset-block-start: 3.6rem; }
+}

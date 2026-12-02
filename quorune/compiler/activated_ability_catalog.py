@@ -507,7 +507,10 @@ def _catalog_provenance(
 
     from ..rules.selected_untap_price import selected_untap_choice
 
+    from ..rules.linked_vehicle_token import has_vehicle_component_cost
+
     if (selected_untap_choice(ability) is None and not has_forage_cost(ability) and not has_bounded_sacrifice(ability)
+            and not has_vehicle_component_cost(ability)
             and not ability.chooses_activation_x and ability.ability_local_mana_reduction is None
             and not ability.source_library_bottom and not ability.source_hand_return
             and not has_source_equipment_unattach(ability)):
@@ -553,6 +556,8 @@ def _append_catalog_carriers(
 
     from ..rules.selected_untap_price import selected_untap_choice
 
+    from ..rules.linked_vehicle_token import has_vehicle_component_cost
+
     for face_id, abilities in catalog.items():
         for ability in abilities:
             if ability.mana_ability and ability.mana_spend_restriction is None:
@@ -560,7 +565,7 @@ def _append_catalog_carriers(
                 if any(marker in effect for marker in ("spend this mana only to ", "this mana can't be spent to ")):
                     continue  # A provisional carrier cannot grant unrestricted mana from a partial parse.
             if (selected_untap_choice(ability) is not None or has_forage_cost(ability) or has_bounded_sacrifice(ability)
-                    or ability.loyalty_x or ability.ability_local_mana_reduction is not None
+                    or has_vehicle_component_cost(ability) or ability.loyalty_x or ability.ability_local_mana_reduction is not None
                     or ability.variable_colored_reveal_price is not None
                     or ability.source_counter_placement_cost is not None
                     or ability.source_library_bottom or ability.source_hand_return):

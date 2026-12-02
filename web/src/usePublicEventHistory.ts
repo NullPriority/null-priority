@@ -6,6 +6,7 @@ type Load = "latest" | "older" | "newer";
 
 type HistoryBuffer = {
   gameId: string;
+  timeline?: string;
   abort: AbortController;
   events: PublicGameEvent[];
   before: number | null;
@@ -18,6 +19,7 @@ type HistoryBuffer = {
 
 type HistoryView = {
   gameId: string;
+  timeline?: string;
   events: PublicGameEvent[];
   ready: boolean;
   hasOlder: boolean;
@@ -62,7 +64,7 @@ async function loadHistory(buffer: HistoryBuffer, mode: Load) {
   buffer.ready = true;
 }
 
-export function usePublicEventHistory(gameId: string, open: boolean) {
+export function usePublicEventHistory(gameId: string, open: boolean, timeline?: string) {
   const [view, setView] = useState<HistoryView>(empty);
   const current = useRef<HistoryBuffer | null>(null);
 
@@ -80,7 +82,7 @@ export function usePublicEventHistory(gameId: string, open: boolean) {
     void loadHistory(buffer, requested).then(() => {
       if (current.current !== buffer) return;
       setView({
-        gameId: buffer.gameId, events: buffer.events, ready: buffer.ready, hasOlder: buffer.hasOlder,
+        gameId: buffer.gameId, timeline: buffer.timeline, events: buffer.events, ready: buffer.ready, hasOlder: buffer.hasOlder,
         loading: null, problem: "",
       });
     }).catch((error: unknown) => {
@@ -103,21 +105,21 @@ export function usePublicEventHistory(gameId: string, open: boolean) {
   useEffect(() => {
     if (!open) return;
     const buffer: HistoryBuffer = {
-      gameId, abort: new AbortController(), events: [], before: null, after: 0,
+      gameId, timeline, abort: new AbortController(), events: [], before: null, after: 0,
       hasOlder: false, ready: false, pending: false, refreshQueued: false,
     };
     current.current = buffer;
-    setView({ ...empty, gameId });
+    setView({ ...empty, gameId, timeline });
     load("latest");
     return () => {
       current.current = null;
       buffer.abort.abort();
     };
-  }, [gameId, load, open]);
+  }, [gameId, load, open, timeline]);
 
   const refresh = useCallback(() => load("newer"), [load]);
   const loadOlder = useCallback(() => load("older"), [load]);
-  return { ...(view.gameId === gameId && open ? view : empty), refresh, loadOlder };
+  return { ...(view.gameId === gameId && view.timeline === timeline && open ? view : empty), refresh, loadOlder };
 }
 
 export function nearOlderLogEntries(scroller: HTMLElement) {

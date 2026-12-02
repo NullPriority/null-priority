@@ -64,7 +64,10 @@ def _artifact_copy_upkeep_win_result(binding, body):
 def bound_trigger_effect_template(binding, body, *, card_name, effect_template, source_counter_variants):
     from .aggregated_zone_event_bindings import artifact_arrival_damage_result
     from .attack_event_results import other_attack_draw_result
+    from .crew_nodes import first_crew_copy_result
 
+    if copied := first_crew_copy_result(binding):
+        return copied, True
     if draw := other_attack_draw_result(binding):
         return draw, True
 
