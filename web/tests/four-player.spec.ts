@@ -1717,9 +1717,17 @@ test("@browser-lifecycle generic private choice form executes a penalized multip
 
     const mulliganTrigger = pages[0].getByTestId("action-mulligan");
     await mulliganTrigger.click();
-    await expect(pages[0].getByTestId("choice-dialog")).toBeVisible();
+    const draft = pages[0].getByTestId("choice-dialog");
+    await expect(draft).toBeVisible();
+    const dock = pages[0].getByTestId("adaptive-decision");
+    const expanded = await dock.getAttribute("data-decision-presentation") === "fullscreen";
     await pages[0].keyboard.press("Escape");
-    await expect(pages[0].getByTestId("choice-dialog")).toHaveCount(0);
+    if (expanded) {
+      await expect(dock).toHaveAttribute("data-decision-presentation", "inline");
+      await expect(draft).toBeVisible();
+      await pages[0].keyboard.press("Escape");
+    }
+    await expect(draft).toHaveCount(0);
     await expect(mulliganTrigger).toBeFocused();
     await mulliganTrigger.click();
     await expect(pages[0].getByTestId("choice-dialog")).toBeVisible();
