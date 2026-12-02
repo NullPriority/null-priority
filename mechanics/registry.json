@@ -11574,18 +11574,18 @@
       "available": true,
       "database_schema_version": "2",
       "oracle_bulk": {
-        "download_uri": "https://data.scryfall.io/oracle-cards/oracle-cards-20260806090254.jsonl.gz",
-        "oracle_id_count": 38623,
-        "sha256": "9d44ab29ff15a239d48f190ec59adb8046049d9a18e8010b793a96361749295d",
-        "source_filename": "oracle-cards-20260806090254.jsonl.gz",
-        "updated_at": "2026-08-06T09:02:54.394+00:00"
+        "download_uri": "https://data.scryfall.io/oracle-cards/oracle-cards-20261127220159.jsonl.gz",
+        "oracle_id_count": 39412,
+        "sha256": "f641b253b3cdfd294af4fbeb9b2bc1218cf70b32521127d61f5cf56a7c254139",
+        "source_filename": "oracle-cards-20261127220159.jsonl.gz",
+        "updated_at": "2026-11-27T22:01:59.609+00:00"
       },
       "rulings_bulk": {
-        "download_uri": "https://data.scryfall.io/rulings/rulings-20260806090037.jsonl.gz",
-        "ruling_count": 77998,
-        "sha256": "8e4f6b41785ce7ca1fd881372598e48410e2643e95aa893668a784827deeb3ea",
-        "source_filename": "rulings-20260806090037.jsonl.gz",
-        "updated_at": "2026-08-06T09:00:37.813+00:00"
+        "download_uri": "https://data.scryfall.io/rulings/rulings-20261127220032.jsonl.gz",
+        "ruling_count": 80928,
+        "sha256": "72ff5bb5e01bbabb28d9aeab750de99b7476a93a546fee6a81901d2730e23721",
+        "source_filename": "rulings-20261127220032.jsonl.gz",
+        "updated_at": "2026-11-27T22:00:32.181+00:00"
       }
     },
     "comprehensive_rules": "indexed",
