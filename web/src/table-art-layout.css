@@ -104,13 +104,13 @@
   display: block;
   width: var(--frame-width);
 }
-.battlefield-land-grid .battlefield-card .card-copy {
+.battlefield-land-grid .battlefield-card.table-card .card-copy {
   position: absolute;
   inset: auto 0 0;
   padding: .05rem;
   background: #101913;
 }
-.battlefield-land-grid .battlefield-card .card-copy strong { font-size: .55rem; }
+.battlefield-land-grid .battlefield-card.table-card .card-copy strong { font-size: .55rem; }
 
 .permanent-attachments > .card-tile.compact.has-loaded-art {
   grid-template-columns: minmax(0, 1fr);

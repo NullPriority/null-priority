@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { clickMove, startPlaytestPod, submitSingleCleanupDiscard } from "./support/playtest";
+import { clickMove, projectedPacket, startPlaytestPod, submitSingleCleanupDiscard } from "./support/playtest";
 import { completeCastGesture, openGameMenu, startRoomGame } from "./support/startup";
 import {
   annotateJourneyMetrics,
@@ -448,9 +448,33 @@ test("@browser-lifecycle four shared-cookie browser tabs retain isolated lobby s
 });
 
 test("@smoke @browser-lifecycle @reconnect @lifecycle four shared-cookie browser tabs retain isolated seats through mulligans and reconnect", async ({ browser }, testInfo) => {
-  // This journey cold-validates four full decks, persists stop/resume and four
-  // mulligan declarations, reloads shared-cookie tabs, and records metrics.
-  // Hosted filesystems can complete every assertion near the suite default.
+  // One basic land identity per tab gives each opening hand a deterministic
+  // marker and keeps unrelated cold card compilation out of the journey.
+  const decks = [
+    { commander: "Yargle and Multani", land: "Swamp" },
+    { commander: "Adeline, Resplendent Cathar", land: "Plains" },
+    { commander: "Talrand, Sky Summoner", land: "Island" },
+    { commander: "Krenko, Tin Street Kingpin", land: "Mountain" },
+  ];
+  async function submitLifecycleDeck(page: Page, index: number) {
+    const { commander, land } = decks[index];
+    await submitNamedDeck(page, `Deck ${"ABCD"[index]}`, commander, `Commander:\n1 ${commander}\n\nMainboard:\n99 ${land}\n`);
+  }
+  async function isolatedHand(page: Page, index: number) {
+    const seat = "ABCD"[index];
+    const packet = await projectedPacket(page);
+    expect(packet.principal).toBe(`pilot:${seat}`);
+    for (const other of "ABCD") {
+      if (other !== seat) expect(packet.state.players[other]).not.toHaveProperty("hand");
+    }
+    const hand = packet.state.players[seat].hand as { n: string }[];
+    const names = hand.map((card) => card.n);
+    expect(new Set(names)).toEqual(new Set([decks[index].land]));
+    const renderedHand = page.getByTestId("own-hand").locator(".hand-card .card-copy strong");
+    await expect(renderedHand).toHaveText(names);
+    return hand;
+  }
+
   test.setTimeout(COLD_FOUR_PLAYER_JOURNEY_TIMEOUT_MS);
   const contexts: BrowserContext[] = [];
   const pages: Page[] = [];
@@ -479,11 +503,8 @@ test("@smoke @browser-lifecycle @reconnect @lifecycle four shared-cookie browser
     await expect(pages[1].getByTestId("seat-B")).toHaveClass(/mine/);
     await expect(pages[2].getByTestId("seat-C")).toHaveClass(/mine/);
 
-    const zimone = await readFile(path.resolve("..", "examples", "zimone-and-dina.txt"), "utf8");
-    const mishra = await readFile(path.resolve("..", "examples", "mishra-eminent-one.txt"), "utf8");
     for (let index = 0; index < 4; index += 1) {
-      const seat = "ABCD"[index];
-      await submitDeck(pages[index], seat, seat === "A" || seat === "C" ? zimone : mishra);
+      await submitLifecycleDeck(pages[index], index);
     }
 
     await expect(pages[0].getByTestId("room-invite")).toHaveText(invite!);
@@ -499,7 +520,9 @@ test("@smoke @browser-lifecycle @reconnect @lifecycle four shared-cookie browser
     await expect(pages[0].getByTestId("submit-deck")).toBeVisible();
     await expect(pages[0].getByTestId("seat-A")).toContainText("Choosing a deck");
     await expect(pages[0].getByTestId("start-game")).toBeDisabled();
-    await submitDeck(pages[0], "A", zimone);
+    await expect(pages[0].getByRole("button", { name: "Edit as text", exact: true })).toBeVisible();
+    await pages[0].getByTestId("submit-deck").click();
+    await expect(pages[0].getByTestId("deck-ready-summary")).toContainText("Deck A");
 
     await expect(pages[0].getByTestId("start-game")).toBeEnabled();
     // Hold the accepted response without sleeping. A click-only startup helper
@@ -533,10 +556,8 @@ test("@smoke @browser-lifecycle @reconnect @lifecycle four shared-cookie browser
       await expect(page.getByTestId("decision-panel")).toBeVisible();
       await expectCardSurface(page, "ABCD"[index]);
       await ensureFullControl(page);
+      expect(await isolatedHand(page, index)).toHaveLength(7);
     }
-    const handA = await pages[0].getByTestId("own-hand").textContent();
-    const handB = await pages[1].getByTestId("own-hand").textContent();
-    expect(handA).not.toEqual(handB);
 
     for (const page of pages) {
       await expect(page.getByTestId("game-status")).toHaveText("In progress");
@@ -606,12 +627,13 @@ test("@smoke @browser-lifecycle @reconnect @lifecycle four shared-cookie browser
     // seat's meaningful upkeep response or skip pass-only windows. The
     // revision barriers above synchronize on the final declaration without
     // assuming a particular phase or priority holder.
-    const projectedHandCount = await pages[0].getByTestId("own-hand").locator(".hand-card").count();
+    const projectedHand = await isolatedHand(pages[0], 0);
     const projectedDecision = await pages[0].getByTestId("decision-panel").textContent();
     await pages[0].reload();
     await expect(pages[0].getByTestId("connection-label").filter({ hasText: "Connected" })).toBeVisible();
-    await expect(pages[0].getByTestId("own-hand").locator(".hand-card")).toHaveCount(projectedHandCount);
+    await expect(pages[0].getByTestId("own-hand").locator(".hand-card")).toHaveCount(projectedHand.length);
     await expect(pages[0].getByTestId("decision-panel")).toHaveText(projectedDecision!);
+    expect(await isolatedHand(pages[0], 0)).toEqual(projectedHand);
     await pages[0].setViewportSize({ width: 390, height: 844 });
     await expect(pages[0].getByTestId("decision-panel")).toBeVisible();
     await expect(pages[0].getByTestId("own-hand")).toBeVisible();

@@ -112,7 +112,7 @@
 .game-shell .hand-cards > .card-tile {
   --hand-card-gap: .3rem;
   --hand-card-footer: 2.34rem;
-  --preferred-hand-width: max(1px, calc((100cqh - var(--hand-card-footer)) * 63 / 88));
+  --preferred-hand-width: min(var(--hand-card-width), max(1px, calc((100cqh - var(--hand-card-footer)) * 63 / 88)));
   --hand-fit-width: calc((100cqw - (var(--hand-card-count, 1) - 1) * var(--hand-card-gap)) / var(--hand-card-count, 1));
   --hand-width: min(100cqw, max(min(55px, var(--preferred-hand-width)), min(var(--preferred-hand-width), var(--hand-fit-width))));
   display: flex;
