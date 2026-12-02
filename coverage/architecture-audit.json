@@ -38291,7 +38291,7 @@
       ]
     },
     "production": {
-      "file_count": 3792,
+      "file_count": 3793,
       "largest_functions_and_methods": [
         {
           "end_line": 1885,
@@ -38624,7 +38624,7 @@
           "visibility": "private"
         }
       ],
-      "logical_lines": 620240,
+      "logical_lines": 620345,
       "methods": {
         "dunder": 1536,
         "private": 1395,
@@ -38657,8 +38657,8 @@
           "file": "web/src/App.tsx",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 1727,
-          "physical_lines": 1779
+          "logical_lines": 1726,
+          "physical_lines": 1777
         },
         {
           "file": "quorune/report.py",
@@ -40215,6 +40215,13 @@
           "physical_lines": 631
         },
         {
+          "file": "web/src/DeckEditor.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 554,
+          "physical_lines": 583
+        },
+        {
           "file": "quorune/compiler/fixed_owner_zone_move_templates.py",
           "functions_and_methods": 13,
           "language": "python",
@@ -40264,18 +40271,18 @@
           "physical_lines": 593
         },
         {
+          "file": "web/src/DeckWorkspace.tsx",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 542,
+          "physical_lines": 569
+        },
+        {
           "file": "quorune/rules/library_selection_capability_shapes.py",
           "functions_and_methods": 21,
           "language": "python",
           "logical_lines": 541,
           "physical_lines": 618
-        },
-        {
-          "file": "web/src/DeckWorkspace.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 541,
-          "physical_lines": 568
         },
         {
           "file": "quorune/compiler/leveler_context_nodes.py",
@@ -40339,13 +40346,6 @@
           "language": "python",
           "logical_lines": 521,
           "physical_lines": 575
-        },
-        {
-          "file": "web/src/DeckEditor.tsx",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 520,
-          "physical_lines": 544
         },
         {
           "file": "quorune/semantic_runtime/entry_state.py",
@@ -42938,6 +42938,13 @@
           "physical_lines": 262
         },
         {
+          "file": "web/src/adaptive-decision.css",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 240,
+          "physical_lines": 267
+        },
+        {
           "file": "quorune/card_programs/trigger_result_equivalence.py",
           "functions_and_methods": 11,
           "language": "python",
@@ -43104,13 +43111,6 @@
           "language": "python",
           "logical_lines": 229,
           "physical_lines": 276
-        },
-        {
-          "file": "web/src/adaptive-decision.css",
-          "functions_and_methods": null,
-          "language": "web",
-          "logical_lines": 229,
-          "physical_lines": 254
         },
         {
           "file": "quorune/compiler/fixed_public_characteristic_sets.py",
@@ -55594,6 +55594,13 @@
           "physical_lines": 64
         },
         {
+          "file": "web/src/useStagedChoiceFocus.ts",
+          "functions_and_methods": null,
+          "language": "web",
+          "logical_lines": 60,
+          "physical_lines": 69
+        },
+        {
           "file": "quorune/compiler/experience_results.py",
           "functions_and_methods": 3,
           "language": "python",
@@ -65581,8 +65588,8 @@
           "file": "web/src/App.tsx",
           "functions_and_methods": null,
           "language": "web",
-          "logical_lines": 1727,
-          "physical_lines": 1779
+          "logical_lines": 1726,
+          "physical_lines": 1777
         },
         {
           "file": "quorune/report.py",
@@ -65627,7 +65634,7 @@
           "physical_lines": 1653
         }
       ],
-      "physical_lines": 705014,
+      "physical_lines": 705134,
       "python_file_count": 3628,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -65646,7 +65653,7 @@
         ]
       },
       "top_level_functions": 19766,
-      "web_file_count": 164
+      "web_file_count": 165
     },
     "runtime_oracle_text_access": {
       "accesses": [
@@ -121595,7 +121602,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "fdaf5aaea652a5404aa22b2f6a02fb832c6be783537c2f49c910deef600e9fa8",
+      "fingerprint": "41e76679fab66be69e7fb5993ae77dfc9f5c511b09da5cbb27637e337c8ea822",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
@@ -122423,7 +122430,7 @@
   "tests": {
     "browser": {
       "node_unit_cases": 93,
-      "playwright_e2e_journeys": 169
+      "playwright_e2e_journeys": 174
     },
     "mutation_testing": {
       "capability_mutation_declarations": 3669,
@@ -122454,8 +122461,8 @@
       "named_deterministic_fuzz_cases": 1
     },
     "python": {
-      "conventional_ast_cases": 23364,
-      "discovered_total": 26673,
+      "conventional_ast_cases": 23366,
+      "discovered_total": 26675,
       "generated_rule_conformance_cases": 3309,
       "named_cross_cutting_counts": {
         "compiler_named": 504,
