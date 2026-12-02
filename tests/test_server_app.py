@@ -3802,15 +3802,22 @@ class ServerApplicationTests(unittest.TestCase):
             "packet": {"principal": "pilot:A"}, "lifecycle": {"status": "active"},
         }))
         seat = {"spectator": False, "seat": "A"}
+        state_path = "/api/v1/games/fixture/state?full=true"
         with (
             patch.object(runtime.store, "game_membership", return_value=seat) as membership,
             patch.object(runtime, "actor", new=AsyncMock(return_value=actor)),
-            patch.object(runtime, "describe_game", return_value=seat),
+            patch.object(runtime, "describe_game", return_value=seat) as describe,
             patch.object(runtime.store, "replay_clip", return_value={"fixture": True}),
         ):
-            projection = private_response(self.client.get("/api/v1/games/fixture/state?full=true", headers=headers))
+            projection = private_response(self.client.get(state_path, headers=headers))
             self.assertEqual("pilot:A", projection["packet"]["principal"])
-            membership.assert_called_once_with("fixture", guest_id)
+            membership.assert_any_call("fixture", guest_id)
+            self.assertEqual(seat, projection["game"])
+
+            describe.return_value = {"spectator": True, "seat": None}
+            denied = private_response(self.client.get(state_path, headers=headers), 403)
+            self.assertNotIn("packet", denied)
+            self.assertNotIn("game", denied)
             private_response(self.client.get("/api/v1/replay-clips/fixture", headers=headers))
 
         image_path = Path(self.temp.name) / "fixture.jpeg"
@@ -5196,6 +5203,9 @@ class ServerApplicationTests(unittest.TestCase):
             })
             self.assertEqual(200, command.status_code, command.text)
             self.assertTrue(command.json()["receipt"]["ok"], command.text)
+            terminal = revoked.receive_json()
+            self.assertEqual(("terminal", "game_access_lost"), (terminal["type"], terminal["code"]))
+            self.assertEqual({"type", "code", "message"}, set(terminal))
             with self.assertRaises(WebSocketDisconnect) as closed:
                 revoked.receive_json()
             self.assertEqual(4401, closed.exception.code)
@@ -5442,20 +5452,24 @@ class ServerApplicationTests(unittest.TestCase):
         packet_b_before = before_restart.json()["packet"]
         self.assertIsNotNone(packet_b_before["decision"])
 
-        # Rebuild the receipt from the durable journal on first access after restart.
+        receipt_key = (game_id, "pilot:A", envelope_a["command_id"])
+        repository = self.client.app.state.runtime.idempotency
+        recorded = repository.get(*receipt_key)
+        self.assertIsNotNone(recorded)
+
+        # Restore the missing receipt from the durable journal after restart.
         with ServerStore(self.settings.database)._connection(write=True) as connection:
             connection.execute("DELETE FROM idempotency_records WHERE game_id = ?", (game_id,))
+        self.assertIsNone(repository.get(*receipt_key))
         self.restart_client()
 
-        repository = self.client.app.state.runtime.idempotency
-        with patch.object(repository, "put", wraps=repository.put) as hydrate:
-            recovered = self.client.get(
-                f"/api/v1/games/{game_id}/state?full=true",
-                headers=self.auth(tokens[1]),
-            )
-        hydrate.assert_called_once()
-        self.assertEqual((game_id, "pilot:A", envelope_a["command_id"]), hydrate.call_args.args[:3])
+        recovered = self.client.get(
+            f"/api/v1/games/{game_id}/state?full=true",
+            headers=self.auth(tokens[1]),
+        )
         self.assertEqual(200, recovered.status_code, recovered.text)
+        repository = self.client.app.state.runtime.idempotency
+        self.assertEqual(recorded, repository.get(*receipt_key))
         packet_b = recovered.json()["packet"]
         self.assertEqual("pilot:B", packet_b["principal"])
         self.assertEqual(revision_after_a, packet_b["view_revision"])
@@ -5476,6 +5490,7 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(200, duplicate.status_code, duplicate.text)
         self.assertTrue(duplicate.json()["receipt"]["ok"])
         self.assertTrue(duplicate.json()["receipt"]["replayed"])
+        self.assertEqual(revision_after_a, duplicate.json()["receipt"]["state_revision"])
 
         envelope_b = {
             "protocol_version": "3.0",
