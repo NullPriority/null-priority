@@ -509,6 +509,27 @@ def _resolve_counted_source_result(host, value, item):
 def _resolve_effect_mapping(host, value, item):
     from ..rules.cycling_activation_x import TOKEN_FIELD, bind_cycling_x_token
 
+    from ..rules.depleted_pilot_tokens import FIELD as DEPLETED_PILOT_FIELD, bind_depleted_pilot_tokens
+
+    if DEPLETED_PILOT_FIELD in value:
+        try:
+            return bind_depleted_pilot_tokens(host, item, value)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.replacing_linked_exile import FIELD as REPLACING_EXILE_FIELD, bind_prior_exiles
+
+    from ..rules.linked_power_toughness_exile import FIELD as LINKED_CHARACTERISTIC_EXILE, bind_effect as bind_linked_characteristic_exile
+
+    if LINKED_CHARACTERISTIC_EXILE in value:
+        return bind_linked_characteristic_exile(host, item, value,
+            resolve_target=lambda target: resolve_semantic_value(host, target, item))
+    if value.get(REPLACING_EXILE_FIELD) == "return_prior":
+        return bind_prior_exiles(host, item, value)
+    if value.get(REPLACING_EXILE_FIELD) == "retain":
+        target = resolve_semantic_value(host, value["card"], item)
+        if target is None:
+            return None
+        return {**value, "card": target}
     if TOKEN_FIELD in value:
         try:
             return bind_cycling_x_token(host, item, value)

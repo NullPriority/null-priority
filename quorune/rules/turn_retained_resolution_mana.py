@@ -3,6 +3,9 @@ from ..replacement.immutable import thaw_value
 
 CAPABILITY = "mana.production.fixed_resolution_turn_retained"
 ATTACK_CAPABILITY = "mana.production.source_attack_turn_retained"
+ATTACK_LIFE_CAPABILITY = "mana.production.source_attack_turn_retained_and_life"
+ATTACK_LIFE_MECHANIC = "fixed-source-attack-retained-mana-and-life"
+ATTACK_LIFE_PRINTED_EFFECT = "add {w}{w}{w} and you gain 3 life. until end of turn, you don't lose this mana as steps and phases end."
 RETENTION = "end_of_turn"
 EVENT_CONDITION = {"field": "controller", "op": "eq", "value": "$source.controller"}
 PRINTED_EFFECT = "add {r}. until end of turn, you don't lose this mana as steps and phases end."
@@ -19,6 +22,12 @@ def attack_effects():
     return tuple({**effect(), "color": color, "amount": 3} for color in ("R", "G"))
 
 
+def attack_life_effects():
+    mana = {**effect(), "color": "W", "amount": 3}
+    life = {"op": "life", "player": "$controller", "delta": 3}
+    return mana, life
+
+
 def program_dependencies(program):
     if (getattr(program, "active_zone", None) != "battlefield" or program.target_schema is not None
             or program.cost_schema is not None or program.handlers):
@@ -28,6 +37,8 @@ def program_dependencies(program):
         return (CAPABILITY, "mana.production.fixed_resolution")
     if scope == ("creature.attacks", ATTACK_EVENT_CONDITION, list(attack_effects())) and program.trigger_limit is None:
         return (ATTACK_CAPABILITY, "mana.production.fixed_resolution")
+    if scope == ("creature.attacks", ATTACK_EVENT_CONDITION, list(attack_life_effects())) and program.trigger_limit is None:
+        return (ATTACK_LIFE_CAPABILITY, ATTACK_CAPABILITY, "mana.production.fixed_resolution", "life.change.effect")
     raise ValueError("Turn-retained mana requires an exact supported event and bundle")
 
 
@@ -36,13 +47,16 @@ def validate_resolution(host, instruction, *, actor):
 
     source = ResolutionEffectSource.from_effect(instruction)
     item = next((item for item in host.state.stack if item.ref == source.stack_ref), None)
-    if (item is None or item.kind != "triggered_ability" or item.controller != actor
+    if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"} or item.controller != actor
             or item.context.get("currently_resolving") is not True):
         raise ValueError("Turn-retained mana lost its original resolving cast trigger")
     program = host.semantics.get(item.semantic_key)
     if program is None:
         raise ValueError("Turn-retained mana requires its compiled trigger")
-    program_dependencies(program)
+    required = program_dependencies(program)
+    with_life = ATTACK_LIFE_CAPABILITY in required
+    if item.kind != "triggered_ability" and not with_life:
+        raise ValueError("Retained mana requires its original resolving trigger")
     if program.event == "creature.attacks":
         source_id = item.source_object_id
         source_present = source_id in host.state.cards
@@ -50,7 +64,7 @@ def validate_resolution(host, instruction, *, actor):
                 or source.object_id != (source_id if source_present else None)
                 or not host.semantic_program_is_current_trusted(program)):
             raise ValueError("Turn-retained attack mana lost its original trusted attacking source")
-        allowed = (("R", 3, actor, None), ("G", 3, actor, None))
+        allowed = (("W", 3, actor, None),) if with_life else (("R", 3, actor, None), ("G", 3, actor, None))
     else:
         allowed = (("R", 1, actor, None),)
     if (instruction.get("color"), instruction.get("amount"), instruction.get("player"),

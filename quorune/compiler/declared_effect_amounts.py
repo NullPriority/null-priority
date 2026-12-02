@@ -88,6 +88,8 @@ def _result_slot(operation: str, path: tuple[str, ...], *, cast_event_counter_ta
     ) or (
         bounded_hand_cast_amount_slot(operation, path)
     ) or (
+        operation == "create_token_batch" and path == ("depleted_pilot_counter_amount",)
+    ) or (
         operation == "destroy_all" and path == ("set", "mana_value_filter", "value")
     ) or (
         operation == "move_public_zone_set" and path == ("set", "announced_mana_value_max")

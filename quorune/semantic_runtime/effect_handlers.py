@@ -52,6 +52,16 @@ from ..phasing_model import (
 
 
 def _validate_linked_exile_return_instruction(effect: Mapping[str, Any], *, actor: str) -> None:
+    from ..rules.replacing_linked_exile import FIELD as REPLACING_EXILE, validate_bound_linked_target
+    from ..rules.linked_power_toughness_exile import FIELD as LINKED_CHARACTERISTIC_EXILE, validate_bound_exile
+
+    if LINKED_CHARACTERISTIC_EXILE in effect:
+        validate_bound_exile(effect)
+        return
+
+    if REPLACING_EXILE in effect:
+        validate_bound_linked_target(effect)
+        return
     from ..rules.linked_creature_settlement import FIELD, resolved_instruction
 
     if FIELD in effect:
@@ -405,6 +415,10 @@ def effect_descriptor_capability_dependencies(effect, registered):
 
         if is_linked_exile_copy_effect(effect):
             return LINKED_EXILE_COPY_DEPENDENCIES
+        from ..rules.linked_entry_vehicle_copy import DEPENDENCIES as LINKED_VEHICLE_COPY_DEPENDENCIES, uses_instruction
+
+        if uses_instruction(effect):
+            return LINKED_VEHICLE_COPY_DEPENDENCIES
         from ..rules.announced_artifact_copy import (
             ANNOUNCED_ARTIFACT_COPY_DEPENDENCIES, is_announced_artifact_copy_effect,
         )

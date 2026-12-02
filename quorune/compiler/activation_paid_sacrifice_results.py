@@ -341,8 +341,15 @@ def _compile_fixed_or_announced_activation(ability, source_name, text, compile_f
         ):
             return ordinal
     from .graveyard_creature_permission_nodes import once_discard_graveyard_creature_template
+    from .target_artifact_animation import reviewed_target_artifact_animation
+    from .bounded_hand_cast_templates import counter_artifact_hand_cast_template
+    from .depleted_pilot_tokens import depleted_pilot_token_result
+    from ..rules.linked_entry_vehicle_copy import compile_result as compile_linked_entry_vehicle_copy
 
-    return (once_discard_graveyard_creature_template(ability, text)
+    return (reviewed_target_artifact_animation(text) or depleted_pilot_token_result(text)
+        or compile_linked_entry_vehicle_copy(ability, text, public_timing=public_timing)
+        or counter_artifact_hand_cast_template(text, source_name=source_name)
+        or once_discard_graveyard_creature_template(ability, text)
         or _copy_activation_result(ability, source_name=source_name, text=text, public_timing=public_timing)
         or chosen_temporary_keyword_removal_template(ability, text=text, source_name=source_name)
         or source_sacrifice_power_life_result(ability, text, public_timing=public_timing)
@@ -435,6 +442,19 @@ def _combat_damaged_controller_destruction_gate(**scope):
 def activation_result_dependency_gate(**scope):
     """Resolve explicit activation result gates that inspect the original price."""
     from .selected_untap_gate import selected_untap_win_gate
+    from .target_artifact_animation import target_artifact_animation_gate
+    from .bounded_hand_cast_templates import counter_artifact_hand_cast_activation_gate
+    from .depleted_pilot_tokens import depleted_pilot_token_gate
+    from ..rules.linked_entry_vehicle_copy import CAPABILITY as LINKED_VEHICLE_COPY, node_capabilities as vehicle_copy_capabilities, uses_instruction
+
+    if any(uses_instruction(effect) for effect in scope["effects"]):
+        required = vehicle_copy_capabilities(effects=scope["effects"], target_schema=scope["target_schema"],
+                                            mechanic_ids=scope["mechanics"], cost_schema=scope["cost_schema"],
+                                            active_zone=scope["active_zone"])
+        if not required:
+            return DependencyGate(blockers=(f"capability:{LINKED_VEHICLE_COPY}",))
+        return explicit_capabilities_gate(required, capability_registry=scope["capability_registry"],
+                                          capability_profile=scope["capability_profile"])
     from ..rules.linked_vehicle_token import CAPABILITY, MECHANIC, node_capabilities
 
     if MECHANIC in scope["mechanics"]:
@@ -447,7 +467,8 @@ def activation_result_dependency_gate(**scope):
             required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
     for gate in (_additional_loyalty_use_gate, _equipment_unattach_protection_gate,
-                 selected_untap_win_gate,
+                 selected_untap_win_gate, target_artifact_animation_gate,
+                 counter_artifact_hand_cast_activation_gate, depleted_pilot_token_gate,
                  _combat_damaged_controller_destruction_gate):
         if result := gate(**scope):
             return result

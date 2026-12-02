@@ -1,7 +1,7 @@
 from __future__ import annotations
 from .event_counter_reference import event_counter_recipient_context
 from .rules.block_trigger_multiplicity import block_trigger_already_collected
-from .rules.opposing_end_step_advantage import FIELD as END_STEP_ADVANTAGE_FIELD
+from .rules.opposing_end_step_advantage import counted_public_trigger_coverage
 from .entry_copy import copiable_oracle_id
 from .characteristic_read_frames import characteristic_read_frame, release_characteristic_reads, characteristic_read_method
 from .evoke import is_evoked_annotation
@@ -952,7 +952,7 @@ def _semantic_trigger_context(
             if _condition_mentions_field(
                 selected_condition,
                 FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD,
-            ) or _condition_mentions_field(selected_condition, END_STEP_ADVANTAGE_FIELD)
+            ) or counted_public_trigger_coverage(selected_condition)
             or _condition_mentions_field(selected_condition, ENTRY_HASTE_CONDITION)
             or _condition_mentions_field(selected_condition, LOYALTY_ABSENCE_FIELD)
             else {}

@@ -442,7 +442,16 @@ def reviewed_effect_template_composition(
         compile_prefix=partial(reviewed_effect_template_composition, **context))
     from .reanimation_allocation_templates import reanimation_allocation_template
 
-    return named or reanimation_allocation_template(text) or _reviewed_effect_template_composition(text, **context)
+    from .creature_control_draw_wipe import creature_control_draw_wipe_template
+    from .target_artifact_animation import reviewed_target_artifact_animation
+    from ..rules.vehicle_dwarf_equipment import compiled_result as vehicle_dwarf_equipment_result
+    from ..rules.paid_vehicle_equipment_search import compiled_search as paid_equipment_search_result
+    from ..rules.linked_power_toughness_exile import compiled_result as linked_characteristic_exile_result
+
+    return (named or reanimation_allocation_template(text) or creature_control_draw_wipe_template(text)
+            or reviewed_target_artifact_animation(text) or vehicle_dwarf_equipment_result(text)
+            or paid_equipment_search_result(text) or linked_characteristic_exile_result(text)
+              or _reviewed_effect_template_composition(text, **context))
 
 
 def _has_committed_followup(text):

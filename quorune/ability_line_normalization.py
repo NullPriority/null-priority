@@ -14,15 +14,16 @@ def strip_inline_reminder_and_granted_text(line: str) -> str:
     owner rather than from their parenthesized Oracle reminder.
     """
 
+    _, colon, effect_text = line.partition(":")
     preserve_token_declaration = bool(
-        re.search(
-            r":\s*Create .+? creature tokens? with [\"“]"
-            r"This token can't (?:block|be blocked)\.",
-            line,
+        colon and re.search(
+            r"(?:^\s*Create .+? creature tokens? with [\"“]This token can't (?:block|be blocked)\."
+            r"|\bcreate a Treasure token and a 1/1 colorless Pilot creature token with [\"“]"
+            r"This token crews Vehicles as though its power were 2 greater\.)",
+            effect_text,
             re.IGNORECASE,
         )
     )
-    _, colon, effect_text = line.partition(":")
     if colon and "colorless artifact token named" in effect_text.casefold():
         from .fixed_token_production import mana_life_token_name
 

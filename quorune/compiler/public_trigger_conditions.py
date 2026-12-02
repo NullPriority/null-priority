@@ -645,7 +645,9 @@ def bind_public_intervening_trigger(match, *, card_name, compile_binding, compil
     if death := _self_death_return_intervening_binding(match, card_name=card_name):
         return death
     from .opposing_end_step_advantage_templates import opposing_end_step_advantage_binding
-    if advantage := opposing_end_step_advantage_binding(match):
+    from .upkeep_other_subtype import upkeep_other_subtype_binding
+
+    if advantage := (opposing_end_step_advantage_binding(match) or upkeep_other_subtype_binding(match)):
         return advantage
     if match["condition"].casefold().replace("’", "'") == "it's attacking":
         from .fixed_counter_trigger_nodes import _public_trigger_binding

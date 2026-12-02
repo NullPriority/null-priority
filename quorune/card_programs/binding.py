@@ -153,7 +153,27 @@ def _add_program_specific_dependencies(program, required, blockers):
     from ..rules.vehicle_damage_land_play import program_dependencies as vehicle_damage_access_dependencies
     from ..rules.voyage_exile import program_dependencies as voyage_exile_dependencies
 
-    for resolver in (vehicle_damage_access_dependencies, voyage_exile_dependencies):
+    from ..rules.creature_control_draw_wipe import program_dependencies as creature_draw_wipe_dependencies
+
+    from ..rules.attack_token_count_damage import program_dependencies as attack_token_damage_dependencies
+
+    from ..rules.upkeep_other_subtype import program_dependencies as upkeep_subtype_dependencies
+
+    from ..rules.target_artifact_animation import program_dependencies as artifact_animation_dependencies
+
+    from ..rules.vehicle_dwarf_equipment import program_dependencies as vehicle_dwarf_equipment_dependencies
+    from ..rules.bounded_hand_cast import counter_artifact_hand_cast_runtime_dependencies
+    from ..rules.depleted_pilot_tokens import program_dependencies as depleted_pilot_dependencies
+    from ..rules.paid_vehicle_equipment_search import program_dependencies as paid_equipment_search_dependencies
+    from ..rules.replacing_linked_exile import program_dependencies as replacing_linked_exile_dependencies
+    from ..rules.linked_power_toughness_exile import program_dependencies as linked_characteristic_exile_dependencies
+    from ..rules.linked_entry_vehicle_copy import program_dependencies as linked_entry_vehicle_copy_dependencies
+
+    for resolver in (vehicle_damage_access_dependencies, voyage_exile_dependencies, creature_draw_wipe_dependencies,
+                     attack_token_damage_dependencies, upkeep_subtype_dependencies, artifact_animation_dependencies,
+                     vehicle_dwarf_equipment_dependencies, counter_artifact_hand_cast_runtime_dependencies,
+                     depleted_pilot_dependencies, paid_equipment_search_dependencies, replacing_linked_exile_dependencies,
+                     linked_characteristic_exile_dependencies, linked_entry_vehicle_copy_dependencies):
         try:
             required.update(resolver(program))
         except (TypeError, ValueError) as exc:
@@ -377,6 +397,8 @@ def bind_card_program_runtime(
     from ..rules.linked_death_upkeep import linked_graveyard_combat_pair_blockers
 
     blockers.update(linked_graveyard_combat_pair_blockers(card_program.abilities))
+    from ..rules.linked_entry_vehicle_copy import pair_blockers as linked_vehicle_copy_pair_blockers
+    blockers.update(linked_vehicle_copy_pair_blockers(card_program.abilities))
     abilities_by_key = {ability.key: ability for ability in card_program.abilities}
     for ability in card_program.abilities:
         try:

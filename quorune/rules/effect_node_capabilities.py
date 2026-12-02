@@ -316,7 +316,23 @@ def effect_node_capabilities(
 ) -> set[str]:
     from .reanimation_counter_allocation import node_capabilities as counter_allocation_capabilities
 
-    resolvers = (*_effect_node_resolvers(), counter_allocation_capabilities)
+    from .creature_control_draw_wipe import node_capabilities as creature_draw_wipe_capabilities
+
+    from .attack_token_count_damage import node_capabilities as attack_token_damage_capabilities
+
+    from .upkeep_other_subtype import node_capabilities as upkeep_subtype_capabilities
+
+    from .target_artifact_animation import node_capabilities as artifact_animation_capabilities
+
+    from .vehicle_dwarf_equipment import node_capabilities as vehicle_dwarf_equipment_capabilities
+    from .paid_vehicle_equipment_search import node_capabilities as paid_equipment_search_capabilities
+    from .replacing_linked_exile import node_capabilities as replacing_linked_exile_capabilities
+    from .linked_power_toughness_exile import node_capabilities as linked_characteristic_exile_capabilities
+
+    resolvers = (*_effect_node_resolvers(), counter_allocation_capabilities, creature_draw_wipe_capabilities,
+                 attack_token_damage_capabilities, upkeep_subtype_capabilities, artifact_animation_capabilities,
+                 vehicle_dwarf_equipment_capabilities, paid_equipment_search_capabilities,
+                 replacing_linked_exile_capabilities, linked_characteristic_exile_capabilities)
     try:
         dependencies: set[str] = set(attachment_information_capabilities(effects))
     except AttachmentReferenceError:

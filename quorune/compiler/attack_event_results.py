@@ -171,3 +171,14 @@ def qualified_attack_characteristic_result(binding,body,*,effect_template,card_n
         if attack_event_characteristic_capabilities(effects=effects,target_schema=None,mechanic_ids=compiled[3]):
             return ('fixed-attack-occurrence-characteristics-v1',effects,None,compiled[3]),True
     return (None,(),None,()),False
+
+
+def vehicle_attack_first_strike_mode(header, body):
+    if (not header.casefold().startswith("whenever a vehicle you control attacks, choose one ")
+            or body.casefold() != "that vehicle gains first strike until end of turn."):
+        return None
+    _, effects, _, mechanics = FixedSourceCharacteristicsTemplate(
+        source_kind="attack-occurrence", keywords=("First Strike",),
+    ).compiled()
+    return ("fixed-vehicle-attack-first-strike-v1", ({**effects[0], "card": "$event.permanent_object"},),
+            None, mechanics)

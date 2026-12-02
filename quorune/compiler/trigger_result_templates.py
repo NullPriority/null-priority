@@ -1252,20 +1252,6 @@ def _attacking_power_library_look_result(binding, body):
     return "attack-power-private-library-cast-v1", (attacking_power_look_instruction(),), None, ()
 
 
-def _source_attack_declaration_results(binding, body, *, card_name):
-    from .fixed_public_action_event_bindings import player_attack_threshold_result
-    from .fixed_resolution_mana import player_attack_combat_mana_result, source_attack_turn_retained_mana_result
-    from .tap_attack_result_templates import tap_attack_result_template
-
-    if attack_payment := tap_attack_result_template(binding, body, card_name=card_name):
-        return attack_payment, True
-    if threshold := player_attack_threshold_result(binding, body, card_name=card_name):
-        return threshold, True
-    if attack_mana := (source_attack_turn_retained_mana_result(binding, body) or player_attack_combat_mana_result(binding, body)):
-        return attack_mana, False
-    return None
-
-
 def _bound_combat_damage_result(binding, body):
     from ..rules.event_damage_sources import (
         ATTACHED_COMBAT_DAMAGE_RESULT, COMMANDER_COMBAT_DAMAGE_RESULT,
@@ -1324,7 +1310,13 @@ def _bound_source_specific_result(binding, body, *, card_name, effect_template):
     from .land_entry_library_exile import land_entry_top_exile_result
     if land_top := land_entry_top_exile_result(binding, body):
         return land_top, False
-    if attack_result := _source_attack_declaration_results(binding, body, card_name=card_name):
+    from .source_attack_ordered_results import source_attack_declaration_results
+    from .upkeep_other_subtype import upkeep_other_subtype_result
+
+    if upkeep_result := upkeep_other_subtype_result(binding, body):
+        return upkeep_result, True
+
+    if attack_result := source_attack_declaration_results(binding, body, card_name=card_name):
         return attack_result
 
     from ..rules.milled_permanent_recovery import food_paid_mill_result
@@ -1478,6 +1470,15 @@ def _event_player_damage_result(binding, body, *, card_name, effect_template):
 
 
 def _binding_result_template(binding, body: str, *, card_name: str, effect_template, _allow_payment: bool = True, source_counter_variants=(), _allow_optional: bool = True):
+    from .target_artifact_animation import reviewed_target_artifact_animation
+    from .replacing_linked_exile import replacing_linked_exile_result
+
+    if (binding.event.value, binding.active_zone, binding.body) == ("step.begin", "battlefield", body):
+        if artifact := reviewed_target_artifact_animation(body):
+            return artifact, True
+
+    if replacement_exile := replacing_linked_exile_result(binding, body):
+        return replacement_exile, True
     source_result = _bound_source_specific_result(binding, body, card_name=card_name, effect_template=effect_template)
     if source_result is not None:
         return source_result

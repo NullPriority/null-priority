@@ -127,11 +127,29 @@ def return_tapped_transformed_graveyard_card(host, card, intent, selections):
     return moved.ref if moved.zone == "battlefield" else ""
 
 
+def owner_front_return_entries(host, cards):
+    """Resolve the original default permanent face for each eligible returned card."""
+    allowed, faces = [], {}
+    for card in cards:
+        record = host.card_record(card)
+        if record is not None and record.layout in {"transform", "modal_dfc"} and len(record.faces) == 2:
+            front = record.faces[0]
+            if not PERMANENT_CARD_TYPES.intersection(type_parts(front.get("type_line") or "")[0]):
+                continue
+            faces[card.object_id] = front["name"]
+        allowed.append(card)
+    return tuple(allowed), faces
+
+
 def return_linked_exiled_objects(
     host: LinkedExileReturnHost,
     effect: Mapping[str, Any],
     *, actor: str, operation: str, reason: str,
 ) -> list[str]:
+    from .rules.linked_power_toughness_exile import FIELD as LINKED_CHARACTERISTIC_EXILE, apply_return as apply_characteristic_return
+
+    if LINKED_CHARACTERISTIC_EXILE in effect:
+        return apply_characteristic_return(host, effect, actor=actor, reason=reason)
     from .rules.linked_death_exile_life import DEATH_EXILE_RETURN_FIELD, apply_death_exile_return
 
     if DEATH_EXILE_RETURN_FIELD in effect:
@@ -191,8 +209,12 @@ def return_linked_exiled_objects(
                 replacement_selections=tuple(effect.get("_replacement_selections") or ()),
             )
             return [moved.ref] if moved.zone == "hand" else []
+    from .linked_exile_return_model import OWNER_FRONT_FACE_UP_RETURN_VERSION
+
     entry_faces = {}
-    if spec.transformed:
+    if spec.schema_version == OWNER_FRONT_FACE_UP_RETURN_VERSION:
+        cards, entry_faces = owner_front_return_entries(host, cards)
+    elif spec.transformed:
         entry_faces = {card.object_id: face for card in cards
                        if (face := transformed_return_face(host.card_record(card))) is not None}
         cards = tuple(card for card in cards if card.object_id in entry_faces)
@@ -368,6 +390,14 @@ _UNRESOLVED_LINKED_EXILE_DISPATCH = object()
 
 
 def _resolve_special_linked_exile(host, effect, *, actor, reason):
+    from .rules.replacing_linked_exile import FIELD as REPLACING_EXILE, apply_current_exile
+    from .rules.linked_power_toughness_exile import FIELD as LINKED_CHARACTERISTIC_EXILE, apply_exile as apply_characteristic_exile
+
+    if LINKED_CHARACTERISTIC_EXILE in effect:
+        return apply_characteristic_exile(host, effect, actor=actor, reason=reason)
+
+    if REPLACING_EXILE in effect:
+        return apply_current_exile(host, _source_item(host, effect), effect, actor=actor, reason=reason)
     from .rules.graveyard_exchange_model import GRAVEYARD_EXCHANGE_FIELD
 
     if GRAVEYARD_EXCHANGE_FIELD in effect:

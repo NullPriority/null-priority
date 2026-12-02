@@ -175,6 +175,9 @@ def _bind_event_resolution_results(host, item, raw_effect):
             raw_effect = bind_loyalty_hand_count_counters(item, raw_effect, amount=hand_size)
             if raw_effect is None:
                 return item, None
+        from ..rules.creature_control_draw_wipe import bind_creature_control_draw
+
+        raw_effect = bind_creature_control_draw(host, item, raw_effect)
         raw_effect = bind_grouped_controlled_tap_state(host, item, raw_effect)
         scoped_item, raw_effect = scoped_cast_text_instruction(item, raw_effect)
         raw_effect = bind_combat_damaged_player_metric(host, scoped_item, raw_effect)

@@ -707,6 +707,14 @@ def _apply_copy_until_end_of_turn(
         TEMPORARY_OCCURRENCE_COPY_COMMIT_VERSION, prepare_temporary_occurrence_copy_commit,
     )
 
+    from ..rules.linked_entry_vehicle_copy import prepare_temporary_copy, uses_instruction
+
+    if uses_instruction(effect):
+        try:
+            target_ref, recipients, values = prepare_temporary_copy(host, effect, actor)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        return _commit_temporary_creature_copies(host, actor, target_ref, recipients, values, reason)
     from ..rules.linked_clue_copy import has_linked_clue_copy_version
     if has_linked_clue_copy_version(effect):
         from .linked_clue_copy import prepare_linked_clue_copy_commit

@@ -170,6 +170,7 @@ def _context_node(
 ) -> tuple[tuple[OracleNode, ...], tuple[OracleResidual, ...]] | None:
     from .temporary_quoted_ability_nodes import temporary_land_mana_mode_nodes
     from .modal_token_branches import other_attacker_token_mode
+    from .attack_event_results import vehicle_attack_first_strike_mode
     from ..rules.other_attacker_token_modes import (
         MECHANIC as OTHER_ATTACKERS_MECHANIC, validate_other_attacker_modal_schema,
     )
@@ -180,6 +181,8 @@ def _context_node(
 
     def compile_mode(body: str):
         line, _material, span = next(mode_rows)
+        if vehicle := vehicle_attack_first_strike_mode(rows[0][1], body):
+            return vehicle
         if attackers := other_attacker_token_mode(rows[0][1], body):
             return attackers
         if combat := _controlled_combat_recipient_branch(rows[0][1], body):

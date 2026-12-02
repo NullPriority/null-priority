@@ -5,7 +5,7 @@ from dataclasses import replace
 
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..errors import GameRuleError
-from ..linked_exile_return_model import ExiledObjectIdentity, LinkedExileReturnSpec
+from ..linked_exile_return_model import OWNER_FRONT_FACE_UP_RETURN_VERSION, ExiledObjectIdentity, LinkedExileReturnSpec
 from ..replacement.immutable import FrozenMap, thaw_value
 
 
@@ -205,7 +205,7 @@ def create_linked_vehicle_token(host, effect, *, actor, reason):
     cards = [host._resolve_object(actor, ref, zones={"battlefield"}) for ref in created]
     identities = [ContinuousObjectIdentity(card.object_id, card.logical_object_id).to_dict() for card in cards]
     return_effect = {"op": "return_linked_exiled_objects", "objects": [card.to_dict() for card in exiles],
-                     "spec": LinkedExileReturnSpec(tapped=True).to_dict()}
+                     "spec": LinkedExileReturnSpec(tapped=True, schema_version=OWNER_FRONT_FACE_UP_RETURN_VERSION).to_dict()}
     schedule_delayed_trigger(
         host, controller=actor, label="Return the cards exiled for Mechtitan",
         event_kind=_DEPARTURE, condition={_TOKEN_CONDITION: identities},

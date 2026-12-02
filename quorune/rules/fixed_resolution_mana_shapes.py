@@ -22,13 +22,18 @@ def fixed_resolution_mana_capabilities(*,effects,target_schema,mechanic_ids):
         except (TypeError,ValueError,KeyError):return ()
         if effects[0]['player']!='$controller' or effects[0]['source']!='$source':return ()
         return (FIXED_RESOLUTION_MANA_CAPABILITY,RESOLUTION_MANA_CHOICE_CAPABILITY)
-    from .turn_retained_resolution_mana import ATTACK_CAPABILITY, CAPABILITY, attack_effects, effect as retained_red_effect
+    from .turn_retained_resolution_mana import (
+        ATTACK_CAPABILITY, ATTACK_LIFE_CAPABILITY, ATTACK_LIFE_MECHANIC, CAPABILITY,
+        attack_effects, attack_life_effects, effect as retained_red_effect,
+    )
     from ..replacement.immutable import thaw_value
 
     if thaw_value(effects) == [retained_red_effect()]:
         return (FIXED_RESOLUTION_MANA_CAPABILITY, CAPABILITY)
     if thaw_value(effects) == list(attack_effects()):
         return (FIXED_RESOLUTION_MANA_CAPABILITY, ATTACK_CAPABILITY)
+    if ATTACK_LIFE_MECHANIC in mechanic_ids and thaw_value(effects) == list(attack_life_effects()):
+        return (FIXED_RESOLUTION_MANA_CAPABILITY, ATTACK_LIFE_CAPABILITY, ATTACK_CAPABILITY, "life.change.effect")
     from .attack_declaration_mana import CAPABILITY as PLAYER_ATTACK_CAPABILITY, closed_effect
 
     if closed_effect(effects):

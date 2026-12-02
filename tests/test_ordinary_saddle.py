@@ -875,11 +875,13 @@ class SaddleNativeTests(unittest.TestCase):
         session = self.session(702_122_560)
         engine = session.engine
         core = self.add(engine, "Mechtitan Core")
+        omenkeel = self.add(engine, "Cosima, God of the Voyage // The Omenkeel")
+        omenkeel.active_face = "The Omenkeel"
         components = [
             self.add(engine, "Phyrexian Walker"),
             self.add(engine, "Cultivator's Caravan"),
             self.add(engine, "Mobilizer Mech"),
-            self.add(engine, "Reaver Titan"),
+            omenkeel,
         ]
         # A Vehicle can be paid regardless of whether it is a creature.
         ineligible = self.add(engine, "Giant Ox")
@@ -918,6 +920,7 @@ class SaddleNativeTests(unittest.TestCase):
         for component in components:
             returned = session.state.cards[component.object_id]
             self.assertEqual(("battlefield", returned.owner, True), (returned.zone, returned.controller, returned.tapped))
+        self.assertEqual("Cosima, God of the Voyage", session.state.cards[omenkeel.object_id].active_face)
         self.assertEqual("exile", session.state.cards[core.object_id].zone)
         self.replay(session, load=True)
 
@@ -1020,6 +1023,761 @@ class SaddleNativeTests(unittest.TestCase):
         self.assertEqual(("battlefield", "A", "B"), (current.zone, current.controller, current.owner))
         self.assertIsNone(current_opponent_library_exile_play_permission(session.state, "A", current))
         self.replay(session, load=True)
+
+    def test_considering_draw_wipes_snapshot_distinct_qualifying_controllers(self):
+        choices = (("Depopulate", "B"), ("Shatter the Sky", "A"))
+        for index, (name, recipient) in enumerate(choices):
+            with self.subTest(card=name):
+                session = self.session(702_125_100 + index)
+                engine = session.engine
+                wipe = self.add(engine, name, zone="hand")
+                bulky = crew_actions.OrdinaryCrewRuntimeTests.creature(engine, "A", "Single-color power witness", 4)
+                multicolored = self.add(engine, "Judge's Familiar", seat="B")
+                other = self.add(engine, "Phyrexian Walker", seat="C")
+                land = self.add(engine, "Plains", seat="D")
+                self.assert_closed(session, wipe)
+                self.prepare(session, mana={"W": 2, "C": 2})
+                self.checkpoint(session)
+                self.cast(session, "A", wipe)
+                hands = {seat: len(player.zones["hand"]) for seat, player in session.state.players.items()}
+                session = self.replay(session, load=True)
+                self.assertIsNone(self.resolve(session))
+                for seat, player in session.state.players.items():
+                    self.assertEqual(hands[seat] + (seat == recipient), len(player.zones["hand"]))
+                self.assertEqual(["outside", "graveyard", "graveyard"], [session.state.cards[card.object_id].zone
+                    for card in (bulky, multicolored, other)])
+                self.assertEqual("battlefield", session.state.cards[land.object_id].zone)
+                self.replay(session, load=True)
+
+    def test_scourglass_requires_its_upkeep_and_excludes_every_artifact_and_land(self):
+        session = self.session(702_125_110)
+        engine = session.engine
+        source = self.add(engine, "Scourglass")
+        land = self.add(engine, "Plains", seat="D")
+        artifact_creature = self.add(engine, "Phyrexian Walker", seat="C")
+        vehicle = self.add(engine, "Cultivator's Caravan", seat="B")
+        creature = self.add(engine, "Giant Ox", seat="B")
+        self.assert_closed(session, source)
+        self.prepare(session)
+        self.assertEqual([], self.offers(session, source))
+        previous = session.state.turn_order[session.state.turn_order.index("A") - 1]
+        session.state.last_normal_turn_player = previous
+        self.prepare(session, actor=previous, active=previous)
+        self.checkpoint(session)
+        self.until(session, lambda game: game.state.active_player == "A" and game.state.step == "upkeep")
+        offer, = self.offers(session, source)
+        activation = session.act("pilot:A", {"action_id": offer["id"]})
+        self.assertTrue(activation.ok, activation.summary)
+        self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
+        session = self.replay(session, load=True)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual("graveyard", session.state.cards[creature.object_id].zone)
+        self.assertEqual(["battlefield"] * 3, [session.state.cards[card.object_id].zone
+            for card in (land, artifact_creature, vehicle)])
+        self.replay(session, load=True)
+
+    def test_colossal_plow_retains_only_the_mana_from_its_attacking_trigger(self):
+        session = self.session(702_125_120)
+        engine = session.engine
+        plow = self.add(engine, "Colossal Plow")
+        plow.acquired_control_turn_count = -1
+        ox = self.add(engine, "Giant Ox")
+        plains = self.add(engine, "Plains")
+        self.assert_closed(session, plow)
+        self.prepare(session)
+        self.checkpoint(session)
+        crew, = self.offers(session, plow)
+        paid = session.act("pilot:A", {"action_id": crew["id"], "cost_cards": [ox.ref]})
+        self.assertTrue(paid.ok, paid.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(40, session.state.players["A"].life)
+        self.until(session, lambda game: game.state.pending_decision.kind == "combat.attackers")
+        attack = session.act("pilot:A", {"action_id": "attack", "attackers": {plow.ref: "B"}})
+        self.assertTrue(attack.ok, attack.summary)
+        self.assertIsNone(self.resolve(session))
+        player = session.state.players["A"]
+        self.assertEqual((43, 3), (player.life, player.mana_pool["W"]))
+        self.until(session, lambda game: game.state.priority_player == "A")
+        mana, = self.offers(session, plains)
+        self.assertTrue(session.act("pilot:A", {"action_id": mana["id"]}).ok)
+        self.assertEqual(4, session.state.players["A"].mana_pool["W"])
+        session = self.replay(session, load=True)
+        self.until(session, lambda game: game.state.phase == "postcombat_main" and game.state.priority_player == "A")
+        self.assertEqual(3, session.state.players["A"].mana_pool.get("W", 0))
+        self.replay(session, load=True)
+
+    def test_aerial_surveyor_rechecks_its_actual_defenders_land_advantage(self):
+        for changes_at_resolution in (False, True):
+            with self.subTest(changes_at_resolution=changes_at_resolution):
+                session = self.session(702_125_140 + changes_at_resolution)
+                engine = session.engine
+                surveyor = self.add(engine, "Aerial Surveyor")
+                surveyor.acquired_control_turn_count = -1
+                pilot = self.add(engine, "Giant Ox")
+                self.add(engine, "Plains", seat="A", ref="surveyor-our-land")
+                self.add(engine, "Plains", seat="B", ref="surveyor-defending-land")
+                fetch = self.add(engine, "Evolving Wilds", seat="B")
+                self.add(engine, "Plains", seat="C", ref="surveyor-foreign-1")
+                self.add(engine, "Plains", seat="C", ref="surveyor-foreign-2")
+                self.assert_closed(session, surveyor)
+                self.prepare(session)
+                self.checkpoint(session)
+                offer, = self.offers(session, surveyor)
+                crewed = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": [pilot.ref]})
+                self.assertTrue(crewed.ok, crewed.summary)
+                self.assertIsNone(self.resolve(session))
+                self.until(session, lambda game: game.state.pending_decision.kind == "combat.attackers")
+                attacked = session.act("pilot:A", {"action_id": "attack", "attackers": {surveyor.ref: "B"}})
+                self.assertTrue(attacked.ok, attacked.summary)
+                self.assertTrue(session.state.stack)
+                if changes_at_resolution:
+                    shuffle_count = session.state.players["A"].stats.get("shuffle_count", 0)
+                    self.until(session, lambda game: game.state.priority_player == "B")
+                    actions = session.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    offered = next(row["id"] for row in actions if row["id"].startswith(f"activate:{fetch.ref}:"))
+                    self.assertTrue(session.act("pilot:B", {"action_id": offered}).ok)
+                    decision = self.resolve(session)
+                    self.assertEqual(["B"], decision.actors)
+                    self.assertTrue(session.act("pilot:B", {"action_id": "choose"}).ok)
+                    self.assertIsNone(self.resolve(session))
+                    self.assertEqual(shuffle_count, session.state.players["A"].stats.get("shuffle_count", 0))
+                else:
+                    decision = self.resolve(session)
+                    self.assertEqual(["A"], decision.actors)
+                    context = session.packet("pilot:A", full=True)["decision"]["ctx"]
+                    selected = context["search_cards"][0]["id"]
+                    session = self.replay(session, load=True)
+                    field = "search_card" if decision.kind == "search.fetch" else "search_cards"
+                    value = selected if field == "search_card" else [selected]
+                    result = session.act("pilot:A", {"action_id": "choose", field: value})
+                    self.assertTrue(result.ok, result.summary)
+                    land = next(card for card in session.state.cards.values() if card.ref == selected)
+                    self.assertEqual(("battlefield", "A", True), (land.zone, land.controller, land.tapped))
+                self.replay(session, load=True)
+
+    def test_hidden_strings_requires_distinct_targets_and_skips_each_stale_choice(self):
+        for first_target_leaves in (False, True):
+            with self.subTest(first_target_leaves=first_target_leaves):
+                session = self.session(702_125_160 + first_target_leaves)
+                engine = session.engine
+                strings = self.add(engine, "Hidden Strings", zone="hand")
+                first = self.add(engine, "Phyrexian Walker", seat="B")
+                second = self.add(engine, "Plains")
+                second.tapped = True
+                bounce = self.add(engine, "Unsummon", seat="B", zone="hand")
+                self.assert_closed(session, strings)
+                self.prepare(session, mana={"U": 1, "C": 1})
+                session.state.players["B"].mana_pool["U"] = 1
+                self.checkpoint(session)
+
+                duplicate = [{"group": "clause_0", "ref": first.ref}, {"group": "clause_1", "ref": first.ref}]
+                before = authoritative_state_hash(session.state)
+                refused = session.act("pilot:A", {"action_id": f"cast:{strings.ref}", "targets": duplicate})
+                self.assertFalse(refused.ok)
+                self.assertEqual(before, authoritative_state_hash(session.state))
+                self.cast(session, "A", strings, (
+                    {"group": "clause_0", "ref": first.ref}, {"group": "clause_1", "ref": second.ref},
+                ))
+                if first_target_leaves:
+                    self.cast(session, "B", bounce, (first.ref,))
+                decision = self.resolve(session)
+                self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+                if not first_target_leaves:
+                    first_choice = session.act("pilot:A", {"action_id": "choose", "choice": "tap"})
+                    self.assertTrue(first_choice.ok, first_choice.summary)
+                    self.assertTrue(session.state.cards[first.object_id].tapped)
+                    decision = self.resolve(session)
+                    self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+                session = self.replay(session, load=True)
+                second_choice = session.act("pilot:A", {"action_id": "choose", "choice": "untap"})
+                self.assertTrue(second_choice.ok, second_choice.summary)
+                self.assertFalse(session.state.cards[second.object_id].tapped)
+                self.assertEqual("hand" if first_target_leaves else "battlefield", session.state.cards[first.object_id].zone)
+                self.assertIsNone(self.resolve(session))
+                self.replay(session, load=True)
+
+    def test_rolling_hamsphere_counts_committed_tokens_after_its_ordered_attack_result(self):
+        session = self.session(702_125_180)
+        engine = session.engine
+        sphere = self.add(engine, "Rolling Hamsphere")
+        sphere.acquired_control_turn_count = -1
+        pilot = self.add(engine, "Giant Ox")
+        self.assert_closed(session, sphere)
+        stock = {"type_line": "Token Creature — Hamster", "colors": ["R"], "power": "1", "toughness": "1"}
+        engine.create_token("A", name="Hamster Token", characteristics=stock, reason="existing controlled Hamster")
+        engine.create_token("C", name="Hamster Token", characteristics=stock, reason="uncontrolled Hamster")
+        self.prepare(session)
+        self.checkpoint(session)
+        offer, = self.offers(session, sphere)
+        crewed = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": [pilot.ref]})
+        self.assertTrue(crewed.ok, crewed.summary)
+        self.assertIsNone(self.resolve(session))
+        self.until(session, lambda game: game.state.pending_decision.kind == "combat.attackers")
+        attacked = session.act("pilot:A", {"action_id": "attack", "attackers": {sphere.ref: "B"}})
+        self.assertTrue(attacked.ok, attacked.summary)
+        decision = self.resolve(session)
+        self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
+        before = authoritative_state_hash(session.state)
+        denied = session.act("pilot:C", {"action_id": "choose", "targets": ["B"]})
+        self.assertFalse(denied.ok)
+        self.assertEqual(before, authoritative_state_hash(session.state))
+        chosen = session.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.assertEqual(40, session.state.players["B"].life)
+        session = self.replay(session, load=True)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(36, session.state.players["B"].life)
+        tokens = [row for row in session.state.cards.values() if row.is_token and row.zone == "battlefield"]
+        self.assertEqual((4, 1), tuple(sum(row.controller == seat for row in tokens) for seat in ("A", "C")))
+        self.replay(session, load=True)
+
+    def test_thopter_assembly_ignores_its_own_incarnation_and_foreign_thopters(self):
+        for other_controlled in (False, True):
+            with self.subTest(other_controlled=other_controlled):
+                session = self.session(702_125_200 + other_controlled)
+                engine = session.engine
+                assembly = self.add(engine, "Thopter Assembly")
+                self.assert_closed(session, assembly)
+                stock = {"type_line": "Token Artifact Creature — Thopter", "power": "1", "toughness": "1",
+                         "colors": [], "keywords": ["Flying"]}
+                engine.create_token("C", name="Thopter Token", characteristics=stock, reason="foreign Thopter")
+                if other_controlled:
+                    engine.create_token("A", name="Thopter Token", characteristics=stock, reason="other controlled Thopter")
+                previous = session.state.turn_order[session.state.turn_order.index("A") - 1]
+                session.state.last_normal_turn_player = previous
+                self.prepare(session, actor=previous, active=previous)
+                self.checkpoint(session)
+                self.until(session, lambda game: game.state.active_player == "A" and game.state.step == "upkeep")
+                self.assertEqual(not other_controlled, bool(session.state.stack))
+                session = self.replay(session, load=True)
+                self.assertIsNone(self.resolve(session))
+                current = session.state.cards[assembly.object_id]
+                self.assertEqual("battlefield" if other_controlled else "hand", current.zone)
+                ours = [row for row in session.state.cards.values()
+                        if row.zone == "battlefield" and row.is_token and row.controller == "A"]
+                self.assertEqual(1 if other_controlled else 5, len(ours))
+                for token in ours:
+                    self.assertIn("flying", session.engine._combat_keywords(token))
+                self.replay(session, load=True)
+
+    def test_mu_yanling_creates_a_crewed_vehicle_and_groups_flying_combat_draws(self):
+        session = self.session(702_125_220)
+        engine = session.engine
+        rider = self.add(engine, "Mu Yanling, Wind Rider", zone="hand")
+        grounded = self.add(engine, "Generic Bound Body", ref="mu-grounded-attacker")
+        grounded.acquired_control_turn_count = -1
+        for index in range(2):
+            (reference,) = engine.create_token(
+                "A", name="Bird Token", characteristics={
+                    "type_line": "Token Creature — Bird", "colors": ["U"], "power": "1",
+                    "toughness": "1", "keywords": ["Flying"],
+                }, reason=f"existing flyer {index}",
+            )
+            bird = next(card for card in session.state.cards.values() if card.ref == reference)
+            bird.acquired_control_turn_count = -1
+        flying_refs = [row.ref for row in session.state.cards.values() if row.zone == "battlefield" and row.is_token]
+        self.assert_closed(session, rider)
+        self.prepare(session, mana={"U": 8})
+        self.checkpoint(session)
+        self.cast(session, "A", rider)
+        self.assertIsNone(self.resolve(session))
+        vehicle, = [row for row in session.state.cards.values() if row.is_token and row.zone == "battlefield"
+                    and row.ref not in flying_refs]
+        effective = session.engine._effective_card_data(vehicle)
+        self.assertEqual(("3", "2"), (effective["power"], effective["toughness"]))
+        self.assertIn("vehicle", session.engine._type_parts(effective["type_line"])[1])
+        self.assertIn("flying", session.engine._combat_keywords(vehicle))
+        self.assertTrue(any(ability.crew_threshold == 1 for ability in session.engine._activated_abilities(vehicle)))
+        self.until(session, lambda game: game.state.pending_decision.kind == "combat.attackers")
+        attack_map = {**dict.fromkeys(flying_refs, "B"), grounded.ref: "C"}
+        attacked = session.act("pilot:A", {"action_id": "attack", "attackers": attack_map})
+        self.assertTrue(attacked.ok, attacked.summary)
+        hand = len(session.state.players["A"].zones["hand"])
+        self.until(session, lambda game: bool(game.state.stack))
+        self.assertEqual([rider.object_id], [item.source_object_id for item in session.state.stack])
+        self.assertLess(session.state.players["C"].life, 40)
+        session = self.replay(session, load=True)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(hand + 1, len(session.state.players["A"].zones["hand"]))
+        self.replay(session, load=True)
+
+    def test_kitsune_ace_binds_its_mode_to_the_actual_vehicle_or_original_source(self):
+        for mode in ("mode_1", "mode_2"):
+            with self.subTest(mode=mode):
+                session = self.session(702_125_240 + (mode == "mode_2"))
+                engine = session.engine
+                ace = self.add(engine, "Kitsune Ace")
+                ace.tapped = True
+                vehicle = self.add(engine, "Cultivator's Caravan")
+                vehicle.acquired_control_turn_count = -1
+                pilot = self.add(engine, "Giant Ox")
+                other = self.add(engine, "Generic Bound Body", ref="kitsune-non-vehicle")
+                other.acquired_control_turn_count = -1
+                self.assert_closed(session, ace)
+                self.prepare(session)
+                self.checkpoint(session)
+                offer = next(row for row in self.offers(session, vehicle)
+                             if any(option["k"] == "crew" for option in row.get("cost_summary", {}).get("choose_cost", ())))
+                crewed = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": [pilot.ref]})
+                self.assertTrue(crewed.ok, crewed.summary)
+                self.assertIsNone(self.resolve(session))
+                self.until(session, lambda game: game.state.pending_decision.kind == "combat.attackers")
+                attacked = session.act("pilot:A", {"action_id": "attack", "attackers": {vehicle.ref: "B", other.ref: "B"}})
+                self.assertTrue(attacked.ok, attacked.summary)
+                decision = self.resolve(session)
+                self.assertEqual(["A"], decision.actors)
+                rejected = session.act("pilot:A", {"action_id": "choose", "modes": ["mode_1", "mode_2"], "targets": []})
+                self.assertFalse(rejected.ok)
+                session = self.replay(session, load=True)
+                selected = session.act("pilot:A", {"action_id": "choose", "modes": [mode], "targets": []})
+                self.assertTrue(selected.ok, selected.summary)
+                self.assertIsNone(self.resolve(session))
+                current = session.state.cards[vehicle.object_id]
+                self.assertEqual(mode == "mode_1", "first strike" in session.engine._combat_keywords(current))
+                self.assertEqual(mode == "mode_1", session.state.cards[ace.object_id].tapped)
+                self.assertNotIn("first strike", session.engine._combat_keywords(session.state.cards[other.object_id]))
+                self.replay(session, load=True)
+
+    def test_katsumasa_preserves_vehicle_base_stats_and_sets_other_artifacts_to_one_one(self):
+        session = self.session(702_125_260)
+        engine = session.engine
+        katsumasa = self.add(engine, "Katsumasa, the Animator")
+        vehicle = self.add(engine, "Cultivator's Caravan")
+        plain = self.add(engine, "Tormod's Crypt")
+        opposing = self.add(engine, "Tormod's Crypt", seat="B", ref="katsumasa-opposing-artifact")
+        self.assert_closed(session, katsumasa)
+        self.prepare(session, mana={"U": 6})
+        self.checkpoint(session)
+        for target, expected in ((plain, (1, 1)), (vehicle, (5, 5))):
+            with self.subTest(target=target.printed_name):
+                self.until(session, lambda game: game.state.priority_player == "A")
+                offer, = self.offers(session, katsumasa)
+                state = authoritative_state_hash(session.state)
+                denied = session.act("pilot:A", {"action_id": offer["id"], "targets": [opposing.ref]})
+                self.assertFalse(denied.ok)
+                self.assertEqual(state, authoritative_state_hash(session.state))
+                activated = session.act("pilot:A", {"action_id": offer["id"], "targets": [target.ref]})
+                self.assertTrue(activated.ok, activated.summary)
+                session = self.replay(session, load=True)
+                self.assertIsNone(self.resolve(session))
+                current = session.state.cards[target.object_id]
+                self.assertTrue({"artifact", "creature"} <= session.engine._effective_type_parts(current)[0])
+                self.assertEqual(expected, tuple(session.engine._numeric_stat(target.object_id, m) for m in ("power", "toughness")))
+                self.assertIn("flying", session.engine._combat_keywords(current))
+        self.assertIn("vehicle", session.engine._effective_type_parts(session.state.cards[vehicle.object_id])[1])
+        self.replay(session, load=True)
+
+    def test_workshop_elders_animates_only_after_choice_and_keeps_counters_next_turn(self):
+        for choice in ("apply", "decline"):
+            with self.subTest(choice=choice):
+                session = self.session(702_125_280 + (choice == "decline"))
+                engine = session.engine
+                elders = self.add(engine, "Workshop Elders")
+                artifact = self.add(engine, "Tormod's Crypt")
+                self.assert_closed(session, elders)
+                self.prepare(session)
+                self.checkpoint(session)
+                self.until(session, lambda game: game.state.pending_decision.kind != "priority")
+                decision = self.resolve(session)
+                self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
+                selected = session.act("pilot:A", {"action_id": "choose", "targets": [artifact.ref]})
+                self.assertTrue(selected.ok, selected.summary)
+                option = self.resolve(session)
+                self.assertEqual(("semantic.choice", ["A"]), (option.kind, option.actors))
+                session = self.replay(session, load=True)
+                applied = session.act("pilot:A", {"action_id": "choose", "choice": choice})
+                self.assertTrue(applied.ok, applied.summary)
+                self.until(session, lambda game: game.state.active_player != "A")
+                current = session.state.cards[artifact.object_id]
+                self.assertEqual("battlefield", current.zone)
+                types = session.engine._effective_type_parts(current)[0]
+                self.assertEqual(choice == "apply", "creature" in types)
+                self.assertEqual(4 if choice == "apply" else 0, current.counters.get("+1/+1", 0))
+                if choice == "apply":
+                    self.assertEqual((4, 4), tuple(session.engine._numeric_stat(artifact.object_id, m)
+                                                  for m in ("power", "toughness")))
+                self.replay(session, load=True)
+
+    def test_armed_and_armored_animates_vehicles_then_selects_dwarf_and_optional_equipment(self):
+        for has_dwarf in (False, True):
+            with self.subTest(has_dwarf=has_dwarf):
+                session = self.session(702_125_300 + has_dwarf)
+                engine = session.engine
+                spell = self.add(engine, "Armed and Armored", zone="hand")
+                vehicle = self.add(engine, "Cultivator's Caravan")
+                foreign_vehicle = self.add(engine, "Cultivator's Caravan", seat="B", ref="armored-foreign-caravan")
+                boots = self.add(engine, "Swiftfoot Boots")
+                greaves = self.add(engine, "Lightning Greaves")
+                foreign_equipment = self.add(engine, "Swiftfoot Boots", seat="B", ref="armored-foreign-boots")
+                stock = {"type_line": "Token Creature — Dwarf", "power": "1", "toughness": "1", "colors": ["W"]}
+                (foreign_dwarf,) = engine.create_token("B", name="Dwarf Token", characteristics=stock, reason="foreign Dwarf")
+                dwarf = None
+                if has_dwarf:
+                    (dwarf,) = engine.create_token("A", name="Dwarf Token", characteristics=stock, reason="controlled Dwarf")
+                self.assert_closed(session, spell)
+                self.prepare(session, mana={"C": 1, "W": 1})
+                self.checkpoint(session)
+                self.cast(session, "A", spell)
+                decision = self.resolve(session)
+                current = session.state.cards[vehicle.object_id]
+                self.assertEqual({"artifact", "creature"}, session.engine._effective_type_parts(current)[0])
+                self.assertNotIn("creature", session.engine._effective_type_parts(session.state.cards[foreign_vehicle.object_id])[0])
+                if not has_dwarf:
+                    self.assertIsNone(decision)
+                    self.assertIsNone(session.state.cards[boots.object_id].attached_to)
+                    self.replay(session, load=True)
+                    continue
+                self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+                context = session.packet("pilot:A", full=True)["decision"]["ctx"]
+                dwarf_schema = context["legal_actions"][0]["choice_schema"]
+                self.assertEqual([dwarf], dwarf_schema["legal_refs"])
+                rejected = session.act("pilot:A", {"action_id": "choose", "cards": [foreign_dwarf]})
+                self.assertFalse(rejected.ok)
+                picked = session.act("pilot:A", {"action_id": "choose", "cards": [dwarf]})
+                self.assertTrue(picked.ok, picked.summary)
+                option = self.resolve(session)
+                self.assertEqual(("semantic.choice", ["A"]), (option.kind, option.actors))
+                context = session.packet("pilot:A", full=True)["decision"]["ctx"]
+                equipment_schema = context["legal_actions"][0]["choice_schema"]
+                self.assertEqual({boots.ref, greaves.ref}, set(equipment_schema["legal_refs"]))
+                self.assertEqual((0, 2), (equipment_schema["minimum"], equipment_schema["maximum"]))
+                rejected = session.act("pilot:A", {"action_id": "choose", "cards": [foreign_equipment.ref]})
+                self.assertFalse(rejected.ok)
+                session = self.replay(session, load=True)
+                attached = session.act("pilot:A", {"action_id": "choose", "cards": [boots.ref]})
+                self.assertTrue(attached.ok, attached.summary)
+                target = next(row for row in session.state.cards.values() if row.ref == dwarf)
+                self.assertEqual(target.object_id, session.state.cards[boots.object_id].attached_to)
+                self.assertIsNone(session.state.cards[greaves.object_id].attached_to)
+                self.replay(session, load=True)
+
+    def test_lady_octopus_counts_only_the_first_two_draws_and_bounds_free_artifact_casts(self):
+        session = self.session(702_125_320)
+        engine = session.engine
+        lady = self.add(engine, "Lady Octopus, Inspired Inventor")
+        lady.acquired_control_turn_count = -1
+        draw = self.add(engine, "Jace's Ingenuity", zone="hand")
+        artifact = self.add(engine, "Swiftfoot Boots", zone="hand")
+        too_expensive = self.add(engine, "Cultivator's Caravan", zone="hand")
+        wrong_type = self.add(engine, "Unsummon", zone="hand")
+        for card in (lady, draw, artifact, too_expensive, wrong_type):
+            self.assert_closed(session, card)
+        self.prepare(session, mana={"U": 5})
+        self.checkpoint(session)
+        self.cast(session, "A", draw)
+        order = self.resolve(session)
+        if order is not None:
+            self.assertEqual(("trigger.order", ["A"]), (order.kind, order.actors))
+            context = session.packet("pilot:A", full=True)["decision"]["ctx"]
+            triggers = [row["id"] for row in context["triggers"]]
+            self.assertEqual(2, len(triggers))
+            ordered = session.act("pilot:A", {"action_id": "order", "triggers": triggers})
+            self.assertTrue(ordered.ok, ordered.summary)
+            self.assertIsNone(self.resolve(session))
+        self.assertEqual(2, session.state.cards[lady.object_id].counters["ingenuity"])
+        self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
+        self.until(session, lambda game: game.state.priority_player == "A")
+        activation, = self.offers(session, lady)
+        paid = session.act("pilot:A", {"action_id": activation["id"]})
+        self.assertTrue(paid.ok, paid.summary)
+        self.assertTrue(session.state.cards[lady.object_id].tapped)
+        choice = self.resolve(session)
+        self.assertEqual(("semantic.choice", ["A"]), (choice.kind, choice.actors))
+        self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
+        context = session.packet("pilot:A", full=True)["decision"]["ctx"]
+        options = context["cast_options"]
+        option, = [row for row in options if row["card"] == artifact.ref]
+        self.assertTrue({too_expensive.ref, wrong_type.ref}.isdisjoint(row["card"] for row in options))
+        self.assertEqual(0, sum(option["requirements"].values()))
+        session = self.replay(session, load=True)
+        cast = session.act("pilot:A", {"action_id": "choose", "choice": "cast",
+                                       "cast": {"card": artifact.ref, "cost_option": option["id"]}})
+        self.assertTrue(cast.ok, cast.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual("battlefield", session.state.cards[artifact.object_id].zone)
+        self.replay(session, load=True)
+
+    def test_valors_flagship_uses_paid_cycling_x_for_typed_pilots_and_keeps_the_draw(self):
+        for paid_x in (0, 2):
+            with self.subTest(paid_x=paid_x):
+                session = self.session(702_125_340 + paid_x)
+                engine = session.engine
+                flagship = self.add(engine, "Valor's Flagship", zone="hand")
+                vehicle = self.add(engine, "Cultivator's Caravan")
+                self.assert_closed(session, flagship)
+                self.prepare(session, mana={"W": 1, "C": 2 + paid_x})
+                self.checkpoint(session)
+                hand = len(session.state.players["A"].zones["hand"])
+                cycling, = self.offers(session, flagship)
+                result = session.act("pilot:A", {"action_id": cycling["id"], "x": paid_x})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual("graveyard", session.state.cards[flagship.object_id].zone)
+                self.assertEqual(0, sum(session.state.players["A"].mana_pool.values()))
+                self.assertEqual(["activated_ability", "triggered_ability"],
+                                 [item.kind for item in session.state.stack])
+                session = self.replay(session, load=True)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual(hand, len(session.state.players["A"].zones["hand"]))
+                pilots = [row for row in session.state.cards.values()
+                          if row.zone == "battlefield" and row.is_token and row.controller == "A"]
+                self.assertEqual(paid_x, len(pilots))
+                for pilot in pilots:
+                    characteristic = session.engine._effective_card_data(pilot)
+                    self.assertIn("pilot", session.engine._effective_type_parts(pilot)[1])
+                    (ability,) = characteristic["ability_fragments"]
+                    self.assertEqual((2, True), (ability["value"]["amount"], ability["value"]["saddle_mounts"]))
+                if pilots:
+                    self.until(session, lambda game: game.state.priority_player == "A")
+                    vehicle_current = session.state.cards[vehicle.object_id]
+                    offer = next(row for row in self.offers(session, vehicle_current)
+                                 if any(option["k"] == "crew" for option in row.get("cost_summary", {}).get("choose_cost", ())))
+                    crewed = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": [pilots[0].ref]})
+                    self.assertTrue(crewed.ok, crewed.summary)
+                    self.assertIsNone(self.resolve(session))
+                    self.assertIn("creature", session.engine._effective_type_parts(session.state.cards[vehicle.object_id])[0])
+                self.replay(session, load=True)
+
+    def test_reckoner_bankbuster_draws_then_creates_its_pilot_and_treasure_at_zero_charge(self):
+        for initial in (1, 2):
+            with self.subTest(initial_charge=initial):
+                session = self.session(702_125_360 + initial)
+                engine = session.engine
+                bankbuster = self.add(engine, "Reckoner Bankbuster")
+                bankbuster.counters["charge"] = initial
+                vehicle = self.add(engine, "Cultivator's Caravan")
+                self.assert_closed(session, bankbuster)
+                self.prepare(session, mana={"C": 2})
+                self.checkpoint(session)
+                offer = next(row for row in self.offers(session, bankbuster)
+                             if "Draw a card" in row["label"])
+                hand = len(session.state.players["A"].zones["hand"])
+                acted = session.act("pilot:A", {"action_id": offer["id"]})
+                self.assertTrue(acted.ok, acted.summary)
+                current = session.state.cards[bankbuster.object_id]
+                self.assertTrue(current.tapped)
+                self.assertEqual(initial - 1, current.counters.get("charge", 0))
+                self.assertEqual(hand, len(session.state.players["A"].zones["hand"]))
+                self.assertFalse(any(card.is_token and card.zone == "battlefield" for card in session.state.cards.values()))
+                session = self.replay(session, load=True)
+                self.assertIsNone(self.resolve(session))
+                self.assertEqual(hand + 1, len(session.state.players["A"].zones["hand"]))
+                tokens = [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]
+                if initial == 2:
+                    self.assertEqual([], tokens)
+                else:
+                    self.assertEqual(2, len(tokens))
+                    subtypes = {subtype: token for token in tokens for subtype in session.engine._effective_type_parts(token)[1]}
+                    self.assertEqual({"pilot", "treasure"}, set(subtypes))
+                    pilot = subtypes["pilot"]
+                    (ability,) = session.engine._effective_card_data(pilot)["ability_fragments"]
+                    self.assertEqual(2, ability["value"]["amount"])
+                    self.assertNotIn("saddle_mounts", ability["value"])
+                    self.until(session, lambda game: game.state.priority_player == "A")
+                    offer = next(row for row in self.offers(session, vehicle)
+                                 if any(option["k"] == "crew" for option in row.get("cost_summary", {}).get("choose_cost", ())))
+                    crewed = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": [pilot.ref]})
+                    self.assertTrue(crewed.ok, crewed.summary)
+                    self.assertIsNone(self.resolve(session))
+                    self.assertIn("creature", session.engine._effective_type_parts(session.state.cards[vehicle.object_id])[0])
+                self.replay(session, load=True)
+
+    def test_anchor_to_reality_searches_the_front_card_and_scries_only_below_paid_value(self):
+        for lower in (False, True):
+            with self.subTest(lower=lower):
+                session = self.session(702_125_380 + lower)
+                engine = session.engine
+                anchor = self.add(engine, "Anchor to Reality", zone="hand")
+                cost = self.add(engine, "Nautiloid Ship" if lower else "Swiftfoot Boots")
+                chosen = self.add(engine, "Cultivator's Caravan" if lower else "Lightning Greaves", zone="library")
+                back_vehicle = self.add(engine, "Cosima, God of the Voyage // The Omenkeel", zone="library")
+                illegal = self.add(engine, "Phyrexian Walker", zone="library")
+                self.assert_closed(session, anchor)
+                self.prepare(session, mana={"U": 2, "C": 2})
+                self.checkpoint(session)
+                cast = session.act("pilot:A", {"action_id": f"cast:{anchor.ref}",
+                                               "sacrifice_cards": [cost.ref], "pay": "auto"})
+                self.assertTrue(cast.ok, cast.summary)
+                self.assertEqual("graveyard", session.state.cards[cost.object_id].zone)
+                decision = self.resolve(session)
+                self.assertEqual(["A"], decision.actors)
+                self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
+                context = session.packet("pilot:A", full=True)["decision"]["ctx"]
+                refs = {row["id"] for row in context["search_cards"]}
+                self.assertEqual({chosen.ref}, refs)
+                self.assertNotIn(back_vehicle.ref, refs)
+                self.assertNotIn(illegal.ref, refs)
+                self.assertFalse(session.act("pilot:A", {"action_id": "choose", "card": back_vehicle.ref}).ok)
+                session = self.replay(session, load=True)
+                shuffles = session.state.players["A"].stats.get("shuffle_count", 0)
+                found = session.act("pilot:A", {"action_id": "choose", "card": chosen.ref})
+                self.assertTrue(found.ok, found.summary)
+                self.assertEqual("battlefield", session.state.cards[chosen.object_id].zone)
+                self.assertEqual(shuffles + 1, session.state.players["A"].stats.get("shuffle_count", 0))
+                decision = self.resolve(session)
+                if lower:
+                    self.assertEqual(["A"], decision.actors)
+                    context = session.packet("pilot:A", full=True)["decision"]["ctx"]
+                    schema = context["legal_actions"][0]["choice_schema"]
+                    self.assertEqual("ordered_partition", schema["shape"])
+                    self.assertEqual(2, len(schema["legal_refs"]))
+                    scrubbed = session.act("pilot:A", {"action_id": "choose",
+                        "cards": {"top": list(schema["legal_refs"]), "bottom": []}})
+                    self.assertTrue(scrubbed.ok, scrubbed.summary)
+                else:
+                    self.assertIsNone(decision)
+                self.replay(session, load=True)
+
+    def test_mysterious_limousine_returns_prior_creatures_and_its_last_exile_on_departure(self):
+        session = self.session(702_125_420)
+        engine = session.engine
+        vehicle = self.add(engine, "Mysterious Limousine", zone="hand")
+        pilot = self.add(engine, "Giant Ox")
+        self.add(engine, "Fervor")
+        first = self.add(engine, "Phyrexian Walker", seat="B", ref="first-limousine-rider")
+        second = self.add(engine, "Generic Bound Body", seat="B", ref="second-limousine-rider")
+        bounce = self.add(engine, "Unsummon", seat="B", zone="hand")
+        self.add(engine, "Island", seat="B")
+        self.assert_closed(session, vehicle)
+        self.prepare(session, mana={"W": 2, "C": 3})
+        self.checkpoint(session)
+
+        self.cast(session, "A", vehicle)
+        decision = self.resolve(session)
+        self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
+        refused = session.act("pilot:C", {"action_id": "choose", "targets": [first.ref]})
+        self.assertFalse(refused.ok)
+        chosen = session.act("pilot:A", {"action_id": "choose", "targets": [first.ref]})
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual("exile", session.state.cards[first.object_id].zone)
+
+        live = session.state.cards[vehicle.object_id]
+        offer, = self.offers(session, live)
+        crewed = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": [pilot.ref]})
+        self.assertTrue(crewed.ok, crewed.summary)
+        self.assertIsNone(self.resolve(session))
+        self.until(session, lambda game: game.state.pending_decision.kind == "combat.attackers")
+        attack = session.act("pilot:A", {"action_id": "attack", "attackers": {live.ref: "B"}})
+        self.assertTrue(attack.ok, attack.summary)
+        decision = self.resolve(session)
+        self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
+        session = self.replay(session, load=True)
+        chosen = session.act("pilot:A", {"action_id": "choose", "targets": [second.ref]})
+        self.assertTrue(chosen.ok, chosen.summary)
+        self.assertIsNone(self.resolve(session))
+        first_return = session.state.cards[first.object_id]
+        self.assertEqual(("battlefield", "B"), (first_return.zone, first_return.controller))
+        self.assertEqual("exile", session.state.cards[second.object_id].zone)
+
+        self.cast(session, "B", bounce, (live.ref,))
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual("hand", session.state.cards[vehicle.object_id].zone)
+        second_return = session.state.cards[second.object_id]
+        self.assertEqual(("battlefield", "B"), (second_return.zone, second_return.controller))
+        self.assertEqual(first_return.logical_object_id, session.state.cards[first.object_id].logical_object_id)
+        self.replay(session, load=True)
+
+    def test_vanish_into_memory_draws_for_pre_exile_power_and_discards_for_returned_toughness(self):
+        session = self.session(702_125_440)
+        engine = session.engine
+        vanish = self.add(engine, "Vanish into Memory", zone="hand")
+        target = self.add(engine, "Generic Bound Body", seat="B", ref="vanish-into-memory-target")
+        target.counters["+1/+1"] = 2
+        self.assert_closed(session, vanish)
+        previous = session.state.turn_order[-1]
+        session.state.last_normal_turn_player = previous
+        self.prepare(session, actor="A", active=previous, mana={"W": 1, "U": 1, "C": 2})
+        self.checkpoint(session)
+        hand = session.state.players["A"].zones["hand"]
+        before = len(hand)
+
+        self.cast(session, "A", vanish, (target.ref,))
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual("exile", session.state.cards[target.object_id].zone)
+        self.assertEqual(before - 1 + 4, len(hand))
+        waiting, = [row for row in session.state.delayed_triggers
+                    if row.active and row.label == "Return the exiled card and discard for its toughness"]
+        self.assertEqual({"player": "A", "step": "upkeep"}, waiting.condition)
+        session = self.replay(session, load=True)
+        self.until(session, lambda game: game.state.step == "upkeep" and game.state.active_player == "A")
+        decision = self.resolve(session)
+        self.assertEqual(["A"], decision.actors)
+        self.assertIsNone(session.packet("pilot:B", full=True)["decision"])
+        returned = session.state.cards[target.object_id]
+        self.assertEqual(("battlefield", "B", "B", {}), (returned.zone, returned.controller, returned.owner, returned.counters))
+        self.assertEqual(6, session.engine._numeric_stat(returned.object_id, "toughness"))
+        all_cards = [session.state.cards[oid].ref for oid in session.state.players["A"].zones["hand"]]
+        self.assertGreaterEqual(len(all_cards), 6)
+        rejected = session.act("pilot:A", {"action_id": "choose", "cards": all_cards[:5]})
+        self.assertFalse(rejected.ok)
+        session = self.replay(session, load=True)
+        committed = session.act("pilot:A", {"action_id": "choose", "cards": all_cards[:6]})
+        self.assertTrue(committed.ok, committed.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(len(all_cards) - 6, len(session.state.players["A"].zones["hand"]))
+        self.replay(session, load=True)
+
+    def test_dermotaxi_imprints_one_foreign_creature_as_it_enters_and_copies_only_until_cleanup(self):
+        for has_target in (True, False):
+            with self.subTest(has_target=has_target):
+                session = self.session(702_125_460 + has_target)
+                engine = session.engine
+                vehicle = self.add(engine, "Dermotaxi", zone="hand")
+                first = self.add(engine, "Phyrexian Walker")
+                second = self.add(engine, "Giant Ox")
+                land = self.add(engine, "Generic Bound Plains", seat="B", zone="graveyard")
+                model = self.add(engine, "Generic Bound Body", seat="B",
+                                 zone="graveyard" if has_target else "hand", ref="dermotaxi-foreign-model")
+                self.assert_closed(session, vehicle)
+                self.prepare(session, mana={"C": 2})
+                self.checkpoint(session)
+                self.cast(session, "A", vehicle)
+                decision = self.resolve(session)
+                if has_target:
+                    self.assertEqual(("replacement.order", ["A"]), (decision.kind, decision.actors))
+                    self.assertEqual("stack", session.state.cards[vehicle.object_id].zone)
+                    ctx = session.packet("pilot:A", full=True)["decision"]["ctx"]
+                    option, = ctx["options"]
+                    self.assertFalse(option.get("decline", False))
+                    offered = ctx["object_choices"][option["id"]]
+                    self.assertEqual((1, 1, [model.ref]), (offered["minimum"], offered["maximum"], offered["legal_refs"]))
+                    for refs in ([], [land.ref]):
+                        refused = session.act("pilot:A", {"action_id": "choose", "replacement": option["id"],
+                                                         "replacement_objects": refs})
+                        self.assertFalse(refused.ok)
+                    session = self.replay(session, load=True)
+                    chosen = session.act("pilot:A", {"action_id": "choose", "replacement": option["id"],
+                                                    "replacement_objects": [model.ref]})
+                    self.assertTrue(chosen.ok, chosen.summary)
+                    self.assertIsNone(self.resolve(session))
+                else:
+                    self.assertIsNone(decision)
+                live = session.state.cards[vehicle.object_id]
+                self.assertEqual("battlefield", live.zone)
+                self.assertEqual("exile" if has_target else "hand", session.state.cards[model.object_id].zone)
+                self.assertEqual({}, live.counters)
+                self.assertEqual("graveyard", session.state.cards[land.object_id].zone)
+
+                offer, = self.offers(session, live)
+                refused = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": [first.ref]})
+                self.assertFalse(refused.ok)
+                tapped = session.act("pilot:A", {"action_id": offer["id"], "cost_cards": [first.ref, second.ref]})
+                self.assertTrue(tapped.ok, tapped.summary)
+                self.assertIsNone(self.resolve(session))
+                self.assertTrue(session.state.cards[first.object_id].tapped)
+                self.assertTrue(session.state.cards[second.object_id].tapped)
+                live = session.state.cards[vehicle.object_id]
+                engine = session.engine
+                types, subtypes, _ = engine._type_parts(engine._effective_card_data(live)["type_line"])
+                self.assertEqual({"artifact", "creature"} if has_target else {"artifact"}, types)
+                self.assertIn("vehicle", subtypes)
+                if has_target:
+                    self.assertEqual("Generic Bound Body", engine.display_name(live.object_id))
+                    self.assertEqual((2, 6), tuple(engine._numeric_stat(live.object_id, stat)
+                                                   for stat in ("power", "toughness")))
+                self.until(session, lambda game: game.state.active_player != "A")
+                self.assertEqual("Dermotaxi", engine.display_name(live.object_id))
+                self.replay(session, load=True)
 
     def test_kolodin_entry_results_use_the_entrant_after_the_source_leaves(self):
         session = self.session(70217105)

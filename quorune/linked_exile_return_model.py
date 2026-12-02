@@ -37,6 +37,7 @@ LINKED_RETURN_SUBTYPE_COUNTER_PHASE = "post_return_counter"
 CONDITIONAL_EXILE_CAST_VERSION = 20
 LINKED_FRONT_FACE_UP_RETURN_VERSION = 21
 OWNER_NEXT_END_STEP_VERSION = 22
+OWNER_FRONT_FACE_UP_RETURN_VERSION = 23
 OWNER_NEXT_END_STEP_TIMING = "owner_next_end_step"
 OWNER_NEXT_END_STEP_CAPABILITY = "zone.linked_exile_return.owner_next_end_step"
 OWNER_NEXT_END_STEP_TEMPLATE = "linked-owner-next-end-step-return-v1"
@@ -266,7 +267,7 @@ class LinkedExileReturnSpec:
             LINKED_TRANSFORMED_OWNER_RETURN_VERSION,
             LINKED_RETURN_SUBTYPE_COUNTER_VERSION,
             CONDITIONAL_EXILE_CAST_VERSION, LINKED_FRONT_FACE_UP_RETURN_VERSION, OWNER_NEXT_END_STEP_VERSION,
-            LINKED_BEHOLD_HAND_RETURN_VERSION,
+            LINKED_BEHOLD_HAND_RETURN_VERSION, OWNER_FRONT_FACE_UP_RETURN_VERSION,
         }:
             raise ValueError("Unsupported linked exile/return schema")
         if type(self.transformed) is not bool:
@@ -295,6 +296,13 @@ class LinkedExileReturnSpec:
             if (self.timing != "source_departure" or self.controller != "owner" or self._has_return_riders_or_other_scopes()):
                 raise ValueError("Conditional exile cast requires the exact source-departure owner return")
             version = CONDITIONAL_EXILE_CAST_VERSION
+        elif self.schema_version == OWNER_FRONT_FACE_UP_RETURN_VERSION:
+            if (self.timing != "immediate" or self.controller != "owner"
+                    or self.entry_counters or self.keywords or self.transformed or self.announced_opponents
+                    or any(scope is not None for scope in (self.same_name_scope, self.batch_departure_scope,
+                        self.fading_scope, self.public_end_step_scope, self.selected_departure_scope))):
+                raise ValueError("Front-face owner return requires its exact immediate movement")
+            version = OWNER_FRONT_FACE_UP_RETURN_VERSION
         elif self.front_face_up:
             if (self.timing != "immediate" or self.controller != "actor" or self._has_return_riders_or_other_scopes()):
                 raise ValueError("Front-face return requires immediate entry under the resolving controller")

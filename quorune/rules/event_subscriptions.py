@@ -1011,7 +1011,8 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
     from .cast_hand_refill import CAPABILITY as CAST_HAND_REFILL, recheck_refill
     from .death_battlefield_return import COUNTERLESS_DEATH_RETURN_CAPABILITY, counterless_death_return_holds
 
-    from .opposing_end_step_advantage import COVERAGE as END_STEP_ADVANTAGE, recheck_opposing_end_step_advantage
+    from .opposing_end_step_advantage import OCCURRENCE_COVERAGE, recheck_opposing_end_step_advantage
+    from .upkeep_other_subtype import COVERAGE as UPKEEP_SUBTYPE_COVERAGE, recheck as recheck_upkeep_subtype
     from .opposing_owner_entry_life import OPPOSING_GRAVEYARD_LIFE_CAPABILITY, recheck_graveyard_quest_condition
     from .upkeep_game_win import SOURCE_COUNTER_UPKEEP_WIN_COVERAGE, recheck_source_counter_upkeep_win
     from .linked_exile_return_shapes import COUNTER_END_STEP_BLINK_CAPABILITY, recheck_counter_end_step_blink
@@ -1043,7 +1044,9 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
 
         if LOYALTY_ABSENCE_MECHANIC in program.coverage:
             return recheck_loyalty_absence(host, program, context, controller)
-        if END_STEP_ADVANTAGE in program.coverage:
+        if UPKEEP_SUBTYPE_COVERAGE in program.coverage:
+            return recheck_upkeep_subtype(host, program, context, controller)
+        if OCCURRENCE_COVERAGE.intersection(program.coverage):
             return recheck_opposing_end_step_advantage(host, program, context, controller)
         if DEPARTURE_COUNTER_TRANSFER_COVERAGE in program.coverage:
             return departure_counter_condition_holds(context, controller)

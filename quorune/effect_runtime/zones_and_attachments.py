@@ -453,6 +453,10 @@ def _apply_attach_instruction(host, effect, *, actor, operation, reason):
     from ..manifest import MANIFEST_ATTACHMENT_RESULT
     from ..rules.controlled_attachment_batch import COMMIT_FIELD
 
+    from ..rules.vehicle_dwarf_equipment import COMMIT_FIELD as DWARF_EQUIPMENT_RESULT, apply_equipment_result
+
+    if DWARF_EQUIPMENT_RESULT in effect:
+        return apply_equipment_result(host, effect, actor=actor, reason=reason)
     if COMMIT_FIELD in effect:
         from .controlled_attachment_batch import apply_attachment_set
 

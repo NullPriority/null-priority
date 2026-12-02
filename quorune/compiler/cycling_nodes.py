@@ -219,12 +219,16 @@ def cycling_x_token_node(
 ):
     from . import regex_working_set as re
     from .fixed_counter_trigger_nodes import fixed_counter_trigger_binding
-    from ..rules.cycling_activation_x import TRIGGER_CAPABILITIES, cycling_x_token_effect
+    from ..rules.cycling_activation_x import cycling_x_token_effect, cycling_x_token_trigger_capabilities
 
-    if not re.fullmatch(
-        r"When you cycle this card, create an X/X blue Shark creature token with flying\.",
-        material_line.strip(), re.I,
-    ):
+    text = material_line.strip()
+    pilots = re.fullmatch(
+        r'When you cycle this card, create X 1/1 colorless Pilot creature tokens with '
+        r'"This token saddles Mounts and crews Vehicles as though its power were 2 greater\."',
+        text, re.I,
+    ) is not None
+    if not pilots and not re.fullmatch(r"When you cycle this card, create an X/X blue Shark creature token with flying\.",
+                                      text, re.I):
         return None
     if capability_registry is None or record.faces:
         return None
@@ -240,15 +244,18 @@ def cycling_x_token_node(
     if binding is None or (binding.event.value, binding.variant) != ("card.cycled.self", "source_cycles"):
         return None
     gate = explicit_capabilities_gate(
-        TRIGGER_CAPABILITIES, capability_registry=capability_registry, capability_profile=capability_profile,
+        cycling_x_token_trigger_capabilities(pilots=pilots),
+        capability_registry=capability_registry, capability_profile=capability_profile,
     )
     if gate.blockers or gate.closure is None:
         return None
     return OracleNode(
         node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="hand",
         event=binding.event.value, event_condition=binding.event_condition,
-        lowerable=True, exact=True, template_id="self-cycled-announced-x-shark-token-v1",
-        effects=(cycling_x_token_effect(),), mechanics=("cr-603-handling-triggered-abilities", *binding.event_mechanics),
+        lowerable=True, exact=True,
+        template_id="self-cycled-announced-x-pilot-tokens-v1" if pilots else "self-cycled-announced-x-shark-token-v1",
+        effects=(cycling_x_token_effect(pilots=pilots),),
+        mechanics=("cr-603-handling-triggered-abilities", *binding.event_mechanics),
         capability_dependencies=gate.capabilities, capability_closure=gate.closure.reachable,
         capability_profile=gate.closure.profile, capability_fingerprint=gate.closure.fingerprint,
     )

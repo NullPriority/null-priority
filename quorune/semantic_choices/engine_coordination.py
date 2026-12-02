@@ -340,6 +340,10 @@ class SemanticChoiceCoordinationMixin:
         from ..rules.linked_loyalty_exile_model import LINKED_LOYALTY_EXILE_FIELD
         from ..library_battlefield_model import RANDOM_REVEALED_CREATURE_ENTRY_VERSION
 
+        from ..rules.vehicle_dwarf_equipment import OPERATION as CHOOSE_DWARF_EQUIPMENT, equipment_candidates
+
+        if effect.get("op") == CHOOSE_DWARF_EQUIPMENT and "recipient" in effect:
+            return equipment_candidates(self, stack_item, actor, effect)
         if effect.get("op") == CONTROLLED_ATTACHMENT_SET:
             from ..effect_runtime.controlled_attachment_batch import attachment_set_candidate_refs
 
@@ -870,8 +874,15 @@ class SemanticChoiceCoordinationMixin:
         from .artifact_search_exchange import scoped_exchange_search
         from ..rules.qualified_library_cast import OPERATION as QUALIFIED_LIBRARY_CAST
 
+        from ..rules.paid_vehicle_equipment_search import is_paid_equipment_search, qualifying_library_refs
+
         search_permissions = optional_search_permissions(self, actor, choice_effect)
         search_refs = {}
+        if is_paid_equipment_search(choice_effect):
+            search_permissions[actor] = not library_search_constraint(self, actor).prohibited
+            scope = library_search_object_ids(self, actor, "library")
+            search_refs[actor] = qualifying_library_refs(self, actor, scope) if search_permissions[actor] else ()
+            return search_permissions, search_refs
         qualified_search = (choice_effect.get("op") == QUALIFIED_LIBRARY_CAST
                             and choice_effect.get("phase") in (None, "search"))
         if transmute_search_uses_canonical_scope(choice_effect) or scoped_exchange_search(choice_effect) or qualified_search:

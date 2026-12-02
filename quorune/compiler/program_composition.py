@@ -352,8 +352,10 @@ def _validated_group_identity(
         ability_id_for(node) != ability_id for node in nodes
     ):
         return None
+    from .cipher_nodes import composed_spell_handlers_are_closed
+
     if composed_spell and (
-        any(node.handlers for node in nodes)
+        not composed_spell_handlers_are_closed(nodes)
         or len({node.active_zone for node in nodes}) != 1
         or len({node.event for node in nodes}) != 1
         or (sum(node.target_schema is not None for node in nodes) > 1 and _composed_target_schema(

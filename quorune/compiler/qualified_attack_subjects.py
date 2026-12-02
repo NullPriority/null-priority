@@ -43,6 +43,8 @@ def _attack_subject_query(text):
     match = re.fullmatch(r'(?P<article>an?|another) (?P<subject>.+)', text, re.I)
     if match is None: return None
     subject = match['subject']; other = match['article'].casefold() == 'another'
+    if subject.casefold() == "vehicle you control":
+        return ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), subtypes_all=("vehicle",)), other
     token_power = _CONTROLLED_TOKEN_MIN_POWER.fullmatch(subject)
     if token_power is not None:
         subtype = canonical_creature_subtype(token_power['subtype'])

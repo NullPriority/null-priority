@@ -1252,7 +1252,10 @@ def prepare_stack_resolution_effect(
         return None
     from ..stack_counter import bind_conditional_stack_counter
 
-    effect = normalize_game_record_v3_effect(host._semantic_value(raw_effect, scoped_item))
+    bound_effect = host._semantic_value(raw_effect, scoped_item)
+    if bound_effect is None:
+        return None
+    effect = normalize_game_record_v3_effect(bound_effect)
     if raw_effect.get("op") == "choose_option":
         from .tap_state_handlers import bind_optional_equipped_tap_state
 

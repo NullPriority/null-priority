@@ -56,6 +56,16 @@ def attachment_set_candidate_refs(host, item, *, actor):
     return tuple(sorted(candidates))
 
 
+def eligible_equipment_for_creature(host, actor, target_ref):
+    target, ready = _eligible_attachments(host, actor, target_ref)
+    return target, {ref: card for ref, (card, kind) in ready.items() if kind == "equipment"}
+
+
+def eligible_equipment_for_creature(host, actor, target_ref):
+    target, ready = _eligible_attachments(host, actor, target_ref)
+    return target, {ref: card for ref, (card, kind) in ready.items() if kind == "equipment"}
+
+
 def commit_legal_object_attachment(host, actor, attachment, creature, attachment_kind, reason, *, legacy_equipment_shape=False):
     has_reconfigure = attachment_kind == 'equipment' and source_has_reconfigure(host, attachment)
     transition = attach_objects(
@@ -132,6 +142,10 @@ def apply_attachment_set(host, effect, *, actor, reason):
         for card, _kind in moves:
             _commit_player_reattachment(host, actor, card, target_ref, reason)
         return
+    return commit_object_attachment_moves(host, actor, target, moves, reason)
+
+
+def commit_object_attachment_moves(host, actor, target, moves, reason):
     former = [prepare_equipment_unattachment(host, card) for card, _kind in moves
               if card.attached_to != target.object_id]
     for card, kind in moves:

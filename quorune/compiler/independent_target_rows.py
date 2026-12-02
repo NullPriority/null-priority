@@ -18,6 +18,13 @@ _MUTATIONS = {'modify_stats_until_end_of_turn', 'grant_keyword_until_end_of_turn
 _TARGET_WORD = re.compile(r'\btarget\b', re.I)
 
 
+_OPTIONAL_TAP_PAIR = re.compile(
+    r"(?P<first>You may tap or untap target permanent), then "
+    r"(?P<second>you may tap or untap another target permanent[.])",
+    re.I,
+)
+
+
 def prepare_target_clause_context(material_rows,*,spell,oracle_id,face_id,oracle_text,card_name,type_line,keywords,
         trusted_mechanics,capability_registry,capability_profile,effect_template,activated_or_event_node,trigger_node,allow_linked_card_type=False):
     """Prepare source rows before their shared modal block classification."""
@@ -125,10 +132,29 @@ def _mixed_target_component(effects, schema, scalar):
     )
 
 
+def _optional_tap_pair_partition(line, span):
+    match = _OPTIONAL_TAP_PAIR.fullmatch(line)
+    if match is None:
+        return None
+    parts = []
+    for role in ("first", "second"):
+        start, end = match.span(role)
+        raw = match[role]
+        lowered = re.sub(r"\banother target\b", "target", raw, count=1, flags=re.I)
+        parts.append((raw, lowered, SourceSpan(span.start + start, span.start + end, span.line)))
+    second = parts[1][2]
+    return parts, {(second.start, second.end)}
+
+
 def independent_target_source_rows(rows, *, source_name, compile_effect):
     expanded = []
     distinct_spans = set()
     for line, material, span in rows:
+        if pair := _optional_tap_pair_partition(line, span):
+            parts, marked = pair
+            expanded.extend(parts)
+            distinct_spans.update(marked)
+            continue
         positions = _top_level_positions(line, '. ')
         conjunction = positions == () and material.casefold().startswith('counter target ')
         if conjunction:

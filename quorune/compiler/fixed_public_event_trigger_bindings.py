@@ -1395,6 +1395,16 @@ def _public_misc_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
             "fixed-counter-public-face-up-trigger-v1",
             "trigger-event-normalized-public-action",
         )
+    first_two_draws = re.fullmatch(r"Whenever you draw your first or second card each turn, (?P<body>.+)", material_line, re.I)
+    if first_two_draws is not None:
+        return _spec(
+            "card.drawn", "controller_first_two_draws", first_two_draws["body"],
+            "fixed-counter-controller-first-two-draws-v1", "trigger-event-normalized-card-draw",
+            condition={"all": [
+                {"field": "player", "op": "eq", "value": "$source.controller"},
+                {"field": "draw_ordinal", "op": "in", "value": [1, 2]},
+            ]},
+        )
     second_draw = _PUBLIC_SECOND_DRAW_TRIGGER.fullmatch(material_line)
     if second_draw is not None:
         opponent = second_draw["scope"].casefold() == "an opponent"

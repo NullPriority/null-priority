@@ -73,7 +73,7 @@ from .entry_copy import EntryCopyHandler, entry_copy_handler, entry_copy_replace
 from .entry_reveal import EntryRevealHandler,entry_reveal_replacement_effects
 from .day_night_entry import DayNightEntryHandler
 from .entry_land_discard import EntryLandDiscardHandler, entry_land_discard_effects
-from .linked_graveyard_entry import LinkedGraveyardEntryHandler
+from .linked_graveyard_entry import LINKED_GRAVEYARD_ENTRY_HANDLERS
 from ..rules.amplify import AMPLIFY_HANDLER
 from .amplify import AmplifyEntryHandler, amplify_replacement_effects
 from .devour import DevourEntryHandler,devour_replacement_effects,capture_devour_candidates
@@ -485,7 +485,7 @@ def default_zone_change_replacement_registry(
             entry_copy_handler(14),
             entry_copy_handler(15),
             entry_copy_handler(16),
-            LinkedGraveyardEntryHandler(),
+            *LINKED_GRAVEYARD_ENTRY_HANDLERS,
             EntryRevealHandler(),
             DayNightEntryHandler(),
             EntryLandDiscardHandler(),

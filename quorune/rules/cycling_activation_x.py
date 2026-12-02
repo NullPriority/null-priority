@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from ..ability_fragment_primitives import CREW_SADDLE_POWER_BONUS_CAPABILITY
 from ..cycling_abilities import VARIABLE_CYCLING_CAPABILITY, VARIABLE_CYCLING_HANDLER_ID
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
@@ -11,6 +12,8 @@ from .effect_shape_walkers import nested_effects
 
 RECEIPT_FIELD = "paid_cycling_x"
 TOKEN_FIELD = "cycling_x_token_version"
+SHARK_TOKEN_VERSION = 1
+PILOT_TOKEN_VERSION = 2
 TRIGGER_CAPABILITIES = (
     VARIABLE_CYCLING_CAPABILITY, "trigger.event.normalized_public_action",
     "trigger.placement.apnap", "token.creation.fixed_definition",
@@ -90,23 +93,29 @@ def variable_cycling_payment_program_dependencies(program):
     return (ANNOUNCED_ACTIVATION_X_CAPABILITY, VARIABLE_CYCLING_CAPABILITY)
 
 
-def cycling_x_token_effect():
-    return {"op": "create_token", TOKEN_FIELD: 1}
+def cycling_x_token_effect(*, pilots=False):
+    return {"op": "create_token", TOKEN_FIELD: PILOT_TOKEN_VERSION if pilots else SHARK_TOKEN_VERSION}
+
+
+def cycling_x_token_trigger_capabilities(*, pilots=False):
+    return (*TRIGGER_CAPABILITIES, CREW_SADDLE_POWER_BONUS_CAPABILITY) if pilots else TRIGGER_CAPABILITIES
 
 
 def cycling_x_token_program_dependencies(program):
     marked = tuple(effect for effect in nested_effects((program.effects, program.handlers)) if TOKEN_FIELD in effect)
     if not marked:
         return ()
+    version = marked[0][TOKEN_FIELD]
     if (
         len(marked) != 1 or marked != tuple(program.effects) or program.handlers
-        or type(marked[0][TOKEN_FIELD]) is not int or dict(marked[0]) != cycling_x_token_effect()
+        or type(version) is not int or version not in (SHARK_TOKEN_VERSION, PILOT_TOKEN_VERSION)
+        or dict(marked[0]) != cycling_x_token_effect(pilots=version == PILOT_TOKEN_VERSION)
         or (program.event, program.active_zone) != ("card.cycled.self", "hand")
         or program.event_condition is not None or program.target_schema is not None or program.cost_schema is not None
         or not program.ability_id.startswith("trigger:")
     ):
         raise ValueError("Cycling X token requires the original untargeted self-Cycling trigger")
-    return TRIGGER_CAPABILITIES
+    return cycling_x_token_trigger_capabilities(pilots=version == PILOT_TOKEN_VERSION)
 
 
 def is_closed_cycling_x_token_program(program):
@@ -135,6 +144,10 @@ def bind_cycling_x_token(host, item, effect):
         or receipt.source_incarnation.rpartition("@")[0] != item.source_object_id
     ):
         raise GameRuleError("Cycling X token lost the original paid occurrence")
+    if effect[TOKEN_FIELD] == PILOT_TOKEN_VERSION:
+        from .pilot_tokens import pilot_token_effect
+
+        return pilot_token_effect(receipt.x, saddle_mounts=True, controller=item.controller) if receipt.x else None
     return {
         "op": "create_token", "controller": item.controller, "quantity": 1, "name": "Shark Token",
         "characteristics": {

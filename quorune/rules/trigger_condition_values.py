@@ -12,7 +12,7 @@ from ..model import CardInstance
 from ..renown import RENOWN_EVENT_CONDITION_FIELD, RenownError, renown_condition_holds
 from .evolve_entrant import evolve_event_condition_holds
 from .increment_condition import current_increment_condition
-from .opposing_end_step_advantage import FIELD as END_STEP_ADVANTAGE_FIELD, opposing_end_step_advantage_value
+from .opposing_end_step_advantage import OCCURRENCE_FIELDS, event_count_advantage_value
 
 
 def _keyword_intervening_condition_actual(
@@ -92,8 +92,12 @@ def _extended_action_condition_actual(host,condition,*,source,context):
 
         if field in (ATTACK_FIELD, ENTRY_FIELD):
             return True, owned_commander_occurrence_holds(host, source, condition, context)
-        if field == END_STEP_ADVANTAGE_FIELD:
-            return True, opposing_end_step_advantage_value(host, condition, context, source.controller)
+        from .upkeep_other_subtype import FIELD as UPKEEP_SUBTYPE_FIELD, condition_value as upkeep_subtype_value
+
+        if field == UPKEEP_SUBTYPE_FIELD:
+            return True, upkeep_subtype_value(host, condition, source.controller, source.logical_object_id)
+        if field in OCCURRENCE_FIELDS:
+            return True, event_count_advantage_value(host, condition, context, source.controller)
         if field == ENTRANT_LAND_ADVANTAGE_FIELD:
             from .event_subscriptions import entrant_land_advantage_holds
 

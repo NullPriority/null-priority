@@ -209,13 +209,13 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
 
     if OFF_TURN_DRAW_CAPABILITY in binding.public_capabilities:
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", OFF_TURN_DRAW_COVERAGE))
-    from ..rules.opposing_end_step_advantage import COVERAGE as END_STEP_ADVANTAGE, uses_opposing_end_step_advantage
+    from ..rules.opposing_end_step_advantage import counted_public_trigger_coverage
     from ..rules.loyalty_permission_programs import LOYALTY_ABSENCE_MECHANIC, uses_loyalty_absence
 
     if uses_loyalty_absence(binding.event_condition):
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", LOYALTY_ABSENCE_MECHANIC))
-    if uses_opposing_end_step_advantage(binding.event_condition):
-        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", END_STEP_ADVANTAGE))
+    if advantage_coverage := counted_public_trigger_coverage(binding.event_condition):
+        values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", advantage_coverage))
     if uses_entrant_land_advantage(binding.event_condition):
         values.extend((CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition", ENTRANT_LAND_ADVANTAGE_COVERAGE))
     from ..extra_combat_model import MAIN_PHASE_EXTRA_COMBAT_CAPABILITY, MAIN_PHASE_EXTRA_COMBAT_MECHANIC

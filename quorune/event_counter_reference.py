@@ -75,6 +75,7 @@ def event_counter_recipient_context(program,event,context):
     if not (
         _uses_event_counter_reference(program.effects, (EVENT_COUNTER_OBJECT, "$event.permanent_object"))
         or uses_modal_event_counter_recipient(program.target_schema)
+        or _uses_event_counter_reference(program.target_schema, ("$event.permanent_object",))
     ):
         return {}
     return {EVENT_COUNTER_CONTEXT:event_object_identity(event,context)}
