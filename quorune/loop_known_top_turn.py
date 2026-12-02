@@ -214,3 +214,14 @@ def verify_known_top_turn(before: GameState, after: GameState, seat: str, outcom
             and history.previous_spell_cast_counts == {seat: 2}
             and len(history.events) == 1 and history.events[0].kind == "card_drawn"
             and history.events[0].actor == seat and history.events[0].object_incarnation == spell.logical_object_id)
+
+
+def known_top_turn_steps(result, steps, phase_windows):
+    return ((result.mana_source, "Produce the demonstrated mana.", None),
+            (result.turn_spell, "Resolve the spell to schedule the extra turn.", "before-turn-spell"),
+            (result.return_spell, "Resolve the spell to return the two permanents.", "before-return-spell"),
+            (result.hand_trigger[0], "Return the blink spell to hand.", "before-hand-return"),
+            (result.library_trigger[0], "Put the extra-turn spell on top of the library.", "before-top-return"),
+            (result.turn_spell, "Extra-turn upkeep, before drawing the known card.", "before-known-draw"),
+            *(("", label, window) for clock, (window, label) in phase_windows.items()
+              if any(step.action_id == "pass" and step.turn_clock == clock for step in steps)))

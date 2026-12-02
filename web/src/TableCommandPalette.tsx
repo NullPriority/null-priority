@@ -1,3 +1,6 @@
+import { asRecord, cardName } from "./CardSurface";
+import type { JsonValue, LegalAction } from "./generated/protocol";
+import { cardActionCost, visibleActionLabel } from "./tablePresentation";
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ManaText } from "./ManaText";
 import "./table-command-palette.css";
@@ -132,4 +135,46 @@ export function TableCommandPalette({ getCommands, open, onOpenChange, blocked }
       </div>
     </dialog>
   </>;
+}
+
+export function collectTableCommands({
+  choiceDetail, actions, manualMana, actionWindow, visibleCards, stack,
+  openStack, openLog, focusCurrentChoice, selectPaletteOffer, pinInspector,
+}: {
+  choiceDetail?: string;
+  actions: readonly LegalAction[];
+  manualMana: boolean;
+  actionWindow: Parameters<typeof visibleActionLabel>[1];
+  visibleCards: ReadonlyMap<string, JsonValue>;
+  stack: readonly JsonValue[];
+  openStack: () => void;
+  openLog: () => void;
+  focusCurrentChoice: () => void;
+  selectPaletteOffer: (actionId: string) => void;
+  pinInspector: (card: JsonValue) => void;
+}): TableCommand[] {
+  const entries: TableCommand[] = [
+    { id: "stack", group: "Panels", label: "Open stack", select: openStack },
+    { id: "activity", group: "Panels", label: "Open game log", select: openLog },
+  ];
+  if (choiceDetail !== undefined) {
+    entries.push({ id: "current-choice", group: "Panels", label: "Open current choice",
+      detail: choiceDetail, select: focusCurrentChoice });
+  }
+  for (const action of actions) {
+    if (action.mana_ability === true && !manualMana) continue;
+    entries.push({ id: action.id, group: "Actions", label: visibleActionLabel(action, actionWindow),
+      detail: cardActionCost([action]), keywords: action.action, select: () => selectPaletteOffer(action.id) });
+  }
+  const cards = new Map(visibleCards);
+  for (const item of stack) {
+    const { id } = asRecord(item);
+    if (typeof id === "string") cards.set(id, item);
+  }
+  for (const [id, card] of cards) {
+    const { n: name } = asRecord(card);
+    if (typeof name !== "string" || !name || name === "?") continue;
+    entries.push({ id, group: "Cards", label: `Inspect ${cardName(card)}`, select: () => pinInspector(card) });
+  }
+  return entries;
 }

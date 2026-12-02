@@ -1,4 +1,5 @@
 import { asList, asRecord } from "./CardSurface";
+import { tableSeat } from "./SeatLabel";
 import type { JsonValue } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 
@@ -54,4 +55,27 @@ export function combatKeywords(
 export function isEliminatedSeat(player: JsonValue | undefined): boolean {
   const inGame = asRecord(player).in;
   return inGame === 0 || inGame === false;
+}
+
+export function arrowEndpoints(players: readonly (readonly [string, JsonValue])[], stack: readonly JsonValue[]) {
+  const seats = new Map<string, string>();
+  const battlefield = new Set<string>();
+  for (const [seat, player] of players) {
+    seats.set(seat, seat);
+    const zones = asRecord(player);
+    for (const zone of ["bf", "cmd", "hand", "gy", "ex", "known_top"]) {
+      for (const card of asList(zones[zone])) {
+        const ref = asRecord(card).id;
+        if (typeof ref !== "string") continue;
+        seats.set(ref, seat);
+        if (zone === "bf") battlefield.add(ref);
+      }
+    }
+  }
+  for (const item of stack) {
+    const row = asRecord(item);
+    const seat = tableSeat(row.ctl);
+    if (typeof row.id === "string" && seat) seats.set(row.id, seat);
+  }
+  return { seats, battlefield };
 }

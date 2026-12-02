@@ -3,21 +3,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Mapping, Protocol, Sequence
 
+from .life_payment_log_model import LIFE_PAYMENT_LOG_VERSION
 from .state_planner import (
     apply_state_plan,
     commit_state_plan,
     plan_state_changes,
     validate_state_plan,
 )
-
-
-LIFE_PAYMENT_LOG_VERSION = 1
-
-
-def life_payment_log_version(value: int | None) -> int | None:
-    if value is not None and (type(value) is not int or value != LIFE_PAYMENT_LOG_VERSION):
-        raise ValueError("Unsupported life-payment log version")
-    return value
 
 
 class LifeStateError(ValueError):

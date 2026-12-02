@@ -1,4 +1,3 @@
-import { FullscreenToggle } from "./FullscreenToggle";
 import { type CSSProperties, FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
@@ -47,7 +46,7 @@ import { useTablePriorityLoop } from "./useTablePriority";
 import { attachedBattlefieldCards, PlayerBoard } from "./PlayerBoard";
 import { StackPanel } from "./StackPanel";
 import { projectedCardSeat, SeatLabel, tableSeat } from "./SeatLabel";
-import { GameMenu } from "./GameMenu";
+import { GameMenu, GameMenuQuickActions } from "./GameMenu";
 import { DecisionBookmarkAction } from "./DecisionBookmarks";
 import { MatchArtworkMenu, MatchArtworkProvider } from "./MatchArtwork";
 import { SetupScreen } from "./SetupScreen";
@@ -68,7 +67,7 @@ import { DetectedLoopPrompt } from "./DetectedLoopPrompt";
 import { useDetectedLoop } from "./useDetectedLoop";
 import { PublicActionDraft, publicObjectSteps, stageTableObject, usesModeTargetDraft, type TableObjectSelection } from "./PublicActionDraft";
 import { TargetArrowLayer, targetZones } from "./TargetArrowLayer";
-import { combatLinks, isEliminatedSeat } from "./combatPresentation";
+import { arrowEndpoints, combatLinks, isEliminatedSeat } from "./combatPresentation";
 import {
   DEFAULT_TABLE_PREFERENCES,
   MAX_HAND_PANEL_HEIGHT,
@@ -91,7 +90,7 @@ import { RoomPlayerInvites } from "./RoomSocialViews";
 import { SpectatorBoardView, SpectatorDecisionStatus } from "./SpectatorView";
 import { SpectatorAdmissionPanel } from "./SpectatorAdmission";
 import { PlayerShareRequests, SpectatorSharedZones } from "./SpectatorShares";
-import { TableCommandPalette, type TableCommand } from "./TableCommandPalette";
+import { collectTableCommands, TableCommandPalette } from "./TableCommandPalette";
 import { SubmittedDeckViewer } from "./SubmittedDeckViewer";
 
 import { clearLobbyRoute, parseLobbyRoute, restoreLobbyRouteAfterDiscord } from "./lobbyRoutes";
@@ -885,25 +884,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       asList(board[zone]).map((card) => String(asRecord(card).id ?? "")))];
     return refs.filter((ref) => publicSelection.refs.includes(ref)).length;
   }
-  const arrowSeats = new Map<string, string>();
-  const combatObjects = new Set<string>();
-  for (const [seat, player] of orderedPlayers) {
-    arrowSeats.set(seat, seat);
-    const zones = asRecord(player);
-    for (const zone of ["bf", "cmd", "hand", "gy", "ex", "known_top"]) {
-      for (const card of asList(zones[zone])) {
-        const ref = asRecord(card).id;
-        if (typeof ref !== "string") continue;
-        arrowSeats.set(ref, seat);
-        if (zone === "bf") combatObjects.add(ref);
-      }
-    }
-  }
-  for (const item of stack) {
-    const row = asRecord(item);
-    const seat = tableSeat(row.ctl);
-    if (typeof row.id === "string" && seat) arrowSeats.set(row.id, seat);
-  }
+  const { seats: arrowSeats, battlefield: combatObjects } = arrowEndpoints(orderedPlayers, stack);
   const stagedBlocks = !isSpectator && view.decision?.kind === "combat.blockers" && blockDraft?.decision === view.decision.id
     ? blockDraft.blocks : undefined;
   const combatArrows = combatLinks(combat, battlefieldAttacks?.staged, stagedBlocks)
@@ -1000,38 +981,19 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     if (chooseAction(currentAction) && currentAction.action !== "concede") focusCurrentChoice();
   }
 
-  function tableCommands(): TableCommand[] {
-    const entries: TableCommand[] = [
-      { id: "stack", group: "Panels", label: "Open stack", select: () => {
-        if (hasStack) setStackMinimized(false);
-        else setRailOpen(true);
-        window.requestAnimationFrame(() => stackToggleRef.current?.focus({ preventScroll: true }));
-      } },
-      { id: "activity", group: "Panels", label: "Open game log", select: () => setActivityFullscreen(true) },
-    ];
-    if (!isSpectator && reviewCurrentChoice && view?.decision) {
-      entries.push({ id: "current-choice", group: "Panels", label: "Open current choice",
-        detail: selectedAction ? actionTitle(selectedAction) : decisionHeading(view.decision), select: focusCurrentChoice });
-    }
-    if (!isSpectator && !actionDisabled && !reviewCurrentChoice) {
-      for (const action of legalActions) {
-        if (action.mana_ability === true && !manualMana) continue;
-        entries.push({ id: action.id, group: "Actions", label: visibleActionLabel(action, actionWindow),
-          detail: cardActionCost([action]), keywords: action.action, select: () => selectPaletteOffer(action.id) });
-      }
-    }
-    const cards = new Map(visibleCards);
-    for (const item of stack) {
-      const { id } = asRecord(item);
-      if (typeof id === "string") cards.set(id, item);
-    }
-    for (const [id, card] of cards) {
-      const { n: name } = asRecord(card);
-      if (typeof name !== "string" || !name || name === "?") continue;
-      entries.push({ id, group: "Cards", label: `Inspect ${cardName(card)}`, select: () => pinInspector(card) });
-    }
-    return entries;
-  }
+  const tableCommands = () => collectTableCommands({
+    choiceDetail: !isSpectator && reviewCurrentChoice && view?.decision
+      ? selectedAction ? actionTitle(selectedAction) : decisionHeading(view.decision) : undefined,
+    actions: !isSpectator && !actionDisabled && !reviewCurrentChoice ? legalActions : [],
+    manualMana, actionWindow, visibleCards, stack,
+    openStack: () => {
+      if (hasStack) setStackMinimized(false);
+      else setRailOpen(true);
+      window.requestAnimationFrame(() => stackToggleRef.current?.focus({ preventScroll: true }));
+    },
+    openLog: () => setActivityFullscreen(true),
+    focusCurrentChoice, selectPaletteOffer, pinInspector,
+  });
 
   const paletteBlocked = Boolean(activityFullscreen || zoneBrowser || pinnedCardRef || actionChoices.length
     || confirmConcession || separateLibraryLook);
@@ -1068,18 +1030,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
           seat={isSpectator ? undefined : lifecycle?.seat ?? undefined} seats={orderedPlayers.map(([seat]) => seat)} />
         <GameMenu system={system} lifecycle={lifecycle} decision={view.decision?.kind} move={lastMove}
           disabled={actionDisabled} onConcede={concedeAction ? () => chooseAction(concedeAction) : undefined}
-          quick={<>
-          <button
-            type="button"
-            className="secondary-button"
-            data-testid="inspect-game"
-            aria-expanded={showInspection}
-            onClick={() => setShowInspection((value) => !value)}
-          >Inspect match</button>
-          <FullscreenToggle />
-          <button type="button" className="secondary-button" data-testid="open-recent-activity" aria-haspopup="dialog"
-            onClick={() => setActivityFullscreen(true)}>Game log</button>
-          </>}
+          quick={<GameMenuQuickActions showInspection={showInspection} onInspect={() => setShowInspection((value) => !value)}
+            onLog={() => setActivityFullscreen(true)} />}
           settings={<>
           {accountTable.problem && <button type="button" className="link-button" onClick={accountTable.retry}>
             Retry syncing table settings

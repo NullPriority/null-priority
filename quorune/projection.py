@@ -22,7 +22,8 @@ from .continuous_stat_operations import has_expiring_stat_effect
 from .counter_state import player_counter_snapshot
 from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from .event_log_projection import (
-    CardEventPresentation, activity_event_page, library_placement_presentation, present_card_event,
+    CardEventPresentation, activity_event_page, journaled_move_name, library_placement_presentation,
+    life_payment_summary, present_card_event, public_activity_identity,
 )
 from .omen import omen_characteristic_face
 from .rules.action_catalog import visible_decision_payload
@@ -1164,39 +1165,14 @@ class StateProjector:
                 return "a face-down spell" if card is not None and card.face_down else item.label
         for card in self.state.cards.values():
             if ref == card.ref:
-                if self._public_activity_identity(card):
+                if public_activity_identity(self.state, card, self._card_visible(card, "spectator")):
                     return card.printed_name
                 break
         return "an object"
 
-    def _public_activity_identity(self, card: CardInstance) -> bool:
-        if self._card_visible(card, "spectator"):
-            return True
-        # A departed seat's previously public physical cards remain known in
-        # the journal. A concealed departure or vanished token reveals nothing.
-        return (card.zone == "outside" and not card.face_down and not card.is_token
-                and not card.annotations.get("hidden_after_owner_left")
-                and set(self.state.players).issubset(card.known_to))
-
-    def _journaled_move_name(self, event: Event, ref: str) -> str:
-        origin = event.details.get("from")
-        destination = event.details.get("to")
-        ending = f": {origin} \u2192 {destination}."
-        prefix = f"{ref} "
-        if event.code == "zone.move" and event.summary.startswith(prefix) and event.summary.endswith(ending):
-            return event.summary[len(prefix):-len(ending)]
-        return ""
-
     def _event_summary(self, event: Event) -> str:
-        if event.code == "life.pay":
-            amount = event.details.get("amount")
-            player = event.details.get("player")
-            ref = event.details.get("source")
-            if type(amount) is int and isinstance(player, str) and isinstance(ref, str):
-                source = self._event_public_source(ref)
-                if source is not None:
-                    name = self._effective(source).get("name") or source.printed_name
-                    return f"{player} paid {amount} life for {name}."
+        if payment := life_payment_summary(event, self._event_public_source, self._effective):
+            return payment
         from .rules.secret_number_choices import REVEAL_EVENT, secret_number_reveal_summary
 
         if event.code == REVEAL_EVENT:
@@ -1268,7 +1244,7 @@ class StateProjector:
             # This journal entry can name a card publicly even when the card is
             # no longer visible in the current projection.
             if name == "an object" and isinstance(ref, str):
-                name = self._journaled_move_name(event, ref) or name
+                name = journaled_move_name(event, ref) or name
             cost = details.get("reason")
             if origin == "the battlefield" and isinstance(cost, str):
                 if cost.endswith(" sacrifice cost"):
@@ -1376,8 +1352,8 @@ class StateProjector:
         for card in self.state.cards.values():
             if card.ref not in ordered:
                 continue
-            visible = self._public_activity_identity(card)
-            named = self._journaled_move_name(event, card.ref) == card.printed_name
+            visible = public_activity_identity(self.state, card, self._card_visible(card, "spectator"))
+            named = journaled_move_name(event, card.ref) == card.printed_name
             if visible or named:
                 rows[card.ref] = {
                     "id": card.ref, "n": card.printed_name, "cid": card.oracle_id[:8],
@@ -1455,7 +1431,7 @@ class StateProjector:
             source = self.state.cards.get(item.card_object_id or item.source_object_id)
             return source if source is not None and not source.face_down and self._public_activity_identity(source) else None
         return next((card for card in self.state.cards.values()
-                     if card.ref == ref and not card.face_down and self._public_activity_identity(card)), None)
+                     if card.ref == ref and not card.face_down and public_activity_identity(self.state, card, self._card_visible(card, "spectator"))), None)
 
     def _event_presentation(self, event: Event, public: bool) -> CardEventPresentation:
         return present_card_event(

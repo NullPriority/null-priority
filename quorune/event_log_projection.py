@@ -244,6 +244,39 @@ def _protection_event(state, card_db, event, definition, public_source):
                                  _preview_cards(card_db, definition, event, cards))
 
 
+def life_payment_summary(event: Event, public_source, effective) -> str | None:
+    if event.code == "life.pay":
+        amount = event.details.get("amount")
+        player = event.details.get("player")
+        ref = event.details.get("source")
+        if type(amount) is int and isinstance(player, str) and isinstance(ref, str):
+            source = public_source(ref)
+            if source is not None:
+                name = effective(source).get("name") or source.printed_name
+                return f"{player} paid {amount} life for {name}."
+    return None
+
+
+def journaled_move_name( event: Event, ref: str) -> str:
+    origin = event.details.get("from")
+    destination = event.details.get("to")
+    ending = f": {origin} \u2192 {destination}."
+    prefix = f"{ref} "
+    if event.code == "zone.move" and event.summary.startswith(prefix) and event.summary.endswith(ending):
+        return event.summary[len(prefix):-len(ending)]
+    return ""
+
+
+def public_activity_identity(state: GameState, card: CardInstance, visible: bool) -> bool:
+    if visible:
+        return True
+    # A departed seat's previously public physical cards remain known in
+    # the journal. A concealed departure or vanished token reveals nothing.
+    return (card.zone == "outside" and not card.face_down and not card.is_token
+            and not card.annotations.get("hidden_after_owner_left")
+            and set(state.players).issubset(card.known_to))
+
+
 def library_placement_presentation(state: GameState, event: Event) -> CardEventPresentation | None:
     """Share placement counts without projecting the looked-at objects or their order."""
     details = event.details

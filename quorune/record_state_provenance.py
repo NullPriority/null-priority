@@ -444,7 +444,7 @@ def validate_state_versions(
         or saga_version != (saga_intrinsic_ability_version(getattr(state, "saga_intrinsic_ability_version", None)) or 0)
     ):
         raise ValueError("Saga intrinsic ability provenance does not match the initial checkpoint")
-    from .life_state import life_payment_log_version
+    from .life_payment_log_model import life_payment_log_version
 
     payment_log = format_value.get("life_payment_log_version", 0)
     if (type(payment_log) is not int

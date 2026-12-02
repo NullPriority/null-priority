@@ -1397,65 +1397,13 @@ def _finish_cast_event_dispatch(
     host.state.players[proposal.seat].yield_policy = YieldPolicy()
 
 
-def _commit_cast_costs_and_stack(
-    host: CastCommitHost,
-    proposal: CastProposal,
-    response: Mapping[str, Any],
-) -> bool:
-    """Commit one revalidated cast proposal through authoritative owners."""
+def _commit_cast_mana(
+    host, proposal, card, response, selected_option, requirements, spend_context,
+    excluded, spliced_cards, assist, blight_payment,
+):
+    from .assist_payment import apply_assist_cast_mana, commit_assist_cast_payment
+    from .spell_mana_payments import capture_spell_mana_payment
 
-    from .source_placement import revalidate_cast_source
-    details = dict(thaw_json(proposal.details))
-    card, record, program = revalidate_cast_source(host, proposal, details, response)
-    from ..prototype import revalidate_prototype_cast
-    try:revalidate_prototype_cast(host,card,details)
-    except ValueError as exc:raise CastProposalError(str(exc),reason='stale_prototype_contract') from exc
-    from ..fuse import revalidate_fuse_cast
-    try:revalidate_fuse_cast(host,card,details)
-    except ValueError as exc:raise CastProposalError(str(exc),reason='stale_fuse_contract') from exc
-    selected_option = _revalidate_cast_contracts(
-        host,
-        proposal,
-        card,
-        record,
-        program,
-        details,
-        response,
-    )
-    requirements = dict(thaw_json(proposal.requirements))
-    tap_cards = [
-        host._resolve_object(
-            proposal.seat,
-            ref,
-            zones={"battlefield"},
-            controlled_only=True,
-        )
-        for ref in proposal.tap_cost_refs
-    ]
-    from .assist_payment import apply_assist_cast_mana, commit_assist_cast_payment, prepare_assist_cast
-    assist = prepare_assist_cast(host, proposal, card, selected_option, response)
-    if 'waterbend_payment' in selected_option:
-        from ..waterbend_payments import bind_waterbend_response
-        bind_waterbend_response(response,selected_option['waterbend_payment'])
-    from .global_alternatives import reserve_turn_limited_battlefield_cost
-    try:
-        reserve_turn_limited_battlefield_cost(host, proposal, card, selected_option, cast_method=details.get("cast_method"))
-    except ValueError as exc:
-        raise CastProposalError(str(exc), reason="stale_battlefield_alternative_cost") from exc
-    from .spell_mana_payments import capture_spell_mana_payment, spell_payment_colors
-    from ...opponent_library_exile import commit_opponent_library_exile_spend_context
-    spend_context = commit_opponent_library_exile_spend_context(
-        host, proposal, card, selected_option, details, TYPED_MANA_SPEND_TYPE_LINE_FIELD,
-    )
-    graveyard_departure = capture_graveyard_cast_departure(host, card)
-    prepared_item, grants = _prepare_cast_announcement(
-        host, proposal, card, record, program, selected_option, details, response,
-    )
-    spend_context = spell_payment_colors(host, proposal.seat, card, spend_context)
-    from .splice_costs import announce_splice_sources
-    spliced_cards = announce_splice_sources(host, proposal, card, selected_option)
-    excluded = {card.object_id, *(payment_card.object_id for payment_card in tap_cards)} | hand_credit_reserved_ids(selected_option)
-    blight_payment = prepare_blight_cast_payment(host, proposal, selected_option, response)
     if assist is not None:
         apply_assist_cast_mana(host, assist, proposal, card, response, spend_context=spend_context,
                                excluded=excluded, spliced_cards=spliced_cards)
@@ -1477,6 +1425,79 @@ def _commit_cast_costs_and_stack(
         spent, activations = mana_payment.spent, mana_payment.activations
         mana_allocations = (mana_payment.allocation,)
         payment_triggers = capture_spell_mana_payment(host, player=proposal.seat, paid=mana_payment.allocation)
+    return spent, activations, payment_triggers, mana_allocations
+
+
+def _revalidate_cast_announcement(
+    host: CastCommitHost, proposal: CastProposal, response: Mapping[str, Any],
+):
+    from .source_placement import revalidate_cast_source
+    details = dict(thaw_json(proposal.details))
+    card, record, program = revalidate_cast_source(host, proposal, details, response)
+    from ..prototype import revalidate_prototype_cast
+    try:revalidate_prototype_cast(host,card,details)
+    except ValueError as exc:raise CastProposalError(str(exc),reason='stale_prototype_contract') from exc
+    from ..fuse import revalidate_fuse_cast
+    try:revalidate_fuse_cast(host,card,details)
+    except ValueError as exc:raise CastProposalError(str(exc),reason='stale_fuse_contract') from exc
+    selected_option = _revalidate_cast_contracts(
+        host,
+        proposal,
+        card,
+        record,
+        program,
+        details,
+        response,
+    )
+    return card, record, program, details, selected_option
+
+
+def _commit_cast_costs_and_stack(
+    host: CastCommitHost,
+    proposal: CastProposal,
+    response: Mapping[str, Any],
+) -> bool:
+    """Commit one revalidated cast proposal through authoritative owners."""
+
+    card, record, program, details, selected_option = _revalidate_cast_announcement(host, proposal, response)
+    requirements = dict(thaw_json(proposal.requirements))
+    tap_cards = [
+        host._resolve_object(
+            proposal.seat,
+            ref,
+            zones={"battlefield"},
+            controlled_only=True,
+        )
+        for ref in proposal.tap_cost_refs
+    ]
+    from .assist_payment import prepare_assist_cast
+    assist = prepare_assist_cast(host, proposal, card, selected_option, response)
+    if 'waterbend_payment' in selected_option:
+        from ..waterbend_payments import bind_waterbend_response
+        bind_waterbend_response(response,selected_option['waterbend_payment'])
+    from .global_alternatives import reserve_turn_limited_battlefield_cost
+    try:
+        reserve_turn_limited_battlefield_cost(host, proposal, card, selected_option, cast_method=details.get("cast_method"))
+    except ValueError as exc:
+        raise CastProposalError(str(exc), reason="stale_battlefield_alternative_cost") from exc
+    from .spell_mana_payments import spell_payment_colors
+    from ...opponent_library_exile import commit_opponent_library_exile_spend_context
+    spend_context = commit_opponent_library_exile_spend_context(
+        host, proposal, card, selected_option, details, TYPED_MANA_SPEND_TYPE_LINE_FIELD,
+    )
+    graveyard_departure = capture_graveyard_cast_departure(host, card)
+    prepared_item, grants = _prepare_cast_announcement(
+        host, proposal, card, record, program, selected_option, details, response,
+    )
+    spend_context = spell_payment_colors(host, proposal.seat, card, spend_context)
+    from .splice_costs import announce_splice_sources
+    spliced_cards = announce_splice_sources(host, proposal, card, selected_option)
+    excluded = {card.object_id, *(payment_card.object_id for payment_card in tap_cards)} | hand_credit_reserved_ids(selected_option)
+    blight_payment = prepare_blight_cast_payment(host, proposal, selected_option, response)
+    spent, activations, payment_triggers, mana_allocations = _commit_cast_mana(
+        host, proposal, card, response, selected_option, requirements, spend_context,
+        excluded, spliced_cards, assist, blight_payment,
+    )
     from .post_mana_checks import revalidate_resources_after_mana
     revalidate_resources_after_mana(host, proposal, card, selected_option, details)
     _commit_tap_costs(host, proposal, card)

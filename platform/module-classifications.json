@@ -20059,6 +20059,18 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/life_payment_log_model.py",
+      "layer": "domain",
+      "owning_subsystem": "life_state",
+      "allowed_dependency_layers": [
+        "domain"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/life_state.py",
       "layer": "rules",
       "owning_subsystem": "life_state",
@@ -21487,11 +21499,9 @@
     },
     {
       "file": "quorune/mana_followup.py",
-      "layer": "application",
-      "owning_subsystem": "legacy_application",
+      "layer": "rules",
+      "owning_subsystem": "mana_rules",
       "allowed_dependency_layers": [
-        "adapter",
-        "application",
         "domain",
         "rules",
         "semantics"
@@ -51720,5 +51730,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "f64aae1e0ab1d245d21ae532c2814a564fdc63c67350f39a08bd93d16539edd8"
+  "fingerprint": "7d01e69fe4d56e5643b3a9ad88546f2207768be564b2eadef7fb0fca0c63619a"
 }

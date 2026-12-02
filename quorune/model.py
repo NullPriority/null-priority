@@ -142,7 +142,7 @@ from .face_down_characteristics_model import (
 from .library_selection_knowledge_model import library_selection_knowledge_version
 from .ability_fragment_primitives import SAGA_INTRINSIC_ABILITY_VERSION, saga_intrinsic_ability_version
 from .rad_counter_model import RAD_TRIGGER_VERSION, RAD_VERSION_FIELD, rad_trigger_version, read_rad_trigger_version
-from .life_state import LIFE_PAYMENT_LOG_VERSION, life_payment_log_version
+from .life_payment_log_model import LIFE_PAYMENT_LOG_VERSION, life_payment_log_version
 from .characteristic_query_boundary_model import BATTLEFIELD_FRONT_FACE_VERSION, characteristic_query_boundary_version
 from .stack_resolution_authority_model import (
     COPIED_SPELL_ENTRY_AUTHORITY_VERSION,
@@ -1426,6 +1426,14 @@ class GameState:
             "unblocked_attacker_event_version": unblocked_attacker_event_version(self.unblocked_attacker_event_version),
             "ward_mana_offer_version": ward_mana_offer_version(self.ward_mana_offer_version),
             LEGENDARY_SORCERY_FIELD: legendary_sorcery_rule_version(self.legendary_sorcery_rule_version),
+            "transform_timestamp_version": self.transform_timestamp_version,
+            "modal_dfc_transform_version": self.modal_dfc_transform_version,
+            "transform_event_characteristics_version": self.transform_event_characteristics_version,
+            "face_status_timestamp_version": self.face_status_timestamp_version,
+            "face_down_characteristics_version": self.face_down_characteristics_version,
+            "face_down_departure_reveal_version": self.face_down_departure_reveal_version,
+            "stack_resolution_authority_version": self.stack_resolution_authority_version,
+            "life_payment_log_version": life_payment_log_version(self.life_payment_log_version),
         }
         present = {name: version for name, version in versions.items() if version is not None}
         read_shield_counter_damage_version(present)
@@ -1440,17 +1448,6 @@ class GameState:
         present.update(discard_provenance.discard_state_fields(self))
         present.update(land_entry_payment_validation_fields(self.land_entry_affordability_version))
         return present
-
-    def _face_status_provenance_fields(self) -> dict[str, int]:
-        fields = {
-            "transform_timestamp_version": self.transform_timestamp_version,
-            "modal_dfc_transform_version": self.modal_dfc_transform_version,
-            "transform_event_characteristics_version": self.transform_event_characteristics_version,
-            "face_status_timestamp_version": self.face_status_timestamp_version,
-            "face_down_characteristics_version": self.face_down_characteristics_version,
-            "face_down_departure_reveal_version": self.face_down_departure_reveal_version,
-        }
-        return {key: value for key, value in fields.items() if value is not None}
 
     def reset_upkeep_completion(self) -> None:
         if self.upkeep_completed is not None:
@@ -1537,7 +1534,6 @@ class GameState:
         face_down_characteristics_version(self.face_down_characteristics_version)
         face_down_departure_reveal_version(self.face_down_departure_reveal_version)
         library_selection_knowledge_version(self.library_selection_knowledge_version)
-        life_payment_log_version(self.life_payment_log_version)
         characteristic_query_boundary_version(self.characteristic_query_boundary_version)
         stack_resolution_authority_version(self.stack_resolution_authority_version)
         token_copy_value_version(self.token_copy_value_version)
@@ -1604,13 +1600,9 @@ class GameState:
             **({"phasing_lifecycle_version": phasing_version} if phasing_version is not None else {}),
             **printed_mana_cost_format_fields(self.printed_mana_cost_version),
             **({'explore_action_version':self.explore_action_version} if self.explore_action_version is not None else {}),
-            **self._face_status_provenance_fields(),
             **({'library_selection_knowledge_version':self.library_selection_knowledge_version} if self.library_selection_knowledge_version is not None else {}),
             **committed_library_search_fields(self.committed_library_search_version),
-            **({"life_payment_log_version": self.life_payment_log_version} if self.life_payment_log_version is not None else {}),
             **({'characteristic_query_boundary_version':self.characteristic_query_boundary_version} if self.characteristic_query_boundary_version is not None else {}),
-            **({"stack_resolution_authority_version": self.stack_resolution_authority_version}
-               if self.stack_resolution_authority_version is not None else {}),
             **({'token_copy_value_version':self.token_copy_value_version} if self.token_copy_value_version is not None else {}),
             **({"predefined_token_name_version": token_names} if token_names is not None else {}),
             **self._turn_schedule_fields(),

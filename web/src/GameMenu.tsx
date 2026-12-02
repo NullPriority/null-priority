@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import "./game-menu.css";
+import { FullscreenToggle } from "./FullscreenToggle";
 import type { GameLifecycle, SystemStatus } from "./api";
 
 export type MoveFeedback = { interactionId: string; action: string; receipt: string; revision: number; roundTripMs: number };
@@ -81,4 +82,16 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, onConced
       </div>
     </div>
   </details>;
+}
+
+export function GameMenuQuickActions({ showInspection, onInspect, onLog }: {
+  showInspection: boolean; onInspect: () => void; onLog: () => void;
+}) {
+  return <>
+    <button type="button" className="secondary-button" data-testid="inspect-game"
+      aria-expanded={showInspection} onClick={onInspect}>Inspect match</button>
+    <FullscreenToggle />
+    <button type="button" className="secondary-button" data-testid="open-recent-activity" aria-haspopup="dialog"
+      onClick={onLog}>Game log</button>
+  </>;
 }

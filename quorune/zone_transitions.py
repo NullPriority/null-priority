@@ -719,11 +719,7 @@ class ZoneTransitionOwner:
             end_forecast_reveal(self.host, card)
         if plan.prepared_life_payment is not None:
             try:
-                commit_life_payment(
-                    self.host,
-                    plan.prepared_life_payment,
-                    source_ref=card.ref,
-                )
+                commit_life_payment(self.host, plan.prepared_life_payment, source_ref=card.ref)
             except LifeStateError as exc:
                 raise GameRuleError(str(exc)) from exc
         if departure.origin == "graveyard":

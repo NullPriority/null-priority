@@ -9,7 +9,7 @@ import threading
 from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
-from typing import Any, Iterable, Iterator, Sequence
+from typing import Any, Mapping, Iterable, Iterator, Sequence
 
 from .characteristic_read_frames import characteristic_card_row_cache
 from .util import iter_jsonl, normalize_card_name, stable_json, truncate
@@ -257,6 +257,13 @@ def _combined_faces(card: dict[str, Any]) -> tuple[str, str, list[dict[str, Any]
     return " // ".join(mana_costs), "\n//\n".join(texts), compact_faces
 
 
+def _stored_card_raw(card: Mapping[str, Any], include_raw: bool) -> dict[str, Any]:
+    if include_raw:
+        return dict(card)
+    token_parts = [part for part in (card.get("all_parts") or ()) if part.get("component") == "token"]
+    return {"all_parts": token_parts} if token_parts else {}
+
+
 def build_card_database(
     oracle_cards_path: str | Path,
     rulings_path: str | Path,
@@ -413,11 +420,6 @@ def build_card_database(
         type_line = str(card.get("type_line") or "")
         if not type_line and faces:
             type_line = " // ".join(str(face.get("type_line") or "") for face in faces)
-        if include_raw:
-            raw_fields = card
-        else:
-            token_parts = [part for part in (card.get("all_parts") or ()) if part.get("component") == "token"]
-            raw_fields = {"all_parts": token_parts} if token_parts else {}
         card_rows.append(
             (
                 oracle_id,
@@ -439,7 +441,7 @@ def build_card_database(
                 str(card.get("released_at") or ""),
                 stable_json(card.get("legalities") or {}),
                 stable_json(faces),
-                stable_json(raw_fields),
+                stable_json(_stored_card_raw(card, include_raw)),
             )
         )
         alias_rows.append((normalize_card_name(name), name, oracle_id, 100))

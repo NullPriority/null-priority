@@ -23,7 +23,7 @@ from .deck_artwork_publication import initialize_deck_artwork_publications
 from .deck_discovery import (
     DeckPublicationEdit, library_draft_metadata, list_library_decks, public_deck_row, update_library_publication,
 )
-from .deck_follows import FollowedDeckSource, draft_lineage_id
+from .deck_follows import FollowedDeckSource, draft_lineage_id, followed_deck_rows
 from .deck_library_store import DeckLibraryStore
 from .deck_primers import (
     DeckPrimer, carry_legacy_primer, initialize_deck_primers, opponent_primer, own_submitted_primer, read_primer,

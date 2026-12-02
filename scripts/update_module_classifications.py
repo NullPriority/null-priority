@@ -288,7 +288,8 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
     if relative in {'quorune/commander_cast_counts.py','quorune/commander_cast_copies.py'}:return 'rules'
     if relative=='quorune/composition_commander_replacement_model.py':return 'domain'
     if relative=='quorune/composition_zone_replacement_model.py':return 'domain'
-    if relative=='quorune/life_total_setting_model.py':return 'domain'
+    if relative in {"quorune/life_total_setting_model.py", "quorune/life_payment_log_model.py"}:
+        return "domain"
     if relative=='quorune/token_creation_batch_model.py':return 'domain'
     if relative=='quorune/token_creation_events.py':return 'rules'
     if relative == "quorune/creature_token_definition_replacement.py": return "rules"
@@ -714,6 +715,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
         "quorune/land_entry_coordination.py",
         "quorune/landwalk.py",
         "quorune/land_mana_potential.py",
+        "quorune/mana_followup.py",
         "quorune/mana.py",
         "quorune/mana_planning.py",
         "quorune/mana_activation.py",
@@ -967,7 +969,8 @@ def _owner(relative: str, layer: str) -> str:
     if relative=='quorune/commander_damage_identity_model.py':return 'commander_variant'
     if relative=='quorune/composition_commander_replacement_model.py':return 'commander_variant'
     if relative=='quorune/composition_zone_replacement_model.py':return 'zones_and_object_identity'
-    if relative=='quorune/life_total_setting_model.py':return 'life_state'
+    if relative in {"quorune/life_total_setting_model.py", "quorune/life_payment_log_model.py"}:
+        return "life_state"
     if relative in {'quorune/token_creation_batch_model.py','quorune/token_creation_events.py'}:return 'token_creation'
     if relative == "quorune/creature_token_definition_replacement.py": return "token_creation"
     if relative=='quorune/crime_model.py':return 'targeting'
@@ -1336,6 +1339,7 @@ def _owner(relative: str, layer: str) -> str:
     if relative in {
         "quorune/activation_mana_cost.py",
         "quorune/cost_payments.py",
+        "quorune/mana_followup.py",
         "quorune/mana_spending_model.py",
         "quorune/land_mana_potential.py",
         "quorune/mana.py",

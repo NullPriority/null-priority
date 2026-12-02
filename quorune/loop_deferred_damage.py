@@ -117,3 +117,10 @@ def deferred_damage_outcome(before, after, proposer, target, journal_fields, *, 
         }):
             return None
     return DeferredDamage(amount, tuple(pending), queued)
+
+
+def deferred_damage_steps(steps):
+    return tuple(
+        (step.offer.get("source"), str(step.offer.get("label") or "Activate the demonstrated ability."), None)
+        for step in steps if step.offer.get("action") == "activate"
+    ) + (("", "Leave the newly queued abilities on the stack. Their choices remain open.", None),)

@@ -12,7 +12,7 @@ from uuid import uuid4
 from .card_overrides.shortcuts import find_ballista_roles, match_ballista_roles
 from .characteristic_read_frames import pinned_oracle_program_reads
 from .loop_blink_outcome import BLINK_CYCLE_EVENTS, public_blink_cycle_outcome, untap_return_trigger_boundary
-from .loop_deferred_damage import DeferredDamage, deferred_damage_outcome
+from .loop_deferred_damage import DeferredDamage, deferred_damage_outcome, deferred_damage_steps
 from .loop_entry_ping import EntryPing, observed_entry_ping
 from .loop_draw_outcome import (
     DRAW_CYCLE_EVENTS, DrawCycleOutcome, public_draw_prefix_matches, public_draw_receipt, verify_draw_repeat,
@@ -40,6 +40,7 @@ from .loop_extra_turn_copy import (
     EXTRA_TURN_COPY_EVENTS, ExtraTurnCopy, extra_turn_copy_pass_bounds, verify_extra_turn_copy, witnessed_extra_turn_copy,
 )
 from .loop_known_top_turn import (
+    known_top_turn_steps,
     KNOWN_TOP_TURN_EVENTS, KnownTopTurn, known_top_turn_draw_ready, verify_known_top_turn, witnessed_known_top_turn,
 )
 from .loop_life_outcome import (
@@ -50,6 +51,7 @@ from .loop_token_spell_copy import (
     token_spell_copy_pass_bounds, token_spell_copy_retarget_open, token_spell_copy_specimen, verify_token_spell_copy,
 )
 from .loop_token_outcome import TOKEN_CYCLE_EVENTS, TokenCycleOutcome, token_cycle_outcome
+from .loop_priority_witness import witnessed_step_scope
 from .loop_transcript import collect_transcript, matching_suffix_sizes
 from .loop_trigger_order import (
     PublicTriggerBatchOrder, TriggerIdentity, ordered_trigger_boundary, pending_trigger_target_boundary, public_trigger_catalog,
@@ -63,7 +65,7 @@ from .permissions import CapabilityManager, PermissionDenied, current_turn_contr
 from .rules.evidence import _capability_validation_snapshot
 from .shortcut_priority import (
     GRAVEYARD_SPELL, ObservedPriorityScope, ShortcutPriorityScope, WitnessedAnnouncementPass, WitnessedPassRound,
-    observed_repeat_rollback, observed_stack_targets, priority_order_from,
+    observed_repeat_rollback, observed_stack_targets,
 )
 
 if TYPE_CHECKING:
@@ -1504,12 +1506,7 @@ def _replay_observed_priority_cycle(
                     scope = _observed_ordered_trigger_round(session.state, steps, index, choices["triggers"])
             before_passes = tuple(session.state.priority_passes)
             if scope is None and batch_pass_rounds:
-                if offer.get("action") == "pass":
-                    scope = _witnessed_pass_round(session.state, steps, index)
-                elif step.kind == "semantic.target":
-                    scope = _witnessed_trigger_target_pass(session.state, steps, index)
-                elif batch_announcements:
-                    scope = _witnessed_announcement_pass(session.state, steps, index)
+                scope = witnessed_step_scope(session.state, steps, index, offer, batch_announcements)
             if isinstance(scope, ObservedPriorityScope) and scope.graveyard_spell and "cost_option" not in choices:
                 options = offer.get("cost_options")
                 if (isinstance(options, (list, tuple)) and len(options) == 1
@@ -1591,82 +1588,6 @@ def _replay_observed_priority_cycle(
     finally:
         if not accepted:
             rollback.restore(session)
-
-
-def _witnessed_announcement_pass(
-    state: GameState, steps: tuple[_ObservedStep, ...], index: int,
-) -> WitnessedAnnouncementPass | None:
-    step = steps[index]
-    action = step.offer.get("action")
-    if step.kind != "priority" or action not in ("cast", "activate") or step.offer.get("mana_ability"):
-        return None
-    source = step.offer.get("card" if action == "cast" else "source")
-    ability = step.offer.get("ability") if action == "activate" else None
-    if type(source) is not str or not source or (action == "activate" and (type(ability) is not str or not ability)):
-        return None
-    order = _witnessed_pass_prefix(state, steps, index, step.seat)
-    targets = observed_stack_targets(step.choices.get("targets"))
-    if not order or targets is None:
-        return None
-    return WitnessedAnnouncementPass(
-        order, action, source, ability, (state.turn_sequence, state.phase, state.step),
-        state.priority_epoch, state.event_sequence, tuple(item.ref for item in state.stack), targets,
-    )
-
-
-def _witnessed_trigger_target_pass(
-    state: GameState, steps: tuple[_ObservedStep, ...], index: int,
-) -> ObservedPriorityScope | None:
-    step = steps[index]
-    if step.action_id != "choose" or not state.stack:
-        return None
-    item = state.stack[-1]
-    if not item.source_object_id or not item.semantic_key or item.source_object_id not in state.cards:
-        return None
-    order = _witnessed_pass_prefix(state, steps, index, state.active_player)
-    targets = observed_stack_targets(step.choices.get("targets"))
-    if not order or targets is None:
-        return None
-    scope = ObservedPriorityScope(
-        step.seat, order, state.turn_sequence, state.phase, state.step,
-        tuple(entry.ref for entry in state.stack[:-1]), item.source_object_id,
-        item.semantic_key, state.event_sequence, targets=targets, trigger_ref=item.ref, trigger_pass_prefix=True,
-    )
-    return scope if scope.matches_trigger_choice(state, step.seat, "choose", step.choices) else None
-
-
-def _witnessed_pass_prefix(
-    state: GameState, steps: tuple[_ObservedStep, ...], index: int, first_seat: str | None,
-) -> tuple[str, ...]:
-    natural_order = priority_order_from(state, first_seat)
-    step = steps[index]
-    order = []
-    for seat, entry in zip(natural_order, steps[index + 1:]):
-        if (entry.seat != seat or entry.action_id != "pass" or entry.kind != "priority" or entry.choices
-                or entry.automatic or entry.turn_clock != step.turn_clock or entry.combat_step != step.combat_step):
-            break
-        order.append(seat)
-    return tuple(order)
-
-
-def _witnessed_pass_round(
-    state: GameState, steps: tuple[_ObservedStep, ...], index: int,
-) -> WitnessedPassRound | None:
-    prior = tuple(state.priority_passes)
-    remaining = len(state.active_seats()) - len(prior)
-    following = steps[index:index + remaining]
-    if remaining < 2 or len(following) != remaining:
-        return None
-    first = following[0]
-    if any(step.kind != "priority" or step.action_id != "pass" or step.choices or step.automatic
-           or step.turn_clock != first.turn_clock or step.combat_step != first.combat_step
-           for step in following):
-        return None
-    order = (*prior, *(step.seat for step in following))
-    if set(order) != set(state.active_seats()):
-        return None
-    return WitnessedPassRound(order, (state.turn_sequence, state.phase, state.step),
-                              state.priority_epoch, tuple(item.ref for item in state.stack))
 
 
 def _following_pass_order(
@@ -2324,21 +2245,9 @@ class LoopShortcut:
     @staticmethod
     def _display_steps(state: GameState, pattern: _Pattern | _ObservedCycle) -> tuple[tuple[str, str, str | None], ...]:
         if isinstance(pattern, _DeferredDamageCycle):
-            assert pattern.outcome is not None
-            return tuple(
-                (step.offer.get("source"), str(step.offer.get("label") or "Activate the demonstrated ability."), None)
-                for step in pattern.steps if step.offer.get("action") == "activate"
-            ) + (("", "Leave the newly queued abilities on the stack. Their choices remain open.", None),)
+            return deferred_damage_steps(pattern.steps)
         if isinstance(pattern, _KnownTopTurnCycle):
-            result = pattern.outcome
-            return ((result.mana_source, "Produce the demonstrated mana.", None),
-                    (result.turn_spell, "Resolve the spell to schedule the extra turn.", "before-turn-spell"),
-                    (result.return_spell, "Resolve the spell to return the two permanents.", "before-return-spell"),
-                    (result.hand_trigger[0], "Return the blink spell to hand.", "before-hand-return"),
-                    (result.library_trigger[0], "Put the extra-turn spell on top of the library.", "before-top-return"),
-                    (result.turn_spell, "Extra-turn upkeep, before drawing the known card.", "before-known-draw"),
-                    *(("", label, window) for clock, (window, label) in _KNOWN_TURN_PHASE_WINDOWS.items()
-                      if any(step.action_id == "pass" and step.turn_clock == clock for step in pattern.steps)))
+            return known_top_turn_steps(pattern.outcome, pattern.steps, _KNOWN_TURN_PHASE_WINDOWS)
         if isinstance(pattern, _TokenSpellCopyCycle):
             result = pattern.outcome
             spell = state.cards.get(state.stack[0].card_object_id)
