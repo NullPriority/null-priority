@@ -47,6 +47,30 @@ test("@browser-rules card viewer identifies projected counters separately from d
   await expect(counters.getByText("Temporary +2 power, −1 toughness", { exact: true })).toHaveCount(0);
 });
 
+test("@browser-rules battlefield tiles show the current Flying and Shroud glyphs", async ({ page }) => {
+  await mount(page, "battlefield");
+  const tile = page.getByRole("button", { name: "Inspect Hanweir Militia Captain", exact: true });
+  await expect(tile.locator(".ms-ability-flying")).toBeVisible();
+  await expect(tile.locator(".ms-ability-shroud")).toBeVisible();
+  await expect(tile.locator(".battlefield-ability-badge")).toHaveCount(2);
+  await expect(tile).toHaveAccessibleDescription(/Flying, Shroud/);
+});
+
+test("@browser-rules battlefield badges omit ability words and keyword actions", async ({ page }) => {
+  await mount(page, "battlefield");
+  for (const name of ["Fleet Captain Christopher Pike", "Jumbo Cactuar", "Badgermole Cub", "Viscera Seer"]) {
+    const tile = page.getByRole("button", { name: `Inspect ${name}`, exact: true });
+    await expect(tile).toBeVisible();
+    await expect(tile.locator(".battlefield-ability-badges")).toHaveCount(0);
+    await expect(tile).not.toHaveAccessibleDescription(/Yes|No|10,000 Needles|Earthbend|Scry/i);
+  }
+  const keywords = page.getByRole("button", { name: "Inspect Public keywords", exact: true });
+  await expect(keywords.locator('[data-ability="toxic 2"] .ms-ability-toxic')).toBeVisible();
+  await expect(keywords.locator('[data-ability="protection from red"] .ms-ability-protection-red')).toBeVisible();
+  await expect(keywords.locator('[data-ability="undying"] .ms-ability-undying')).toBeVisible();
+  await expect(keywords).toHaveAccessibleDescription(/Protection from red, Toxic 2, Undying/);
+});
+
 test("@browser-rules card viewer keeps conditions current-face only and preserves the art fallback", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 700 });
   const conditions = await mount(page, "viewer", false);
