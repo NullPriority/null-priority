@@ -162,6 +162,20 @@ class FixedDamageSourceLkiValueTests(unittest.TestCase):
         self.assertEqual(before, host.state.pending_trigger_batches[0].to_dict())
         self.assertEqual(before_delayed, host.state.delayed_triggers[0].to_dict())
 
+        retry_snapshot = replace(old, controller="C", keywords=("deathtouch",))
+        source.controller = retry_snapshot.controller
+        with patch("quorune.zone_transitions.pin_scalar_characteristic_departures"), \
+             patch("quorune.token_copy_references.pin_copy_characteristic_departures"), \
+             patch("quorune.zone_transitions.pin_host_relative_power_source_departures"), \
+             patch("quorune.zone_transitions.pin_host_station_departures"), \
+             patch("quorune.rules.stack_damage_sources.source_snapshot", return_value=retry_snapshot):
+            ZoneTransitionOwner(host).pin_characteristic_departures([source])
+
+        retried = host.state.delayed_triggers[0]
+        saved = DelayedTrigger.from_dict(retried.to_dict())
+        self.assertEqual(delayed.trigger_id, saved.trigger_id)
+        self.assertEqual(retry_snapshot.to_dict(), saved.stack_template["context"][SOURCE_DAMAGE_CONTEXT])
+
     def test_other_creatures_include_a_new_incarnation_of_the_original_damage_source(self):
         from quorune.fixed_damage_set import snapshot_fixed_damage_set
         from quorune.fixed_damage_set_model import FixedDamageSetSpec, PermanentDamageGroup

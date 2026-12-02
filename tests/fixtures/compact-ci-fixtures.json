@@ -8890,6 +8890,7 @@
     "tests/fixtures/live-modifier-quantity-cards.json",
     "tests/fixtures/live-tapped-land-mana-test-cards.json",
     "tests/fixtures/locked-indestructible-extra-turn-loss-cards.json",
+    "tests/fixtures/loop-integrated-proof-cards.json",
     "tests/fixtures/loot-transform-graveyard-rider-cards.json",
     "tests/fixtures/lord-jyscal-guado-cards.json",
     "tests/fixtures/madcap-jester-cards.json",

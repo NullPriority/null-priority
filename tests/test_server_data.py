@@ -298,8 +298,15 @@ class GamesDirectoryTests(unittest.TestCase):
         })
         self.store.save_deck(other_id, room_id, other_deck, fingerprint=deck_list_fingerprint(other_deck), preflight={})
 
-        pinned = _build_database(self.root / "pinned", name="Pinned Fixture Card",
-                                 oracle_id="87654321-1234-1234-1234-1234567890ab", mana_cost="{2}{G}", cmc=3)
+        pinned = _build_database(
+            self.root / "pinned", name="Pinned Fixture Card", image_host=None,
+            oracle_id="87654321-1234-1234-1234-1234567890ab", mana_cost="{2}{G}", cmc=3,
+            colors=["G"], color_identity=["U", "G"],
+        )
+        live = _build_database(
+            self.root / "live", name="Pinned Fixture Card", image_host=None,
+            colors=["R"], color_identity=["R"],
+        )
         with closing(sqlite3.connect(pinned)) as connection:
             connection.execute("UPDATE metadata SET value='pinned' WHERE key='scryfall_oracle_updated_at'")
             connection.commit()
@@ -331,6 +338,8 @@ class GamesDirectoryTests(unittest.TestCase):
         path = f"/api/v1/games/{game_id}/my-deck"
         game_before = self.store.game_row(game_id)
         with (
+            CardDatabase(live) as live_catalog,
+            patch.object(self.runtime, "card_db", live_catalog),
             patch.object(self.runtime, "actor", side_effect=AssertionError("A deck read opened the game actor")),
             patch.object(self.runtime, "_database_for_game", wraps=self.runtime._database_for_game) as catalog,
         ):
@@ -358,7 +367,8 @@ class GamesDirectoryTests(unittest.TestCase):
             self.assertEqual({"deck", "card_details"}, set(projection))
             self.assertEqual({
                 "Pinned Fixture Card": {"cid": "87654321", "mana_cost": "{2}{G}", "mana_value": 3.0,
-                                        "type_line": "Artifact", "color_identity": [], "produced_mana": []},
+                                        "type_line": "Artifact", "color_identity": ["U", "G"],
+                                        "colors": ["G"], "produced_mana": []},
             }, projection["card_details"])
             catalog.assert_called_once_with(game_id)
 
@@ -621,9 +631,12 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
         self.assertEqual((state[0], state[2]), (unchanged[0], unchanged[2]))
         owned_art = self.client.get(art_path, headers=owner).json()
         self.assertEqual((revision["deck_revision"], chosen), (owned_art["deck_revision"], owned_art["selected_revision"]))
-        directory = self.client.get(self.discovery).json()
-        self.assertEqual([{"id": draft["id"], "name": body["name"], "commanders": ["Setup Test Card"],
-                           "publication_kind": "challenge"}], directory["decks"])
+        summary = {
+            "id": draft["id"], "name": body["name"], "commanders": ["Setup Test Card"],
+            "publication_kind": "challenge", "creator": "Curated deck author", "bracket": None,
+            "commander_art": [{"name": "Setup Test Card", "cid": "12345678"}],
+        }
+        self.assertEqual({"decks": [summary], "has_more": False}, self.client.get(self.discovery).json())
 
         export = self.client.get(path + "/export", headers=viewer)
         self.assertEqual(200, export.status_code, export.text)
@@ -655,6 +668,10 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
 
         successor = self.save(owner, {**body, "name": "Updated challenge", "previous_id": draft["id"]})
         newest = self.row(successor["id"])[2]
+        self.assertEqual(
+            {"decks": [{**summary, "id": successor["id"], "name": successor["name"]}], "has_more": False},
+            self.client.get(self.discovery).json(),
+        )
         self.assertEqual(404, self.client.get(path + "/export", headers=viewer).status_code)
         followed = self.client.get(path, headers=viewer).json()["deck"]
         self.assertEqual((successor["id"], listing, newest), (followed["id"], followed["publication"], followed["saved_at"]))
@@ -667,6 +684,7 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
         self.assertEqual(newest, self.row(successor["id"])[2])
         self.save(owner, {**body, "name": successor["name"], "previous_id": successor["id"], "public": False})
         self.assertEqual(404, self.client.get(latest_path + "/export").status_code)
+        self.assertEqual({"decks": [], "has_more": False}, self.client.get(self.discovery).json())
         self.assertEqual({"deck": None, "following": True}, self.client.get(path, headers=viewer).json())
 
     def test_visibility_updates_preserve_history_links_and_submitted_decks(self):
@@ -674,10 +692,16 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
         _, viewer_auth = self.guest("Publishing viewer")
         entries = [{"name": "Setup Test Card", "quantity": 1, "board": "commander", "tags": ["owner-only"]}]
         body = {"name": "Legacy editing draft", "entries": entries}
-        draft = self.save(auth, body)
+        default_listed = self.save(viewer_auth, {**body, "name": "Default listed draft"})
+        self.assertTrue(default_listed["public"])
+        self.assertEqual(200, self.client.get(self.public_url(default_listed["id"])).status_code)
+
+        draft = self.save(auth, {**body, "public": False})
         deck_id = draft["id"]
         path = self.public_url(deck_id)
         self.assertFalse(draft["public"])
+        self.assertEqual(404, self.client.get(path).status_code)
+        self.assertEqual(draft, self.save(auth, {**body, "previous_id": deck_id}))
         self.assertEqual(404, self.client.get(path).status_code)
         self.assertEqual(422, self.client.post(self.drafts, headers=auth, json={
             **body, "public": "false",
@@ -692,7 +716,9 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
         submitted = self.store.save_deck(owner, room, definition, fingerprint=deck_list_fingerprint(definition),
                                         preflight={})["deck_id"]
         frozen = self.row(submitted)
-        self.assertEqual([published], self.store.saved_decks(owner))
+        library = self.client.get("/api/v1/me/decks", headers=auth)
+        self.assertEqual(200, library.status_code, library.text)
+        self.assertEqual([published], library.json()["decks"])
         self.assertEqual(404, self.client.get(self.public_url(submitted)).status_code)
 
         share_url = self.client.post(f"/api/v1/me/deck-editor/share/{deck_id}", headers=auth).json()["path"]

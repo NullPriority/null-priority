@@ -29,8 +29,9 @@ export function useStagedChoiceFocus(
     window.requestAnimationFrame(() => {
       const staged = stagedChoiceRef.current;
       const focus = document.activeElement;
-      if (stagedInteraction.current !== interaction || viewRef.current !== view || !staged
-        || staged.closest(":modal") || (focus !== document.body && focus !== previousFocus)) return;
+      if (stagedInteraction.current !== interaction || viewRef.current !== view || !staged || staged.contains(focus)) return;
+      // The adaptive dialog may put native focus on the panel rather than inside the form.
+      if (focus !== document.body && focus !== previousFocus && focus !== staged.closest("#decision-tray")) return;
       staged.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
     });
   }
@@ -47,12 +48,20 @@ export function useStagedChoiceFocus(
       const table = tableRef.current;
       const focus = document.activeElement;
       if (!table || stagedInteraction.current !== interaction || viewRef.current !== interaction.view
-        || stagedChoiceRef.current || (focus !== document.body && focus !== opener && focus !== focusAtClose)) return;
+        || stagedChoiceRef.current) return;
+      const tray = table.querySelector("#decision-tray");
+      if (focus !== document.body && focus !== opener && focus !== focusAtClose && focus !== tray) return;
       if (table.contains(opener) && !opener.matches(":disabled")) {
         opener.focus({ preventScroll: true });
       } else if (opener.dataset.testid === offerId) {
-        table.querySelector<HTMLElement>(`#decision-tray [data-testid="${CSS.escape(offerId)}"]:not(:disabled)`)
+        tray?.querySelector<HTMLElement>(`[data-testid="${CSS.escape(offerId)}"]:not(:disabled)`)
           ?.focus({ preventScroll: true });
+      } else if (opener.dataset.cardRef) {
+        // Returning to the table can remount the card that launched the draft.
+        const candidates = table.querySelectorAll<HTMLElement>(
+          `.actionable[data-card-ref="${CSS.escape(opener.dataset.cardRef)}"][tabindex="0"]:not([aria-disabled="true"])`,
+        );
+        if (candidates.length === 1) candidates[0].focus({ preventScroll: true });
       }
     });
   }

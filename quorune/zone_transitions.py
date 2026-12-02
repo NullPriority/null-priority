@@ -177,6 +177,7 @@ class ZoneTransitionOwner:
             for item in self.state.stack
         )
         pending_before = tuple(self.state.pending_trigger_batches)
+        delayed_before = tuple(self.state.delayed_triggers)
         try:
             pin_zone_departure_trigger_facts(self.host, cards, error_type=StateInvariantError)
             from .rules.source_charge_life_totals import pin_source_charge_life_departures
@@ -210,9 +211,8 @@ class ZoneTransitionOwner:
         except StateInvariantError:
             for item, context in contexts:
                 item.context = context
-            from .trigger_processing import replace_pending_trigger_batch
-            for index, batch in enumerate(pending_before):
-                replace_pending_trigger_batch(self.host, index, batch)
+            from .trigger_processing import restore_waiting_trigger_rows
+            restore_waiting_trigger_rows(self.host, pending_before, delayed_before)
             raise
 
     def semantic_event_sources(self, *, zones: set[str] | None = None) -> list[CardInstance]:

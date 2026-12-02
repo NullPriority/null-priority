@@ -628,10 +628,6 @@ def collect_zone_change_replacement_effects(
             for descriptor_index, descriptor in enumerate(program.handlers):
                 if descriptor.get('handler_id') in SELF_GRAVEYARD_REPLACEMENT_HANDLERS:
                     continue
-                elif descriptor.get('handler_id') == GraveyardExileTokenTriggerHandler().handler_id:
-                    from ..rules.zone_replacement_token_trigger import ReplacementTokenSource
-
-                    source_context = ReplacementTokenSource.from_card(source)
                 effects.extend(registry.source_replacement_effects(
                         descriptor,
                         source_ref=source.ref,

@@ -61,7 +61,8 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             reflexive_payment_runtime_dependencies(attack_program)
         impulse_program = SimpleNamespace(event=impulse.event, event_condition=impulse.event_condition,
-            active_zone='battlefield', target_schema=None, cost_schema=None, handlers=(), effects=impulse.effects)
+            active_zone='battlefield', target_schema=None, cost_schema=None, handlers=(), effects=impulse.effects,
+            coverage=impulse.mechanics)
         self.assertEqual((DISCARD_BATCH_CAPABILITY,), discarded_card_exile_runtime_dependencies(impulse_program))
         impulse_program.effects = ({**impulse.effects[0], 'count': True},)
         with self.assertRaises(ValueError):

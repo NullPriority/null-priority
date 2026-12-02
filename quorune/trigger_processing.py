@@ -934,6 +934,18 @@ def replace_waiting_delayed_trigger(host, index, trigger):
     host.state.delayed_triggers[index] = trigger
 
 
+def restore_waiting_trigger_rows(
+    host: TriggerProcessingHost,
+    batches: Sequence[PendingTriggerBatch],
+    delayed: Sequence[DelayedTrigger],
+) -> None:
+    """Restore the existing queue rows after an interrupted snapshot capture."""
+    for index, batch in enumerate(batches):
+        replace_pending_trigger_batch(host, index, batch)
+    for index, trigger in enumerate(delayed):
+        replace_waiting_delayed_trigger(host, index, trigger)
+
+
 def start_delayed_trigger_batch(
     host: TriggerProcessingHost,
     triggers: Sequence[DelayedTrigger],

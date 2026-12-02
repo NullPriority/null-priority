@@ -243,7 +243,7 @@ def extra_combat_node_capabilities(*, effects, target_schema, mechanic_ids) -> t
 
 def is_closed_main_combat_spell(program) -> bool:
     if ((program.event, program.active_zone) != ("resolve", "stack")
-            or not program.ability_id.startswith("spell:") or program.handlers
+            or not getattr(program, "ability_id", "").startswith("spell:") or program.handlers
             or program.event_condition is not None):
         return False
     required = extra_combat_node_capabilities(

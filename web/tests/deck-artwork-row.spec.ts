@@ -176,7 +176,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
   const commanderRow = rows.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Artwork for " + canonical, exact: true }) });
   const mountainRow = rows.getByRole("listitem").filter({ has: page.getByRole("button", { name: "Artwork for " + otherCard, exact: true }) });
   await expect(commanderArtwork).toHaveCount(0);
-  await expect(workspace.getByText("Save this deck version to manage artwork for its cards.")).toBeVisible();
+  await expect(workspace.getByRole("link", { name: "Alternate artwork", exact: true })).toHaveCount(0);
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
   await expect(commanderArtwork).toBeVisible();
   const listed = (await owned(page, "/api/v1/me/decks")).body.decks.find((row: { name: string }) => row.name === deckName);
@@ -226,6 +226,7 @@ test("@browser-lifecycle opens the exact saved row and carries approved artwork 
     await panel.getByLabel("The alternate title and canonical name are correct.").check();
   }
   await panel.getByRole("button", { name: "Approve for face", exact: true }).click();
+  await expect(panel.getByRole("button", { name: "Undo approval", exact: true })).toBeEnabled();
   await panel.getByRole("button", { name: "Back to card row" }).click();
   await expect(commanderRow.getByText("Approved artwork available")).toBeVisible();
   await expect(mountainRow.getByText("Approved artwork available")).toHaveCount(0);
@@ -782,9 +783,10 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
     await write("/theme", "PUT", { theme: theme + "\nRules treatment: glass" });
     await write("/selection", "PUT", { revision });
     const stored = await request(path + "/revisions/" + revision + "/faces/" + oracle + "/0/image");
-    return { revision, png: stored.png, oracle, path, digest: ready.deck_revision };
+    return { deckId: deck.id, revision, png: stored.png, oracle, path, digest: ready.deck_revision };
   }, { commander, deckName, revisionName });
 
+  await page.goto("/#/decks/owned/" + artwork.deckId);
   await page.reload();
   await page.getByRole("button", { name: "Artwork for " + commander, exact: true }).click();
   const panel = page.getByTestId("deck-artwork");
@@ -828,7 +830,9 @@ test("@browser-lifecycle the approved frame, crop and title carry into a real ma
     await visitor.getByTestId("display-name").fill("Artwork gallery viewer");
     await visitor.getByTestId("create-guest").click();
     await visitor.getByRole("link", { name: "Decks", exact: true }).click();
-    await visitor.getByRole("link", { name: deckName, exact: true }).click();
+    const discover = visitor.getByRole("search", { name: "Discover decks" });
+    await discover.getByRole("searchbox").fill(deckName);
+    await visitor.locator(`a[href="#/decks/${artwork.deckId}"]`).click();
     await visitor.getByText("Shared artwork (1)", { exact: true }).click();
     const shared = visitor.getByTestId("artwork-card-face");
     await expect(shared).toContainText(alternateTitle);

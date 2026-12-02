@@ -43,7 +43,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
     def tearDownClass(cls):
         cls.db.close()
 
-    def known_top_turn_scene(self, *, return_source="Archaeomancer", turn_source="Time Warp"):
+    def known_top_turn_scene(self, *, return_source="Synthetic Turn-Thread Broker", turn_source="Time Warp"):
         game = self.session(1987249344234872)
         sanctuary = self.add(game.engine, "Mystic Sanctuary")
         mage = self.add(game.engine, return_source)

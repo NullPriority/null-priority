@@ -23,6 +23,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
+from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database, compact_ci_fixture_paths
 
 NAMES = ('Raft Security Officer', 'Belt of Giant Strength', 'Dragonfire Blade')
@@ -72,7 +73,7 @@ class LocalTargetPriceNativeTests(InheritedNativeFixture,unittest.TestCase):
             'Scion of the Wild','Wild Cantor','Fusion Elemental','Ornithopter','Thoughtlace','Giant Growth','Fervor',
             'Hill Giant','Cloudshift','Plains','Wastes','Mountain','Lightning Bolt','Spatial Contortion'}
         paths = (*compact_ci_fixture_paths(root=ROOT),ROOT/'tests/fixtures/bound-effect-program-cards.json')
-        cards = {r['name']:r for p in paths for r in json.loads(p.read_text(encoding='utf-8'))['cards'] if r['name'] in names}
+        cards = {r['name']:r for p in paths for r in read_card_fixture(p)['cards'] if r['name'] in names}
         assert set(cards)==names,names-set(cards)
         cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)
         value=json.loads((ROOT/'tests/fixtures/recipient-control-cards.json').read_text(encoding='utf-8'))

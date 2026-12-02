@@ -1048,13 +1048,13 @@ test("@browser-rules @turn-draw an isolated-context duel presents exact turn sta
     expect(stackBounds!.y + stackBounds!.height).toBeLessThan(1080);
 
     await openGameMenu(host);
+    await host.getByRole("button", { name: "Table settings", exact: true }).click();
     await host.getByTestId("table-settings").locator(":scope > summary").click();
     await host.getByLabel("Hand panel height").fill("360");
     await host.getByLabel("Right rail width").fill("420");
     await host.getByLabel("Right rail first").selectOption("stack");
     await host.getByLabel("Board density").selectOption("compact");
     await host.getByTestId("open-game-menu").click();
-    await host.getByRole("button", { name: "Table settings", exact: true }).click();
     if (!(await sidebar.getByTestId("stack-panel").isVisible())) await host.getByTestId("stack-toggle").click();
     await expect(host.locator(".game-shell")).toHaveClass(/density-compact/);
     await expect(sidebar.locator(":scope > section").first()).toHaveAttribute("data-testid", "stack-panel");

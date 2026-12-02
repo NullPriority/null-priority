@@ -28,7 +28,7 @@ from server.codex_seat_runner import _UnusableReply, _shortcut_decision, _valida
 
 def demonstrated_counter_token_cycle(fixture, *, observer_in_hand=False):
     game = fixture.session(7126646)
-    fixture.add(game.engine, "Ivy Lane Denizen")
+    fixture.add(game.engine, "Synthetic Green Counter Standard")
     oak = fixture.add(game.engine, "Scurry Oak")
     seed = fixture.add(game.engine, "Elvish Mystic", zone="hand")
     observer = fixture.add(game.engine, "All Will Be One", zone="hand") if observer_in_hand else None

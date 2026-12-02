@@ -15,6 +15,7 @@ from quorune.card_programs.binding import bind_card_program_runtime
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.preparation_model import PREPARED_FIELD
+from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database,compact_ci_fixture_paths
 
 NAMES=('Plague Wind',"Burning Sun's Avatar",'Roadside Reliquary','Linvala, the Preserver','Githzerai Monk',
@@ -32,7 +33,7 @@ class DeliveryCompositionNativeTests(InheritedNativeFixture,unittest.TestCase):
     def setUpClass(cls):
         names={*NAMES,'Sliver Hivelord','Generic Bound Plains','Counterspell','Sol Ring','Fervor','Disenchant',
             'Grizzly Bears','Darksteel Myr','Unsummon','Drudge Skeletons','Hardened Scales','Forest','Plains','Vedalken Orrery'}
-        docs=[json.loads(p.read_text(encoding='utf-8')) for p in (*compact_ci_fixture_paths(root=ROOT),ROOT/'tests/fixtures/bound-effect-program-cards.json')]
+        docs=[read_card_fixture(p) for p in (*compact_ci_fixture_paths(root=ROOT),ROOT/'tests/fixtures/bound-effect-program-cards.json')]
         cards={r['name']:r for d in docs for r in d['cards'] if r['name'] in names};assert set(cards)==names,names-set(cards)
         ids={r['oracle_id'] for r in cards.values()};rulings={tuple(sorted(r.items())):r for d in docs for r in d.get('rulings',[]) if r['oracle_id'] in ids}
         cls.temporary=tempfile.TemporaryDirectory();folder=Path(cls.temporary.name)

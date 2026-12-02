@@ -112,7 +112,8 @@
 .game-shell .hand-cards > .card-tile {
   --hand-card-gap: .3rem;
   --hand-card-footer: 2.34rem;
-  --preferred-hand-width: min(var(--hand-card-width), max(1px, calc((100cqh - var(--hand-card-footer)) * 63 / 88)));
+  --hand-face-fit-width: max(1px, calc((100cqh - var(--hand-card-footer)) * 63 / 88));
+  --preferred-hand-width: min(var(--hand-card-width), var(--hand-face-fit-width));
   --hand-fit-width: calc((100cqw - (var(--hand-card-count, 1) - 1) * var(--hand-card-gap)) / var(--hand-card-count, 1));
   --hand-width: min(100cqw, max(min(55px, var(--preferred-hand-width)), min(var(--preferred-hand-width), var(--hand-fit-width))));
   display: flex;
@@ -121,6 +122,10 @@
   height: min(100cqh, calc(var(--hand-width) * 88 / 63 + var(--hand-card-footer)));
   min-width: 0;
   isolation: isolate;
+}
+/* An explicitly widened hand uses the available height for printed faces. */
+.game-shell .table-bottom-dock[data-manual-hand-width="true"] .hand-scroll:not(.art-focused) .hand-cards > .card-tile {
+  --preferred-hand-width: min(var(--hand-face-fit-width), calc(var(--hand-face-fit-width) * var(--hand-card-scale, 1)));
 }
 .game-shell .hand-cards > .card-tile > img {
   order: 0;

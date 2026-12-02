@@ -103,7 +103,8 @@ class CastSourcePlacementTests(fixtures.StateTriggerFixture,unittest.TestCase):
             discoveries.clear()
             with patch("quorune.rules.casting.source_placement.quote_cast_affordability", uncached):
                 self.assertEqual(maximum(), 1)
-            self.assertEqual(discoveries, [("A", "creature_spell")] * 3)
+            # The zero-price probe can be paid directly from the mana pool.
+            self.assertEqual(discoveries, [("A", "creature_spell")] * 2)
 
             discoveries.clear()
             spell_quote = quote_cast_affordability(host, "A", "creature_spell")

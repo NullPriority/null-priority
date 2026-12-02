@@ -31,6 +31,7 @@ from quorune.replacement.immutable import FrozenMap
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.activation.pricing import _ordinary_prices
 from quorune.semantics import SemanticRegistry
+from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import compact_ci_fixture_paths, build_fixture_database
 
 NAMES = ("Loreseeker's Stone", 'Arm-Mounted Anchor', 'Kami of Jealous Thirst')
@@ -104,7 +105,7 @@ class LocalPublicActivationNativeTests(InheritedNativeFixture, unittest.TestCase
             'Lightning Bolt', 'Opt', 'Divination', 'Defiant Strike', 'Opportunity', 'Island', 'Swamp', 'Fervor',
             'Chromatic Sphere', 'Sol Ring'}
         paths = (*compact_ci_fixture_paths(root=ROOT), ROOT/'tests/fixtures/bound-effect-program-cards.json')
-        cards = {r['name']:r for path in paths for r in json.loads(path.read_text(encoding='utf-8'))['cards'] if r['name'] in names}
+        cards = {r['name']:r for path in paths for r in read_card_fixture(path)['cards'] if r['name'] in names}
         assert set(cards) == names, names-set(cards)
         cls.temporary = tempfile.TemporaryDirectory(); folder = Path(cls.temporary.name)
         document = json.loads((ROOT/'tests/fixtures/recipient-control-cards.json').read_text(encoding='utf-8'))

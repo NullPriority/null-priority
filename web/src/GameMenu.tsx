@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import "./game-menu.css";
 import { FullscreenToggle } from "./FullscreenToggle";
 import type { GameLifecycle, SystemStatus } from "./api";
@@ -28,6 +28,7 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, onConced
   children?: ReactNode;
 }) {
   const [section, setSection] = useState<"match" | "display" | "about">("match");
+  const trigger = useRef<HTMLElement>(null);
   const client = __QUORUNE_CLIENT_BUILD__;
   const server = system?.build ?? "Unavailable";
   const database = system?.card_data.database;
@@ -54,8 +55,16 @@ export function GameMenu({ system, lifecycle, decision, move, disabled, onConced
 
   return <details className="game-menu" onToggle={(event) => {
     if (event.target === event.currentTarget && event.currentTarget.open) setSection("match");
+  }} onKeyDown={(event) => {
+    const disclosure = event.currentTarget;
+    if (event.key !== "Escape" || event.defaultPrevented || !disclosure.open
+      || !(event.target instanceof Node) || !disclosure.contains(event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    disclosure.open = false;
+    trigger.current?.focus({ preventScroll: true });
   }}>
-    <summary data-testid="open-game-menu">Game menu</summary>
+    <summary ref={trigger} data-testid="open-game-menu">Game menu</summary>
     <div className="game-menu-panel">
       <div className="game-menu-tabs" role="group" aria-label="Game menu sections">
         {([["match", "Match"], ["display", "Table settings"], ["about", "About"]] as const).map(([value, text]) =>

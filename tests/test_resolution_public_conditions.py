@@ -16,6 +16,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
+from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
@@ -1407,13 +1408,13 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
         for prefix in (
             {**copy_token, "copy_spec": TokenCopyRecipeSpec("source").to_dict()},
             {**copy_token, "quantity": True},
-            {**copy_token, "quantity": 2},
+            {**copy_token, "quantity": 0},
         ):
             with self.subTest(prefix=prefix):
                 self.assertFalse(capability_dependencies_for_node(
                     effects=(prefix, condition), target_schema=program.target_schema, mechanic_ids=program.coverage,
                 ))
-        with patch("quorune.rules.resolution_condition_shapes._plain_target_copy_token", return_value={}):
+        with patch("quorune.rules.token_creation_capability_shapes._copy_recipe_capabilities", return_value=()):
             omitted, _ = register_card(self.db, self.registry, "Fated Infatuation")
             self.assertFalse(omitted["strict_capability_ready"], omitted)
 
@@ -1526,7 +1527,7 @@ class TurnLifeGainDrawTests(InheritedNativeFixture, unittest.TestCase):
             "activation-result-views-cards.json": {"Mountain"},
         }
         for filename, names in sources.items():
-            data = json.loads((ROOT / "tests/fixtures" / filename).read_bytes())
+            data = read_card_fixture(ROOT / "tests/fixtures" / filename)
             cards = [row for row in data["cards"] if row["name"] in names]
             assert {row["name"] for row in cards} == names, filename
             identities = {row["oracle_id"] for row in cards}

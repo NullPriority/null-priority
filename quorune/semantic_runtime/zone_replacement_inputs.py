@@ -395,8 +395,11 @@ def source_zone_replacement_context(host, source, descriptor):
     from ..rules.external_entry_counters import snapshot_external_entry_counter_source
     from ..rules.linked_graveyard_play import REPLACEMENT_HANDLER
     from ..rules.linked_death_exile_life import DEATH_EXILE_LIFE_HANDLER
+    from ..rules.zone_replacement_token_trigger import HANDLER as TOKEN_TRIGGER_HANDLER, ReplacementTokenSource
 
     handler = descriptor.get("handler_id")
+    if handler == TOKEN_TRIGGER_HANDLER:
+        return ReplacementTokenSource.from_card(source)
     if handler in EXTERNAL_ENTRY_COUNTER_HANDLER_IDS:
         return snapshot_external_entry_counter_source(host, source, descriptor)
     if handler == QUALIFIED_ENTRY_STATE_HANDLER:

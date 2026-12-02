@@ -289,7 +289,9 @@ test("@browser-rules @combat two distinct blockers group under the same attacker
     await expect(ornithopter.getByText("Flying", { exact: true })).toBeVisible();
     await ornithopter.click();
     await incoming.click();
-    await block.getByRole("button", { name: "Expand choice", exact: true }).click();
+    const expandBlock = block.getByRole("button", { name: "Expand choice", exact: true });
+    if (await expandBlock.isVisible()) await expandBlock.click();
+    await expect(block.getByRole("button", { name: "Return to table", exact: true })).toBeVisible();
     await expect(group).toContainText("Ornithopter");
     await expect(host.getByTestId("target-arrow-layer")).toHaveAttribute("data-block-arrow-count", "1");
     await expect(attacker.getByTestId("target-arrow-layer")).toHaveAttribute("data-block-arrow-count", "0");

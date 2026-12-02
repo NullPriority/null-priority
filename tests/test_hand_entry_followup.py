@@ -503,6 +503,7 @@ class AnticausalVestigeNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_source_departure_land_bounded_choice_rejects_mutated_programs_and_limits(self):
         from dataclasses import replace
+        from types import SimpleNamespace
         from quorune.hand_entry_queries import (
             LAND_COUNT_PERMANENT_HAND_CAPABILITY, decode_hand_entry_queries, land_count_permanent_hand_query,
         )

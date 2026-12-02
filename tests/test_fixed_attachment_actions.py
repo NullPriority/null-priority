@@ -2841,18 +2841,27 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
                 assert_compiles()
 
         def assert_runtime_attaches(seed: int) -> None:
-            session = self.session(seed)
-            engine = session.engine
-            source = self.add_card(
-                engine,
-                seat="A",
-                name="Entry Harness Fixture",
-                ref=f"mutation-source-{seed}",
-                zone="battlefield",
+            from quorune.engine import CommanderEngine
+            from quorune.model import GameConfig, GameState, PlayerState
+
+            equipment_record = record("Synthetic Survey Clamp", "")
+            target_record = replace(
+                record("Synthetic Survey Walker", "", type_line="Creature"), power="2", toughness="3",
             )
-            target = self._battlefield_creature(
-                engine, "A", "Mishra, Eminent One"
+            records = {entry.oracle_id: entry for entry in (equipment_record, target_record)}
+            source, target = (
+                CardInstance(f"fixture:{ref}", ref, entry.oracle_id, entry.name, "A", "A", "battlefield")
+                for ref, entry in (("test-clamp", equipment_record), ("test-walker", target_record))
             )
+            players = {seat: PlayerState(seat, f"Synthetic Seat {seat}") for seat in ("A", "B")}
+            players["A"].zones["battlefield"].extend((source.object_id, target.object_id))
+            state = GameState(
+                game_id=f"synthetic-attachment-{seed}", config=GameConfig(seed=seed),
+                players=players, cards={card.object_id: card for card in (source, target)},
+                deck_names={}, commander_oracle_ids={}, turn_order=list(players),
+                current_turn=None, last_normal_turn_player=None,
+            )
+            engine = CommanderEngine(SimpleNamespace(by_oracle_id=records.__getitem__), state)
             engine.apply_effect(
                 {
                     "op": "attach",
@@ -2863,18 +2872,21 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
                 actor="A",
             )
             self.assertEqual(target.object_id, source.attached_to)
+            self.assertIn(source.object_id, target.attachments)
 
         assert_runtime_attaches(7013017)
+
         def omit_attachment(cards, source, target, *, source_timestamp, players):
             return AttachmentTransition(source.object_id, source.attached_to,
                 source.attached_to, False, source_timestamp)
 
         with mock.patch(
-            "quorune.effect_runtime.zones_and_attachments.attach_objects",
+            "quorune.effect_runtime.controlled_attachment_batch.attach_objects",
             side_effect=omit_attachment,
-        ):
+        ) as omitted:
             with self.assertRaises(AssertionError):
                 assert_runtime_attaches(7013018)
+            omitted.assert_called_once()
 
 
 if __name__ == "__main__":

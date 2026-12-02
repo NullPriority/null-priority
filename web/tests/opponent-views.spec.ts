@@ -110,6 +110,7 @@ test("@browser-lifecycle opponents can be focused and crowded card groups page w
     await expect(firstCard).not.toHaveAttribute("data-card-ref", firstRef!);
 
     await openGameMenu(observer);
+    await observer.getByRole("button", { name: "Table settings", exact: true }).click();
     if (await settings.getAttribute("open") === null) await settings.locator("summary").first().click();
     await observer.getByText("Card sizes by zone", { exact: true }).click();
     const resizeZone = observer.getByLabel("Zone to resize", { exact: true });

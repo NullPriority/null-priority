@@ -102,15 +102,16 @@
     block-size: min(var(--activity-preview-height, var(--activity-height, 260px)), 60%);
     max-block-size: 60%;
     min-block-size: 0;
-    padding-bottom: .65rem;
   }
   .game-shell .table-sidebar > .activity-panel:has(> ol) > ol {
     flex: 1 1 auto;
     min-block-size: 0;
     max-block-size: none;
   }
+  .game-shell .table-sidebar > .activity-panel:has(> ol) > header { flex: 0 0 auto; }
   .activity-panel > .table-resize-y {
-    inset: auto 0 0;
+    position: static;
+    flex: 0 0 .55rem;
     height: .55rem;
     cursor: row-resize;
   }
