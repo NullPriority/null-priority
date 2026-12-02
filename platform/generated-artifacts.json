@@ -419,6 +419,7 @@
       "input_paths": [],
       "implementation_inputs": [
         "scripts/update_work_selection_cohort_measurements.py",
+        "quorune/work_selection_history_metrics.py",
         "scripts/harvest_outcome_history.py",
         "scripts/work_selection_cohort_measurements.py",
         "scripts/controller_program_measurement.py",
@@ -497,6 +498,7 @@
         "quorune/rules_scheduler.py",
         "quorune/work_selection.py",
         "quorune/work_selection_bundles.py",
+        "quorune/work_selection_history_metrics.py",
         "scripts/harvest_outcome_history.py",
         "scripts/update_rules_scheduler.py",
         "quorune/frontier_storage.py"

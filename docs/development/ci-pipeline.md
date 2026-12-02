@@ -757,6 +757,11 @@ required checks regardless of the number of cards gained. Overlapping families
 count once in the final corpus and support losses reduce the net gain. Ability
 counts, residual reductions and forecasts are reported separately.
 
+A catalog refresh declares the exact old and new Oracle and rulings hashes in
+the scheduler's semantic transition. The generated history records both
+receipts and leaves support deltas unscored across different catalog populations.
+Later harvests compare against the new pinned baseline.
+
 A defect batch can declare `admission_recovery_oracle_ids` on its non-harvest
 transition. The scheduler and `PR / Plan` verify the exact IDs against the
 same pinned base and head receipts. Every changed card must already have exact

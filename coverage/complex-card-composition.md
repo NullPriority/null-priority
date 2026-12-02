@@ -2,7 +2,7 @@
 title: "Complex card composition benchmark"
 status: "generated"
 authoritative_source: "coverage/complex-card-composition.json"
-verified: "cb0e70b958cc11d011d38d1e3c2f35280c4220940d978a5bcd3fa56162eaea40"
+verified: "ae72c0ed2f621bc1a3df099fa0698d97e63d91d8edd8bf364e521393cf51b3d3"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -53,6 +53,8 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Kaito, Cunning Infiltrator | 186 | 41 | 6 | 5 | 0 | 2 | `exact` |
 | Sephiroth, Fabled SOLDIER // Sephiroth, One-Winged Angel | 185 | 30 | 6 | 5 | 8 | 10 | `blocked` |
 | Slicer, Hired Muscle // Slicer, High-Speed Antagonist | 185 | 34 | 4 | 6 | 0 | 15 | `exact` |
+| Starship Enterprise | 185 | 33 | 5 | 5 | 0 | 16 | `exact` |
+| Ajani, Nacatl Pariah // Ajani, Nacatl Avenger | 184 | 38 | 4 | 5 | 0 | 15 | `exact` |
 | Grist, Voracious Larva // Grist, the Plague Swarm | 183 | 25 | 5 | 5 | 10 | 14 | `blocked` |
 | Megatron, Tyrant // Megatron, Destructive Force | 183 | 20 | 5 | 5 | 9 | 18 | `blocked` |
 | Optimus Prime, Hero // Optimus Prime, Autobot Leader | 183 | 25 | 5 | 6 | 5 | 16 | `blocked` |
@@ -61,6 +63,4 @@ Contains public card names, Oracle IDs, generated piece IDs, and aggregate count
 | Kumano Faces Kakkazan // Etching of Kumano | 182 | 23 | 7 | 5 | 6 | 6 | `blocked` |
 | Tergrid, God of Fright // Tergrid's Lantern | 182 | 34 | 5 | 4 | 0 | 15 | `exact` |
 | Diviner's Wand | 181 | 37 | 4 | 5 | 0 | 6 | `exact` |
-| Joshua, Phoenix's Dominant // Phoenix, Warden of Fire | 181 | 30 | 5 | 6 | 3 | 10 | `blocked` |
-| Ojer Axonil, Deepest Might // Temple of Power | 181 | 28 | 7 | 5 | 6 | 6 | `blocked` |
 | Animate Dead | 118 | 18 | 4 | 4 | 0 | 5 | `exact` |

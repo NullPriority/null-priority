@@ -2,7 +2,7 @@
 title: "Reusable rules piece delta"
 status: "generated"
 authoritative_source: "coverage/reusable-piece-delta.json"
-verified: "74a0c976070a89f1838245671196b50c724e090bd073d4f257bdc9f0d9b1ee92"
+verified: "fa7e3f4d6a160c23bf5f17b5436ed4bc2d61e064c687c2e70e3b311df7f6b6aa"
 audience: "compiler and rules contributors"
 maintenance: "generated"
 ---
@@ -13,14 +13,14 @@ Compared with durable baseline `accelerator-9d44ab29ff15-66d8a4756946`.
 
 | Metric | Current | Delta |
 |---|---:|---:|
-| `capability_closed_commander_card_programs` | 21,537 | +19,218 |
-| `generic_exact_commander_cards` | 21,549 | +19,225 |
+| `capability_closed_commander_card_programs` | 22,059 | +19,740 |
+| `generic_exact_commander_cards` | 22,073 | +19,749 |
 | `hard_construction_failures` | 0 | +0 |
-| `material_residuals` | 13,396 | -33,728 |
+| `material_residuals` | 14,069 | -33,055 |
 
 ## Piece status movement
 
-- Added: 6,790
-- Removed: 139
+- Added: 6,987
+- Removed: 137
 - Promoted axes: 849
 - Demoted axes: 11

@@ -3,7 +3,6 @@ from __future__ import annotations
 import gzip
 import json
 from pathlib import Path
-import re
 from typing import Any, Mapping, Sequence
 
 from .work_selection_common import (
@@ -13,6 +12,18 @@ from .work_selection_common import (
     observed_harvest_card_gain,
     stable_hash,
     transition_measurement_matches_policy,
+)
+
+from .work_selection_history_metrics import (
+    ADMISSION_RECOVERY_AFTER,
+    ADMISSION_RECOVERY_BEFORE,
+    ADMISSION_RECOVERY_IDS,
+    CATALOG_SNAPSHOT_CHANGE,
+    admission_recovery_metrics_are_exact,
+    non_harvest_entry_metrics_are_valid,
+    non_harvest_metrics_are_conservative,
+    valid_admission_recovery_ids,
+    valid_catalog_snapshot_change,
 )
 
 
@@ -47,11 +58,8 @@ _PENDING_LEGACY_FIELDS = _PENDING_COMMON_FIELDS | {
     "expected_complete_card_gain"
 }
 _PENDING_MEASURED_FIELDS = _PENDING_COMMON_FIELDS | {"measurement_id"}
-ADMISSION_RECOVERY_IDS = "admission_recovery_oracle_ids"
-ADMISSION_RECOVERY_BEFORE = ("exact", "untrusted", "unresolved")
-ADMISSION_RECOVERY_AFTER = ("exact", "trusted", "capability_closed")
-_ORACLE_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _PENDING_RECOVERY_FIELDS = _PENDING_LEGACY_FIELDS | {ADMISSION_RECOVERY_IDS}
+_PENDING_CATALOG_FIELDS = _PENDING_LEGACY_FIELDS | {CATALOG_SNAPSHOT_CHANGE}
 _RECEIPT_PATHS = {
     "coverage/card-program-coverage-commander.json",
     "coverage/oracle-coverage-commander.json",
@@ -128,31 +136,6 @@ _NON_HARVEST_ENTRY_FIELDS = (
     "compiler_version",
     "non_harvest_reason",
     "outcome_kind",
-}
-_NON_HARVEST_NONPOSITIVE_FIELDS = {
-    "actual_complete_card_gain",
-    "actual_exact_card_gain",
-    "actual_trusted_card_gain",
-    "actual_capability_closed_card_gain",
-    "actual_exact_ability_gain",
-    "actual_material_residual_reduction",
-    "actual_material_oracle_residual_reduction",
-    "actual_material_card_program_residual_reduction",
-    "oracle_exact_ability_node_delta",
-    "executable_trust_transition_delta",
-}
-_ADMISSION_RECOVERY_GAIN_FIELDS = {
-    "actual_complete_card_gain",
-    "actual_trusted_card_gain",
-    "actual_capability_closed_card_gain",
-    "executable_trust_transition_delta",
-}
-_ADMISSION_RECOVERY_ZERO_FIELDS = (
-    _NON_HARVEST_NONPOSITIVE_FIELDS - _ADMISSION_RECOVERY_GAIN_FIELDS
-) | {
-    "card_program_ability_record_delta",
-    "failed_card_delta",
-    "hard_construction_failure_delta",
 }
 COHORT_MEASUREMENT_SCHEMA_VERSION = 5
 COHORT_MEASUREMENT_ALGORITHM_VERSION = "frontier-existing-owner-probe-v5"
@@ -566,6 +549,7 @@ def _validate_pending_transition(pending: Mapping[str, Any]) -> None:
             _PENDING_LEGACY_FIELDS,
             _PENDING_MEASURED_FIELDS,
             _PENDING_RECOVERY_FIELDS,
+            _PENDING_CATALOG_FIELDS,
         )
         or not str(pending.get("transition_id") or "")
         or pending.get("outcome_kind") not in {"harvest", "non_harvest"}
@@ -630,6 +614,8 @@ def _validate_pending_transition(pending: Mapping[str, Any]) -> None:
             fields == _PENDING_LEGACY_FIELDS
             or fields == _PENDING_RECOVERY_FIELDS
             and valid_admission_recovery_ids(pending[ADMISSION_RECOVERY_IDS])
+            or fields == _PENDING_CATALOG_FIELDS
+            and valid_catalog_snapshot_change(pending[CATALOG_SNAPSHOT_CHANGE])
         )
         and pending.get("bundle_id") is None
         and not candidates
@@ -779,112 +765,6 @@ def _validate_history_entries(history: list[Any]) -> None:
             )
 
 
-def non_harvest_metrics_are_conservative(
-    metrics: Mapping[str, Any],
-) -> bool:
-    """Accept correctness demotions while rejecting support or failure gains."""
-
-    if any(
-        type(metrics.get(field)) is not int or metrics[field] > 0
-        for field in _NON_HARVEST_NONPOSITIVE_FIELDS
-    ):
-        return False
-    if type(metrics.get("card_program_ability_record_delta")) is not int:
-        return False
-    if any(
-        metrics.get(field) != 0
-        for field in ("failed_card_delta", "hard_construction_failure_delta")
-    ):
-        return False
-    oracle_status = metrics.get("oracle_status_delta")
-    program_status = metrics.get("card_program_status_delta")
-    if (
-        not isinstance(oracle_status, Mapping)
-        or any(type(value) is not int for value in oracle_status.values())
-        or sum(oracle_status.values()) != 0
-        or oracle_status.get("exact", 0) > 0
-        or not isinstance(program_status, Mapping)
-        or any(type(value) is not int for value in program_status.values())
-        or sum(program_status.values()) != 0
-        or program_status.get("trusted", 0) > 0
-    ):
-        return False
-    transitions = metrics.get("executable_trust_transitions")
-    carriers = metrics.get("frontier_ability_carrier_delta")
-    return bool(
-        isinstance(transitions, Mapping)
-        and transitions.get("promoted") == 0
-        and type(transitions.get("regressed")) is int
-        and transitions["regressed"] >= 0
-        and isinstance(transitions.get("by_transition"), Mapping)
-        and all(
-            isinstance(key, str)
-            and type(value) is int
-            and value > 0
-            for key, value in transitions["by_transition"].items()
-        )
-        and isinstance(carriers, Mapping)
-        and carriers.get("additions") == 0
-        and carriers.get("removals") == 0
-        and type(carriers.get("reclassifications")) is int
-        and carriers["reclassifications"] >= 0
-    )
-
-
-def valid_admission_recovery_ids(value: Any) -> bool:
-    return (
-        isinstance(value, list)
-        and bool(value)
-        and all(type(item) is str and _ORACLE_ID.fullmatch(item) for item in value)
-        and value == sorted(set(value))
-    )
-
-
-def admission_recovery_metrics_are_exact(metrics: Mapping[str, Any], oracle_ids: list[str]) -> bool:
-    """Validate the aggregate projection of a pure admission recovery."""
-    if not valid_admission_recovery_ids(oracle_ids):
-        return False
-    count = len(oracle_ids)
-    if any(
-        type(metrics.get(field)) is not int or metrics[field] != expected
-        for fields, expected in (
-            (_ADMISSION_RECOVERY_GAIN_FIELDS, count),
-            (_ADMISSION_RECOVERY_ZERO_FIELDS, 0),
-        )
-        for field in fields
-    ):
-        return False
-    oracle = metrics.get("oracle_status_delta")
-    program = metrics.get("card_program_status_delta")
-    transitions = metrics.get("executable_trust_transitions")
-    carriers = metrics.get("frontier_ability_carrier_delta")
-    transition = f"{ADMISSION_RECOVERY_BEFORE!r}->{ADMISSION_RECOVERY_AFTER!r}"
-    return (
-        isinstance(oracle, Mapping)
-        and "exact" in oracle
-        and all(type(value) is int and value == 0 for value in oracle.values())
-        and isinstance(program, Mapping)
-        and all(type(value) is int for value in program.values())
-        and {key: value for key, value in program.items() if value} == {
-            "trusted": count, "untrusted": -count,
-        }
-        and isinstance(transitions, Mapping)
-        and type(transitions.get("promoted")) is int
-        and type(transitions.get("regressed")) is int
-        and transitions == {"promoted": count, "regressed": 0, "by_transition": {transition: count}}
-        and type(transitions["by_transition"][transition]) is int
-        and isinstance(carriers, Mapping)
-        and carriers == {"additions": 0, "removals": 0, "reclassifications": 0}
-        and all(type(value) is int for value in carriers.values())
-    )
-
-
-def non_harvest_entry_metrics_are_valid(row: Mapping[str, Any]) -> bool:
-    if ADMISSION_RECOVERY_IDS in row:
-        return admission_recovery_metrics_are_exact(row, row[ADMISSION_RECOVERY_IDS])
-    return non_harvest_metrics_are_conservative(row)
-
-
 def _validate_non_harvest_history(rows: list[Any]) -> None:
     transition_ids: set[str] = set()
     for index, raw in enumerate(rows):
@@ -896,7 +776,7 @@ def _validate_non_harvest_history(rows: list[Any]) -> None:
         head = row.get("head_receipt")
         reason = row.get("non_harvest_reason")
         if (
-            set(row) - {ADMISSION_RECOVERY_IDS} != _NON_HARVEST_ENTRY_FIELDS
+            set(row) - {ADMISSION_RECOVERY_IDS, CATALOG_SNAPSHOT_CHANGE} != _NON_HARVEST_ENTRY_FIELDS
             or fingerprint != stable_hash(unsigned)
             or not transition_id
             or transition_id in transition_ids

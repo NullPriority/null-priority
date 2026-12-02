@@ -28,6 +28,7 @@ from quorune.work_selection_bundles import (
 )
 from quorune.work_selection_common import transition_measurement_matches_policy
 from quorune.work_selection_common import stable_hash, observed_harvest_card_gain
+from quorune.work_selection_history_metrics import CATALOG_SNAPSHOT_CHANGE
 from quorune.work_selection_evidence import (
     ADMISSION_RECOVERY_IDS,
     validate_harvest_history,
@@ -241,7 +242,7 @@ def _measurement_frontier_before_non_harvest_updates(
             if head.get('git_blob_oid') != object_id:
                 continue
             validated = _validate_non_harvest_content_entry(entry)
-            if ADMISSION_RECOVERY_IDS in validated:
+            if ADMISSION_RECOVERY_IDS in validated or CATALOG_SNAPSHOT_CHANGE in validated:
                 return None
             base = validated['base_receipt']['blobs'][path]
             if base['git_blob_oid'] != object_id:

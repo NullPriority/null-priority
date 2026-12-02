@@ -52,6 +52,7 @@ from quorune.work_selection_evidence import (
     non_harvest_metrics_are_conservative,
     validate_harvest_forecast_correction,
 )
+from quorune.work_selection_history_metrics import CATALOG_SNAPSHOT_CHANGE
 from quorune.work_selection_common import (
     bundle_lowerable_abilities,
     transition_measurement_matches_policy,
@@ -544,6 +545,48 @@ class AdmissionRecoveryHistoryTests(unittest.TestCase):
         with self.assertRaises(HarvestOutcomeHistoryError):
             _non_harvest_content_entry(
                 declaration, base={**self.base, "_card_states": incomplete_base}, head=self.head,
+            )
+
+    def test_catalog_refresh_requires_both_pins_and_leaves_support_unscored(self):
+        self.base["card_data_snapshot"]["rulings_source_sha256"] = "c" * 64
+        self.head["card_data_snapshot"] = {
+            "oracle_source_sha256": "b" * 64,
+            "rulings_source_sha256": "d" * 64,
+        }
+        self.head["cards_considered"] += 1
+        declaration = deepcopy(self.declaration)
+        del declaration[ADMISSION_RECOVERY_IDS]
+        declaration["non_harvest_reason"] = "Rebase coverage on the new pinned catalog."
+        declaration[CATALOG_SNAPSHOT_CHANGE] = {
+            "base": self.base["card_data_snapshot"],
+            "head": self.head["card_data_snapshot"],
+        }
+        validated = validated_semantic_transition_declaration(declaration)
+        entry = _non_harvest_content_entry(validated, base=self.base, head=self.head)
+        self.assertIsNone(entry["actual_complete_card_gain"])
+        self.assertIsNone(entry["executable_trust_transitions"])
+        self.assertEqual(entry, _validate_non_harvest_content_entry(entry))
+        _validate_non_harvest_history([entry])
+
+        altered = {**entry, "actual_complete_card_gain": 3}
+        altered["entry_fingerprint"] = hashlib.sha256(stable_json({
+            key: value for key, value in altered.items() if key != "entry_fingerprint"
+        }).encode("utf-8")).hexdigest()
+        with self.assertRaises(WorkSelectionError):
+            _validate_non_harvest_history([altered])
+
+        with self.assertRaisesRegex(HarvestOutcomeHistoryError, "both pinned source identities"):
+            _non_harvest_content_entry(validated, base=self.head, head=self.base | {
+                "compiler_version": self.head["compiler_version"],
+            })
+        with self.assertRaises(HarvestOutcomeHistoryError):
+            validated_semantic_transition_declaration({**declaration, ADMISSION_RECOVERY_IDS: [self.recovered]})
+        without_declaration = dict(declaration)
+        del without_declaration[CATALOG_SNAPSHOT_CHANGE]
+        with self.assertRaisesRegex(HarvestOutcomeHistoryError, "identity is inconsistent"):
+            _non_harvest_content_entry(
+                validated_semantic_transition_declaration(without_declaration),
+                base=self.base, head=self.head,
             )
 
     def test_pending_admission_recovery_preserves_the_declared_scope(self):

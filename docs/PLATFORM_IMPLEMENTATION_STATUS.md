@@ -2,7 +2,7 @@
 title: "Platform implementation status"
 status: "generated"
 authoritative_source: "platform/readiness-source.json"
-verified: "dab405bebe252b82c6a568429e7d5d208e4321cb4a99666486409a60c8ad68fb"
+verified: "2f8b8675a6fc7cd8174e71476dee202dc99bc395b49e584d5199ad43b27fed4d"
 audience: "maintainers, operators, and contributors"
 maintenance: "generated"
 generated_source: "coverage/platform-readiness.json"
@@ -11,7 +11,7 @@ generation_command: ".\.venv\Scripts\python.exe scripts\update_platform_status.p
 
 # Platform implementation status
 
-Source fingerprint: `dab405bebe252b82c6a568429e7d5d208e4321cb4a99666486409a60c8ad68fb`
+Source fingerprint: `2f8b8675a6fc7cd8174e71476dee202dc99bc395b49e584d5199ad43b27fed4d`
 
 ## Current top-level state
 
@@ -23,7 +23,7 @@ Source fingerprint: `dab405bebe252b82c6a568429e7d5d208e4321cb4a99666486409a60c8a
 - Exact replay: `implemented_command_replay_with_additive_card_program_trust_and_exact_runtime_binding_provenance`
 - Hidden-information projection: `implemented_projected_protocol`
 - Core AI dependency: `none_for_core_tests_or_runtime`
-- Primary test modules: `2108`
+- Primary test modules: `2109`
 - Primary test shards: `13`
 - Rules snapshot integrated: yes
 - Rules snapshot complete: no
