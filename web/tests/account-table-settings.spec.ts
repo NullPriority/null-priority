@@ -1,6 +1,8 @@
-import { expect, test } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { expect, test, type Page } from "@playwright/test";
+import type { GameLifecycle, PlayerTableSettings, Room } from "../src/api";
 import { evidence, startPlaytestPod } from "./support/playtest";
-import { openGameMenu, startRoomGame } from "./support/startup";
+import { openGameMenu } from "./support/startup";
 
 test("@browser-rules authenticated table preferences restore in a fresh browser context", async ({ browser, baseURL }, info) => {
   test.setTimeout(180_000);
@@ -63,16 +65,93 @@ test("@browser-rules authenticated table preferences restore in a fresh browser 
   }
 });
 
-test("@browser-rules account table settings stay applied when entering another room", async ({ browser }, info) => {
-  test.setTimeout(180_000);
-  const commander = "Yargle and Multani";
-  const deck = { commander, cards: "99 Swamp" };
-  const { contexts, pages: [owner, other] } = await startPlaytestPod(browser, [deck, deck], 483, { width: 1366, height: 768 });
+test("@browser-rules account table settings stay applied when entering another room", async ({ browser, baseURL }, info) => {
+  const firstRoom = "1".repeat(32);
+  const secondRoom = "2".repeat(32);
+  const firstGame = "3".repeat(32);
+  const secondGame = "4".repeat(32);
+  const ownerId = "5".repeat(32);
+  const otherId = "6".repeat(32);
+  const invite = "fixture-second-room-invite";
+  let secondRoomCreated = false;
+  let secondReadStarted = false;
   let releaseRead = () => {};
   const heldRead = new Promise<void>((resolve) => { releaseRead = resolve; });
+
+  async function configure(page: Page, guestId: string, seat: "A" | "B") {
+    const owner = seat === "A";
+    const room = (roomId: string, gameId: string): Room => ({
+      room_id: roomId, owner_guest_id: ownerId, game_id: gameId, status: "active", spectator: false,
+      format_profile: "commander_duel", seat_count: 2, seats: [],
+    });
+    const lifecycle = (gameId: string): GameLifecycle => ({
+      game_id: gameId, room_id: gameId === firstGame ? firstRoom : secondRoom, format_profile: "commander_duel",
+      status: "active", state_revision: 1, seat, spectator: false, role: "player", owner, can_stop: owner, can_resume: false,
+      created_at: "2026-11-28T12:00:00Z", updated_at: "2026-11-28T12:00:00Z", turn_sequence: 1,
+      active_player: "A", phase: "precombat_main", step: "main", pending_principals: ["pilot:A"],
+      winner: null, game_over: false, draw: false, pause_reason: null, commands: 0, decisions: 0, events: 0,
+      persistence: { pending: false, pending_seconds: null, last_total_seconds: null,
+        last_authoritative_seconds: null, last_derived_review_seconds: null },
+    });
+    let account: PlayerTableSettings = { guest_id: guestId, preferences: {}, colors: null };
+    await page.addInitScript((id) => sessionStorage.setItem("commander-room", id), firstRoom);
+    await page.route("**/api/v1/**", async (route) => {
+      const request = route.request();
+      switch (new URL(request.url()).pathname) {
+        case "/api/v1/system": return route.fulfill({ json: { card_data: { ready: true } } });
+        case "/api/v1/me": return route.fulfill({ json: { guest: {
+          guest_id: guestId, display_name: "Fixture player " + seat, expires_at: "2099-01-01",
+        } } });
+        case "/api/v1/me/table-preferences": {
+          if (request.method() === "PATCH") {
+            const update = request.postDataJSON() as PlayerTableSettings;
+            expect(update.guest_id).toBe(guestId);
+            account = { ...account, preferences: { ...account.preferences, ...update.preferences },
+              colors: update.colors ?? account.colors };
+          } else if (owner && secondRoomCreated) {
+            secondReadStarted = true;
+            await heldRead;
+          }
+          return route.fulfill({ json: account });
+        }
+        case "/api/v1/rooms/" + firstRoom: return route.fulfill({ json: { room: room(firstRoom, firstGame) } });
+        case "/api/v1/rooms":
+          expect(request.method()).toBe("POST");
+          expect(owner).toBe(true);
+          secondRoomCreated = true;
+          return route.fulfill({ json: { room: room(secondRoom, secondGame), invite_code: invite } });
+        case "/api/v1/rooms/join":
+          expect(secondRoomCreated).toBe(true);
+          expect(request.postDataJSON()).toEqual({ invite_code: invite, seat: "B" });
+          return route.fulfill({ json: { room: room(secondRoom, secondGame) } });
+        case "/api/v1/games/" + firstGame: return route.fulfill({ json: { game: lifecycle(firstGame) } });
+        case "/api/v1/games/" + secondGame: return route.fulfill({ json: { game: lifecycle(secondGame) } });
+        case "/api/v1/games/" + firstGame + "/room-membership":
+          expect(request.method()).toBe("DELETE");
+          return route.fulfill({ json: { left: true } });
+        case "/api/v1/me/decks": return route.fulfill({ json: { decks: [] } });
+        case "/api/v1/me/games": return route.fulfill({ json: { games: [] } });
+        case "/api/v1/auth/providers": return route.fulfill({ json: { discord: false } });
+        default: return route.fulfill({ status: 404, json: { detail: "Fixture route unavailable." } });
+      }
+    });
+    await page.routeWebSocket(/\/api\/v1\/games\/[0-9a-f]{32}\/stream$/, (socket) => {
+      const gameId = new URL(socket.url()).pathname.split("/")[4];
+      const state = { game: { id: gameId }, players: { A: { in: 1, life: 40 }, B: { in: 1, life: 40 } },
+        turn: { active: "A", phase: "precombat_main", priority: "A", seq: 1, step: "main" } };
+      socket.send(JSON.stringify({ type: "projection", game: lifecycle(gameId), packet: {
+        v: "3.0", mode: "full", principal: "pilot:" + seat, base: null, view_revision: 1, pkt: 1, decision: null,
+        state, view: createHash("sha256").update(JSON.stringify(state)).digest("hex").slice(0, 20),
+      } }));
+    });
+  }
+  const ownerContext = await browser.newContext({ baseURL, viewport: { width: 1440, height: 880 } });
+  const otherContext = await browser.newContext({ baseURL, viewport: { width: 1440, height: 880 } });
+  const owner = await ownerContext.newPage();
+  const other = await otherContext.newPage();
   const table = owner.locator(".game-shell[data-game-id]");
   const otherTable = other.locator(".game-shell[data-game-id]");
-  const tableStyle = async (shell: typeof table) => shell.evaluate((element) => {
+  const tableStyle = (shell: typeof table) => shell.evaluate((element) => {
     const style = getComputedStyle(element);
     return {
       hand: style.getPropertyValue("--hand-panel-height").trim(),
@@ -82,26 +161,31 @@ test("@browser-rules account table settings stay applied when entering another r
     };
   });
   try {
-    const firstGame = await table.getAttribute("data-game-id");
-    const firstRoom = await owner.evaluate(() => sessionStorage.getItem("commander-room"));
-    expect(firstGame).toBeTruthy();
-    expect(firstRoom).toBeTruthy();
+    await Promise.all([configure(owner, ownerId, "A"), configure(other, otherId, "B")]);
+    const settingsPath = "/api/v1/me/table-preferences";
+    const loaded = owner.waitForResponse((response) => response.ok() && response.request().method() === "GET"
+      && new URL(response.url()).pathname === settingsPath);
+    await Promise.all([owner.goto("/"), other.goto("/"), loaded]);
+    await expect(table).toHaveAttribute("data-game-id", firstGame);
+    await expect(otherTable).toHaveAttribute("data-game-id", firstGame);
+    await expect.poll(() => owner.evaluate(() => sessionStorage.getItem("commander-room"))).toBe(firstRoom);
 
     async function saveChange(action: () => Promise<void>) {
       const saved = owner.waitForResponse((response) => response.request().method() === "PATCH"
-        && new URL(response.url()).pathname === "/api/v1/me/table-preferences");
-      await action();
-      const response = await saved;
+        && new URL(response.url()).pathname === settingsPath, { timeout: 10_000 });
+      const [response] = await Promise.all([saved, action()]);
       expect(response.ok(), await response.text()).toBe(true);
       return await response.json();
     }
 
-    await saveChange(() => owner.getByRole("slider", { name: "Table card size", exact: true }).press("ArrowRight"));
+    const cardSize = table.getByRole("slider", { name: "Table card size", exact: true });
+    await expect(cardSize).toBeVisible();
+    await saveChange(() => cardSize.press("ArrowRight"));
     await openGameMenu(owner);
     await owner.getByRole("button", { name: "Table settings", exact: true }).click();
     const settings = owner.getByTestId("table-settings");
     await settings.locator(":scope > summary").click();
-    await saveChange(() => settings.getByRole("slider", { name: "Hand panel height" }).press("ArrowRight"));
+    await saveChange(() => settings.getByRole("slider", { name: "Hand panel height", exact: true }).press("ArrowRight"));
     await settings.getByText("Table colors", { exact: true }).click();
     const saved = await saveChange(() => settings.getByRole("button", { name: "Midnight", exact: true }).click());
     expect(saved).toMatchObject({ preferences: { cardScale: 1.05, handPanelHeight: 200 },
@@ -109,49 +193,38 @@ test("@browser-rules account table settings stay applied when entering another r
     const firstStyle = { hand: "200px", scale: "1.05", theme: "#232b54", accent: "#a9c6ff" };
     await expect.poll(() => tableStyle(table)).toEqual(firstStyle);
 
-    // Let either room render while any new account read is still pending.
-    await owner.route("**/api/v1/me/table-preferences", async (route) => {
-      if (route.request().method() === "GET") await heldRead;
-      await route.continue();
-    });
     for (const page of [owner, other]) {
       await openGameMenu(page);
-      await page.getByRole("button", { name: "Leave room", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Find your table" })).toBeVisible();
-      await page.setViewportSize({ width: 1920, height: 1080 });
+      await page.getByRole("group", { name: "Game menu sections" }).getByRole("button", { name: "Match", exact: true }).click();
+      await page.getByRole("region", { name: "Match controls", exact: true })
+        .getByRole("button", { name: "Leave room", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Find your table", exact: true })).toBeVisible();
+      await expect.poll(() => page.evaluate(() => sessionStorage.getItem("commander-room"))).toBeNull();
     }
+
     await owner.getByTestId("room-size").selectOption("2");
     await owner.getByTestId("create-room").click();
-    const invite = await owner.getByTestId("room-invite").textContent();
-    const secondRoom = await owner.evaluate(() => sessionStorage.getItem("commander-room"));
-    expect(invite).toBeTruthy();
-    expect(secondRoom).toBeTruthy();
-    expect(secondRoom).not.toBe(firstRoom);
-    await other.getByTestId("invite-code").fill(invite!);
+    await other.getByTestId("invite-code").fill(invite);
     await other.getByTestId("seat-select").selectOption("B");
     await other.getByTestId("join-room").click();
-    await Promise.all([owner, other].map(async (page) => {
-      await page.getByTestId("deck-paste-toggle").click();
-      await page.getByTestId("deck-name").fill("Second room settings witness");
-      await page.getByTestId("commander-name").fill(commander);
-      await page.getByTestId("deck-list").fill(deck.cards);
-      await page.getByTestId("submit-deck").click();
-      await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible();
-    }));
-    await startRoomGame(owner);
-    await expect(table).toBeVisible();
-    const secondGame = await table.getAttribute("data-game-id");
-    expect(secondGame).not.toBe(firstGame);
-    await expect(otherTable).toHaveAttribute("data-game-id", secondGame!);
+    await expect(table).toHaveAttribute("data-game-id", secondGame);
+    await expect(otherTable).toHaveAttribute("data-game-id", secondGame);
+    await expect.poll(() => owner.evaluate(() => sessionStorage.getItem("commander-room"))).toBe(secondRoom);
+    await expect.poll(() => secondReadStarted).toBe(true);
     const secondStyle = await tableStyle(table);
+    const otherStyle = await tableStyle(otherTable);
     await info.attach("desktop-room-settings", { body: JSON.stringify({ firstGame, firstRoom, firstStyle,
-      secondGame, secondRoom, secondStyle, otherStyle: await tableStyle(otherTable) }), contentType: "application/json" });
+      secondGame, secondRoom, secondStyle, otherStyle }), contentType: "application/json" });
     expect(secondStyle).toEqual(firstStyle);
-    expect(await tableStyle(otherTable)).toMatchObject({ hand: "190px", scale: "1", theme: "" });
+    expect(otherStyle).toMatchObject({ hand: "190px", scale: "1", theme: "" });
+
+    const refreshed = owner.waitForResponse((response) => response.ok() && response.request().method() === "GET"
+      && new URL(response.url()).pathname === settingsPath);
     releaseRead();
+    await refreshed;
     await expect.poll(() => tableStyle(table)).toEqual(firstStyle);
   } finally {
     releaseRead();
-    await Promise.all(contexts.map((context) => context.close()));
+    await Promise.all([ownerContext.close(), otherContext.close()]);
   }
 });

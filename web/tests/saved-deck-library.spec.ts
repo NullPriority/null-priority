@@ -115,6 +115,59 @@ test("@browser-lifecycle keeps saved deck rows readable and actionable at deskto
   expect(removalRequests).toBe(1);
 });
 
+test("@browser-lifecycle restores the exact saved deck row after reload and keeps it account scoped", async ({ page }) => {
+  const deckId = "7".repeat(32);
+  let guestId = "8".repeat(32);
+  const deck = { id: deckId, name: "Synthetic printing deck", commanders: [] };
+  const first = { name: "Fixture Lantern", quantity: 1, board: "mainboard", tags: ["First printing"],
+    printing: { scryfall_id: "10000000-0000-4000-8000-000000000001" } };
+  const selected = { ...first, quantity: 2, tags: ["Selected printing"],
+    printing: { scryfall_id: "10000000-0000-4000-8000-000000000002" } };
+  let entries = [first, { ...first, name: "Fixture Compass" }, selected];
+  await page.route("**/api/v1/**", (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/v1/system": return route.fulfill({ json: { card_data: { ready: true } } });
+      case "/api/v1/me": return route.fulfill({ json: { guest: {
+        guest_id: guestId, display_name: "Fixture deck owner", expires_at: "2099-01-01",
+      } } });
+      case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: guestId, preferences: {}, colors: null } });
+      case "/api/v1/me/decks": return route.fulfill({ json: { decks: [deck] } });
+      case "/api/v1/me/decks/" + deckId: return route.fulfill({ json: { summary: deck,
+        deck: { name: deck.name, commanders: [], entries }, card_details: {}, primer: null } });
+      case "/api/v1/me/deck-follows":
+      case "/api/v1/public/decks": return route.fulfill({ json: { decks: [], has_more: false } });
+      default: return route.fulfill({ status: 404, json: { detail: "Fixture route unavailable." } });
+    }
+  });
+  const deckUrl = "/#/decks/owned/" + deckId;
+  await page.goto(deckUrl);
+  const editor = page.getByRole("region", { name: "Visual deck editor" });
+  const rows = editor.getByRole("list", { name: "Deck entries" });
+  await rows.getByRole("button", { name: /Selected printing/ }).click();
+  await expect(editor.getByLabel("Quantity", { exact: true })).toHaveValue("2");
+
+  entries = [first, { ...selected, quantity: 3, tags: ["Updated printing"] }, entries[1]];
+  await page.reload();
+  await expect(page).toHaveURL(new RegExp("/decks/owned/" + deckId + "$"));
+  await expect(rows.getByRole("button", { name: /Updated printing/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(editor.getByLabel("Quantity", { exact: true })).toHaveValue("3");
+
+  guestId = "9".repeat(32);
+  await page.reload();
+  await expect(rows.getByRole("button", { name: /First printing/ }).filter({ hasText: "Fixture Lantern" }))
+    .toHaveAttribute("aria-pressed", "true");
+
+  guestId = "8".repeat(32);
+  entries = [...entries, { ...selected, tags: ["Ambiguous printing"] }];
+  await page.reload();
+  await expect(editor.getByLabel("Quantity", { exact: true })).toHaveValue("1");
+  await expect(rows.getByRole("button", { name: /Updated printing/ })).toHaveAttribute("aria-pressed", "false");
+
+  entries = entries.slice(0, -1);
+  await page.reload();
+  await expect(rows.getByRole("button", { name: /Updated printing/ })).toHaveAttribute("aria-pressed", "true");
+});
+
 test("@browser-lifecycle restores local drafts and keeps the focused grid selection and filters", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 880 });
   await page.route("**/api/v1/cards/*/image?*", (route) => route.abort());
