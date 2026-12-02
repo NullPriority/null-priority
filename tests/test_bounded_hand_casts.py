@@ -1,5 +1,5 @@
 """Pinned CR 601.3e/608.2g: one current hand spell, with its actual costs."""
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 import json, unittest
 from common import ROOT
 from quorune.bounded_hand_cast_model import (
@@ -11,6 +11,7 @@ from quorune.bounded_hand_cast_model import (
 from quorune.compiler.bounded_hand_cast_templates import bounded_hand_cast_template
 from quorune.mana_value_limit import ManaValueLimitSpec
 from quorune.replacement.immutable import FrozenMap
+from quorune.query_effect_amount_model import CastXAmountSpec
 
 FIXTURE = ROOT / 'tests/fixtures/bounded-hand-cast-cards.json'
 CANDIDATES = ("Rishkar's Expertise", "Sram's Expertise", "Yahenni's Expertise", "Kari Zev's Expertise", "Baral's Expertise")
@@ -412,21 +413,37 @@ class AnnouncedXHandCastNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_omitted_announced_limit_projection_mutant_is_killed(self):
-        from unittest.mock import patch
+        from quorune.compiler import bounded_hand_cast_templates as compiler
+        from quorune.rules.announced_x_damage_hand_cast import TEMPLATE
 
         record = self.db.lookup("Electrodominance", fuzzy=False)
+        original = compiler.announced_x_hand_cast_effect
 
         def witness():
             ir = compile_oracle_card(record, capability_registry=self.registry,
                                      capability_profile="commander_review")
-            self.assertEqual("exact", ir.status, ir.material_residuals)
+            self.assertEqual(
+                ("exact", (TEMPLATE,)),
+                (ir.status, tuple(node.template_id for node in ir.faces[0].nodes)),
+                f"announced ceiling lost its closed projection: {ir.material_residuals}",
+            )
             node, = ir.faces[0].nodes
             damage, hand_cast = node.effects
-            self.assertEqual(damage["amount"], hand_cast[FIELD]["mana_value_limit"]["maximum"])
+            self.assertEqual(CastXAmountSpec(), CastXAmountSpec.from_dict(damage["amount"]))
+            self.assertEqual({
+                "schema_version": ANNOUNCED_X_HAND_CAST_VERSION,
+                "mana_value_limit": {"schema_version": 1, "maximum": "$x"},
+            }, hand_cast[FIELD])
+            self.assertIn(CAP, bounded_hand_cast_payload_dependencies(hand_cast))
+
+        def omit_ceiling():
+            effect = original()
+            del effect[FIELD]["mana_value_limit"]["maximum"]
+            return effect
 
         witness()
-        with patch("quorune.compiler.declared_effect_amounts.bounded_hand_cast_amount_slot", return_value=False):
-            with self.assertRaises(AssertionError):
+        with patch.object(compiler, "announced_x_hand_cast_effect", side_effect=omit_ceiling):
+            with self.assertRaisesRegex(AssertionError, "announced ceiling lost its closed projection"):
                 witness()
 
 class BoundedHandCastRuntimeTests(unittest.TestCase):
@@ -467,7 +484,8 @@ class BoundedHandCastRuntimeTests(unittest.TestCase):
         self.assertEqual('stack',s.state.cards[source.object_id].zone);self.assertEqual(0,sum(s.state.players['A'].mana_pool.values()))
         ctx=s.packet('pilot:A',full=True)['decision']['ctx'];options=ctx['cast_options']
         option=next(x for x in options if x['card']==child.ref)
-        self.assertFalse(any(x['card'] in (above.ref,land.ref,foreign.ref) for x in options))
+        self.assertFalse(any(x['card'] in (above.ref,land.ref,foreign.ref) for x in options),
+                         'offer included an ineligible hand object')
         for seat in 'BCD':self.assertNotIn(child.ref,str(s.packet('pilot:'+seat,full=True)))
         self.assertNotIn(foreign.ref,str(s.packet('pilot:A',full=True)))
         command={'action_id':'choose','choice':'cast','cast':{'card':child.ref,'cost_option':option['id']}}
@@ -665,9 +683,12 @@ class BoundedHandCastRuntimeTests(unittest.TestCase):
         self.assertEqual(3,len([c for c in s.state.cards.values() if c.zone=='battlefield' and c.object_kind=='token' and c.controller=='A']));self.replay(s,load=True)
     def test_fresh_missing_mana_value_limit_mutation_is_killed_by_the_actual_offered_hand(self):
         original=cast_owner._option_pairs
-        def mutant(host,actor,spec):return original(host,actor,BoundedHandCastSpec(ManaValueLimitSpec(99)))
-        with patch.object(cast_owner,'_option_pairs',side_effect=mutant):
-            with self.assertRaises(AssertionError):self.test_actual_sram_creates_three_servos_then_casts_offered_blue_spell_for_no_mana_privately()
+        def mutant(host, actor, spec, *, item=None):
+            return original(host, actor, replace(spec, mana_value_limit=ManaValueLimitSpec(99)), item=item)
+
+        with patch.object(cast_owner, '_option_pairs', side_effect=mutant):
+            with self.assertRaisesRegex(AssertionError, 'offer included an ineligible hand object'):
+                self.test_actual_sram_creates_three_servos_then_casts_offered_blue_spell_for_no_mana_privately()
     def test_executable_hand_permission_still_requires_its_fine_capability_after_coverage_is_removed(self):
         from dataclasses import replace
         s=self.start(928140);source=self.add(s.engine,"Sram's Expertise",zone='hand')

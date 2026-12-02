@@ -173,7 +173,7 @@ class SemanticEventInterestTests(unittest.TestCase):
         self.assertEqual([0, 1], seen)
 
     def test_unrelated_source_dispatch_allocates_nothing_and_skips_participation(self):
-        source = SimpleNamespace(annotations={})
+        source = SimpleNamespace(zone="battlefield", annotations={})
         batch = []
         with patch('quorune.trigger_discovery._ordered_event_sources', return_value=[source]), \
              patch('quorune.trigger_discovery._event_programs_for_source',
