@@ -9,9 +9,27 @@ async function enter(page: Page, name: string) {
 
 test("@browser-lifecycle finds the AI game history with readable results and a winning deck link on a phone", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await enter(page, "AI results viewer");
+  const guestId = "1".repeat(32);
   const gameId = "2".repeat(32);
   const deckId = "3".repeat(32);
+  await page.route("**/api/v1/**", (route) => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/v1/system": return route.fulfill({ json: { card_data: { ready: true } } });
+      case "/api/v1/me": return route.fulfill({ json: { guest: {
+        guest_id: guestId, display_name: "AI results viewer", expires_at: "2099-01-01",
+      } } });
+      case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: guestId, preferences: {}, colors: null } });
+      case "/api/v1/me/decks":
+      case "/api/v1/me/deck-follows":
+      case "/api/v1/public/decks": return route.fulfill({ json: { decks: [], has_more: false } });
+      case "/api/v1/public/decks/" + deckId: return route.fulfill({ json: {
+        deck: { id: deckId, name: "Storm Study", commanders: ["Storm Captain"],
+          entries: [{ name: "Storm Captain", quantity: 1, board: "commander" }], saved_at: "2026-05-20T16:00:00Z" },
+        card_details: {}, can_follow: false, is_owner: false, follower_count: 0,
+      } });
+      default: return route.fulfill({ status: 404, json: { detail: "Fixture route unavailable." } });
+    }
+  });
   const requestedProfiles: string[] = [];
   let releaseInitial: () => void = () => {};
   let releaseFiltered: () => void = () => {};
@@ -35,6 +53,7 @@ test("@browser-lifecycle finds the AI game history with readable results and a w
       models: summary ? [] : [{ model: "pilot-blue", format_profile: "commander_duel", seats: 1, wins: 1, draws: 0 }],
     } });
   });
+  await page.goto("/");
   await page.getByRole("link", { name: "Games", exact: true }).click();
   await page.getByRole("link", { name: "AI games", exact: true }).click();
   await expect(page.getByRole("heading", { name: "AI games", exact: true })).toBeVisible();
@@ -59,8 +78,24 @@ test("@browser-lifecycle finds the AI game history with readable results and a w
     releaseFiltered();
   }
   await expect(page.getByRole("button", { name: "View game" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Public tables", exact: true })).toBeVisible();
+  const gameLists = page.getByRole("navigation", { name: "Game lists", exact: true });
+  await expect(gameLists.getByRole("link", { name: "AI games", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(gameLists.getByRole("link", { name: "Public tables", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+
+  const publicDeck = page.getByRole("region", { name: "Storm Study", exact: true });
+  await page.getByRole("link", { name: "Storm Study", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp("/decks/" + deckId + "$"));
+  await expect(publicDeck.getByRole("list", { name: "Deck entries" }).getByText("Storm Captain", { exact: true })).toBeVisible();
+  await expect(gameLists).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/games\/ai$/);
+  await expect(gameLists.getByRole("link", { name: "AI games", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Storm Study", exact: true })).toBeVisible();
+  await expect(publicDeck).toHaveCount(0);
+  await page.goForward();
+  await expect(page).toHaveURL(new RegExp("/decks/" + deckId + "$"));
+  await expect(publicDeck).toBeVisible();
 });
 
 test("@browser-lifecycle refreshes the player directory after the manager marks and restores a system account", async ({ page }) => {

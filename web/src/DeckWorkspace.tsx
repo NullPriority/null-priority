@@ -510,6 +510,7 @@ export function DeckWorkspace({ initial, guestId, navigate, focused, navigationG
       {view === "visual" && transferDirty && <p className="deck-workspace-status">Review your pending import in Text and import before saving.</p>}
       <div className="deck-workspace-content" data-overview={Boolean(revision || entries.length)}>
         {view === "visual" ? <DeckEditor entries={entries} cardRefs={{}} cardDetails={details} onChange={setEntries} browseControls
+          selectionStorageKey={initial && !archived ? "quorune:deck-selection:v1:" + guestId + ":" + initial.summary.id : undefined}
           rulesReviewRows={rulesReviewRows} rulesFocus={rulesFocus?.snapshot === snapshot ? rulesFocus : undefined}
           onRulesFocused={() => setRulesFocus(undefined)}
           rowArtwork={rowArtwork} onArtwork={openRowArtwork}

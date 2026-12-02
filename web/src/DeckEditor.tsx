@@ -80,14 +80,36 @@ function useRelatedDeckTokens(entries: EditableDeckEntry[], enabled: boolean) {
   };
 }
 
+function savedRowIdentity({ name, board, printing, token_oracle_id }: EditableDeckEntry): string {
+  const exactPrinting = printing?.scryfall_id
+    ? [printing.scryfall_id, printing.finish]
+    : [printing?.set_code, printing?.collector_number, printing?.language, printing?.finish, printing?.provider_id];
+  return JSON.stringify([token_oracle_id ?? name.trim().toLowerCase(), board, exactPrinting]);
+}
+
+function restoreSelectedRow(key: string | undefined, rows: EditableDeckEntry[]): number | undefined {
+  if (!key) return undefined;
+  try {
+    const identity = sessionStorage.getItem(key);
+    if (identity === null) return undefined;
+    const matches = (row: EditableDeckEntry) => savedRowIdentity(row) === identity;
+    const index = rows.findIndex(matches);
+    if (index >= 0 && !rows.slice(index + 1).some(matches)) return index;
+  } catch {
+    // Selection is optional when tab storage is unavailable.
+  }
+  return undefined;
+}
+
 export function DeckEditor({
   entries: savedEntries, cardRefs, cardDetails, onChange, onDiscover, rowArtwork, onArtwork, rulesReviewRows, rulesFocus, onRulesFocused,
-  browseControls = false,
+  browseControls = false, selectionStorageKey,
 }: {
   entries: EditableDeckEntry[];
   cardRefs: Record<string, string>;
   cardDetails?: Record<string, DeckCardSummary>;
   browseControls?: boolean;
+  selectionStorageKey?: string;
   onChange?: (next: EditableDeckEntry[]) => void;
   onDiscover?: (card: CatalogDeckCard) => void;
   rowArtwork?: ReadonlyMap<number, DeckArtworkRow>;
@@ -96,7 +118,9 @@ export function DeckEditor({
   rulesFocus?: { index: number };
   onRulesFocused?: () => void;
 }) {
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [restoredIndex] = useState(() => restoreSelectedRow(selectionStorageKey, savedEntries));
+  const [selectedIndex, setSelectedIndex] = useState(restoredIndex ?? 0);
+  const [rememberSelection, setRememberSelection] = useState(restoredIndex !== undefined);
   const [selectedToken, setSelectedToken] = useState<string>();
   const related = useRelatedDeckTokens(savedEntries, browseControls);
   const tokenDetails = useMemo(() => new Map(related.data.tokens.map((token) => [token.oracle_id, token])), [related.data]);
@@ -109,8 +133,11 @@ export function DeckEditor({
   const selected = selectedToken ? entries.findIndex((row) => row.token_oracle_id === selectedToken) : selectedIndex;
   const [sort, setSort] = useState<SortOrder>("list");
   const [query, setQuery] = useState("");
-  const [visibleBoards, setVisibleBoards] = useState<readonly DeckBoard[]>(() =>
-    browseControls ? defaultVisibleBoards : boardOrder);
+  const [visibleBoards, setVisibleBoards] = useState<readonly DeckBoard[]>(() => {
+    if (!browseControls) return boardOrder;
+    const section = restoredIndex === undefined ? undefined : savedEntries[restoredIndex]?.board;
+    return section && !defaultVisibleBoards.includes(section) ? [...defaultVisibleBoards, section] : defaultVisibleBoards;
+  });
   const board = visibleBoards.length === boardOrder.length ? "all" : visibleBoards[0];
   const [tagFilter, setTagFilter] = useState("");
   const [checkedTags, setCheckedTags] = useState<string[]>([]);
@@ -165,6 +192,16 @@ export function DeckEditor({
   const options = lookup?.key === requestKey ? lookup.data : undefined;
   const printingError = lookup?.key === requestKey ? lookup.error : undefined;
   const pending = Boolean(sourceName) && !options && !printingError;
+
+  useEffect(() => {
+    const row = savedEntries[selected];
+    if (!selectionStorageKey || !rememberSelection || !row) return;
+    try {
+      sessionStorage.setItem(selectionStorageKey, savedRowIdentity(row));
+    } catch {
+      // The editor still works when tab storage is unavailable.
+    }
+  }, [rememberSelection, savedEntries, selected, selectionStorageKey]);
 
   useEffect(() => {
     if (tagFilter && !activeTag) setTagFilter("");
@@ -303,6 +340,7 @@ export function DeckEditor({
   }
 
   function select(index: number) {
+    setRememberSelection(true);
     if (index !== selected) setPrintingSet("");
     setSelectedToken(entries[index]?.token_oracle_id);
     setSelectedIndex(index);
@@ -333,6 +371,7 @@ export function DeckEditor({
     setTagFilter("");
     setCheckedTags([]);
     if (existing < 0) {
+      setRememberSelection(true);
       setSelectedToken(undefined);
       setSelectedIndex(savedEntries.length);
       setPage(1);
