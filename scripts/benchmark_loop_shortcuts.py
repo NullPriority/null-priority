@@ -39,6 +39,11 @@ def damage_deferred(fixture, repeats):
     return game, {"repeat_count": repeats}
 
 
+def damage_queued(fixture, repeats):
+    game, *_ = fixture.demonstrated_deferred_damage_loop(queue_damage=True, target_life=40)
+    return game, {"repeat_count": repeats}
+
+
 def mana(fixture, repeats, replacement=("Vizier of Remedies", "A")):
     game, druid = fixture.scene(618116, replacements=(replacement,))
     for _ in range(2):
@@ -203,6 +208,7 @@ def mill(fixture, repeats):
 CASES = {
     "damage": (LoopShortcutTests, damage, None),
     "damage-deferred": (LoopShortcutTests, damage_deferred, None),
+    "damage-queued": (LoopShortcutTests, damage_queued, None),
     "mana": (SourceCounterPlacementGameplayTests, mana, "978-4762"),
     "mana-halving": (SourceCounterPlacementGameplayTests, mana_halving, None),
     "mana-triggered": (LoopShortcutTests, mana_triggered, None),
@@ -268,7 +274,7 @@ async def _run_actor(game, folder, selection, repeats, *, warm):
             raise RuntimeError(f"Loop did not publish its durable, completed result: {playback!r}")
         if offer.get("deferred_abilities") and len(game.state.stack) != starting_stack + repeats * offer["deferred_abilities"]:
             raise RuntimeError("The loop changed its unresolved stack count")
-        if offer.get("entry_damage") or offer.get("deferred_abilities"):
+        if offer.get("entry_damage") or (offer.get("deferred_abilities") and offer.get("life_loss")):
             for outcome in playback["life_playback"]:
                 expected = outcome["starting_life"] + repeats * outcome["delta"]
                 if game.state.players[outcome["seat"]].life != expected:

@@ -1993,7 +1993,9 @@ def _certify_observed_cycle(
             if outcome is not None:
                 certified = replace(cycle, outcome=outcome)
         elif isinstance(cycle, _DeferredDamageCycle):
-            damage = deferred_damage_outcome(before, after, cycle.proposer, cycle.target, _CYCLE_JOURNAL_FIELDS)
+            damage = deferred_damage_outcome(
+                before, after, cycle.proposer, cycle.target, _CYCLE_JOURNAL_FIELDS, engine=reference.engine,
+            )
             if damage is not None:
                 certified = replace(cycle, outcome=damage)
         elif isinstance(cycle, _CombatCycle):
@@ -2199,7 +2201,7 @@ class _Proposal:
         elif isinstance(pattern, _DeferredDamageCycle):
             assert pattern.outcome is not None
             outcome = {"kind": "damage", "target": pattern.target, "life_loss": pattern.outcome.amount,
-                       "deferred_abilities": len(pattern.outcome.pending)}
+                       "deferred_abilities": len(pattern.outcome.pending), "queued_damage": pattern.outcome.queued_amount}
         elif isinstance(pattern, _DrawCycle):
             result = pattern.outcome
             outcome = {"kind": "draw", "target": result.target, "life_loss": result.damage, "draw_count": 1}
@@ -2294,9 +2296,10 @@ class LoopShortcut:
                         return
                 elif isinstance(pattern, _DeferredDamageCycle):
                     assert pattern.outcome is not None
-                    maximum = min(maximum, (session.state.players[pattern.target].life - 1) // pattern.outcome.amount)
-                    if maximum < 1:
-                        return
+                    if pattern.outcome.amount:
+                        maximum = min(maximum, (session.state.players[pattern.target].life - 1) // pattern.outcome.amount)
+                        if maximum < 1:
+                            return
                 elif isinstance(pattern, _RechargeCycle):
                     result = pattern.outcome
                     maximum = min(maximum, (session.state.players[result.target].life - 1) // result.damage)
@@ -3430,7 +3433,7 @@ class LoopShortcut:
                     ) == pattern.outcome
                 if isinstance(pattern, _DeferredDamageCycle):
                     return deferred_damage_outcome(
-                        before, after, pattern.proposer, pattern.target, _CYCLE_JOURNAL_FIELDS,
+                        before, after, pattern.proposer, pattern.target, _CYCLE_JOURNAL_FIELDS, engine=session.engine,
                     ) == pattern.outcome
                 if isinstance(pattern, _CombatCycle):
                     return public_combat_cycle_outcome(before, after, pattern.proposer, _CYCLE_JOURNAL_FIELDS) == pattern.outcome

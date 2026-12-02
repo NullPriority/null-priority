@@ -567,6 +567,7 @@ export interface DetectedLoop {
   target: string | null;
   kind?: "damage" | "mana" | "tokens" | "recast" | "life" | "counter_tokens" | "combat" | "mill" | "sacrifice_tokens" | "draw" | "extra_turns";
   deferred_abilities?: number;
+  queued_damage?: number;
   mill_count?: number;
   recast_card?: string;
   life_loss?: number;

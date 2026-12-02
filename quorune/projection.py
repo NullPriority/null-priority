@@ -21,7 +21,9 @@ from .continuous_effect_state import active_resolution_effects, is_fixed_target_
 from .continuous_stat_operations import has_expiring_stat_effect
 from .counter_state import player_counter_snapshot
 from .emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
-from .event_log_projection import CardEventPresentation, activity_event_page, present_card_event
+from .event_log_projection import (
+    CardEventPresentation, activity_event_page, library_placement_presentation, present_card_event,
+)
 from .omen import omen_characteristic_face
 from .rules.action_catalog import visible_decision_payload
 from .rules.face_characteristic_values import current_face_mana_value
@@ -1460,6 +1462,11 @@ class StateProjector:
             self.state, self.card_db, event, public=public, public_source=self._event_public_source, definition=self._definition,
         ) or CardEventPresentation(event.code, event.actor, self._event_summary(event), tuple(self._activity_cards(event)))
 
+    def _activity_event_visible(self, event: Event, principal: str, seats=None) -> bool:
+        if event.code == "library.scry" and library_placement_presentation(self.state, event) is not None:
+            return True
+        return self._event_visible(event, principal, seats)
+
     def _events(self, principal: str, after: int) -> list[dict[str, Any]]:
         result = []
         replaced_moves: set[int] = set()
@@ -1467,11 +1474,11 @@ class StateProjector:
         for event in reversed(self.state.events):
             if event.event_id <= after:
                 break
-            if event.event_id in replaced_moves or not self._event_visible(event, principal, seats):
+            if event.event_id in replaced_moves or not self._activity_event_visible(event, principal, seats):
                 continue
             if event.importance <= 0 and event.code not in {"decision.response", "action.rejected"}:
                 continue
-            public = self._event_visible(event, "spectator")
+            public = self._activity_event_visible(event, "spectator")
             row = self._event_presentation(event, public)
             if not public and row.public_move is not None:
                 replaced_moves.add(row.public_move)
@@ -1485,7 +1492,7 @@ class StateProjector:
                 "s": row.summary,
                 **({"pub": True} if public else {}),
                 **({"replaces": row.public_move} if not public and row.public_move is not None else {}),
-                **({"d": details} if event.importance >= 3 else {}),
+                **({"d": details} if event.importance >= 3 and event.code not in {"library.scry", "library.surveil"} else {}),
                 **({"cards": list(row.cards)} if row.cards else {}),
             })
             if len(result) == 24:
@@ -1513,8 +1520,8 @@ class StateProjector:
         )
         return activity_event_page(
             self.state.events, self.state.event_sequence,
-            visible_to_viewer=lambda event: self._event_visible(event, principal, seats),
-            describe=lambda event: self._event_presentation(event, self._event_visible(event, "spectator")),
+            visible_to_viewer=lambda event: self._activity_event_visible(event, principal, seats),
+            describe=lambda event: self._event_presentation(event, self._activity_event_visible(event, "spectator")),
             after=after, limit=limit, newest=newest, before=before,
         )
 

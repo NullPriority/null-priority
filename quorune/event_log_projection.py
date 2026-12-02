@@ -244,12 +244,34 @@ def _protection_event(state, card_db, event, definition, public_source):
                                  _preview_cards(card_db, definition, event, cards))
 
 
+def library_placement_presentation(state: GameState, event: Event) -> CardEventPresentation | None:
+    """Share placement counts without projecting the looked-at objects or their order."""
+    details = event.details
+    if event.code == "library.scry":
+        player, looked, moved = event.actor, details.get("count"), details.get("bottom_count")
+    elif event.code == "library.surveil":
+        player, looked, moved = details.get("player", event.actor), details.get("looked_count"), details.get("graveyard_count")
+    else:
+        return None
+    if (not isinstance(player, str) or player not in state.players
+            or type(looked) is not int or type(moved) is not int or not 0 <= moved <= looked):
+        return None
+    top = looked - moved
+    if event.code == "library.scry":
+        summary = f"Seat {player} scried. Kept {top} on top and put {moved} on the bottom."
+    else:
+        summary = f"Seat {player} surveilled. Kept {top} on top and chose {moved} for the graveyard."
+    return CardEventPresentation(event.code, player, summary)
+
+
 def present_card_event(
     state: GameState, card_db: CardDatabase | None, event: Event, *,
     public: bool, public_source: Callable[[str], CardInstance | None], definition: Callable[[str], dict],
 ) -> CardEventPresentation | None:
     if public and event.code in {"player.protection", "replacement.apply"}:
         return _protection_event(state, card_db, event, definition, public_source)
+    if event.code in {"library.scry", "library.surveil"}:
+        return library_placement_presentation(state, event)
     if event.code in {"zone.move", "zone.move.private", "card.discard", "card.discard.private"}:
         return _discard(event, state, card_db, definition, public)
     if event.code not in _REVEAL_EVENTS | {"hand.look", "library.look"}:

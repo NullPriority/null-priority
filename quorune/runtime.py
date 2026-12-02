@@ -439,9 +439,10 @@ class GameActor:
         if isinstance(proposal.pattern, _DeferredDamageCycle) and starting_life is not None and proposal.completed_repeats:
             pattern = proposal.pattern
             assert pattern.outcome is not None
-            self._last_loop_result["life_playback"] = [
-                {"seat": pattern.target, "starting_life": starting_life[pattern.target], "delta": -pattern.outcome.amount},
-            ]
+            if pattern.outcome.amount:
+                self._last_loop_result["life_playback"] = [
+                    {"seat": pattern.target, "starting_life": starting_life[pattern.target], "delta": -pattern.outcome.amount},
+                ]
         if isinstance(proposal.pattern, _DrawCycle) and starting_life is not None and proposal.completed_repeats:
             outcome = proposal.pattern.outcome
             self._last_loop_result["life_playback"] = [

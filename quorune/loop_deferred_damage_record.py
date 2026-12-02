@@ -20,7 +20,8 @@ from .loop_zone_closure import certify_loop_zone_cycle
 from .rules.evidence import _capability_validation_snapshot
 
 
-VERSION = 27
+RESOLVED_VERSION = 27
+QUEUED_VERSION = 28
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,7 +29,7 @@ class _DamageScope:
     target: str
     repetitions: int
     nonlethal_repetitions: int
-    damage: object
+    damage: object | None
     undying: object
 
 
@@ -55,10 +56,11 @@ def _certify_scope(engine, record):
     moving = sources.get(ping.offer.get("source"))
     outlet = sources.get(sacrifice.offer.get("source"))
     target = record.object_id
+    resolves_damage = record.version == RESOLVED_VERSION
     if (moving is None or outlet is None or moving.object_id == outlet.object_id or outlet.face_down or outlet.phased_out
             or record.proposer != moving.controller or record.proposer != outlet.controller
             or target == record.proposer or target not in state.active_seats()
-            or record.repeats >= state.players[target].life
+            or (resolves_damage and record.repeats >= state.players[target].life)
             or set(sacrifice.choices) != {"cost_cards"} or sacrifice.choices["cost_cards"] != [moving.ref]
             or set(ping.choices) != {"targets"} or not isinstance(ping.choices["targets"], Mapping)
             or len(ping.choices["targets"]) != 1
@@ -72,27 +74,64 @@ def _certify_scope(engine, record):
         return None
     grant = certify_loop_undying_grant(engine, moving)
     certify_loop_zone_cycle(engine, moving, grant)
-    require_unmodified_noncombat_player_damage(engine, target)
-    proposal = damage_proposal(
-        engine, proposal_id=f"deferred:{state.revision}:{state.event_sequence}", actor=record.proposer,
-        source_ref=moving.ref, target=target, amount=1, combat=False, reason="Approved repeat",
-    )
-    damage = prepare_damage_batch(engine, (proposal,))
-    certify_unit_life_loss_range(damage, target=target, life_before=state.players[target].life,
-                                 repetitions=record.repeats, additional_effects=potential_life_result_effects(engine, target))
-    scope = _DamageScope(target, record.repeats, record.repeats, damage, grant)
-    certify_loop_observers(engine, scope, moving, outlet)
+    damage = None
+    if resolves_damage:
+        require_unmodified_noncombat_player_damage(engine, target)
+        proposal = damage_proposal(
+            engine, proposal_id=f"deferred:{state.revision}:{state.event_sequence}", actor=record.proposer,
+            source_ref=moving.ref, target=target, amount=1, combat=False, reason="Approved repeat",
+        )
+        damage = prepare_damage_batch(engine, (proposal,))
+        certify_unit_life_loss_range(damage, target=target, life_before=state.players[target].life,
+                                     repetitions=record.repeats, additional_effects=potential_life_result_effects(engine, target))
+    scope = _DamageScope(target, record.repeats, record.repeats if resolves_damage else 0, damage, grant)
+    certify_loop_observers(engine, scope, moving, outlet, resolves_damage=resolves_damage)
     certify_loop_state_based_actions(engine, scope, moving, outlet, grow_feeder=False)
     return moving.object_id, outlet.object_id
+
+
+def _ping_template(state, before, record, moving_id, base_stack):
+    item = state.stack[-2]
+    old = before.cards[moving_id].logical_object_id
+    if (item.ref != f"S{base_stack + 1}" or item.source_object_id != moving_id
+            or item.targets != [record.object_id] or item.context.get("source_logical_object_id") != old):
+        return None
+    context = item.context
+    allowed = {"source_logical_object_id", "source_damage_snapshot", "targeting_source_characteristics",
+               "target_groups", "target_snapshots", "target_schema_override", "targets_revalidated",
+               "targets_chosen_at_creation", "cost_objects", "cost_object_snapshots", "cost_mana_value_plus_one"}
+    if set(context) - allowed or context.get("cost_objects") or context.get("cost_object_snapshots"):
+        return None
+    for field in ("targeting_source_characteristics", "source_damage_snapshot"):
+        snapshot = context.get(field)
+        if snapshot is not None and (snapshot.get("object_id") != moving_id or snapshot.get("logical_object_id") != old):
+            return None
+    return item
+
+
+def _append_queued_ping(engine, item, ref, incarnation):
+    context = deepcopy(item.context)
+    context["source_logical_object_id"] = incarnation
+    for field in ("targeting_source_characteristics", "source_damage_snapshot"):
+        if field in context:
+            context[field]["logical_object_id"] = incarnation
+    engine.state.stack.append(replace(item, ref=ref, stack_id=engine._stable_runtime_id("stack", ref),
+                                      context=context))
 
 
 def _project_middle(session, before, record, moving_id, outlet_id, holds):
     state, engine = session.state, session.engine
     interval = PriorityInterval.between(before, state, stack_refs=3, trigger_batches=1)
-    if interval is None or len(state.stack) != len(before.stack) + 1 or before.turn_history is None or state.turn_history is None:
+    queued = record.version == QUEUED_VERSION
+    deferred_count = 2 if queued else 1
+    if (interval is None or len(state.stack) != len(before.stack) + deferred_count
+            or before.turn_history is None or state.turn_history is None):
         return False
     pending = state.stack[-1]
     base_stack = before.ref_counters.get("S", 0)
+    queued_ping = _ping_template(state, before, record, moving_id, base_stack) if queued else None
+    if queued and queued_ping is None:
+        return False
     if pending.source_object_id != outlet_id or pending.ref != f"S{base_stack + 2}":
         return False
     context = pending.context
@@ -122,6 +161,9 @@ def _project_middle(session, before, record, moving_id, outlet_id, holds):
         new_ref = f"S{base_stack + 2 + 3 * index}"
         rebased = deepcopy(context)
         rebased["cost_object_snapshots"] = [{**snapshots[0], "zone_change_counter": departed + 2 * index}]
+        if queued_ping is not None:
+            _append_queued_ping(engine, queued_ping, f"S{base_stack + 1 + 3 * index}",
+                                f"{moving_id}@{departed - 1 + 2 * index}")
         state.stack.append(replace(pending, ref=new_ref, stack_id=engine._stable_runtime_id("stack", new_ref),
                                    context=rebased))
         new_ping = engine._stable_runtime_id("stack", f"S{base_stack + 1 + 3 * index}")
@@ -134,11 +176,14 @@ def _project_middle(session, before, record, moving_id, outlet_id, holds):
     moving.zone_change_counter += 2 * extra
     state.timestamp_sequence += 2 * extra
     moving.zone_timestamp = moving.acquired_control_timestamp = state.timestamp_sequence
-    state.players[record.object_id].life -= extra
+    if not queued:
+        state.players[record.object_id].life -= extra
     return interval.reopen(
         engine, record.proposer, extra, holds,
         summary=f"Repeated the approved damage sequence {extra} times, leaving the abilities on the stack.",
-        details={"repeats": extra, "damage_per_repeat": 1, "deferred_abilities_per_repeat": 1, "target": record.object_id},
+        details={"repeats": extra, "damage_per_repeat": int(not queued),
+                 "deferred_abilities_per_repeat": deferred_count, "target": record.object_id,
+                 **({"queued_damage_per_repeat": 1} if queued else {})},
         changed_players=[record.object_id], changed_objects=[moving_id], summary_code="loop.damage.deferred",
     )
 
@@ -161,8 +206,13 @@ def _apply_record(session, record, holds, *, expected=None):
 
     def verify(before, after):
         nonlocal observed
-        result = deferred_damage_outcome(before, after, record.proposer, record.object_id, _CYCLE_JOURNAL_FIELDS)
-        if result is None or result.amount != 1 or len(result.pending) != 1 or (observed is not None and observed != result):
+        queued = record.version == QUEUED_VERSION
+        result = deferred_damage_outcome(
+            before, after, record.proposer, record.object_id, _CYCLE_JOURNAL_FIELDS,
+            engine=session.engine if queued else None,
+        )
+        if (result is None or result.amount != int(not queued) or result.queued_amount != int(queued)
+                or len(result.pending) != (2 if queued else 1) or (observed is not None and observed != result)):
             return False
         observed = result
         return True
@@ -185,7 +235,8 @@ def execute_deferred_damage_record(session, proposal, holds):
         return False
     record = ObservedLoopRecord(
         proposal.id, pattern.proposer, pattern.target, pattern.steps, proposal.repeat_count,
-        tuple((seat, proposal.responses[seat]) for seat in proposal.opponents), VERSION,
+        tuple((seat, proposal.responses[seat]) for seat in proposal.opponents),
+        QUEUED_VERSION if pattern.outcome and pattern.outcome.queued_amount else RESOLVED_VERSION,
     )
     return commit_observed_projection(session, proposal, record,
                                       lambda: _apply_record(session, record, holds, expected=pattern.outcome))
@@ -197,7 +248,7 @@ def submit_deferred_damage_record(engine, command: Mapping, principal, holds):
 
     record = ObservedLoopRecord.decode(command.get("payload"))
     pending = engine.state.pending_decision
-    if (record.version != VERSION or principal != f"pilot:{record.proposer}"
+    if (record.version not in {RESOLVED_VERSION, QUEUED_VERSION} or principal != f"pilot:{record.proposer}"
             or command.get("actor") != record.proposer or pending is None or command.get("decision_id") != pending.decision_id):
         raise ValueError("The deferred damage record lost its priority boundary.")
     session = CommanderSession(engine.card_db, engine, _state_projector(engine.card_db, engine), record_status="in_progress")

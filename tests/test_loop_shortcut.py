@@ -119,7 +119,7 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertTrue(result.ok, result.summary)
         return game, shortcut, feeder, ballista
 
-    def demonstrated_deferred_damage_loop(self, *, target_life=160):
+    def demonstrated_deferred_damage_loop(self, *, target_life=160, queue_damage=False):
         game = self.session(330921025)
         self.add(game.engine, "Mikaeus, the Unhallowed")
         outlet = self.add(game.engine, "Viscera Seer")
@@ -145,11 +145,12 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
             group = ping["target_schema"]["groups"][0]["id"]
             result = game.act("pilot:A", {"action_id": ping["id"], "choices": {"targets": {group: ["B"]}}})
             self.assertTrue(result.ok, result.summary)
-            pass_until(below)
+            if not queue_damage:
+                pass_until(below)
             sacrifice, = (row for row in _actions(game, "A") if row.get("source") == outlet.ref)
             result = game.act("pilot:A", {"action_id": sacrifice["id"], "choices": {"cost_cards": [ballista.ref]}})
             self.assertTrue(result.ok, result.summary)
-            pass_until(below + 1)
+            pass_until(below + 1 + int(queue_damage))
         return game, ballista, outlet
 
     def test_deferred_damage_leaves_every_scry_unresolved(self):
@@ -187,6 +188,44 @@ class LoopShortcutTests(InheritedNativeFixture, unittest.TestCase):
         schema = json.loads((ROOT / "schemas/game-record-v3-command.schema.json").read_bytes())
         Draft202012Validator(schema).validate(command)
         self.assertEqual({"+1/+1": 1}, game.state.cards[ballista.object_id].counters)
+        self.replay(game, load=True)
+
+    def test_stacked_damage_repeats_preserve_pending_damage_their_targets_and_scry_choices(self):
+        from dataclasses import replace
+        from jsonschema import Draft202012Validator
+        from quorune.loop_shortcut import _detached_session
+
+        game, ballista, outlet = self.demonstrated_deferred_damage_loop(target_life=4, queue_damage=True)
+        shortcut = LoopShortcut()
+        offer = shortcut.view(game, "pilot:A")
+        self.assertIsNotNone(offer)
+        self.assertEqual(("damage", "B", 0, 1, 2), (
+            offer["kind"], offer["target"], offer["life_loss"], offer["queued_damage"], offer["deferred_abilities"],
+        ))
+        key = {"id": offer["id"]}
+        proposal = shortcut.respond(game, "pilot:A", {**key, "repeat_count": 5})
+        before = tuple(game.state.stack)
+        library = tuple(game.state.players["A"].zones["library"])
+        for seat in proposal.opponents:
+            shortcut.respond(game, f"pilot:{seat}", {**key, "pass_repeats": 5})
+        native = _detached_session(game)
+        LoopShortcut().execute(native, replace(proposal), {})
+        shortcut.execute_approved(game, proposal, {})
+
+        self.assertEqual(5, proposal.completed_repeats, proposal.reason)
+        self.assertEqual(4, game.state.players["B"].life)
+        self.assertEqual(before, tuple(game.state.stack[:len(before)]))
+        self.assertEqual(tuple((source, targets) for _ in range(5) for source, targets in (
+            (ballista.object_id, ["B"]), (outlet.object_id, []),
+        )), tuple((item.source_object_id, item.targets) for item in game.state.stack[len(before):]))
+        self.assertEqual(library, tuple(game.state.players["A"].zones["library"]))
+        self.assertEqual(native.state.stack, game.state.stack)
+        self.assertEqual(native.state.turn_history, game.state.turn_history)
+        self.assertEqual(native.state.cards, game.state.cards)
+        command = game.commands[-1]
+        self.assertEqual(28, command["payload"]["version"])
+        schema = json.loads((ROOT / "schemas/game-record-v3-command.schema.json").read_bytes())
+        Draft202012Validator(schema).validate(command)
         self.replay(game, load=True)
 
     def test_public_transcript_omits_only_declared_bookkeeping(self):
