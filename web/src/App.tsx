@@ -177,6 +177,8 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const [dragRelease, setDragRelease] = useState(0);
   const [bottomDockRef, shellStyle] = useTableDockClearance();
   const choiceDialogRef = useRef<HTMLFormElement | null>(null);
+  const stagedChoiceRef = useRef<HTMLFormElement | null>(null);
+  const stagedInteraction = useRef<{ actionId: string; view: ProjectedView | null; opener?: HTMLElement } | null>(null);
   const actionPickerRef = useRef<HTMLElement | null>(null);
   const zoneDialogRef = useRef<HTMLElement | null>(null);
   const previewDialogRef = useRef<HTMLElement | null>(null);
@@ -555,7 +557,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     };
   }, [gameId, lifecycle?.status, lifecycle?.seat, lifecycle?.practice, leavingRoom, preparingRematch, onRoom]);
 
-  function chooseAction(action: LegalAction) {
+  function chooseAction(action: LegalAction, opener?: HTMLElement) {
     setActionChoices([]);
     setMinimizedChoice(null);
     setCardContext(null);
@@ -566,19 +568,50 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
       if (act(action, choices) && action.action === "pass") priorityAutomation.acknowledgeManualPass();
       return false;
     }
+    const interaction = { actionId: action.id, view, opener };
+    stagedInteraction.current = interaction;
+    const previousFocus = document.activeElement;
     openDraft(action);
+    window.requestAnimationFrame(() => {
+      const staged = stagedChoiceRef.current;
+      const focus = document.activeElement;
+      if (stagedInteraction.current !== interaction || viewRef.current !== view || !staged
+        || staged.closest(":modal") || (focus !== document.body && focus !== previousFocus)) return;
+      staged.querySelector<HTMLElement>("button:not(:disabled)")?.focus({ preventScroll: true });
+    });
     return true;
   }
 
   function dismissChoice() {
-    if (selectedAction && minimizeInsteadOfCancel && view?.decision) setMinimizedChoice(view.decision.id);
-    else closeDraft();
+    if (selectedAction && minimizeInsteadOfCancel && view?.decision) {
+      setMinimizedChoice(view.decision.id);
+      return;
+    }
+    closeDraft();
+    const interaction = stagedInteraction.current;
+    const opener = interaction?.opener;
+    const focusAtClose = document.activeElement;
+    if (!interaction || !opener || interaction.actionId !== selectedAction?.id || interaction.view !== view
+      || !stagedChoiceRef.current?.contains(focusAtClose)) return;
+    const offerId = `action-${interaction.actionId}`;
+    window.requestAnimationFrame(() => {
+      const table = activityDialogHost.current;
+      const focus = document.activeElement;
+      if (!table || stagedInteraction.current !== interaction || viewRef.current !== interaction.view
+        || stagedChoiceRef.current || (focus !== document.body && focus !== opener && focus !== focusAtClose)) return;
+      if (table.contains(opener) && !opener.matches(":disabled")) {
+        opener.focus({ preventScroll: true });
+      } else if (opener.dataset.testid === offerId) {
+        table.querySelector<HTMLElement>(`#decision-tray [data-testid="${CSS.escape(offerId)}"]:not(:disabled)`)
+          ?.focus({ preventScroll: true });
+      }
+    });
   }
 
-  function chooseCardAction(actions: LegalAction[], card?: JsonValue) {
+  function chooseCardAction(actions: LegalAction[], card?: JsonValue, opener?: HTMLElement) {
     if (card) setInspectedCard(card);
     if (actions.length === 1) {
-      chooseAction(actions[0]);
+      chooseAction(actions[0], opener);
     } else if (actions.length > 1) {
       setActionChoices(actions);
     }
@@ -597,7 +630,11 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
 
   function selectPermanentActions(actions: LegalAction[], card: JsonValue) {
     if (actions.length > 0 && actions.every((action) => action.action === "activate")) {
-      chooseCardAction(actions, card);
+      const current = document.activeElement;
+      const ref = asRecord(card).id;
+      const opener = typeof ref === "string" && current instanceof HTMLElement && current.dataset.cardRef === ref
+        ? current : undefined;
+      chooseCardAction(actions, card, opener);
     } else {
       selectCardActions(actions, card);
     }
@@ -1117,7 +1154,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
     const sourceCard = visibleCards.get(sourceRef);
     const heading = minimizeInsteadOfCancel && currentView.decision
       ? decisionHeading(currentView.decision) : actionTitle(selectedAction);
-    return <form ref={presentation ? undefined : choiceDialogRef}
+    return <form ref={presentation ? stagedChoiceRef : choiceDialogRef}
       className={presentation ? "choice-dialog adaptive-staged-choice" : "choice-dialog"}
       data-seat={decisionSeat} role={presentation ? undefined : "dialog"} aria-modal={presentation ? undefined : true}
       aria-labelledby="choice-dialog-title" aria-describedby="choice-dialog-description"
@@ -1548,7 +1585,7 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
                       data-testid={`action-${action.id}`} disabled={actionDisabled}
                       data-resolve-pass={action.action === "pass" && actionWindow.stackDepth > 0 ? "true" : undefined}
                       title={visibleActionLabel(action, actionWindow)}
-                      onClick={() => chooseAction(action)}>{visibleActionLabel(action, actionWindow)}</button>
+                      onClick={(event) => chooseAction(action, event.currentTarget)}>{visibleActionLabel(action, actionWindow)}</button>
                   ))}
                 </div>}
               </div>}

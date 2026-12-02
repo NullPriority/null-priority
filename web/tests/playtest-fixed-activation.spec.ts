@@ -36,7 +36,15 @@ test("@browser-rules a single land play is direct and its fixed activation requi
 
     await battlefieldVista.click();
     await expect(draft).toBeVisible();
+    const dock = host.getByTestId("adaptive-decision");
+    const expanded = await dock.getAttribute("data-decision-presentation") === "fullscreen";
     await host.keyboard.press("Escape");
+    if (expanded) {
+      await expect(dock).toHaveAttribute("data-decision-presentation", "inline");
+      await expect(draft).toBeVisible();
+      expect(await viewRevision(host)).toBe(before);
+      await host.keyboard.press("Escape");
+    }
     await expect(draft).toHaveCount(0);
     await expect(battlefieldVista).toBeVisible();
     await expect(life).toHaveAttribute("aria-label", "40 life");

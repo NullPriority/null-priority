@@ -18,7 +18,7 @@ export function PriorityActionMenu({ actions, window, disabled, manualMana, show
   manualMana: boolean;
   showMana: boolean;
   onToggleMana: () => void;
-  onChoose: (action: LegalAction) => void;
+  onChoose: (action: LegalAction, opener: HTMLButtonElement) => void;
 }) {
   const passes = actions.filter(({ action }) => action === "pass");
   function button(action: LegalAction) {
@@ -28,7 +28,7 @@ export function PriorityActionMenu({ actions, window, disabled, manualMana, show
       className={`action-button ${pass ? "primary priority-advance" : "priority-action-option"}`}
       data-testid={`action-${action.id}`} disabled={disabled}
       data-resolve-pass={pass && window.stackDepth > 0 ? "true" : undefined}
-      title={label} onClick={() => onChoose(action)}><ManaText text={label} /></button>;
+      title={label} onClick={(event) => onChoose(action, event.currentTarget)}><ManaText text={label} /></button>;
   }
   return <div className="priority-action-menu">
     {(passes.length > 0 || showMana) && <div className="priority-action-toolbar" role="group" aria-label="Priority controls">

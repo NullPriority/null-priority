@@ -735,3 +735,108 @@ test("shows milled cards and zone counts one repeat at a time", async ({ page })
   await expect(graveyard).toHaveAttribute("aria-label", "Graveyard 6");
   await expect(graveyard).toContainText("Milled card 5");
 });
+
+test("@browser-rules expanded choice Escape preserves a draft and inline Escape cancels it", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 520 });
+  const fixture = await table(page);
+  const action = {
+    id: "activate-review", action: "activate", label: "Review fixture activation",
+    form: { v: 1, fields: [{ name: "name", label: "Name", control: "text", required: true }], submit_label: "Confirm" },
+  };
+  await fixture.publish({
+    id: "activation", kind: "priority", actor: "A", sim: 0, allow: ["pass", "activate"], cap: "cap:activation", ctx: {},
+    legal_actions: [{ id: "pass", action: "pass" }, action],
+  });
+  const opener = page.getByTestId("action-activate-review");
+  await opener.click();
+  const dock = page.getByTestId("adaptive-decision");
+  const draft = page.getByTestId("choice-dialog");
+  const input = draft.getByTestId("choice-name");
+  await input.fill("Unsubmitted fixture name");
+  if (await dock.getAttribute("data-decision-presentation") === "inline") {
+    await draft.getByRole("button", { name: "Expand choice", exact: true }).click();
+  }
+  await expect(dock).toHaveAttribute("data-decision-presentation", "fullscreen");
+  await input.focus();
+
+  await page.keyboard.press("Escape");
+  await expect(dock).toHaveAttribute("data-decision-presentation", "inline");
+  await expect(input).toHaveValue("Unsubmitted fixture name");
+  await expect(input).toBeFocused();
+  expect(fixture.commands).toEqual([]);
+
+  await page.keyboard.press("Escape");
+  await expect(draft).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(fixture.commands).toEqual([]);
+
+  await opener.click();
+  await expect(input).toHaveValue("");
+  await expect(draft.getByRole("button", { name: "Cancel", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(draft).toHaveCount(0);
+  await expect(opener).toBeFocused();
+
+  await opener.click();
+  const cancel = draft.getByRole("button", { name: "Cancel", exact: true });
+  await cancel.click();
+  await expect(opener).toBeFocused();
+
+  await opener.click();
+  await expect(cancel).toBeFocused();
+  const menu = page.getByTestId("open-game-menu");
+  await page.evaluate(() => {
+    window.addEventListener("keydown", () => {
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-testid="open-game-menu"]')?.focus());
+    }, { capture: true, once: true });
+  });
+  await page.keyboard.press("Escape");
+  await expect(draft).toHaveCount(0);
+  await expect(menu).toBeFocused();
+  expect(fixture.commands).toEqual([]);
+});
+
+test("@browser-rules search controls stay reachable above a scrollable result list on short screens", async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 520 });
+  const fixture = await table(page);
+  const cards = Array.from({ length: 24 }, (_, index) => ({ id: `choice-${index + 1}`, n: `Fixture land ${index + 1}`, t: "Land" }));
+  const search = modal("short-search", [{
+    name: "search_cards", label: "Search results", control: "refs", minimum: 0, maximum: 1,
+    options: cards.map(({ id, n }) => ({ label: n, value: id })),
+  }], "search_library");
+  search.kind = "semantic.search";
+  search.ctx = { ...search.ctx, preview_cards: cards, presentation: { title: "Find a fixture land", accept: "Put onto battlefield" } };
+  await fixture.publish(search);
+  const dock = page.getByTestId("adaptive-decision");
+  const form = page.getByRole("form", { name: "Find a fixture land" });
+  const toggle = form.getByRole("button", { name: /^(Expand choice|Return to table)$/ });
+  if (await dock.getAttribute("data-decision-presentation") === "inline") await toggle.click();
+  await expect(dock).toHaveAttribute("data-decision-presentation", "fullscreen");
+  for (const viewport of [{ width: 900, height: 520 }, { width: 740, height: 432 }, { width: 420, height: 440 }]) {
+    await page.setViewportSize(viewport);
+    const confirm = form.getByTestId("submit-choice");
+    for (const control of [confirm, toggle, form.getByRole("button", { name: "Minimize choice" })]) {
+      await expect(control).toBeInViewport({ ratio: 1, timeout: 2500 });
+      await expect.poll(() => control.evaluate((button) => {
+        const box = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+      })).toBe(true);
+    }
+  }
+
+  await form.getByRole("button", { name: "Return to table" }).click();
+  await expect(dock).toHaveAttribute("data-decision-presentation", "inline");
+  await expect(form.getByTestId("submit-choice")).toBeInViewport({ ratio: 1, timeout: 2500 });
+  await form.getByRole("button", { name: "Expand choice" }).click();
+  await expect(dock).toHaveAttribute("data-decision-presentation", "fullscreen");
+  const fields = await form.locator(".contextual-fields").boundingBox();
+  const footer = await form.locator("footer").boundingBox();
+  expect(fields!.y + fields!.height).toBeLessThanOrEqual(footer!.y + 1);
+
+  await form.getByRole("searchbox", { name: "Filter cards by name" }).fill("Fixture land 24");
+  const last = form.getByRole("button", { name: "Fixture land 24", exact: true });
+  await last.click();
+  await expect(last).toHaveAttribute("aria-pressed", "true");
+  await form.getByRole("button", { name: "Put onto battlefield", exact: true }).click();
+  await expect.poll(() => fixture.commands.map((command) => command.choices)).toEqual([{ search_cards: ["choice-24"] }]);
+});

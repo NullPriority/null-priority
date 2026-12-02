@@ -68,14 +68,16 @@
 }
 
 .game-shell .adaptive-decision-surface:modal:not([data-measuring]) {
+  --decision-modal-max-height: 88dvh;
+  --decision-modal-padding: clamp(.65rem, 1.5dvw, 1.2rem);
   position: fixed;
   inset: 0;
   z-index: 1;
   inline-size: min(90rem, calc(100vw - 2rem));
   block-size: fit-content;
-  max-block-size: 88dvh;
+  max-block-size: var(--decision-modal-max-height);
   margin: auto;
-  padding: clamp(.65rem, 1.5dvw, 1.2rem);
+  padding: var(--decision-modal-padding);
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--line-strong);
@@ -110,6 +112,17 @@
   min-block-size: 0;
   max-block-size: none;
   gap: clamp(.35rem, 2dvh, 1rem);
+}
+
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) > .decision-panel
+  > :is(.contextual-decision:not(.combat-decision), .adaptive-staged-choice) {
+  block-size: auto;
+  max-block-size: calc(var(--decision-modal-max-height) - 2 * var(--decision-modal-padding) - 2px);
+}
+
+.game-shell .adaptive-decision-surface:modal:not([data-measuring]) > .decision-panel
+  > :is(.contextual-decision:not(.combat-decision), .adaptive-staged-choice) > :is(header, .choice-warning) {
+  flex-shrink: 0;
 }
 
 .game-shell .adaptive-decision-surface:modal:not([data-measuring]) :is(.contextual-fields, .adaptive-choice-body) {
