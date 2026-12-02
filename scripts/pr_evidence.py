@@ -20,6 +20,12 @@ from quorune.work_selection_evidence import (
     ADMISSION_RECOVERY_IDS,
     valid_admission_recovery_ids,
 )
+from quorune.work_selection_history_metrics import (
+    CATALOG_SNAPSHOT_CHANGE,
+    catalog_snapshot_change_matches,
+    incomparable_catalog_metrics,
+    valid_catalog_snapshot_change,
+)
 from scripts.harvest_outcome_history import (
     _canonical_commit,
     _public_receipt,
@@ -35,6 +41,7 @@ PR_EVIDENCE_SCHEMA_VERSION = 1
 CAPABILITY_CLOSED_IDENTITY_FIELD = "Capability-closed identity changes"
 DEFAULT_METADATA_PATH = "platform/rules-subsystems.json"
 _VERIFIED_ADMISSION_RECOVERY = "verified_admission_recovery_oracle_ids"
+_VERIFIED_CATALOG_CHANGE = "verified_catalog_snapshot_change"
 _COMPILER_VERSION = re.compile(r"^oracle-ir-v(?P<version>\d+)$")
 _SEMANTIC_METADATA_FIELDS = frozenset(
     {
@@ -166,10 +173,20 @@ def require_support_delivery_floor(
         raise PullRequestEvidenceError("PR support delivery evidence is incomplete") from exc
     if type(minimum) is not int or minimum < 500:
         raise PullRequestEvidenceError("Support PRs require a minimum of 500 capability-closed cards")
-    if type(actual) is not int:
-        raise PullRequestEvidenceError("PR capability-closed card delta must be an integer")
     if not isinstance(metadata, Mapping):
         raise PullRequestEvidenceError("PR support delivery metadata is incomplete")
+    if CATALOG_SNAPSHOT_CHANGE in metadata:
+        change = metadata[CATALOG_SNAPSHOT_CHANGE]
+        if (
+            metadata.get("bundle_id") is not None
+            or not valid_catalog_snapshot_change(change)
+            or evidence.get(_VERIFIED_CATALOG_CHANGE) != change
+            or actual is not None
+        ):
+            raise PullRequestEvidenceError("PR catalog refresh lacks exact unscored base/head proof")
+        return
+    if type(actual) is not int:
+        raise PullRequestEvidenceError("PR capability-closed card delta must be an integer")
     if ADMISSION_RECOVERY_IDS in metadata:
         recovery = metadata[ADMISSION_RECOVERY_IDS]
         if (
@@ -379,7 +396,7 @@ def build_pr_evidence(
         source_metadata = validated
         source_metadata.setdefault("expected_complete_card_gain", None)
         source_metadata.setdefault("measurement_id", None)
-    if set(source_metadata) - {ADMISSION_RECOVERY_IDS} != _SEMANTIC_METADATA_FIELDS:
+    if set(source_metadata) - {ADMISSION_RECOVERY_IDS, CATALOG_SNAPSHOT_CHANGE} != _SEMANTIC_METADATA_FIELDS:
         raise PullRequestEvidenceError("PR evidence source metadata is incomplete")
     candidate_ids = _sorted_ids(source_metadata["candidate_ids"], "candidate_ids")
     family_ids = _sorted_ids(source_metadata["family_ids"], "family_ids")
@@ -388,9 +405,20 @@ def build_pr_evidence(
     )
 
     verified_recovery = None
+    verified_catalog_change = None
     try:
         base_receipt, head_receipt = _receipt_pair(repository, base_commit, head_commit)
-        transition = _transition_metrics(base_receipt, head_receipt)
+        if CATALOG_SNAPSHOT_CHANGE in source_metadata:
+            change = source_metadata[CATALOG_SNAPSHOT_CHANGE]
+            if (
+                declaration["compiler_version"] != head_receipt["compiler_version"]
+                or not catalog_snapshot_change_matches(change, base_receipt, head_receipt)
+            ):
+                raise HarvestOutcomeHistoryError("PR catalog refresh does not match both pinned receipts")
+            verified_catalog_change = change
+            transition = incomparable_catalog_metrics()
+        else:
+            transition = _transition_metrics(base_receipt, head_receipt)
         if ADMISSION_RECOVERY_IDS in source_metadata:
             if declaration["compiler_version"] != head_receipt["compiler_version"]:
                 raise HarvestOutcomeHistoryError("Admission recovery compiler identity does not match the head")
@@ -434,8 +462,9 @@ def build_pr_evidence(
         head_manifest
     )
 
-    oracle_delta = transition["oracle_status_delta"]
-    program_delta = transition["card_program_status_delta"]
+    oracle_delta = transition["oracle_status_delta"] or {}
+    program_delta = transition["card_program_status_delta"] or {}
+    missing_status_delta = None if verified_catalog_change is not None else 0
     base_architecture = dict(base_receipt["architecture"])
     head_architecture = dict(head_receipt["architecture"])
     base_architecture["printed_name_helpers"] = _printed_name_count(base_audit)
@@ -491,14 +520,14 @@ def build_pr_evidence(
             },
         },
         "cards": {
-            "oracle_exact": oracle_delta.get("exact", 0),
+            "oracle_exact": oracle_delta.get("exact", missing_status_delta),
             "trusted": transition["actual_trusted_card_gain"],
             "capability_closed": transition[
                 "actual_capability_closed_card_gain"
             ],
-            "oracle_partial": oracle_delta.get("partial", 0),
-            "oracle_unresolved": oracle_delta.get("unresolved", 0),
-            "card_program_residual": program_delta.get("residual", 0),
+            "oracle_partial": oracle_delta.get("partial", missing_status_delta),
+            "oracle_unresolved": oracle_delta.get("unresolved", missing_status_delta),
+            "card_program_residual": program_delta.get("residual", missing_status_delta),
             "failed": transition["failed_card_delta"],
             "hard_construction_failures": transition[
                 "hard_construction_failure_delta"
@@ -538,8 +567,8 @@ def build_pr_evidence(
                 "base": high_risk_base - covered_base,
                 "head": high_risk_head - covered_head,
                 "delta": (
-                    (high_risk_head - covered_head)
-                    - (high_risk_base - covered_base)
+                    None if verified_catalog_change is not None else
+                    (high_risk_head - covered_head) - (high_risk_base - covered_base)
                 ),
             },
         },
@@ -574,6 +603,8 @@ def build_pr_evidence(
     }
     if verified_recovery is not None:
         payload[_VERIFIED_ADMISSION_RECOVERY] = verified_recovery
+    if verified_catalog_change is not None:
+        payload[_VERIFIED_CATALOG_CHANGE] = verified_catalog_change
     retention = _capability_closed_retention(base_receipt, head_receipt)
     if retention is not None:
         payload["capability_closed_retention"] = retention
@@ -616,10 +647,12 @@ def pr_evidence_markdown_fields(evidence: Mapping[str, Any]) -> dict[str, str]:
     )
     compiler = versions["compiler"]
     schema = versions["card_program_schema"]
-    transitions = abilities["executable_trust_transitions"]
-    carriers = abilities["frontier_structural_carrier_delta"]
-    reconciliation = abilities["card_program_structural_reconciliation"]
+    transitions = abilities["executable_trust_transitions"] or {}
+    carriers = abilities["frontier_structural_carrier_delta"] or {}
+    reconciliation = abilities["card_program_structural_reconciliation"] or {}
     interaction = evidence["interaction_coverage"]
+    interaction_delta = interaction["delta"] or {}
+    missing_interaction_delta = None if interaction["delta"] is None else 0
     high_risk = interaction["uncovered_high_risk_pairs"]
 
     def line_value(name: str) -> str:
@@ -659,22 +692,22 @@ def pr_evidence_markdown_fields(evidence: Mapping[str, Any]) -> dict[str, str]:
             f"`{_signed(abilities['oracle_exact_node_delta'])}`; net "
             f"CardProgram records "
             f"`{_signed(abilities['card_program_record_delta'])}`; explicit "
-            f"balance `{_signed(reconciliation['unresolved_structural_balance'])}`"
+            f"balance `{_signed(reconciliation.get('unresolved_structural_balance'))}`"
         ),
         "Executable trust transitions": (
-            f"promoted `{transitions['promoted']}`; regressed "
-            f"`{transitions['regressed']}`; net "
+            f"promoted `{transitions.get('promoted', 'unknown')}`; regressed "
+            f"`{transitions.get('regressed', 'unknown')}`; net "
             f"`{_signed(abilities['executable_trust_transition_delta'])}`"
         ),
         "Structural carrier delta and reconciliation": (
-            f"frontier additions `{carriers['additions']}`, removals "
-            f"`{carriers['removals']}`, reclassifications "
-            f"`{carriers['reclassifications']}`; CardProgram additions, "
+            f"frontier additions `{carriers.get('additions', 'unknown')}`, removals "
+            f"`{carriers.get('removals', 'unknown')}`, reclassifications "
+            f"`{carriers.get('reclassifications', 'unknown')}`; CardProgram additions, "
             "removals, and reclassifications `unknown` from aggregate-only "
             f"receipts; net records "
-            f"`{_signed(reconciliation['net_ability_record_delta'])}` versus "
+            f"`{_signed(reconciliation.get('net_ability_record_delta'))}` versus "
             f"Oracle exact nodes "
-            f"`{_signed(reconciliation['oracle_exact_ability_node_delta'])}`"
+            f"`{_signed(reconciliation.get('oracle_exact_ability_node_delta'))}`"
         ),
         "Oracle and CardProgram material residual delta": (
             f"Oracle reduction `{_signed(residuals['oracle_reduction'])}`; "
@@ -683,9 +716,9 @@ def pr_evidence_markdown_fields(evidence: Mapping[str, Any]) -> dict[str, str]:
         ),
         "Interaction coverage delta": (
             f"covered high-risk "
-            f"`{_signed(interaction['delta'].get('covered_high_risk_pairs', 0))}`; "
+            f"`{_signed(interaction_delta.get('covered_high_risk_pairs', missing_interaction_delta))}`; "
             f"applicable high-risk "
-            f"`{_signed(interaction['delta'].get('applicable_high_risk_pairs', 0))}`; "
+            f"`{_signed(interaction_delta.get('applicable_high_risk_pairs', missing_interaction_delta))}`; "
             f"uncovered `{high_risk['base']}` -> `{high_risk['head']}` "
             f"(delta `{_signed(high_risk['delta'])}`)"
         ),
@@ -721,6 +754,10 @@ def pr_evidence_markdown_fields(evidence: Mapping[str, Any]) -> dict[str, str]:
             "--format markdown`"
         ),
     }
+    if _VERIFIED_CATALOG_CHANGE in evidence:
+        fields["Catalog comparison"] = (
+            "The pinned source hashes differ. Catalog-dependent support and interaction deltas are unscored."
+        )
     retention = evidence.get("capability_closed_retention")
     if retention is not None:
         fields[CAPABILITY_CLOSED_IDENTITY_FIELD] = (
