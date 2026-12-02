@@ -44412,7 +44412,7 @@
           "functions_and_methods": 7,
           "language": "python",
           "logical_lines": 179,
-          "physical_lines": 199
+          "physical_lines": 197
         },
         {
           "file": "quorune/rules/casting/target_cardinality.py",
@@ -65627,7 +65627,7 @@
           "physical_lines": 1653
         }
       ],
-      "physical_lines": 705013,
+      "physical_lines": 705011,
       "python_file_count": 3628,
       "review_thresholds": {
         "function_logical_lines_review": 150,
@@ -121595,7 +121595,7 @@
       "worktree_clean": true
     },
     "evaluated_source_tree": {
-      "fingerprint": "61fe4d4586af5613ce88e2fd019154121f1462983ddf79ae09fc8b09f097c7b3",
+      "fingerprint": "3b3a63b94dc51670b04281f9b18a6cefd0ccc2ebcaf346dc5e9b6d4c492e0fc2",
       "fingerprint_algorithm": "tracked-git-clean-blobs-sha256-v3"
     },
     "historical_audit_observation": {
