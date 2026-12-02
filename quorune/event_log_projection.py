@@ -257,7 +257,7 @@ def life_payment_summary(event: Event, public_source, effective) -> str | None:
     return None
 
 
-def journaled_move_name( event: Event, ref: str) -> str:
+def journaled_move_name(event: Event, ref: str) -> str:
     origin = event.details.get("from")
     destination = event.details.get("to")
     ending = f": {origin} \u2192 {destination}."
