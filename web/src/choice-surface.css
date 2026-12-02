@@ -116,7 +116,8 @@
 .pinned-table-viewer .inspector-text { user-select: text; }
 .game-shell:has(.pinned-table-viewer) .floating-card-preview { display: none; }
 
-.choice-dialog .choice-title-card {
+:is(.choice-dialog, .contextual-decision) .choice-title-card {
+  min-block-size: 0;
   padding: 0;
   border: 0;
   color: inherit;
@@ -126,7 +127,7 @@
   text-transform: none;
   letter-spacing: normal;
 }
-.choice-dialog .choice-title-card:hover, .choice-dialog .choice-title-card:focus-visible {
+:is(.choice-dialog, .contextual-decision) .choice-title-card:is(:hover, :focus-visible) {
   color: var(--accent);
   background: transparent;
   text-decoration: underline;

@@ -363,6 +363,20 @@ test("@browser-rules pending cascade, controller targets, commander return and p
   await expect(page.locator("body")).toHaveAttribute("data-answer", JSON.stringify({ targets: { player: ["D"] } }));
   await page.setViewportSize({ width: 800, height: 625 });
 
+  await mount("graveyard-target");
+  const necromancy = page.getByRole("button", { name: "Inspect Necromancy", exact: true });
+  const targetPreview = page.locator(".floating-card-preview");
+  await necromancy.hover();
+  await expect(targetPreview).toContainText("Necromancy");
+  const graveyardChoice = page.getByRole("checkbox", { name: "Gravecrawler", exact: true });
+  await graveyardChoice.hover();
+  await expect(targetPreview).toContainText("Gravecrawler");
+  await graveyardChoice.focus();
+  await expect(targetPreview).toContainText("Gravecrawler");
+  await page.keyboard.press("Space");
+  await page.getByTestId("submit-choice").click();
+  await expect(page.locator("body")).toHaveAttribute("data-answer", JSON.stringify({ targets: { creature: ["B15"] } }));
+
   await mount("commander");
   const destinations = page.getByTestId("choice-replacement");
   await expect(destinations.locator("option")).toHaveText(["Move to command zone", "Return to hand"]);

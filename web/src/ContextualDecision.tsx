@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DecisionPresentation } from "./AdaptiveDecisionSurface";
 import { asList, asRecord, cardName, CardTile } from "./CardSurface";
+import { projectedChoiceCards } from "./CardChoiceGrid";
 import { ChoiceFormView } from "./ChoiceForm";
 import { LibraryLookDecision, libraryLookOperation } from "./LibraryLookDecision";
 import { choiceCompatibilityErrors, executableChoices, forcedModalChoices, initialModalChoices, validateChoices, type ChoiceValues } from "./choices";
@@ -115,6 +116,11 @@ function StandardDecision({
     : namedDecision && typeof decision.ctx.name === "string" ? decision.ctx.name : "";
   const title = checkingLandEntry && land ? `How should ${cardName(land)} enter?`
     : isCombat ? isAttack ? "Declare attackers" : "Select blockers" : String(context.title ?? decisionHeading(decision));
+  const traceSource = asRecord(asRecord(trigger.trace).source);
+  const sourceCard = typeof traceSource.ref === "string"
+    ? projectedChoiceCards(view).get(traceSource.ref) ?? trigger : trigger;
+  const sourceName = typeof asRecord(sourceCard).cid === "string" ? cardName(sourceCard) : "";
+  const sourceOffset = sourceName ? title.indexOf(sourceName) : -1;
   const detail = isCombat
     ? isAttack ? "Choose a creature, then its defender." : `Defending seat ${decision.actor}. Assign each blocker to an incoming attacker.`
     : checkingLandEntry ? "" : decision.kind === "trigger.order"
@@ -175,7 +181,17 @@ function StandardDecision({
         <SeatLabel seat={decision.actor} />
         {source && source !== title && <span>{source}</span>}
       </div>
-      <h2><ManaText text={title} /></h2>
+      <h2>{onInspect && sourceOffset >= 0 ? <>
+        <ManaText text={title.slice(0, sourceOffset)} />
+        <button type="button" className="choice-title-card" aria-label={`Inspect ${sourceName}`}
+          onMouseEnter={(event) => onInspect(sourceCard, event.currentTarget)}
+          onFocus={(event) => onInspect(sourceCard, event.currentTarget)}
+          onClick={(event) => onInspect(sourceCard, event.currentTarget)}
+          onMouseLeave={onEndInspection} onBlur={onEndInspection}>
+          {sourceName}
+        </button>
+        <ManaText text={title.slice(sourceOffset + sourceName.length)} />
+      </> : <ManaText text={title} />}</h2>
       {detail && detail !== title && <p><ManaText text={detail} /></p>}
     </header>
     {!minimized && checkingLandEntry && land && <div className="land-entry-card">

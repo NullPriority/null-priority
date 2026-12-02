@@ -105,7 +105,7 @@ class ObservedLoopRecord:
 
     @classmethod
     def decode(cls, value: Any) -> ObservedLoopRecord:
-        if not isinstance(value, dict) or type(value.get("version")) is not int or value["version"] not in {8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26}:
+        if not isinstance(value, dict) or type(value.get("version")) is not int or value["version"] not in {8, 9, 10, 11, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27}:
             raise ValueError("Malformed compact observed loop")
         version = value["version"]
         fields = {"version", "proposal_id", "proposer", "object_id", "steps", "total", "ballots"}
@@ -149,7 +149,7 @@ class ObservedLoopRecord:
             actions = {"priority": {"activate", "pass"}, "semantic.target": {"choose"}}
         if version in {16, 20, 21}:
             actions = {"priority": {"pass"}, "semantic.target": {"choose"}, "semantic.choice": {"choose"}}
-        if version == 26:
+        if version in {26, 27}:
             actions = {"priority": {"activate", "pass"}}
         if version == 25:
             actions = {"priority": {"activate", "cast", "pass"}}

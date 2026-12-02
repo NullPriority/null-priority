@@ -138,6 +138,32 @@
   .own-board .support-lane-short { display: inline; }
 }
 
+/* Keep packed cards reachable if an attachment or a late image changes the rendered footprint. */
+.game-shell .battlefield-row[data-packed-battlefield] {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.game-shell .battlefield-row[data-packed-battlefield] .battlefield-card:has(> .battlefield-card-footer) {
+  min-block-size: calc(var(--frame-height) + 22px);
+}
+.game-shell .battlefield-row[data-packed-battlefield] .battlefield-current-stats { max-inline-size: 100%; }
+.game-shell .battlefield-row[data-packed-battlefield] .battlefield-card > .battlefield-card-footer {
+  position: absolute;
+  inset-block-start: calc(var(--frame-height) + 2px);
+  inset-inline-start: 0;
+}
+.game-shell .battlefield-row[data-packed-battlefield] .battlefield-card:not(.has-loaded-art) > .battlefield-card-footer {
+  inset-block-start: max(0px, calc(var(--frame-height) - 1.05rem));
+}
+.game-shell .battlefield-row[data-packed-battlefield] .battlefield-card:not(.has-loaded-art) > .card-copy {
+  position: absolute;
+  inset: max(0px, calc(var(--frame-height) - 2.2rem)) 0 auto;
+  z-index: 1;
+  padding: .12rem .24rem;
+  background: rgb(12 21 16 / .9);
+}
+
 /* The battlefield packer measures printable footprints before deciding to paginate. */
 .game-shell .battlefield-row[data-packed-battlefield] > .battlefield-card-slot {
   --battlefield-card-height: var(--packed-card-height, 58px);

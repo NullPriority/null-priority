@@ -20489,6 +20489,38 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/loop_deferred_damage.py",
+      "layer": "application",
+      "owning_subsystem": "legacy_application",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "authoritative"
+    },
+    {
+      "file": "quorune/loop_deferred_damage_record.py",
+      "layer": "application",
+      "owning_subsystem": "legacy_application",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/loop_draw_closure.py",
       "layer": "application",
       "owning_subsystem": "legacy_application",
@@ -51637,5 +51669,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "696602d2f41f76ee8004adef065d10747da1ce7a22da3fbb6c5a79d890fed9a9"
+  "fingerprint": "38e7c2f382f5afe38881ac46137e270771000c3d9ec5585b45004371e8da52db"
 }

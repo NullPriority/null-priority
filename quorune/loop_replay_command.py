@@ -623,6 +623,10 @@ def submit_recorded_loop(engine: Any, command: Mapping[str, Any], principal: str
         from .loop_known_top_turn_record import submit_recorded_known_top_turn
 
         return submit_recorded_known_top_turn(engine, command, principal, holds)
+    if isinstance(command.get("payload"), Mapping) and command["payload"].get("version") == 27:
+        from .loop_deferred_damage_record import submit_deferred_damage_record
+
+        return submit_deferred_damage_record(engine, command, principal, holds)
     schedule = RecordedLoopSchedule.from_record(command.get("payload"))
     if principal != f"pilot:{schedule.pattern.proposer}" or command.get("actor") != schedule.pattern.proposer:
         raise ValueError("Recorded loop does not belong to the proposer.")

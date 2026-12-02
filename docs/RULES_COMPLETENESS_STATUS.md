@@ -96,9 +96,12 @@ repeated `--case` arguments.
 ```powershell
 python scripts/benchmark_loop_shortcuts.py
 python scripts/benchmark_loop_shortcuts.py --case linked-spell --case mill
+python scripts/benchmark_loop_shortcuts.py --execution-path actor
 ```
 
-The runner reports ballot, execution, and save-and-replay timings separately.
+Actor mode measures from the last approval through durable persistence and
+the first projected result. Offline replay verification is timed separately.
+The default engine mode reports ballot, execution, and save-and-replay timings separately.
 Each case verifies the final record hash. The mill and draw-damage fixtures use
 extended libraries for the 100-repeat stress test. A linked-spell repeat contains two
 casts. The damage case uses the native endgame regression witness and has no

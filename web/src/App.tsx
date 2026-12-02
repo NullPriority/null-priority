@@ -730,7 +730,9 @@ function GameView({ gameId, guest, accountTable, system, onExit, onRoom }: {
   const zoneOffers = !isSpectator && connection === "LIVE" && lifecycle?.status === "active"
     ? handZoneOffers(view) : new Map<string, HandZoneOffer>();
   const choiceRef = choicePreview?.decision === view.decision?.id ? choicePreview?.ref : undefined;
-  const choiceCard = choiceRef ? visibleCards.get(choiceRef) : undefined;
+  const choiceCard = choiceRef
+    ? visibleCards.get(choiceRef) ?? stack.find((item) => asRecord(item).id === choiceRef)
+    : undefined;
   const inspectionRef = asRecord(inspectedCard ?? undefined).id;
   const activityInspection = asRecord(inspectedCard ?? undefined).activity === true ? inspectedCard : null;
   const inspectionTarget = choiceCard ?? activityInspection ?? (typeof inspectionRef === "string"
