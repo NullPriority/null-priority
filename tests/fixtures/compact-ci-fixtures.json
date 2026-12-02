@@ -760,19 +760,6 @@
     {
       "card_names": [
         "Crippling Fear",
-        "Distant Melody",
-        "Extinction"
-      ],
-      "deck_files": [],
-      "fixture_files": [],
-      "oracle_ids": [],
-      "rationale": "Rebind the two exact programs after withdrawing only the shared typed result authority.",
-      "source": "tests/test_chosen_creature_type_results.py",
-      "symbol": "ChosenCreatureTypeResultTests.test_genuine_type_result_withdrawal_retains_the_separate_extinction_choice"
-    },
-    {
-      "card_names": [
-        "Crippling Fear",
         "Distant Melody"
       ],
       "deck_files": [],
