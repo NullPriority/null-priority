@@ -78,7 +78,8 @@ test("@browser-rules a shareable invite survives guest sign-in and opens the sea
   const code = await page.getByTestId("room-invite").textContent();
   expect(code).toBeTruthy();
   await expect(page.getByRole("button", { name: "Copy invite link" })).toBeInViewport();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth
+    - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   await evidence(page, info, "host-invite-phone");
 
   const other = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 } });

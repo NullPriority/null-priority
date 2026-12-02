@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { ContextualDecision } from "../../src/ContextualDecision";
+import { AdaptiveDecisionSurface } from "../../src/AdaptiveDecisionSurface";
 import type { LegalAction } from "../../src/generated/protocol";
 import type { ProjectedView } from "../../src/protocol";
 
@@ -53,9 +54,12 @@ export function mountCombatAssignmentSurface(sourceCount = 16, blocking = true) 
   document.body.appendChild(node);
   document.getElementById("root")?.setAttribute("hidden", "");
   createRoot(node).render(<main className="game-shell combat-test-surface">
-    <section className="decision-panel">
-      <ContextualDecision action={action} view={view} disabled={false} submitting={false} labelFor={(ref) => ref}
-        onSubmit={(_action, choices) => { document.body.dataset.combatChoices = JSON.stringify(choices[name]); }} />
-    </section>
+    <AdaptiveDecisionSurface decisionKey="combat-test" mode="choice" label="Combat assignments">
+      {(presentation) => <section className="decision-panel">
+        <ContextualDecision action={action} view={view} disabled={false} submitting={false} autoPass={false}
+          labelFor={(ref) => ref} presentation={presentation}
+          onSubmit={(_action, choices) => { document.body.dataset.combatChoices = JSON.stringify(choices[name]); }} />
+      </section>}
+    </AdaptiveDecisionSurface>
   </main>);
 }

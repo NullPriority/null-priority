@@ -1062,8 +1062,9 @@ class RulesSchedulerSourcePolicyTests(unittest.TestCase):
             "expected_complete_card_gain": None,
             "non_harvest_reason": recorded["non_harvest_reason"],
         }
-        if ADMISSION_RECOVERY_IDS in recorded:
-            declaration[ADMISSION_RECOVERY_IDS] = recorded[ADMISSION_RECOVERY_IDS]
+        for field in (ADMISSION_RECOVERY_IDS, CATALOG_SNAPSHOT_CHANGE):
+            if field in recorded:
+                declaration[field] = recorded[field]
         catalog["work_selection"]["semantic_transition_declaration"] = declaration
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -4530,7 +4531,7 @@ class RulesSchedulerTests(unittest.TestCase):
         history=json.loads((ROOT/'coverage/harvest-outcome-history.json').read_text(encoding='utf-8'))
         path='coverage/card-unlock-frontier.json.gz'
         for entry in reversed(history['non_harvest_transitions']):
-            if ADMISSION_RECOVERY_IDS in entry:
+            if ADMISSION_RECOVERY_IDS in entry or CATALOG_SNAPSHOT_CHANGE in entry:
                 continue
             before=entry['base_receipt']['blobs'][path]['git_blob_oid']
             after=entry['head_receipt']['blobs'][path]['git_blob_oid']

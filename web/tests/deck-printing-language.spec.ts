@@ -45,11 +45,11 @@ test("@browser-lifecycle keeps the printing language opt-in on its card", async 
   const mountainGallery = page.getByRole("dialog", { name: "Printings for Mountain" });
   const toggle = mountainGallery.getByRole("checkbox", { name: "Show alternate languages" });
   await expect(toggle).not.toBeChecked();
-  await expect(mountainGallery.getByText("English fixture", { exact: true })).toBeVisible();
+  await expect(mountainGallery.getByRole("button", { name: /^English fixture / })).toBeVisible();
   await toggle.focus();
   await toggle.press("Space");
   await expect(toggle).toBeChecked();
-  await expect(mountainGallery.getByText("French fixture", { exact: true })).toBeVisible();
+  await expect(mountainGallery.getByRole("button", { name: /^French fixture / })).toBeVisible();
   await page.setViewportSize({ width: 1920, height: 1080 });
   await expect(toggle).toBeChecked();
   await page.keyboard.press("Escape");
@@ -61,9 +61,9 @@ test("@browser-lifecycle keeps the printing language opt-in on its card", async 
   await browse.focus();
   await browse.press("Enter");
   const islandGallery = page.getByRole("dialog", { name: "Printings for Island" });
-  await expect(islandGallery.getByText("English fixture", { exact: true })).toBeVisible();
+  await expect(islandGallery.getByRole("button", { name: /^English fixture / })).toBeVisible();
   await expect(islandGallery.getByRole("checkbox", { name: "Show alternate languages" })).not.toBeChecked();
-  await expect(islandGallery.getByText("French fixture", { exact: true })).toHaveCount(0);
+  await expect(islandGallery.getByRole("button", { name: /^French fixture / })).toHaveCount(0);
   await expect.poll(() => scopes.get("Island")).toBe(false);
   await page.keyboard.press("Escape");
   await expect(browse).toBeFocused();
@@ -73,7 +73,7 @@ test("@browser-lifecycle keeps the printing language opt-in on its card", async 
   await browse.focus();
   await browse.press("Enter");
   await expect(toggle).toBeChecked();
-  await expect(mountainGallery.getByText("French fixture", { exact: true })).toBeVisible();
+  await expect(mountainGallery.getByRole("button", { name: /^French fixture / })).toBeVisible();
 });
 
 test("@browser-lifecycle compares Command Tower printings before applying a draft change", async ({ page }, testInfo) => {

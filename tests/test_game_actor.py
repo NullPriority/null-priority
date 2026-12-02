@@ -555,7 +555,8 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
                 raise ValueError("Projection unavailable")
             return {"observation": calls}
 
-        service = SimpleNamespace(session=SimpleNamespace(state=SimpleNamespace(game_id="actor-read")), observe=observe)
+        session = SimpleNamespace(state=SimpleNamespace(game_id="actor-read"), record_status="in_progress")
+        service = SimpleNamespace(session=session, observe=observe)
         actor = GameActor(service)
         try:
             with self.assertRaisesRegex(ValueError, "Projection unavailable"):
@@ -579,8 +580,8 @@ class GameActorTests(unittest.IsolatedAsyncioTestCase):
                 await release.wait()
                 return "finished"
 
-        service = SimpleNamespace(session=SimpleNamespace(state=SimpleNamespace(game_id="actor-close")),
-            observe=lambda *args, **kwargs: {"observed": True})
+        session = SimpleNamespace(state=SimpleNamespace(game_id="actor-close"), record_status="in_progress")
+        service = SimpleNamespace(session=session, observe=lambda *args, **kwargs: {"observed": True})
         actor = BlockingActor(service, queue_limit=1)
         envelope = CommandEnvelope(PROTOCOL_VERSION, "actor-close", "close-test", "decision", "pass", "cap", 0, {})
         first = asyncio.create_task(actor.command("pilot:A", envelope))

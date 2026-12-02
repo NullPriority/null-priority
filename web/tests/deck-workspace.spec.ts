@@ -60,7 +60,9 @@ for (const [provider, deckId, source] of [
     const { deck } = await response.json();
     await expect(workspace.getByText("Saved draft · revision 1", { exact: true })).toBeVisible();
     await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
-    await page.getByRole("link", { name: new RegExp(name) }).click();
+    const savedLink = page.getByRole("link", { name: new RegExp(name) })
+      .and(page.locator(`a[href="#/decks/owned/${deck.id}"]`));
+    await savedLink.click();
     await expect(page).toHaveURL(new RegExp("/decks/owned/" + deck.id + "$"));
     const reopened = await page.evaluate(async (id) => {
       const reply = await fetch("/api/v1/me/decks/" + id + "?workspace=true", {
@@ -892,7 +894,8 @@ test("@browser-lifecycle reviews and saves a complete portrait artwork card", as
     })).toBeLessThan(.001);
     await expect.poll(() => frame.getByTestId("artwork-card-rules").evaluate((text) =>
       text.scrollHeight - text.clientHeight)).toBeLessThanOrEqual(1);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth
+    - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
     if (sample) await frame.screenshot({ path: info.outputPath("themed-card-" + width + ".png") });
   }
 
@@ -1030,7 +1033,8 @@ test("@browser-lifecycle previews Codex advice and saves the generated Markdown 
   await review.getByText("Engine and stress analysis", { exact: true }).click();
   await expect(review.getByRole("region", { name: "Stress states" })).toContainText("After a sweeper");
   await page.setViewportSize({ width: 412, height: 860 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(412);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth
+    - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   if (visualDir) {
     await review.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "instant" }));
     await page.screenshot({ path: path.join(visualDir, "review-mobile.png"), animations: "disabled" });

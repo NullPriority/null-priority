@@ -35,16 +35,17 @@ test("@browser-lifecycle filters editing to a visible row", async ({ page }) => 
   await mountain.press("Enter");
   await expect(mountain).toHaveAttribute("aria-pressed", "true");
   await expect(form.getByLabel("Card name")).toHaveValue("Mountain");
-  await form.getByLabel("Tags").fill("changed-tag");
+  await form.getByRole("textbox", { name: "Tags", exact: true }).fill("changed-tag");
   await expect(rows.getByText("No cards match.")).toBeVisible();
   await expect(form).toHaveCount(0);
 
   await filter.fill("");
-  await expect(form.getByLabel("Tags")).toHaveValue("changed-tag");
-  await editor.getByLabel("Show board").selectOption("commander");
+  await expect(form.getByRole("textbox", { name: "Tags", exact: true })).toHaveValue("changed-tag");
+  await editor.getByRole("list", { name: "Visible deck sections" })
+    .getByRole("button", { name: /^Mainboard / }).click();
   await expect(form).toHaveCount(0);
   const commander = rows.getByRole("button", { name: /copies Yargle and Multani Commander/ });
   await commander.focus();
   await commander.press("Enter");
-  await expect(form.getByLabel("Tags")).toHaveValue("#lead-tag");
+  await expect(form.getByRole("textbox", { name: "Tags", exact: true })).toHaveValue("#lead-tag");
 });

@@ -90,7 +90,8 @@ test("@browser-lifecycle keeps saved deck rows readable and actionable at deskto
   await page.getByRole("button", { name: "Your decks", exact: true }).click();
   await expect(row).toBeVisible();
   await expect(workspace).toBeHidden();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth
+    - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   await edit.click();
   await expect(workspace.getByLabel("Deck name", { exact: true })).toHaveValue(name);
   await expect(edit).toBeHidden();
@@ -160,7 +161,8 @@ test("@browser-lifecycle restores local drafts and keeps the focused grid select
     return label.width >= art.width * .9 && label.top >= art.bottom;
   });
   expect(layout).toBe(true);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth
+    - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
   await page.setViewportSize({ width: 1440, height: 880 });
   await visual.getByLabel("Order cards").selectOption("quantity");
   await expect(entries.getByRole("listitem").first()).toContainText("Mountain");

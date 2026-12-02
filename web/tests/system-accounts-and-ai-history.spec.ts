@@ -59,7 +59,7 @@ test("@browser-lifecycle finds the AI game history with readable results and a w
     releaseFiltered();
   }
   await expect(page.getByRole("button", { name: "View game" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "All games" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Public tables", exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
 });
 
