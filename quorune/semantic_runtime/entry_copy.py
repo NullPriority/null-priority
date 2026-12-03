@@ -214,7 +214,7 @@ def _copied_entry_effects(host, subject, source, target, values, *, form_key, si
     from ..card_program_faces import program_matches_face
     from ..rules.copied_flip_faces import COPIED_FLIP_FACES
     from ..entry_counters import intrinsic_entry_counter_effects, intrinsic_entry_counters
-    from ..entry_state_conditions import FixedEntryMetric, fixed_entry_descriptor_reads_metric
+    from ..entry_state_conditions import requested_optional_entry_metrics
     from ..entry_state_metrics import entry_condition_metrics
     from .zone_replacements import default_zone_change_replacement_registry
     from .self_entry_counters import dynamic_self_entry_counter_amounts_from_programs
@@ -242,14 +242,12 @@ def _copied_entry_effects(host, subject, source, target, values, *, form_key, si
         prospective_name=values['name'], mana_colors_spent=subject.mana_colors_spent)
     types = (tuple(sorted(set().union(*host._type_parts(str(values['type_line'])))))
              if prospective_types is None else prospective_types)
-    include_planeswalkers = any(
-        fixed_entry_descriptor_reads_metric(descriptor, FixedEntryMetric.CONTROLLER_PLANESWALKERS)
-        for program in programs
-        for descriptor in program.handlers
-    )
+    optional_metrics = requested_optional_entry_metrics(tuple(
+        descriptor for program in programs for descriptor in program.handlers
+    ))
     copied_subject = replace(subject, object_types=types, self_entry_counter_amounts=amounts,
         entry_condition_metrics=entry_condition_metrics(
-            host, subject.destination_controller, include_controller_planeswalkers=include_planeswalkers,
+            host, subject.destination_controller, optional_metrics=optional_metrics,
         ))
     card_types, card_subtypes, _ = host._type_parts(str(values["type_line"]))
     counter_characteristics = values

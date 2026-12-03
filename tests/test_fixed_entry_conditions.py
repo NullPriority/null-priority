@@ -151,6 +151,10 @@ class FixedEntryConditionCompilerTests(unittest.TestCase):
                 "zone-entry-state-self-controlled-planeswalker-v1",
             ),
             (
+                "This land enters tapped unless you control an Equipment.",
+                "zone-entry-state-self-controlled-equipment-v1",
+            ),
+            (
                 "This land enters tapped unless you control three or more other Mountains.",
                 "zone-entry-state-self-controlled-basic-subtype-count-v1",
             ),
@@ -200,6 +204,8 @@ class FixedEntryConditionCompilerTests(unittest.TestCase):
             "This land enters tapped unless you control two or more artifacts.",
             "This land enters tapped unless an opponent controls a planeswalker.",
             "This land enters tapped unless you control two planeswalkers.",
+            "This land enters tapped unless an opponent controls an Equipment.",
+            "This land enters tapped unless you control a creature equipped with a permanent.",
             "Another Observatory enters tapped unless you control a planeswalker.",
             "This land enters tapped unless the chosen player has 13 or less life.",
         )
@@ -708,6 +714,45 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
                 replay = replay_record(record, self.db, verify=True)
             self.assertTrue(replay["ok"], replay)
             self.assertEqual(expected, replay["final_state_hash"])
+
+    def test_equipment_entry_reads_effective_subtype_and_controller(self):
+        land_record = _record(
+            "This land enters tapped unless you control an Equipment.",
+            name="Synthetic Tool Outpost",
+            suffix=355400082,
+        )
+        lookup = self.db.lookup
+        by_id = self.db.by_oracle_id
+
+        def with_synthetic_lookup(name, *args, **kwargs):
+            return land_record if name == land_record.name else lookup(name, *args, **kwargs)
+
+        def with_synthetic_id(oracle_id):
+            return land_record if oracle_id == land_record.oracle_id else by_id(oracle_id)
+
+        cases = (
+            ("A", "Token Artifact", False, True),
+            ("B", "Token Artifact — Equipment", False, True),
+            ("A", "Token Artifact — Equipment", True, True),
+            ("A", "Token Artifact — Equipment", False, False),
+        )
+        with (
+            patch.object(self.db, "lookup", side_effect=with_synthetic_lookup),
+            patch.object(self.db, "by_oracle_id", side_effect=with_synthetic_id),
+        ):
+            for index, (controller, type_line, phased, expected_tapped) in enumerate(cases):
+                with self.subTest(controller=controller, type_line=type_line, phased=phased):
+                    engine = self.session(6141270 + index).engine
+                    ref, = engine.create_token(
+                        controller, name="Synthetic Ridge Tool", characteristics={"type_line": type_line},
+                    )
+                    tool = next(card for card in engine.state.cards.values() if card.ref == ref)
+                    self.assertIsNone(tool.attached_to)
+                    tool.phased_out = phased
+                    land = self.add_land(engine, land_record.name, "borrowed-outpost", seat="B")
+                    engine.move_card(land.object_id, "battlefield", controller="A", log=False)
+                    subject = engine.state.cards[land.object_id]
+                    self.assertEqual(("B", "A", expected_tapped), (subject.owner, subject.controller, subject.tapped))
 
     def test_starting_town_uses_controller_turn_number_and_replays(self):
         from quorune.session import CommanderSession

@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Protocol, Sequence
 
 from .characteristic_read_frames import characteristic_read_method
-from .entry_state_conditions import FixedEntryMetric
+from .entry_state_conditions import FixedEntryMetric, OPTIONAL_CONTROLLER_ENTRY_METRICS
 from .landwalk import BASIC_LAND_TYPES
 
 
@@ -61,18 +61,18 @@ def entry_condition_metrics(
     host: EntryConditionMetricHost,
     destination_controller: str | None,
     *,
-    include_controller_planeswalkers: bool = False,
+    optional_metrics: frozenset[FixedEntryMetric] = frozenset(),
 ) -> dict[str, int]:
     """Snapshot closed predicates over already-present phased-in permanents."""
 
     planeswalker_metric = FixedEntryMetric.CONTROLLER_PLANESWALKERS
+    equipment_metric = FixedEntryMetric.CONTROLLER_EQUIPMENT
     metrics = {
         metric.value: 0
         for metric in FixedEntryMetric
-        if metric not in (FixedEntryMetric.CONTROLLER_ACTIVE_TURN_NUMBER, planeswalker_metric)
+        if metric is not FixedEntryMetric.CONTROLLER_ACTIVE_TURN_NUMBER
+        and (metric not in OPTIONAL_CONTROLLER_ENTRY_METRICS or metric in optional_metrics)
     }
-    if include_controller_planeswalkers:
-        metrics[planeswalker_metric.value] = 0
     active = tuple(host.active_seats)
     if active:
         metrics[FixedEntryMetric.MINIMUM_PLAYER_LIFE.value] = min(
@@ -111,8 +111,10 @@ def entry_condition_metrics(
                 metrics[FixedEntryMetric.OPPONENT_LANDS.value] += 1
         if controller != destination_controller:
             continue
-        if include_controller_planeswalkers and "planeswalker" in types:
+        if planeswalker_metric in optional_metrics and "planeswalker" in types:
             metrics[planeswalker_metric.value] += 1
+        if equipment_metric in optional_metrics and "equipment" in subtypes:
+            metrics[equipment_metric.value] += 1
         if "creature" in types and "legendary" in supertypes:
             metrics[
                 FixedEntryMetric.CONTROLLER_LEGENDARY_CREATURES.value
