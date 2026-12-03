@@ -2,7 +2,7 @@
 title: "Compact CI card dependencies"
 status: "generated"
 authoritative_source: "tests/fixtures/compact-ci-fixtures.json and platform/test-shards.json"
-verified: "51f18dc81142e9dc37a0e28097ba2355109b5001c5d1fa91d44079d4870b7373"
+verified: "ed012ac3eb005334a8d8ce1022df182b5618b84d5c380993c3ea20b263c69b6e"
 audience: "maintainers and contributors"
 maintenance: "generated"
 ---
@@ -20,7 +20,7 @@ Overall closure: **closed**.
 | Fixture files | 1731 |
 | Cards | 9846 |
 | Rulings | 35667 |
-| Modules inspected | 2109 |
+| Modules inspected | 2110 |
 | Static requirements | 164846 |
 | Declared dynamic requirements | 14668 |
 | Unresolved dynamic sites | 0 |
@@ -41,7 +41,7 @@ Overall closure: **closed**.
 | events-replacement-zone | 89 | closed |
 | functional-01 | 139 | closed |
 | functional-02 | 172 | closed |
-| functional-03 | 276 | closed |
+| functional-03 | 277 | closed |
 | functional-04 | 153 | closed |
 | functional-05 | 163 | closed |
 | functional-06 | 174 | closed |
@@ -57,11 +57,11 @@ Overall closure: **closed**.
 | merge-core | 9 | closed |
 | multiplayer-commander | 19 | closed |
 | nightly-property | 3 | closed |
-| server-replay-privacy | 74 | closed |
+| server-replay-privacy | 75 | closed |
 | state-actions-damage | 23 | closed |
 | targets-choices-continuations | 89 | closed |
 | triggers-turns-exact-decks | 22 | closed |
-| windows-compat | 21 | closed |
+| windows-compat | 22 | closed |
 
 The JSON companion contains canonical identities, fixture owners, source
 provenance, unresolved dynamics, and exact missing dependencies.
