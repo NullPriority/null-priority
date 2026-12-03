@@ -1068,13 +1068,17 @@ def _continuous_component_source_context(
         from ..rules.linked_exile_characteristics import characteristic_link_binding, face_up_characteristic_links
 
         linked_characteristic_cards = face_up_characteristic_links(state, source, characteristic_link_binding(descriptor))
-    from ..linked_exile_activation_model import LINKED_EXILE_ACTIVATION_HANDLER, descriptor_binding
+    from ..linked_exile_activation_model import (
+        LINKED_EXILE_ACTIVATION_HANDLER, LINKED_SELF_ACTIVATION_HANDLER, descriptor_binding, self_descriptor_binding,
+    )
 
     linked_ability_pair = None
-    if descriptor.get("handler_id") == LINKED_EXILE_ACTIVATION_HANDLER:
+    if descriptor.get("handler_id") in {LINKED_EXILE_ACTIVATION_HANDLER, LINKED_SELF_ACTIVATION_HANDLER}:
         from ..rules.linked_exile_activations import source_pair
 
-        linked_ability_pair = source_pair(source, descriptor_binding(descriptor))
+        binding = (self_descriptor_binding(descriptor)
+                   if descriptor["handler_id"] == LINKED_SELF_ACTIVATION_HANDLER else descriptor_binding(descriptor))
+        linked_ability_pair = source_pair(source, binding)
     paired_object = None
     if descriptor.get('handler_id') == SOULBOND_GRANT_HANDLER:
         from ..soulbond_state import paired_object_identity

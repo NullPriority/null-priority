@@ -108,6 +108,28 @@ def exile_graveyard_card_for_linked_ability(
     return result.object_ref
 
 
+def exile_permanent_for_linked_activation(host, intent):
+    from .permanent_exile import exile_permanent
+
+    result = exile_permanent(
+        host, intent.object_ref, actor=intent.actor, reason=intent.reason,
+        replacement_selections=intent.replacement_selections,
+    )
+    card = host.state.cards.get(result.object_id)
+    if result.exiled and card is not None and not card.is_token and not card.is_spell_copy:
+        record_linked_ability_exile(
+            host, source=intent.linked_source, ability_pair=intent.linked_pair,
+            objects=(ExiledObjectIdentity(result.object_id, result.object_ref, result.logical_object_id),),
+        )
+        current = host.state.cards.get(intent.linked_source.object_id)
+        if (current is not None and current.zone == "battlefield"
+                and current.logical_object_id == intent.linked_source.logical_object_id):
+            from .entry_results import retain_linked_copy_forms
+
+            retain_linked_copy_forms(current)
+    return result
+
+
 def exile_batch_for_linked_ability(host, *, cards, source, ability_pair, reason, replacement_selections=()):
     """Move the selected batch once before retaining its actual exiled members."""
     _require_linked_pair(source, ability_pair)

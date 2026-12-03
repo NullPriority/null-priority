@@ -13,6 +13,7 @@ from ..rules.linked_clue_copy import (
     require_linked_clue_copy_version, validate_linked_clue_pair,
 )
 from ..rules.public_exile_result_model import PublicExileFollowup
+from ..linked_exile_activation_model import LINKED_SELF_ACTIVATION_RECEIPT
 from .context import ReadOnlyHandlerContext, SemanticNodeError
 from .direct_target_fields import validate_direct_target_effect
 from .intents import IntentPlan
@@ -56,6 +57,17 @@ class ExilePublicGraveyardCardHandler:
                 linked_pair = validate_linked_clue_pair(effect.get("ability_pair"))
             except ValueError as exc:
                 raise SemanticNodeError(str(exc)) from exc
+        allowed = (LINKED_CLUE_COPY_VERSION, "ability_pair") if linked_source is not None else ()
+        if LINKED_SELF_ACTIVATION_RECEIPT in effect:
+            from ..rules.linked_exile_activations import self_link_for_exile_intent
+
+            try:
+                if linked_source is not None:
+                    raise ValueError("One graveyard exile cannot use two linked owners")
+                linked_source, linked_pair = self_link_for_exile_intent(effect, context.source)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            allowed = (LINKED_SELF_ACTIVATION_RECEIPT,)
         fields = validate_direct_target_effect(
             effect,
             context,
@@ -63,7 +75,7 @@ class ExilePublicGraveyardCardHandler:
             reference_field="card",
             family_label="Public-graveyard exile",
             allow_replacement_selections=True,
-            additional_allowed_fields=(LINKED_CLUE_COPY_VERSION, "ability_pair") if linked_source is not None else (),
+            additional_allowed_fields=allowed,
         )
         return IntentPlan(
             operation=self.operation,

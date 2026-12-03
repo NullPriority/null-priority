@@ -4270,3 +4270,143 @@ class ArtifactBatchHasteTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(changed, **settings).status)
         with patch("quorune.compiler.public_zone_move_templates._artifact_haste_return_template", return_value=None):
             self.assertEqual(1, len(compile_oracle_card(card, **settings).material_residuals))
+
+
+
+class EndStepSourceOwnerShuffleTests(InheritedNativeFixture, unittest.TestCase):
+    source_name = "Synthetic Marsh Courier"
+    bounce_name = "Synthetic Redirected Stream"
+    trigger_text = "At the beginning of each end step, this creature's owner shuffles it into their library."
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        cards = []
+        for number, (name, type_line, text, mana, stats) in enumerate((
+            ("Synthetic Marsh Captain", "Legendary Creature — Human", "", "{W}", {"power": "2", "toughness": "3"}),
+            ("Synthetic Marsh Country", "Basic Land — Plains", "", "", {"produced_mana": ["W"]}),
+            (cls.source_name, "Creature — Crane", "Flash\n" + cls.trigger_text,
+             "{0}", {"power": "2", "toughness": "3"}),
+            (cls.bounce_name, "Instant", "Return target creature to its owner's hand.", "{0}", {}),
+        ), 1):
+            cards.append({
+                "oracle_id": f"80a0431c-d9f2-4ab5-841e-d2b1ae75{number:04d}",
+                "name": name, "layout": "normal", "type_line": type_line, "oracle_text": text,
+                "mana_cost": mana, "cmc": 1 if mana == "{W}" else 0,
+                "legalities": {"commander": "legal"}, **stats,
+            })
+        fixture = directory / "end-step-owner-shuffle.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": []}), encoding="utf-8")
+        database = directory / "end-step-owner-shuffle.sqlite3"
+        build_fixture_database(fixture, database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(
+            "Original marsh owner shuffle",
+            [DeckEntry("Synthetic Marsh Captain", 1, "commander"), DeckEntry("Synthetic Marsh Country", 30)],
+            ["Synthetic Marsh Captain"],
+        )
+
+    def _off_turn_source(self, game):
+        source = self.add(game.engine, self.source_name, seat="B")
+        game.engine.change_control(source.object_id, "C")
+        self.assert_closed(game, source)
+        return source
+
+    def _find_end_step_trigger(self, game, source):
+        from quorune.rules.owner_library_position_shapes import END_STEP_SOURCE_OWNER_SHUFFLE_FIELD as field
+
+        self.until(game, lambda current: any(field in item.context for item in current.state.stack)
+                   or current.state.pending_decision.kind == "trigger.order")
+        if game.state.pending_decision.kind == "trigger.order":
+            items = [entry for batch in game.state.pending_trigger_batches for entry in batch.items]
+            wanted, = [entry for entry in items if field in entry.get("context", {})]
+            refs = [entry.ref for entry in items if entry.ref != wanted.ref] + [wanted.ref]
+            ordered = game.act(game.pending_principals()[0], {"action_id": "order", "triggers": refs})
+            self.assertTrue(ordered.ok, ordered.summary)
+        item, = [entry for entry in game.state.stack if field in entry.context]
+        self.assertEqual(source.object_id, item.source_object_id)
+        self.assertEqual(source.owner, item.context[field]["owner"])
+        return item
+
+    def _shuffle_count(self, game, owner):
+        return sum(event.code == "library.shuffle" and event.actor == owner for event in game.state.events)
+
+    def test_end_step_source_shuffle_is_closed_and_other_schedules_are_refused(self):
+        from quorune.rules.owner_library_position_shapes import END_STEP_SOURCE_OWNER_SHUFFLE_CAPABILITY
+
+        card = self.db.lookup(self.source_name, fuzzy=False)
+        options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+        ir = compile_oracle_card(card, **options)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = [candidate for face in ir.faces for candidate in face.nodes if candidate.event == "step.begin"]
+        self.assertIn(END_STEP_SOURCE_OWNER_SHUFFLE_CAPABILITY, node.capability_dependencies)
+        for text in (
+            self.trigger_text.replace("each end step", "your end step"),
+            self.trigger_text.replace("into their library", "into your library"),
+            self.trigger_text.replace("this creature's owner", "an opponent"),
+        ):
+            with self.subTest(text=text):
+                self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=text), **options).status)
+
+    def test_end_step_source_moves_and_shuffles_its_owner_library_on_another_turn(self):
+        game = self.session(870820601)
+        source = self._off_turn_source(game)
+        self.prepare(game)
+        self.checkpoint(game)
+        item = self._find_end_step_trigger(game, source)
+        self.assertEqual(("A", "C", "B"), (game.state.active_player, item.controller, source.owner))
+        owners = list(game.state.players["B"].zones["library"])
+        controllers = list(game.state.players["C"].zones["library"])
+        count = self._shuffle_count(game, "B")
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertCountEqual([*owners, source.object_id], game.state.players["B"].zones["library"])
+        self.assertEqual(controllers, game.state.players["C"].zones["library"])
+        self.assertEqual(count + 1, self._shuffle_count(game, "B"),
+                         "the original owner must perform the shuffle")
+        self.replay(game, load=True)
+
+    def test_end_step_replaced_move_still_shuffles_the_original_owner(self):
+        game = self.session(870820603)
+        source = self._off_turn_source(game)
+        source.unearthed = True
+        self.prepare(game)
+        self.checkpoint(game)
+        self._find_end_step_trigger(game, source)
+        before = list(game.state.players["B"].zones["library"])
+        count = self._shuffle_count(game, "B")
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[source.object_id].zone)
+        self.assertCountEqual(before, game.state.players["B"].zones["library"])
+        self.assertEqual(count + 1, self._shuffle_count(game, "B"))
+        self.replay(game, load=True)
+
+    def test_end_step_stale_incarnation_only_shuffles_original_owner_and_replays(self):
+        game = self.session(870820602)
+        source = self._off_turn_source(game)
+        original = source.logical_object_id
+        bounce = self.add(game.engine, self.bounce_name, seat="A", zone="hand")
+        self.assert_closed(game, bounce)
+        self.prepare(game)
+        self.checkpoint(game)
+        self._find_end_step_trigger(game, source)
+        self.cast_for(game, "A", bounce, (source.ref,))
+        self.resolve_top(game)
+        new = game.state.cards[source.object_id]
+        self.assertEqual(("hand", "B"), (new.zone, new.owner))
+        self.cast_for(game, "B", new)
+        self.resolve_top(game)
+        new = game.state.cards[source.object_id]
+        self.assertEqual("battlefield", new.zone)
+        self.assertNotEqual(original, new.logical_object_id)
+        before = list(game.state.players["B"].zones["library"])
+        count = self._shuffle_count(game, "B")
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
+        self.assertCountEqual(before, game.state.players["B"].zones["library"])
+        self.assertEqual(count + 1, self._shuffle_count(game, "B"),
+                         "the original owner must perform the shuffle")
+        self.replay(game, load=True)

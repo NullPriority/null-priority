@@ -703,6 +703,72 @@ class SourceSelfOptionalRuntimeTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 self.run_original_deem_worthy_cycle_scenario(True)
 
+    def test_synthetic_cycling_prevention_keeps_announced_target_and_optional_replay(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        synthetic = replace(record(
+            "Prevent the next 3 damage that would be dealt to any target this turn.\n"
+            "Cycling {2}\n"
+            "When you cycle this card, you may prevent the next 1 damage that would be dealt to any target this turn.",
+            "Instant",
+        ), oracle_id="00000000-0000-4000-8000-000061267222", name="Synthetic Haven Shield")
+        ir = compile_oracle_card(synthetic, capability_registry=self.registry, capability_profile='commander_review')
+        self.assertEqual('exact', ir.status, ir.material_residuals)
+        spell, = (node for node in ir.faces[0].nodes if node.kind == 'spell_ability')
+        self.assertEqual(3, spell.effects[0]['amount'])
+        original_lookup, original_id, original_require = self.db.lookup, self.db.by_oracle_id, self.db.require_oracle_id
+
+        def lookup(name, *args, **kwargs):
+            return synthetic if name == synthetic.name else original_lookup(name, *args, **kwargs)
+
+        def by_id(oracle_id):
+            return synthetic if oracle_id == synthetic.oracle_id else original_id(oracle_id)
+
+        def require_id(oracle_id):
+            if oracle_id != synthetic.oracle_id:
+                original_require(oracle_id)
+
+        with (patch.object(self.db, 'lookup', side_effect=lookup),
+              patch.object(self.db, 'by_oracle_id', side_effect=by_id),
+              patch.object(self.db, 'require_oracle_id', side_effect=require_id)):
+            for index, choice in enumerate(('apply', 'decline', 'stale')):
+                with self.subTest(choice=choice):
+                    session = self.session(402310 + index)
+                    engine = session.engine
+                    source = self.add(engine, synthetic.name, zone='hand', ref='synthetic-cycle-shield')
+                    target = self.add(engine, 'Generic Optional Ground', seat='B', ref='cycle-shield-target')
+                    blink = self.add(engine, 'Cloudshift', seat='B', zone='hand')
+                    self.add(engine, 'Generic Bound Plains', seat='B')
+                    self.assert_closed(session, source)
+                    self.prepare(session, mana={'C': 2})
+                    actions = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
+                    offered, = (row for row in actions if row['id'].startswith('activate:' + source.ref + ':'))
+                    self.checkpoint(session)
+                    accepted = session.act('pilot:A', {'action_id': offered['id'], 'pay': 'auto'})
+                    self.assertTrue(accepted.ok, accepted.summary)
+                    self.assertEqual('semantic.target', self.resolve(session).kind)
+                    self.choose(session, targets=[target.ref])
+                    target_identity = session.state.cards[target.object_id].logical_object_id
+                    if choice == 'stale':
+                        self.cast(session, 'B', blink, [target.ref])
+                        self.assertIsNone(self.resolve(session))
+                        self.assertNotEqual(target_identity, session.state.cards[target.object_id].logical_object_id)
+                    else:
+                        self.assertEqual('semantic.choice', self.resolve(session).kind)
+                        before = authoritative_state_hash(session.state)
+                        false_chooser = session.act('pilot:B', {'action_id': 'choose', 'choice': 'apply'})
+                        self.assertFalse(false_chooser.ok)
+                        self.assertEqual(before, authoritative_state_hash(session.state))
+                        session = self.replay(session, load=True)
+                        self.choose(session, choice=choice)
+                        self.resolve(session)
+                    shields = session.state.damage_prevention_shields
+                    self.assertEqual(1 if choice == 'apply' else 0, len(shields))
+                    if choice == 'apply':
+                        self.assertEqual((target.ref, 1), (shields[0].subject.ref, shields[0].remaining))
+                    self.replay(session, load=True)
+
     def test_original_deem_worthy_cycle_retains_new_zone_source_before_damage_and_private_draw(self):
         for apply in (False, True):
             with self.subTest(apply=apply):

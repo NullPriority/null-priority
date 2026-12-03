@@ -55,7 +55,7 @@ def default_continuous_effect_component_registry(
     from .player_outcomes import MatchOutcomeRestrictionHandler
     from .soulbond import SoulbondPairedGrantHandler
     from .linked_exile_characteristics import LinkedExileCharacteristicsHandler
-    from .linked_exile_activations import LinkedExileActivatedGrantHandler
+    from .linked_exile_activations import LinkedExileActivatedGrantHandler, LinkedSelfExileActivatedGrantHandler
     from .fixed_characteristic_settings import (
         FixedCharacteristicSettingsHandler, ConditionalCharacteristicSettingsHandler,
         ConditionalCreatureTypeRemovalHandler, ControlledEnchantmentAnimationHandler,
@@ -92,6 +92,7 @@ def default_continuous_effect_component_registry(
             LinkedCardTypeProtectionHandler(),
             LinkedExileCharacteristicsHandler(),
             LinkedExileActivatedGrantHandler(),
+            LinkedSelfExileActivatedGrantHandler(),
             LinkedPlayerProtectionHandler(),
             ConditionalChosenCharacteristicsHandler(),
             FixedPowerToughnessAnthemHandler(),

@@ -113,6 +113,7 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     from .entry_x_support import entry_x_support_trigger_context
 
     from .death_counter_shuffle import death_counter_shuffle_context
+    from .owner_library_position_shapes import end_step_source_owner_shuffle_context
     from .kicked_artifact_entry import kicked_artifact_entry_trigger_context
     from .enchanted_departure_events import enchanted_departure_observer_context
     from .opposing_death_delayed_return import opposing_death_observer_context
@@ -130,6 +131,7 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     result.update(capture_cast_name_graveyard_return(host, program, event, stack_context))
     result.update(kicked_artifact_entry_trigger_context(program, source, stack_context))
     result.update(death_counter_shuffle_context(source, program, event, occurrence_context))
+    result.update(end_step_source_owner_shuffle_context(source, program))
     result.update(entry_x_support_trigger_context(program, source, stack_context))
     result.update(enchanted_departure_observer_context(source, program, event, occurrence_context))
     result.update(opposing_death_observer_context(source, program))

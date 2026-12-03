@@ -122,6 +122,14 @@ def _prepare_rolled_resolution(host, item, raw_effect, instruction_pointer):
 
 def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer):
     """Resolve typed source-bound instructions before generic resolution binding."""
+    from ..linked_exile_activation_model import LINKED_SELF_ACTIVATION_FIELD
+    from ..rules.linked_exile_activations import bind_self_linked_activation_exile
+
+    if LINKED_SELF_ACTIVATION_FIELD in raw_effect:
+        try:
+            return True, bind_self_linked_activation_exile(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     cast_or_discard = _prepare_cast_and_discard_instruction(host, item, raw_effect)
     if cast_or_discard is not None:
         return cast_or_discard

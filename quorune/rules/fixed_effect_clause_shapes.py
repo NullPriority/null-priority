@@ -529,6 +529,10 @@ def fixed_optional_effect_node_capabilities(
     if pair:
         return pair
     wrapper = effects[0]
+    from .prevention_component_shapes import cycled_optional_prevention_capabilities, uses_cycled_optional_prevention
+
+    if uses_cycled_optional_prevention(wrapper):
+        return cycled_optional_prevention_capabilities(effects, target_schema)
     from .optional_draw_discard import is_entry_exempt_draw_discard
     from .token_creation_reflexive import optional_treasure_reflexive_node_capabilities
 

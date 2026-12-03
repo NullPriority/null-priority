@@ -522,6 +522,24 @@ def _cycled_goblin_damage_amount(body):
     return PublicQueryAmountSpec(quantity)
 
 
+def source_cycled_optional_prevention_result(binding, body):
+    if ((binding.event.value, binding.variant, binding.active_zone) != ("card.cycled.self", "source_cycles", "hand")
+            or binding.event_condition is not None):
+        return None
+    match = re.fullmatch(r"you may (?P<shield>prevent .+)", body, re.I)
+    if match is None:
+        return None
+    from ..rules.prevention_component_shapes import cycled_optional_prevention_effect, cycled_optional_prevention_schema
+    from .optional_effect_templates import FIXED_OPTIONAL_EFFECT_MECHANIC
+    from .prevention_templates import fixed_prevention_effect_template
+
+    template, effects, schema, mechanics = fixed_prevention_effect_template(match["shield"], card_name="")
+    wrapper = cycled_optional_prevention_effect()
+    if template is None or effects != tuple(wrapper["effects"]) or schema != cycled_optional_prevention_schema():
+        return None
+    return ("self-cycled-optional-prevention-v1", (wrapper,), schema, (FIXED_OPTIONAL_EFFECT_MECHANIC, *mechanics))
+
+
 def source_cycled_optional_damage_result(binding, body):
     """The damage source is the card discarded to pay for its own cycling."""
     if (binding.event.value != 'card.cycled.self' or binding.variant != 'source_cycles'
@@ -545,6 +563,10 @@ def source_cycled_optional_damage_result(binding, body):
     return FixedOptionalEffectTemplate(component_template_id=template,
         _component_effects=effects, _target_schema=target_schema,
         mechanic_ids=(FIXED_OPTIONAL_EFFECT_MECHANIC, CYCLED_SOURCE_DAMAGE_COVERAGE, *mechanics)).compiled()
+
+
+def source_cycled_optional_result(binding, body):
+    return source_cycled_optional_damage_result(binding, body) or source_cycled_optional_prevention_result(binding, body)
 
 
 def _source_self_optional_result(text, *, card_name, event_phrase, compile_effect):

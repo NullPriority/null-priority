@@ -1124,8 +1124,13 @@ def _commit_activation_costs_and_stack(
         source_was_treasure = source.zone == "battlefield" and is_treasure_mana_source(host.state, mana_types, mana_subtypes)
 
     from ..ordered_source_owner_hand_entry import capture_source_owner_draw_land
+    from ..linked_exile_activations import capture_self_linked_activation, retain_committed_self_activation_form
 
     source_owner_context = capture_source_owner_draw_land(program, source)
+    try:
+        linked_exile_context = capture_self_linked_activation(host, program, source, original)
+    except (TypeError, ValueError) as exc:
+        raise GameRuleError(str(exc)) from exc
     duration_tracked, duration_snapshot = capture_control_duration(
         host, program, source, source_logical_object_id,
     )
@@ -1164,6 +1169,7 @@ def _commit_activation_costs_and_stack(
     origin = _commit_source_cost(
         host, source, ability, response, actor=proposal.seat, source_incarnation=source_logical_object_id,
     )
+    retain_committed_self_activation_form(source, linked_exile_context)
     record_planeswalker_loyalty_payment(host, proposal.seat, loyalty_payment)
     from ...transmute import finalize_transmute_discard
     finalize_transmute_discard(host, source, transmute_context)
@@ -1188,8 +1194,8 @@ def _commit_activation_costs_and_stack(
         source_activation_context={**(source_activation_context or {}),ATTACHMENT_INFORMATION_VERSION:1}
     if attachment_controller_context:
         source_activation_context={**(source_activation_context or {}),**attachment_controller_context}
-    if source_owner_context:
-        source_activation_context = {**(source_activation_context or {}), **source_owner_context}
+    if source_owner_context or linked_exile_context:
+        source_activation_context = {**(source_activation_context or {}), **source_owner_context, **linked_exile_context}
     from ..named_card_copy import capture_named_copy_history
 
     named_copy_history = capture_named_copy_history(program, source)

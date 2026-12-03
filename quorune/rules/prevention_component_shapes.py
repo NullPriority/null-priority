@@ -10,6 +10,7 @@ from ..replacement.immutable import thaw_value
 from .permanent_predicate_capability_shapes import direct_permanent_target_schema_is_closed
 
 
+CYCLED_OPTIONAL_PREVENTION_FIELD = "cycled_optional_prevention_version"
 TARGET_SOURCE_NEXT_DAMAGE_FIELD = "target_source_next_damage_version"
 TARGET_SOURCE_NEXT_DAMAGE_CAPABILITY = "damage.prevention.target_source_next_instance"
 TARGET_COMBAT_MANA_VALUE_TEMPLATE = "target-combat-prevention-mana-value-toughness-v1"
@@ -247,6 +248,16 @@ def targeted_prevention_result_node_capabilities(*, effects, target_schema, cost
 
 
 def targeted_prevention_result_runtime_dependencies(program):
+    from .effect_shape_walkers import nested_effects
+
+    if any(uses_cycled_optional_prevention(effect) for effect in nested_effects((program.effects, program.handlers))):
+        required = cycled_optional_prevention_capabilities(program.effects, program.target_schema)
+        if (not required or (program.event, program.active_zone) != ("card.cycled.self", "hand")
+                or not program.ability_id.startswith("trigger:") or program.handlers
+                or program.cost_schema is not None or program.event_condition is not None
+                or program.trigger_limit is not None):
+            raise ValueError("Optional prevention requires its original self-Cycling trigger")
+        return required
     if required := combat_token_aftermath_runtime_dependencies(program):
         return required
     if program.provenance.get("template_id") != TARGET_COMBAT_MANA_VALUE_TEMPLATE:
@@ -260,6 +271,40 @@ def targeted_prevention_result_runtime_dependencies(program):
             or program.handlers or program.event_condition is not None):
         raise ValueError("Targeted outgoing combat prevention needs its original mana-value toughness result")
     return required
+
+
+def cycled_optional_prevention_schema():
+    return {"zones": ["player", "battlefield"], "categories": ["player", "permanent"],
+            "predicate": "damageable", "count": 1}
+
+
+def cycled_optional_prevention_effect(*, actor="$controller", source="$source", target="$target.0"):
+    return {
+        "op": "offer_optional_effect", "player": actor, CYCLED_OPTIONAL_PREVENTION_FIELD: 1,
+        "effects": [{
+            "op": "create_damage_prevention_shield", "source": source, "subject": target,
+            "mode": "amount", "duration": "until_end_of_turn", "amount": 1,
+        }],
+    }
+
+
+def uses_cycled_optional_prevention(effect):
+    return isinstance(effect, Mapping) and CYCLED_OPTIONAL_PREVENTION_FIELD in effect
+
+
+def cycled_optional_prevention_capabilities(effects, target_schema):
+    if (len(effects) != 1 or not uses_cycled_optional_prevention(effects[0])
+            or not isinstance(target_schema, Mapping) or type(target_schema.get("count")) is not int
+            or thaw_value(target_schema) != cycled_optional_prevention_schema()):
+        return ()
+    try:
+        effect = thaw_value(effects[0])
+        child, = effect["effects"]
+        exact = (type(effect[CYCLED_OPTIONAL_PREVENTION_FIELD]) is int and type(child["amount"]) is int
+                 and effect == cycled_optional_prevention_effect())
+    except (KeyError, TypeError, ValueError):
+        return ()
+    return ("effect.choice.optional_fixed", "damage.prevention.persistent_amount", "target.revalidate_resolution") if exact else ()
 
 
 def _target_source_next_damage_shield():

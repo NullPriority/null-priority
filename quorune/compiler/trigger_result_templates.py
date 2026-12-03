@@ -1505,10 +1505,10 @@ def _binding_result_template(binding, body: str, *, card_name: str, effect_templ
     source_result = _bound_source_specific_result(binding, body, card_name=card_name, effect_template=effect_template)
     if source_result is not None:
         return source_result
-    from .source_self_effect_templates import source_cycled_optional_damage_result
-    cycled_damage = source_cycled_optional_damage_result(binding, body) if _allow_optional and _allow_payment else None
-    if cycled_damage is not None:
-        return cycled_damage, False
+    from .source_self_effect_templates import source_cycled_optional_result
+    cycled_result = source_cycled_optional_result(binding, body) if _allow_optional and _allow_payment else None
+    if cycled_result is not None:
+        return cycled_result, False
     from .counter_removal_templates import fixed_source_counter_removal_effect_template, all_named_source_counter_removal_effect_template
     source_pronoun = binding.event.value.endswith('.self') or binding.variant in {
             'source_attacks', 'this_creature_blocks', 'this_creature_becomes_blocked',

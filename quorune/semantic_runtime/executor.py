@@ -643,6 +643,12 @@ def _execute_permanent_object_intent(
             ),
         )
     if isinstance(intent, ExilePermanentIntent):
+        from .linked_exile_activations import SelfLinkedPermanentExileIntent
+
+        if isinstance(intent, SelfLinkedPermanentExileIntent):
+            from ..linked_ability_exile_state import exile_permanent_for_linked_activation
+
+            return intent.object_ref, exile_permanent_for_linked_activation(sink, intent)
         return (
             intent.object_ref,
             permanent_exile.exile_permanent(

@@ -932,10 +932,10 @@ class SemanticChoiceCoordinationMixin:
         from ..discard_effect_origin import origin_for_resolving_hand_choice
 
         choice_effect = effect or {}
-        from .optional_effect import require_cast_reveal_choice_source
+        from .optional_effect import require_optional_choice_source
         from ..rules.event_player_result_shapes import require_opponent_creature_entry_loss_choice
 
-        require_cast_reveal_choice_source(self, stack_item, actor, choice_effect)
+        require_optional_choice_source(self, stack_item, actor, choice_effect)
         from ..rules.named_card_copy import remaining_names, uses_named_copy
 
         named_copy_choices = (

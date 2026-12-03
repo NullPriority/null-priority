@@ -16,6 +16,9 @@ from ..rules.optional_draw_discard import (
     is_source_shared_type_draw_discard, validate_source_shared_type_draw_discard,
 )
 from ..rules.optional_targeted_control import is_optional_targeted_control, validate_optional_targeted_control
+from ..rules.prevention_component_shapes import (
+    CYCLED_OPTIONAL_PREVENTION_FIELD, cycled_optional_prevention_effect, uses_cycled_optional_prevention,
+)
 from ..rules.opposing_owner_entry_life import uses_opposing_graveyard_life, validate_opposing_graveyard_life
 from ..rules.landfall_life_loss_counters import (
     uses_optional_loss_source_counters, validate_optional_loss_source_counters,
@@ -291,6 +294,8 @@ def _validated_effects(
     from ..rules.entry_creature_type_mana import is_optional_entry_shared_type_mana, validate_bound_entry_shared_type_mana
     from ..rules.optional_draw_discard import is_entry_exempt_draw_discard, validate_entry_exempt_draw_discard
 
+    if uses_cycled_optional_prevention(effect):
+        return actor, (FrozenMap(_bound_cycled_prevention_child(effect, actor)),)
     if uses_optional_loss_source_counters(effect):
         try:
             effects = validate_optional_loss_source_counters(effect, actor=actor, active_seats=query.active_seats)
@@ -416,6 +421,60 @@ def _unavailable_defending_hand(effects, query):
             and effects[0]["target"] not in query.active_seats)
 
 
+def _bound_cycled_prevention_child(effect, actor):
+    try:
+        child, = effect["effects"]
+        source, target = child["source"], child["subject"]
+        if (type(effect[CYCLED_OPTIONAL_PREVENTION_FIELD]) is not int or type(child["amount"]) is not int
+                or any(type(ref) is not str or not ref or ref.startswith("$") for ref in (source, target))
+                or FrozenMap(effect) != FrozenMap(cycled_optional_prevention_effect(actor=actor, source=source, target=target))):
+            raise ValueError("Optional prevention changed its fixed ordered instruction")
+        return child
+    except (KeyError, ValueError, TypeError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+
+
+def require_cycled_prevention_choice_source(host, item, actor, effect):
+    if not uses_cycled_optional_prevention(effect):
+        return
+    from ..rules.prevention_component_shapes import targeted_prevention_result_runtime_dependencies
+
+    child = _bound_cycled_prevention_child(effect, actor)
+    if (item is None or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.controller != actor or actor not in host.active_seats
+            or item.context.get("currently_resolving") is not True
+            or item.context.get("event") != "card.cycled"
+            or item.context.get("cycling_kind") != "cycling" or item.context.get("source_zone") != "hand"
+            or type(item.context.get("event_id")) is not str or not item.context["event_id"]
+            or item.context.get("card") != child["source"] or tuple(item.targets) != (child["subject"],)):
+        raise SemanticChoiceError("Optional prevention lost its original cycling occurrence or target")
+    program = host.semantics.get(item.semantic_key)
+    try:
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or not targeted_prevention_result_runtime_dependencies(program)
+                or len(program.effects) != 1 or not uses_cycled_optional_prevention(program.effects[0])):
+            raise ValueError("Optional prevention lost its exact self-Cycling program")
+    except (TypeError, ValueError, KeyError) as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+
+
+def _cycled_prevention_target_available(effects, query, stack_ref):
+    target = effects[0]["subject"]
+    stack = query.stack_object(stack_ref)
+    if stack is None or stack.targets != (target,):
+        raise SemanticChoiceError("Optional prevention lost its announced target")
+    if target in query.seats:
+        return target in query.active_seats
+    snapshot = stack.target_snapshots.get(target)
+    if (not isinstance(snapshot, Mapping) or type(snapshot.get("object_id")) is not str
+            or type(snapshot.get("zone_change_counter")) is not int):
+        raise SemanticChoiceError("Optional prevention requires the announced target incarnation")
+    row = query.object(target, zones=("battlefield",))
+    expected = f"{snapshot['object_id']}@{snapshot['zone_change_counter']}"
+    return (row is not None and not row.phased_out and row.logical_object_id == expected
+            and bool(set(row.types) & {"creature", "planeswalker", "battle"}))
+
+
 def require_cast_reveal_choice_source(host, item, actor, effect):
     if not uses_cast_reveal_counter(effect):
         return
@@ -432,6 +491,11 @@ def require_cast_reveal_choice_source(host, item, actor, effect):
             raise ValueError("The reveal choice lost its exact opponent-cast program")
     except (TypeError, ValueError, KeyError) as exc:
         raise SemanticChoiceError(str(exc)) from exc
+
+
+def require_optional_choice_source(host, item, actor, effect):
+    require_cast_reveal_choice_source(host, item, actor, effect)
+    require_cycled_prevention_choice_source(host, item, actor, effect)
 
 
 def _complete_cast_reveal_counter(continuation, actor, choice, query):
@@ -506,6 +570,12 @@ class OptionalEffectHandler:
             actor=context.actor,
             query=context.query,
         )
+        if (uses_cycled_optional_prevention(effect)
+                and not _cycled_prevention_target_available(effects, context.query, context.stack_ref)):
+            return SemanticChoicePreparation(
+                request=None, continuation_effect=FrozenMap(effect),
+                auto_continue=AutoContinue("The original prevention target is no longer available"),
+            )
         from ..rules.sacrifice_battlefield_return import graveyard_effect_available, uses_graveyard_option
 
         if uses_graveyard_option(effect):
@@ -597,6 +667,8 @@ class OptionalEffectHandler:
                     "op": self.operation,
                     "player": player,
                     "effects": effects,
+                    **({CYCLED_OPTIONAL_PREVENTION_FIELD: effect[CYCLED_OPTIONAL_PREVENTION_FIELD]}
+                       if uses_cycled_optional_prevention(effect) else {}),
                     **({"schema_version": effect["schema_version"]} if "schema_version" in effect else {}),
                 }
             ),
@@ -636,6 +708,11 @@ class OptionalEffectHandler:
         choice = response.get("choice")
         if type(choice) is not str or choice not in {"apply", "decline"}:
             raise SemanticChoiceError("Choose apply or decline")
+        if uses_cycled_optional_prevention(continuation.effect):
+            if actor != continuation.semantic_frame.controller:
+                raise SemanticChoiceError("The resolving controller owns this optional choice")
+            if choice == "apply" and not _cycled_prevention_target_available(effects, query, continuation.stack_ref):
+                return SemanticChoiceCompletion()
         if uses_cast_reveal_counter(continuation.effect):
             return _complete_cast_reveal_counter(continuation, actor, choice, query)
         if choice == "apply" and _unavailable_defending_hand(effects, query):

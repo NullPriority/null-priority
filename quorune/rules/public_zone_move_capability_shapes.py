@@ -283,7 +283,10 @@ def fixed_owner_zone_move_node_capabilities(
     mechanic_ids: Iterable[str],
 ) -> tuple[str, ...]:
     """Recognize the closed owner-destination single-object move family."""
+    from .owner_library_position_shapes import END_STEP_SOURCE_OWNER_SHUFFLE_FIELD, end_step_source_owner_shuffle_capabilities
 
+    if len(effects) == 1 and END_STEP_SOURCE_OWNER_SHUFFLE_FIELD in effects[0]:
+        return end_step_source_owner_shuffle_capabilities(effects, target_schema, mechanic_ids)
     if len(effects) == 1 and effects[0].get("op") == OWNER_LIBRARY_POSITION_OPERATION:
         from .owner_library_position_shapes import owner_library_position_node_capabilities
 

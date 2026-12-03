@@ -418,6 +418,7 @@ MECHANIC_CAPABILITY_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     'artifact-graveyard-departure-return': ('target.mana_value.artifact_graveyard_departure',),
     'trigger-event-first-own-turn-life-loss': ('trigger.event.first_own_turn_life_loss',),
     'source-entry-x-result-amount':('quantity_expression.source_entry_x',),
+    'fixed-end-step-source-owner-shuffle': ('zone.move.end_step_source_owner_shuffle',),
     'fixed-attacking-token-result':('token.creation.fixed_attacking_definition',),
     'fixed-per-opponent-attacking-token-result':('token.creation.fixed_per_opponent_attacking_definition',),
     'fixed-declared-defender-attacking-token-result': ('token.creation.attacking_declared_defender',),
