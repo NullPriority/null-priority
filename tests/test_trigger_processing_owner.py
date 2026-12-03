@@ -273,7 +273,7 @@ class TriggerParticipationCompilerTests(unittest.TestCase):
             "Ward—Discard a card at random.",
             "Ward—Pay life equal to this creature's power.",
             "Ward—Sacrifice two creatures with different powers.",
-            "Ward—{2}, Pay 2 life.",
+            "Ward—{2}, Pay life equal to this creature's power.",
         ):
             with self.subTest(source=source):
                 unsupported = lower_ability_keyword_fragments(
