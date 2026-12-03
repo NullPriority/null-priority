@@ -34,6 +34,8 @@ class _CredentialAccessFilter(logging.Filter):
         path = args[2].partition("?")[0]
         if _SHARED_DECK_TOKEN_PATH.fullmatch(path):
             path = "/shared-deck/[redacted]"
+        elif path.rstrip("/") == "/api/v1/system/restart":
+            path = "/api/v1/system/restart"
         elif path.rstrip("/") != CALLBACK_PATH:
             return True
         record.args = (*args[:2], path, *args[3:])
@@ -125,6 +127,11 @@ def main() -> None:
         help="Use the configured local card database without Scryfall update checks",
     )
     args = parser.parse_args()
+    from .managed_restart import SUPERVISED, serve_worker
+
+    restart_receipt = os.environ.get(SUPERVISED)
+    if restart_receipt and args.reload:
+        parser.error("--reload and the managed restart supervisor cannot own the same worker")
     web_root = ROOT / "web"
     if not args.no_build_browser:
         _prepare_browser(web_root)
@@ -142,6 +149,11 @@ def main() -> None:
         opener.start()
     print(f"Starting Null Priority at {url}", flush=True)
     print("The server manages card-data updates and the local image cache.", flush=True)
+    if restart_receipt:
+        raise SystemExit(serve_worker(
+            Path(restart_receipt), host=args.host, port=args.port, ws_max_size=MAX_INBOUND_WEBSOCKET_MESSAGE_BYTES,
+            log_config=_access_log_config(), lifespan="on",
+        ))
     uvicorn.run(
         "server.app:create_app",
         factory=True,

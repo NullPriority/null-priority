@@ -2854,8 +2854,12 @@ class TokenCopyRecipeModelTests(unittest.TestCase):
                     "event_context":{"card":"OBJECT", "card_object_identity":"object:1"}}
                 item = SimpleNamespace(ref="stack:copy-reference", source_object_id="object", card_object_id=None,
                                        targets=["OBJECT"], context=context, semantic_key="recipe")
+                program = SimpleNamespace(
+                    effects=({"op": "create_token", "copy_spec": recipe.to_dict()},),
+                    capability_dependencies=(),
+                )
                 host = SimpleNamespace(state=SimpleNamespace(cards={"object":card}, stack=[item], pending_trigger_batches=[]),
-                    semantics=SimpleNamespace(get=lambda key:SimpleNamespace(effects=({"op":"create_token", "copy_spec":recipe.to_dict()},))))
+                    semantics=SimpleNamespace(get=lambda key: program))
                 def snapshot(h, c):
                     return {"object_id":c.object_id, "logical_object_id":c.logical_object_id, "ref":c.ref,
                         "zone":c.zone, "snapshot":{"power":"7"}}

@@ -597,6 +597,7 @@
       "test_server_data",
       "test_server_launcher",
       "test_server_persistence",
+      "test_server_room_rules_reuse",
       "test_source_counter_reflexive",
       "test_source_optional_creature_unblockable",
       "test_spell_random_discard_costs",
@@ -771,6 +772,7 @@
       "test_server_data",
       "test_server_launcher",
       "test_server_persistence",
+      "test_server_room_rules_reuse",
       "test_temporary_cast_restrictions"
     ]
   },
@@ -1312,6 +1314,7 @@
       "test_self_public_cost_conditions",
       "test_self_zone_discard_casts",
       "test_server_app",
+      "test_server_room_rules_reuse",
       "test_slicer_lifecycle_contracts",
       "test_slicer_native",
       "test_source_block_defender",

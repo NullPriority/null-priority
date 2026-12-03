@@ -218,6 +218,7 @@ class CopiableEntryAbilityRuntimeTests(unittest.TestCase):
         expected = {
             "Mercurial Pretender", "Phantasmal Image", "Copycrook", "Machine God's Effigy",
             "Vesuvan Doppelganger", "Estrid's Invocation", "Sakashima of a Thousand Faces",
+            "Sakashima the Impostor",
         }
         controls={'Clone','Humble','Unsummon','Fervor'}
         for raw in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']:

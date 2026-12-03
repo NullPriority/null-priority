@@ -263,6 +263,19 @@ class PreparedSessionRules:
     _pack_fingerprints: tuple[tuple[str, str], ...]
     _semantics: SemanticRegistry
 
+    def matches_runtime_inputs(
+        self, card_db: CardDatabase, decks: Mapping[str, DeckDefinition], review_profile: str,
+        capability_fingerprints: tuple[str, str | None],
+    ) -> bool:
+        return (
+            self._card_db is card_db
+            and self._database_hash == database_fingerprint(card_db)["metadata_hash"]
+            and self._deck_names == _deck_program_names(decks)
+            and self._review_profile == review_profile
+            and self._capability_fingerprints == capability_fingerprints
+            and self._pack_fingerprints == SemanticRegistry.builtin_pack_fingerprints()
+        )
+
     def _copy_for(
         self,
         card_db: CardDatabase,
@@ -270,13 +283,8 @@ class PreparedSessionRules:
         capabilities: CapabilityRegistry,
         review_profile: str,
     ) -> SemanticRegistry | None:
-        if (
-            self._card_db is not card_db
-            or self._database_hash != database_fingerprint(card_db)["metadata_hash"]
-            or self._deck_names != _deck_program_names(decks)
-            or self._review_profile != review_profile
-            or self._capability_fingerprints != (capabilities.fingerprint, capabilities.evidence_fingerprint)
-            or self._pack_fingerprints != SemanticRegistry.builtin_pack_fingerprints()
+        if not self.matches_runtime_inputs(
+            card_db, decks, review_profile, (capabilities.fingerprint, capabilities.evidence_fingerprint),
         ):
             return None
         return copy.deepcopy(self._semantics)

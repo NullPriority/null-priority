@@ -12,7 +12,7 @@ import secrets
 import sqlite3
 from threading import Lock
 import time
-from typing import Any, AsyncIterator, Callable, Literal, Mapping
+from typing import TYPE_CHECKING, Any, AsyncIterator, Callable, Literal, Mapping
 import uuid
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
@@ -25,6 +25,9 @@ from pydantic import (
 )
 
 from .local_prepared_loop import LocalPreparedLoop
+
+if TYPE_CHECKING:
+    from .managed_restart import RestartControl
 
 from quorune import (
     __version__,
@@ -877,6 +880,14 @@ class ServerRuntime:
             ),
         }
 
+    def can_restart(self) -> bool:
+        if self._starting_games:
+            return False
+        with self.store._connection() as connection:
+            return connection.execute(
+                "SELECT 1 FROM games WHERE status NOT IN ('paused', 'complete', 'aborted') LIMIT 1"
+            ).fetchone() is None
+
     async def close(self) -> None:
         self.game_reconnects.close()
         await self.codex_lobby.close()
@@ -1138,7 +1149,7 @@ def _register_game_history_routes(app: FastAPI) -> None:
         return {"room": room, "invite_code": invite}
 
 
-def create_app(settings: ServerSettings | None = None) -> FastAPI:
+def create_app(settings: ServerSettings | None = None, *, restart_control: RestartControl | None = None) -> FastAPI:
     resolved = settings or ServerSettings.from_environment()
 
     @asynccontextmanager
@@ -1210,6 +1221,8 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
         }})
 
     _register_catalog_routes(app, resolved)
+    if restart_control is not None:
+        restart_control.install(app)
     register_deck_library_routes(app)
     _register_game_history_routes(app)
     register_game_deck_routes(app, editor_card_summary)

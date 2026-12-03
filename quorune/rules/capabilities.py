@@ -808,7 +808,6 @@ class CapabilityRegistry:
             )
 
         validate_capability_graph(self._capabilities, self._aggregates, CapabilityRegistryError)
-        self._raw = raw
         self._fingerprint = _hash(raw)
         self._evidence_fingerprint: str | None = None
 

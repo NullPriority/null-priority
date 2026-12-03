@@ -36,6 +36,37 @@ from ..scheduled_player import (
 from .scheduled_player_shapes import SCHEDULED_PLAYER_CAPABILITY, is_upkeep_participant_schedule
 
 
+def prowess_fragment_count(fragments):
+    from ..ability_fragments import (
+        SpellCastKeywordTriggerKind, SpellCastKeywordTriggerSpec, canonical_ability_fragments,
+    )
+
+    return sum(
+        isinstance(fragment, SpellCastKeywordTriggerSpec) and fragment.kind is SpellCastKeywordTriggerKind.PROWESS
+        for fragment in canonical_ability_fragments(fragments)
+    )
+
+
+def cast_source_requires_full_discovery(source, programs, characteristics):
+    """Retain special, unverified, or granted-Prowess observers on a cast."""
+    if characteristics is None or getattr(source, "object_kind", None) == "emblem":
+        return True
+    fragments = characteristics.get("ability_fragments", ())
+    if type(fragments) not in (list, tuple) or type(programs) not in (list, tuple):
+        return True
+
+    from ..semantics import SemanticProgram
+    from ..state_trigger_model import STATE_TRIGGER_EVENT
+
+    if any(not isinstance(program, SemanticProgram) or program.trust_level != "trusted"
+           or program.event == STATE_TRIGGER_EVENT for program, _ in programs):
+        return True
+    try:
+        return bool(prowess_fragment_count(fragments))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return True
+
+
 LEGACY_GREATEST_ARTIFACT_MANA_VALUE_FIELD = "source_controller_controls_highest_artifact_mana_value"
 
 CONTROLLER_FOOD_SACRIFICE_GROUP_CAPABILITY = "trigger.event.controller_food_sacrifice_group"

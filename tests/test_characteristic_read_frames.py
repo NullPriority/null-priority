@@ -10,6 +10,43 @@ from quorune.characteristic_read_frames import characteristic_read_frame, memoiz
 
 
 class CharacteristicReadFrameTests(unittest.TestCase):
+    def test_fixed_mana_provider_scan_shares_board_reads_until_the_scan_returns(self):
+        from quorune.triggered_mana import fixed_mana_providers
+
+        cards = [
+            SimpleNamespace(object_id=name, zone_timestamp=index, phased_out=False)
+            for index, name in enumerate(("first", "second"))
+        ]
+        program = SimpleNamespace(key="fixture-provider")
+        host = SimpleNamespace(
+            state=SimpleNamespace(continuous_effects=[]),
+            semantics=SimpleNamespace(programs_for_event=lambda event: (program,)),
+            semantic_program_is_current_trusted=lambda entry: True,
+            _semantic_event_sources=lambda **kwargs: cards,
+        )
+        board = ["initial"]
+        builds = []
+        seen = []
+
+        def read_board():
+            builds.append(board[0])
+            return board[0]
+
+        def read_card(card):
+            seen.append((card.object_id, memoized_characteristic_read(host, ("board",), read_board)))
+            return {"ability_fragments": ()}
+
+        host._effective_card_data = read_card
+        with patch("quorune.triggered_mana.fixed_triggered_mana_spec", return_value=object()):
+            self.assertEqual((), fixed_mana_providers(host))
+            board[0] = "changed"
+            self.assertEqual((), fixed_mana_providers(host))
+        self.assertEqual(["initial", "changed"], builds)
+        self.assertEqual(
+            [("first", "initial"), ("second", "initial"), ("first", "changed"), ("second", "changed")],
+            seen,
+        )
+
     def test_zone_replacement_subject_reads_current_data_only_without_a_supplied_snapshot(self):
         from quorune.characteristic_evaluation import type_parts
         from quorune.semantic_runtime.zone_replacement_inputs import zone_change_subject_characteristics
@@ -281,6 +318,37 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         loaded.oracle_id = "other-oracle"
         self.assertEqual([], registry.programs_for_oracle(oracle))
         self.assertEqual([loaded], registry.programs_for_oracle("other-oracle"))
+
+    def test_chosen_mana_scan_reads_one_board_and_rechecks_the_next_scan(self):
+        from quorune.mana_spend_rules import CHOSEN_MONOCOLORED_RESTRICTION
+        from quorune.rules.casting.source_placement import _CastAffordabilityHost
+        from quorune.rules.casting.spell_mana_payments import _chosen_monocolored_mana_relevant
+
+        cards = {name: SimpleNamespace(object_id=name, phased_out=False, controller="A") for name in ("a", "b")}
+        player = SimpleNamespace(stats={}, mana_pool={}, zones={"battlefield": list(cards)})
+        host = SimpleNamespace(state=SimpleNamespace(players={"A": player}, cards=cards))
+        builds = []
+        restriction = None
+
+        def board():
+            builds.append(restriction)
+            return restriction
+
+        def abilities(card):
+            current = memoized_characteristic_read(host, ("fixture-mana-restriction",), board)
+            return (SimpleNamespace(mana_spend_restriction=current if card.object_id == "b" else None),)
+
+        host._activated_abilities = abilities
+        for reader in (host, _CastAffordabilityHost(host, cards["a"])):
+            builds.clear()
+            restriction = None
+            self.assertFalse(_chosen_monocolored_mana_relevant(reader, "A"))
+            restriction = CHOSEN_MONOCOLORED_RESTRICTION
+            self.assertTrue(_chosen_monocolored_mana_relevant(reader, "A"))
+            cards["b"].phased_out = True
+            self.assertFalse(_chosen_monocolored_mana_relevant(reader, "A"))
+            cards["b"].phased_out = False
+            self.assertEqual([None, restriction, restriction], builds)
 
     def test_card_rows_do_not_share_metadata_or_survive_connection_changes(self):
         import tempfile

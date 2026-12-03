@@ -11022,8 +11022,8 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1238-playtest-performance-and-reviewed-cards",
-      "compiler_version": "oracle-ir-v1239",
+      "transition_id": "oracle-ir-v1241-playtest-catalog-and-transaction-copies",
+      "compiler_version": "oracle-ir-v1241",
       "bundle_id": null,
       "candidate_ids": [],
       "family_ids": [],

@@ -9,6 +9,7 @@ from typing import Any
 from .ability_fragments import static_component_keys
 from .all_player_turn_rule_model import ResolvedTurnLandManaTrigger
 from .attachments import attached_object_identity
+from .characteristic_read_frames import characteristic_read_method
 from .errors import GameRuleError
 from .fixed_mana_abilities import FixedManaMode
 from .mana_source_counter_payment_model import LAND_MANA_TAP_VERSION, LAND_MANA_TAP_VERSION_FIELD
@@ -151,6 +152,7 @@ def resolved_turn_mana_providers(host):
     return tuple(providers)
 
 
+@characteristic_read_method
 def fixed_mana_providers(host: Any) -> tuple[_ManaProvider, ...]:
     from .trigger_discovery import applicable_trigger_multipliers
     from .rules.chosen_color_target_shapes import current_linked_entry_color

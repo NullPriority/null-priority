@@ -166,9 +166,9 @@ class ManaSourceCounterPaymentTests(unittest.TestCase):
             with self.subTest(name=name,legacy=legacy):
                 s,land,body,spell,private=self.life_scene(name,legacy);observed=[]
                 pay=mode_effects.pay_life_cost;damage=mode_effects.resolve_damage_batch
-                def observe_pay(host,seat,amount):
+                def observe_pay(host, seat, amount, *, source_ref=None, recorded_by_caller=False):
                     observed.append(('cost',host.state.players[seat].mana_pool['U']))
-                    return pay(host,seat,amount)
+                    return pay(host, seat, amount, source_ref=source_ref, recorded_by_caller=recorded_by_caller)
                 def observe_damage(host,*args,**kwargs):
                     observed.append(('result',host.state.players['A'].mana_pool['U']))
                     return damage(host,*args,**kwargs)
@@ -193,8 +193,9 @@ class ManaSourceCounterPaymentTests(unittest.TestCase):
                 rejected=s.act('pilot:A',{'action_id':row['id'],'mana_output':{'C':1}})
                 self.assertFalse(rejected.ok);self.assertEqual(before,authoritative_state_hash(s.state))
                 observed=[];pay=activation_commit.pay_life_cost
-                def observe_pay(host,seat,amount):
-                    observed.append(host.state.players[seat].mana_pool['U']);return pay(host,seat,amount)
+                def observe_pay(host, seat, amount, *, source_ref=None, recorded_by_caller=False):
+                    observed.append(host.state.players[seat].mana_pool['U'])
+                    return pay(host, seat, amount, source_ref=source_ref, recorded_by_caller=recorded_by_caller)
                 with patch.object(activation_commit,'pay_life_cost',side_effect=observe_pay):
                     accepted=s.act('pilot:A',{'action_id':row['id'],'mana_output':{'U':1}})
                 self.assertTrue(accepted.ok,accepted.summary);self.assertEqual([0],observed)

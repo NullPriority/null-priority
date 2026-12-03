@@ -46,7 +46,11 @@ def _hash(value: Any) -> str:
 
 
 def _layer(relative: str, protected_rules_modules: set[str]) -> str:
-    if relative in {"quorune/sealed_journal.py", "quorune/keyword_capability_model.py"}:
+    if relative in {
+        "quorune/sealed_journal.py",
+        "quorune/keyword_capability_model.py",
+        "quorune/transaction_snapshot.py",
+    }:
         return "domain"
     if relative == "quorune/shortcut_priority.py":
         return "rules"
@@ -835,7 +839,7 @@ def _layer(relative: str, protected_rules_modules: set[str]) -> str:
 def _owner(relative: str, layer: str) -> str:
     if relative == "quorune/shortcut_priority.py":
         return "turn_priority_and_decisions"
-    if relative == "quorune/sealed_journal.py":
+    if relative in {"quorune/sealed_journal.py", "quorune/transaction_snapshot.py"}:
         return "game_record"
     if relative in {"quorune/loyalty_usage.py", "quorune/loyalty_permission_history.py"}:
         return "activated_abilities"

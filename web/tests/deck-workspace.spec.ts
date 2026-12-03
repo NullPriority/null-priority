@@ -783,12 +783,14 @@ test("@browser-lifecycle explicitly shares and revokes selected artwork on one p
     await page.goBack();
     await listed.uncheck();
     await saveButton.click();
+    await expect(workspace).toHaveAttribute("aria-busy", "false");
     await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
     await expect(sharing).toContainText("Make this saved revision public to share the selected artwork.");
     expect((await visitor.request.get(publicPath)).status()).toBe(404);
     await page.goBack();
     await listed.check();
     await saveButton.click();
+    await expect(workspace).toHaveAttribute("aria-busy", "false");
     await workspace.getByRole("link", { name: "Alternate artwork", exact: true }).click();
     await expect(share).toBeVisible();
     expect(await (await visitor.request.get(publicPath)).json()).toEqual({ faces: [] });

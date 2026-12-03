@@ -266,7 +266,7 @@ start public. Set **Primer visibility** to **Private** for owner-only access or
 **Followers only** for the players who follow that deck. A private deck keeps
 its primer visible only to the owner. During a game, open **Your library** to
 read the latest primer for your submitted deck and any opponents' primers you
-have access to.
+have access to. If the deck primer cannot load, reload the page to try again.
 
 When granted access to **Codex deck tools**, give a brief for this draft and
 request a review or primer. The current brief takes precedence over the saved

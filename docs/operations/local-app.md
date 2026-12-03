@@ -228,6 +228,34 @@ directory to an unused sibling to retain any new records, and rename the
 reported `app.rollback-*` directory to `app`. Restart it using the original
 settings and port.
 
+## Graceful operator restart
+
+Run the supervisor with the supported Python interpreter for the installed application. Provision `MTG_SERVER_RESTART_TOKEN` as a private operator credential containing 32–128 URL-safe characters. The normal unsupervised launcher keeps the restart routes disabled.
+
+```powershell
+.\.venv\Scripts\python.exe -m server.managed_restart -- --host 127.0.0.1 --port 8000 --offline --no-open
+```
+
+For a release with its own trusted Python launcher, invoke the supervisor from that release's application directory and pass the operator-selected launcher. Each generation starts a fresh interpreter, reruns the same launcher and reloads its on-disk settings. The launcher keeps responsibility for verifying and selecting its release. Use the usual release cutover procedure to select a different installation.
+
+```powershell
+.\.venv\Scripts\python.exe -m server.managed_restart --launcher ..\run-product-release.py -- live
+```
+
+Pause active games and allow writes to finish. Read the generation tag, then request a restart with the same tag. A `202` acknowledges acceptance. Poll the health endpoint for the expected build and read the restart endpoint again for a new generation.
+
+```powershell
+$restartUrl = 'http://127.0.0.1:8000/api/v1/system/restart'
+$headers = @{ Authorization = "Bearer $env:MTG_SERVER_RESTART_TOKEN" }
+$worker = Invoke-WebRequest -Uri $restartUrl -Headers $headers
+$headers['If-Match'] = [string]::Join('', $worker.Headers['ETag'])
+Invoke-WebRequest -Method Post -Uri $restartUrl -Headers $headers
+```
+
+The endpoint accepts an empty POST. The operator's configured launcher determines the executable and its arguments. A stale generation returns `412`, and active games or in-flight writes return `409`. Once accepted, new writes receive `503` with a retry hint. Uvicorn drains accepted requests, closes WebSockets and runs the normal application shutdown before the supervisor starts another worker. Clients reconnect through the ordinary session and projection paths.
+
+The supervisor exits on an ordinary shutdown or a failed worker. It reserves the worker's standard input for a private shutdown pipe, so use a noninteractive launcher. Loss of the supervisor also asks the worker to drain. If a new build fails to start, use the retained release and its normal startup procedure. Keep the single-writer deployment model and keep the credential out of URLs, logs and browser storage.
+
 ## Validate browser changes
 
 Use the repository's generated types and headless checks:

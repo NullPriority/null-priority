@@ -1,11 +1,25 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
+import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { DeckPrimerVisibility, SavedDeckPrimer } from "./api";
 import "./deck-primer.css";
 
 export const blankPrimer: SavedDeckPrimer = { markdown: "", visibility: "public" };
 
+function PrimerLoadFailure() {
+  return <p role="alert">Could not load the deck primer. Reload the page to try again.</p>;
+}
+
+const Markdown = lazy(() => import("react-markdown").then(
+  ({ default: Renderer }) => ({ default: Renderer }),
+  () => ({ default: PrimerLoadFailure }),
+));
+
 export function DeckPrimerReader({ markdown }: { markdown: string }) {
+  return <Suspense fallback={<p role="status">Loading deck primer…</p>}>
+    <PrimerContent markdown={markdown} />
+  </Suspense>;
+}
+
+function PrimerContent({ markdown }: { markdown: string }) {
   const content = useRef<HTMLDivElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const [headings, setHeadings] = useState<HTMLElement[]>([]);

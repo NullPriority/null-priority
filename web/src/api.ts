@@ -91,6 +91,13 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   return payload as T;
 }
 
+function requestJson<T>(
+  path: string, method: "POST" | "PUT" | "PATCH", payload: unknown,
+  init: Omit<RequestInit, "method" | "body"> = {},
+): Promise<T> {
+  return request<T>(path, { method, body: JSON.stringify(payload), ...init });
+}
+
 export type ClipAudience = "self" | "table" | "public_preview";
 export type ReplayChapter = {
   id: string; label: string; kind: "turn" | "stack" | "bookmark";
@@ -681,11 +688,11 @@ export const api = {
   replayClip: (clipId: string) => request<ReplayClipPreview>(
     "/api/v1/replay-clips/" + encodeURIComponent(clipId), { cache: "no-store" },
   ),
-  consentReplayClip: (clipId: string, consent: boolean) => request<ReplayClipPreview>(
-    "/api/v1/replay-clips/" + encodeURIComponent(clipId) + "/consent", { method: "POST", body: JSON.stringify({ consent }) },
+  consentReplayClip: (clipId: string, consent: boolean) => requestJson<ReplayClipPreview>(
+    "/api/v1/replay-clips/" + encodeURIComponent(clipId) + "/consent", "POST", { consent }
   ),
-  dryReplayDelivery: (clipId: string) => request<{ mode: "dry_run"; frames: ReplayClipFrame[] }>(
-    "/api/v1/replay-clips/" + encodeURIComponent(clipId) + "/dry-delivery", { method: "POST", body: JSON.stringify({}) },
+  dryReplayDelivery: (clipId: string) => requestJson<{ mode: "dry_run"; frames: ReplayClipFrame[] }>(
+    "/api/v1/replay-clips/" + encodeURIComponent(clipId) + "/dry-delivery", "POST", {}
   ),
   authenticationProviders: () => request<{ discord: boolean }>("/api/v1/auth/providers"),
   beginDiscordSignIn: (linkCurrent: boolean) => request<{ authorization_url: string }>("/api/v1/auth/discord/start", {
@@ -693,11 +700,8 @@ export const api = {
   }),
   tableSettings: () => request<PlayerTableSettings>("/api/v1/me/table-preferences", { cache: "no-store" }),
   updateTableSettings: (guestId: string, changes: TablePreferenceChanges) =>
-    request<PlayerTableSettings>("/api/v1/me/table-preferences", {
-      method: "PATCH",
-      body: JSON.stringify({ guest_id: guestId, ...changes }),
-      keepalive: true,
-    }),
+    requestJson<PlayerTableSettings>("/api/v1/me/table-preferences", "PATCH",
+  { guest_id: guestId, ...changes }, { keepalive: true }),
   savedDecks: (signal?: AbortSignal) => request<{ decks: SavedDeck[] }>("/api/v1/me/decks", { signal }),
   publicDecks: (filters: URLSearchParams, signal: AbortSignal) =>
     request<{ decks: PublicDeckSummary[]; has_more: boolean; filters?: DeckDirectoryFilters }>(
@@ -746,25 +750,19 @@ export const api = {
   deckPrimer: (deckId: string, signal?: AbortSignal) =>
     request<SavedDeckPrimer>(`/api/v1/me/decks/${encodeURIComponent(deckId)}/primer`, { signal, cache: "no-store" }),
   saveDeckPrimer: (deckId: string, primer: SavedDeckPrimer) =>
-    request<SavedDeckPrimer>(`/api/v1/me/decks/${encodeURIComponent(deckId)}/primer`, {
-      method: "PUT", body: JSON.stringify(primer),
-    }),
+    requestJson<SavedDeckPrimer>(`/api/v1/me/decks/${encodeURIComponent(deckId)}/primer`, "PUT", primer),
   opposingDeckPrimers: (gameId: string, signal?: AbortSignal) =>
     request<{ primers: OpposingDeckPrimer[] }>(`/api/v1/games/${encodeURIComponent(gameId)}/deck-primers`, { signal, cache: "no-store" }),
   deckCodexAccess: (signal?: AbortSignal) =>
     request<{ review: boolean; primer: boolean }>("/api/v1/me/deck-editor/codex", { signal, cache: "no-store" }),
   requestDeckReview: (draft: CodexDeckInput, signal?: AbortSignal) =>
-    request<CodexDeckReview>("/api/v1/me/deck-editor/codex/review", {
-      method: "POST", body: JSON.stringify(draft), signal,
-    }),
+    requestJson<CodexDeckReview>("/api/v1/me/deck-editor/codex/review", "POST", draft, { signal }),
   generateDeckPrimer: (draft: CodexDeckInput, signal?: AbortSignal) =>
-    request<{ markdown: string }>("/api/v1/me/deck-editor/codex/primer", {
-      method: "POST", body: JSON.stringify(draft), signal,
-    }),
+    requestJson<{ markdown: string }>("/api/v1/me/deck-editor/codex/primer", "POST", draft, { signal }),
   previewDeckImport: (body: { name: string; text?: string; source_url?: string;
-    entries?: EditableDeckEntry[]; origin?: WorkspaceDeckOrigin }) => request<{
+    entries?: EditableDeckEntry[]; origin?: WorkspaceDeckOrigin }) => requestJson<{
     deck: WorkspaceDeck; card_details: Record<string, DeckCardSummary>;
-  }>("/api/v1/me/deck-editor/import", { method: "POST", body: JSON.stringify(body) }),
+  }>("/api/v1/me/deck-editor/import", "POST", body),
   checkWorkspaceDeck: (draft: WorkspaceDeckInput, signal?: AbortSignal, coverage = false) =>
     request<WorkspaceDeckCheck>("/api/v1/me/deck-editor/check" + (coverage ? "?coverage=true" : ""), {
       method: "POST", body: JSON.stringify(draft), signal,
@@ -773,7 +771,7 @@ export const api = {
     `/api/v1/me/decks/${encodeURIComponent(deckId)}`, { method: "DELETE" },
   ),
   deckTokens: (names: readonly string[], signal: AbortSignal) =>
-    request<DeckTokenResult>("/api/v1/me/deck-editor/tokens", { method: "POST", body: JSON.stringify({ names }), signal }),
+    requestJson<DeckTokenResult>("/api/v1/me/deck-editor/tokens", "POST", { names }, { signal }),
   deckPrintings: (name: string, page: number, includeOtherLanguages: boolean, signal: AbortSignal, setCode = "", tokenOracleId?: string) =>
     request<DeckPrintingPage>(
       "/api/v1/me/deck-editor/printings?" + new URLSearchParams({
@@ -797,9 +795,7 @@ export const api = {
   profileCommunity: (signal?: AbortSignal) =>
     request<ProfileCommunity>("/api/v1/me/profile/community", { cache: "no-store", signal }),
   setProfileVisibility: (visible: boolean) =>
-    request<{ profile: ProfileVisibility }>("/api/v1/me/profile/visibility", {
-      method: "PATCH", body: JSON.stringify({ public: visible }),
-    }),
+    requestJson<{ profile: ProfileVisibility }>("/api/v1/me/profile/visibility", "PATCH", { public: visible }),
   discoverProfiles: (query: string, signal?: AbortSignal) =>
     request<{ profiles: ProfileSummary[] }>("/api/v1/profiles?" + new URLSearchParams({ q: query }), {
       cache: "no-store", signal,
@@ -825,37 +821,21 @@ export const api = {
     "/api/v1/public/games" + (gameId ? "/" + encodeURIComponent(gameId) : "")
       + (availability === "summary" ? "?availability=summary" : ""), { cache: "no-store", signal },
   ),
-  watchPublicGame: (gameId: string) => request<{ game_id: string; room_id: string }>(
-    "/api/v1/public/games/" + encodeURIComponent(gameId) + "/watch", {
-      method: "POST", body: JSON.stringify({}),
-    },
+  watchPublicGame: (gameId: string) => requestJson<{ game_id: string; room_id: string }>(
+    "/api/v1/public/games/" + encodeURIComponent(gameId) + "/watch", "POST", {}
   ),
   guest: (display_name: string) =>
-    request<{ guest: Guest }>("/api/v1/guests", {
-      method: "POST",
-      body: JSON.stringify({ display_name }),
-    }),
+    requestJson<{ guest: Guest }>("/api/v1/guests", "POST", { display_name }),
   createRoom: (player_count: 2 | 4 = 4, visibility: TableVisibility = "public") =>
-    request<{ room: Room; invite_code: string }>("/api/v1/rooms", {
-      method: "POST",
-      body: JSON.stringify({ player_count, visibility }),
-    }),
+    requestJson<{ room: Room; invite_code: string }>("/api/v1/rooms", "POST", { player_count, visibility }),
   joinRoom: (invite_code: string, seat: string) =>
-    request<{ room: Room }>("/api/v1/rooms/join", {
-      method: "POST",
-      body: JSON.stringify({ invite_code, seat }),
-    }),
+    requestJson<{ room: Room }>("/api/v1/rooms/join", "POST", { invite_code, seat }),
   watchRoom: (invite_code: string) =>
-    request<{ room: Room }>("/api/v1/rooms/watch", {
-      method: "POST",
-      body: JSON.stringify({ invite_code }),
-    }),
+    requestJson<{ room: Room }>("/api/v1/rooms/watch", "POST", { invite_code }),
   publicRooms: (signal?: AbortSignal) =>
     request<{ rooms: PublicRoom[] }>("/api/v1/public/rooms", { cache: "no-store", signal }),
   joinPublicRoom: (roomId: string) =>
-    request<{ room: Room }>("/api/v1/public/rooms/" + encodeURIComponent(roomId) + "/join", {
-      method: "POST", body: JSON.stringify({}),
-    }),
+    requestJson<{ room: Room }>("/api/v1/public/rooms/" + encodeURIComponent(roomId) + "/join", "POST", {}),
   playerPresence: (available: boolean, allowPrivateProfile: boolean, signal?: AbortSignal, podReady?: PodReadiness | null) =>
     request<{ invites: PlayerInvitation[]; available: boolean; pod_ready?: PodReadiness | null }>("/api/v1/me/presence", {
       method: "POST",
@@ -872,37 +852,25 @@ export const api = {
       method: "POST", body: JSON.stringify({ player_id: playerId, kind }),
     }),
   acceptPlayerInvitation: (id: string) =>
-    request<{ room: Room }>("/api/v1/me/invites/" + encodeURIComponent(id) + "/accept", {
-      method: "POST", body: JSON.stringify({}),
-    }),
+    requestJson<{ room: Room }>("/api/v1/me/invites/" + encodeURIComponent(id) + "/accept", "POST", {}),
   dismissPlayerInvitation: (id: string) =>
     request<{ dismissed: boolean }>("/api/v1/me/invites/" + encodeURIComponent(id), { method: "DELETE" }),
   room: (roomId: string) => request<{ room: Room }>(`/api/v1/rooms/${roomId}`),
-  updateRoomRuleZero: (roomId: string, checklist: RoomRuleZero) => request<{ room: Room }>(
-    `/api/v1/rooms/${encodeURIComponent(roomId)}/rule-zero`, { method: "PUT", body: JSON.stringify(checklist) },
+  updateRoomRuleZero: (roomId: string, checklist: RoomRuleZero) => requestJson<{ room: Room }>(
+    `/api/v1/rooms/${encodeURIComponent(roomId)}/rule-zero`, "PUT", checklist
   ),
   codexSeats: (roomId: string, signal?: AbortSignal) =>
     request<CodexSeatConfiguration>(`/api/v1/rooms/${roomId}/codex-seats`, { cache: "no-store", signal }),
   addCodexSeat: (roomId: string, seat: string, settings: CodexSeatInput) =>
-    request<{ room: Room }>(`/api/v1/rooms/${roomId}/codex-seats/${seat}`, {
-      method: "PUT",
-      body: JSON.stringify(settings),
-    }),
+    requestJson<{ room: Room }>(`/api/v1/rooms/${roomId}/codex-seats/${seat}`, "PUT", settings),
   changeCodexSeatSpeed: (scope: "rooms" | "games", id: string, seat: string, ultrafast: boolean) =>
-    request<{ seat: string; ultrafast: boolean }>("/api/v1/" + scope + "/" + encodeURIComponent(id)
-      + "/codex-seats/" + encodeURIComponent(seat) + "/speed", {
-      method: "PATCH", body: JSON.stringify({ ultrafast }),
-    }),
+    requestJson<{ seat: string; ultrafast: boolean }>("/api/v1/" + scope + "/" + encodeURIComponent(id)
+      + "/codex-seats/" + encodeURIComponent(seat) + "/speed", "PATCH", { ultrafast }),
   rotateInvite: (roomId: string) =>
-    request<{ invite_code: string }>(`/api/v1/rooms/${roomId}/invite`, {
-      method: "POST",
-      body: JSON.stringify({}),
-    }),
+    requestJson<{ invite_code: string }>(`/api/v1/rooms/${roomId}/invite`, "POST", {}),
   replaceRoom: (roomId: string, player_count: 2 | 4) =>
-    request<{ room: Room; invite_code: string }>(`/api/v1/rooms/${roomId}/replace`, {
-      method: "POST",
-      body: JSON.stringify({ player_count }),
-    }),
+    requestJson<{ room: Room; invite_code: string }>(`/api/v1/rooms/${roomId}/replace`, "POST",
+  { player_count }),
   removeSeat: (roomId: string, seat: string, expectedToken?: string) =>
     request<{ room: Room }>(`/api/v1/rooms/${roomId}/seats/${seat}${expectedToken ? `?expected_token=${encodeURIComponent(expectedToken)}` : ""}`, {
       method: "DELETE",
@@ -926,11 +894,8 @@ export const api = {
     edited?: { entries: EditableDeckEntry[]; edited_deck_id?: string },
     followed_deck_id?: string,
   ) =>
-    request<DeckSubmission>(
-      `/api/v1/rooms/${roomId}/deck`,
-      {
-        method: "PUT",
-        body: JSON.stringify({
+    requestJson<DeckSubmission>(
+      `/api/v1/rooms/${roomId}/deck`, "PUT", {
           name,
           commander,
           decklist,
@@ -939,18 +904,14 @@ export const api = {
           saved_deck_id: saved_deck_id || null,
           ...(followed_deck_id ? { followed_deck_id } : {}),
           ...(edited ?? {}),
-        }),
-      },
+        }
     ),
   clearDeck: (roomId: string) =>
     request<{ room: Room }>(`/api/v1/rooms/${roomId}/deck`, {
       method: "DELETE",
     }),
   start: (roomId: string, options: RoomStartOptions = {}) =>
-    request<{ game_id: string }>(`/api/v1/rooms/${roomId}/start`, {
-      method: "POST",
-      body: JSON.stringify(options),
-    }),
+    requestJson<{ game_id: string }>(`/api/v1/rooms/${roomId}/start`, "POST", options),
   game: (gameId: string) =>
     request<{ game: GameLifecycle }>(`/api/v1/games/${gameId}`),
   leaveGameRoom: (gameId: string) =>
@@ -962,9 +923,7 @@ export const api = {
       cache: "no-store", signal,
     }),
   rematch: (gameId: string) =>
-    request<{ room: Room; invite_code: string }>(`/api/v1/games/${gameId}/rematch`, {
-      method: "POST", body: JSON.stringify({}),
-    }),
+    requestJson<{ room: Room; invite_code: string }>(`/api/v1/games/${gameId}/rematch`, "POST", {}),
   events: (gameId: string, after = 0, limit = 100, signal?: AbortSignal) =>
     request<PublicEventPage>(
       `/api/v1/games/${gameId}/events?after=${after}&limit=${limit}`, { signal },
@@ -977,30 +936,17 @@ export const api = {
     );
   },
   stop: (gameId: string, reason: string) =>
-    request<{ game: GameLifecycle }>(`/api/v1/games/${gameId}/stop`, {
-      method: "POST",
-      body: JSON.stringify({ reason }),
-    }),
+    requestJson<{ game: GameLifecycle }>(`/api/v1/games/${gameId}/stop`, "POST", { reason }),
   resume: (gameId: string) =>
-    request<{ game: GameLifecycle }>(`/api/v1/games/${gameId}/resume`, {
-      method: "POST",
-      body: JSON.stringify({}),
-    }),
+    requestJson<{ game: GameLifecycle }>(`/api/v1/games/${gameId}/resume`, "POST", {}),
   priorityHolds: (gameId: string, holds: { steps: string[]; preserve_empty: boolean }) =>
-    request<{ holds: typeof holds }>(`/api/v1/games/${gameId}/priority-holds`, {
-      method: "PUT", body: JSON.stringify(holds),
-    }),
+    requestJson<{ holds: typeof holds }>(`/api/v1/games/${gameId}/priority-holds`, "PUT", holds),
   detectedLoop: (gameId: string, signal?: AbortSignal) =>
     request<{ loop: DetectedLoop | null }>(`/api/v1/games/${gameId}/loop-shortcut`, { cache: "no-store", signal }),
   respondToLoop: (gameId: string, response: LoopResponse) =>
-    request<{ loop: DetectedLoop | null }>(`/api/v1/games/${gameId}/loop-shortcut`, {
-      method: "POST", body: JSON.stringify(response),
-    }),
+    requestJson<{ loop: DetectedLoop | null }>(`/api/v1/games/${gameId}/loop-shortcut`, "POST", response),
   command: (gameId: string, envelope: CommandEnvelope) =>
-    request<{ receipt: CommandReceipt }>(`/api/v1/games/${gameId}/commands`, {
-      method: "POST",
-      body: JSON.stringify(envelope),
-    }),
+    requestJson<{ receipt: CommandReceipt }>(`/api/v1/games/${gameId}/commands`, "POST", envelope),
 };
 
 export function streamUrl(gameId: string): string {

@@ -20,6 +20,8 @@ Start with [app.py](app.py) for runtime composition and transport,
 [permissions.py](permissions.py) for role checks, and [store.py](store.py) for
 control-plane persistence.
 
+For operator-requested restarts, run the [managed startup procedure](../docs/operations/local-app.md#graceful-operator-restart).
+
 | Contents | Purpose |
 | --- | --- |
 | [Server runtime](../docs/architecture/server-runtime.md) | Request authentication, command ownership, and persistence. |

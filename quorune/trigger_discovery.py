@@ -43,8 +43,8 @@ from .rules.event_subscriptions import (
     DRAW_EXCEPT_FIRST_OWN_STEP_EVENT, LAND_PLAY_EVENT, LEGACY_GREATEST_ARTIFACT_MANA_VALUE_FIELD,
     PLAYED_LAND_REFERENCE_FIELD, FixedEventSubscriptionSet,
     combat_draw_count_intervening_recheck, intervening_recheck_condition,
-    public_state_intervening_actual,
-    source_event_intervening_recheck,
+    public_state_intervening_actual, prowess_fragment_count,
+    source_event_intervening_recheck, cast_source_requires_full_discovery,
 )
 from .evolve import EVOLVE_EVENT_CONDITION_FIELD
 from .rules.evolve_entrant import evolve_entrant_trigger_context
@@ -1197,8 +1197,7 @@ def _granted_prowess_trigger_items(host, source, event, context, *, active_zone,
             or context.get('controller') != source.controller
             or 'creature' in {str(t).casefold() for t in context.get('types', ())}):
         return ()
-    fragments = canonical_ability_fragments(characteristics.get('ability_fragments', ()))
-    total = sum(isinstance(f, SpellCastKeywordTriggerSpec) and f.kind is SpellCastKeywordTriggerKind.PROWESS for f in fragments)
+    total = prowess_fragment_count(characteristics.get("ability_fragments", ()))
     printed = sum(
         program.provenance.get('template_id') == 'prowess-noncreature-spell-trigger-v1'
         and program_has_current_ability_fragments(program, characteristics)
@@ -1316,11 +1315,8 @@ def _source_may_observe_event(source, event, programs, *, context=None, characte
         legacy = blitz.get("schema_version", 1) == 1
         if event == ("creature.dies" if legacy else "permanent.graveyard"):
             return True
-    if event == 'spell.cast':
-        # The already-read effective fragments can contribute granted Prowess
-        # even without a printed program. Retain unknown or nonempty inputs.
-        return (bool(programs) or characteristics is None
-                or characteristics.get('ability_fragments', ()) not in ((), []))
+    if event == "spell.cast" and cast_source_requires_full_discovery(source, programs, characteristics):
+        return True
     if context is not None and any(program.event == STATE_TRIGGER_EVENT for program, _ in programs): context = None
     for program, _ in programs:
         if program.trust_level == "unresolved" or not isinstance(program.event, str):

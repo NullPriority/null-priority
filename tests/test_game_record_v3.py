@@ -85,6 +85,45 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         self.assertEqual(1, len(state.events))
         self.assertIn('raw-credential', state.capabilities)
 
+    def test_transaction_card_copies_preserve_cycles_aliases_and_custom_copiers(self):
+        from quorune.model import CardInstance
+
+        class ExtendedCard(CardInstance):
+            def __deepcopy__(self, memo):
+                result = object.__new__(type(self))
+                memo[id(self)] = result
+                result.object_id = "custom-copy"
+                return result
+
+        state = self.state()
+        first = CardInstance("one", "A01", "fixture-one", "First", "A", "A", "hand")
+        second = CardInstance("two", "A02", "fixture-two", "Second", "A", "A", "hand")
+        unusual = object.__new__(ExtendedCard)
+        unusual.object_id = "three"
+        state.cards.update(one=first, two=second, three=unusual)
+        shared = {"values": [], "root": state, "peer": second, "all_cards": state.cards}
+        shared["cycle"] = shared
+        first.annotations["shared"] = second.annotations["shared"] = state.annotations["shared"] = shared
+        del first.marked_damage
+
+        def verify(snapshot):
+            a, b = snapshot.cards["one"], snapshot.cards["two"]
+            copied = a.annotations["shared"]
+            self.assertIs(copied, snapshot.annotations["shared"])
+            self.assertIs(copied, b.annotations["shared"])
+            self.assertIs(copied["cycle"], copied)
+            self.assertIs(copied["root"], snapshot)
+            self.assertIs(copied["peer"], b)
+            self.assertIs(copied["all_cards"], snapshot.cards)
+            self.assertEqual("custom-copy", snapshot.cards["three"].object_id)
+            self.assertFalse(hasattr(a, "marked_damage"))
+            copied["values"].append(1)
+            self.assertEqual([], shared["values"])
+
+        verify(state.transaction_snapshot())
+        with state.rollback_snapshot() as rollback:
+            verify(rollback)
+
     def test_transaction_snapshot_copies_mutable_history_and_shares_immutable_facts(self):
         from quorune.model import TurnHistoryEvent
 

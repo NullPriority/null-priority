@@ -15,6 +15,7 @@ from .mandatory_loop_model import MandatoryLinkedLoopWatch
 from .spell_resolution_name_model import SpellResolutionNameLedger
 from .spell_resolution_name_codec import read_resolution_name_ledger, resolution_name_state_fields
 from .sealed_journal import OpportunityJournal, SealedJournal, SealedJournalRow, seal_journal_row
+from .transaction_snapshot import SNAPSHOT_ATOMIC_TYPES, copy_transaction_state
 
 from .library_search_model import (
     COMMITTED_LIBRARY_SEARCH_VERSION,
@@ -486,12 +487,12 @@ def _card_checkpoint_fields(card: CardInstance) -> dict[str, Any]:
     """Borrow plain fields for a synchronous hash or checkpoint encode."""
     payload = {name: getattr(card, name) for name in _CARD_INSTANCE_FIELDS}
     for name, value in payload.items():
-        if name in _CARD_SERIALIZED_FIELDS or type(value) in _JOURNAL_ATOMIC_TYPES:
+        if name in _CARD_SERIALIZED_FIELDS or type(value) in SNAPSHOT_ATOMIC_TYPES:
             continue
-        if type(value) is list and all(type(item) in _JOURNAL_ATOMIC_TYPES for item in value):
+        if type(value) is list and all(type(item) in SNAPSHOT_ATOMIC_TYPES for item in value):
             continue
         if type(value) is dict and all(
-            type(key) in _JOURNAL_ATOMIC_TYPES and type(item) in _JOURNAL_ATOMIC_TYPES
+            type(key) in SNAPSHOT_ATOMIC_TYPES and type(item) in SNAPSHOT_ATOMIC_TYPES
             for key, item in value.items()
         ):
             continue
@@ -962,7 +963,6 @@ class Event:
         return cls(**data)
 
 
-_JOURNAL_ATOMIC_TYPES = frozenset((str, int, float, bool, type(None)))
 _EVENT_FIELDS = tuple(entry.name for entry in fields(Event))
 _TURN_HISTORY_EVENT_FIELDS = tuple(entry.name for entry in fields(TurnHistoryEvent))
 
@@ -1021,7 +1021,7 @@ def _immutable_turn_history_fact(event: TurnHistoryEvent) -> bool:
         return False
     for name in _TURN_HISTORY_EVENT_FIELDS:
         value = getattr(event, name)
-        if type(value) in _JOURNAL_ATOMIC_TYPES:
+        if type(value) in SNAPSHOT_ATOMIC_TYPES:
             continue
         if type(value) is not tuple or any(type(item) is not str for item in value):
             return False
@@ -1031,7 +1031,7 @@ def _immutable_turn_history_fact(event: TurnHistoryEvent) -> bool:
 def _copy_transaction_journal(value: Any, memo: dict[int, Any]) -> Any:
     """Copy common record journal types without general object reconstruction."""
     kind = type(value)
-    if kind in _JOURNAL_ATOMIC_TYPES:
+    if kind in SNAPSHOT_ATOMIC_TYPES:
         return value
     identity = id(value)
     if identity in memo:
@@ -1047,20 +1047,20 @@ def _copy_transaction_journal(value: Any, memo: dict[int, Any]) -> Any:
         items: list[Any] = []
         memo[identity] = items
         for item in value:
-            items.append(item if type(item) in _JOURNAL_ATOMIC_TYPES else _copy_transaction_journal(item, memo))
+            items.append(item if type(item) in SNAPSHOT_ATOMIC_TYPES else _copy_transaction_journal(item, memo))
         return items
     if kind is dict and all(type(key) is str for key in value):
         row: dict[str, Any] = {}
         memo[identity] = row
         for key, item in value.items():
-            row[key] = item if type(item) in _JOURNAL_ATOMIC_TYPES else _copy_transaction_journal(item, memo)
+            row[key] = item if type(item) in SNAPSHOT_ATOMIC_TYPES else _copy_transaction_journal(item, memo)
         return row
     if kind is Event:
         event = object.__new__(Event)
         memo[identity] = event
         for name in _EVENT_FIELDS:
             item = getattr(value, name)
-            if type(item) not in _JOURNAL_ATOMIC_TYPES:
+            if type(item) not in SNAPSHOT_ATOMIC_TYPES:
                 item = _copy_transaction_journal(item, memo)
             setattr(event, name, item)
         return event
@@ -1495,7 +1495,7 @@ class GameState:
             )
         _copy_transaction_journal(self.events, memo)
         _copy_transaction_journal(self.action_opportunities, memo)
-        return copy.deepcopy(self, memo)
+        return copy_transaction_state(self, memo, GameState, CardInstance)
 
     def _serialized_journal_and_decision(self, include_ephemeral: bool, copy_journal_context: bool) -> dict[str, Any]:
         return {

@@ -132,6 +132,42 @@ class SemanticEventInterestTests(unittest.TestCase):
         self.assertTrue(_source_may_observe_event(empty, "spell.cast", (), characteristics={"ability_fragments": None}))
         self.assertFalse(_source_may_observe_event(empty, "spell.cast", (), characteristics={}))
 
+    def test_cast_interest_keeps_effective_prowess_and_matching_subscriptions(self):
+        from quorune.ability_fragments import (
+            SpellCastKeywordTriggerKind, SpellCastKeywordTriggerSpec, ability_fragment_to_dict,
+        )
+        from quorune.rules.event_subscriptions import FixedEventSubscription, FixedEventSubscriptionSet
+        from quorune.semantics import SemanticProgram
+
+        source = SimpleNamespace(annotations={}, object_kind="card")
+        program = SemanticProgram(
+            key="fixture:observer", label="Fixture observer", event="activate", oracle_id="fixture",
+            trust_level="trusted", tests=["fixture-observer"],
+            provenance={"source_oracle_hash": "0"*64, "source_rulings_hash": "1"*64,
+                        "authored_by": "fixture", "review_status": "reviewed"},
+        )
+        def observes(programs, fragments):
+            return _source_may_observe_event(source, "spell.cast", programs,
+                                             characteristics={"ability_fragments": fragments})
+
+        cascade = SpellCastKeywordTriggerSpec(SpellCastKeywordTriggerKind.CASCADE)
+        prowess = SpellCastKeywordTriggerSpec(SpellCastKeywordTriggerKind.PROWESS)
+        self.assertFalse(observes((), (cascade,)))
+        self.assertFalse(observes([(program, None)], [ability_fragment_to_dict(cascade)]))
+        self.assertTrue(observes((), [ability_fragment_to_dict(prowess)]))
+        self.assertTrue(observes((), ["unknown-fixture-fragment"]))
+        program.event_condition = FixedEventSubscriptionSet((
+            FixedEventSubscription("creature.enter"), FixedEventSubscription("spell.cast.self"),
+        )).to_condition()
+        self.assertTrue(observes([(program, None)], ()))
+        program.event_condition = {EVENT_SUBSCRIPTIONS_FIELD: []}
+        self.assertTrue(observes([(program, None)], ()))
+        program.event_condition = None
+        program.event = "state.condition"
+        self.assertTrue(observes([(program, None)], ()))
+        source.object_kind = "emblem"
+        self.assertTrue(observes((), ()))
+
     def test_shared_keyword_paths_remain_available_for_their_actual_events(self):
         self.assertTrue(_source_may_observe_event(SimpleNamespace(annotations={}), "spell.cast", ()))
         cases = (

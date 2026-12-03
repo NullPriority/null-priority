@@ -49793,6 +49793,18 @@
       "replay_participation": "none"
     },
     {
+      "file": "quorune/transaction_snapshot.py",
+      "layer": "domain",
+      "owning_subsystem": "game_record",
+      "allowed_dependency_layers": [
+        "domain"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "none"
+    },
+    {
       "file": "quorune/transform_order_model.py",
       "layer": "rules",
       "owning_subsystem": "day_night_and_transform",
@@ -51406,6 +51418,23 @@
       "replay_participation": "none"
     },
     {
+      "file": "server/managed_restart.py",
+      "layer": "transport",
+      "owning_subsystem": "server_transport",
+      "allowed_dependency_layers": [
+        "adapter",
+        "application",
+        "domain",
+        "rules",
+        "semantics",
+        "transport"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "principal_scoped",
+      "replay_participation": "none"
+    },
+    {
       "file": "server/match_artwork.py",
       "layer": "transport",
       "owning_subsystem": "server_transport",
@@ -52018,5 +52047,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "4a4d315112ebb4fae08341897cdf13b2bb6e3cba1113bb4ed5d17a997c1d5d96"
+  "fingerprint": "720f2637b85846c09ad9afb897e885b421ddcfcb99461e0ec1c64cd295bfb17e"
 }
