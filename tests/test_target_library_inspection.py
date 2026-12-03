@@ -25,7 +25,7 @@ import test_attachment_followup_bindings as attachment_controls
 FIXTURE = ROOT / "tests/fixtures/target-library-inspection-cards.json"
 CANDIDATES = ("Merfolk Observer", "Dewdrop Spy", "Saheeli's Silverwing", "Orcish Spy", "Rootwater Mystic",
     "Draugr Thought-Thief", "Eye Spy", "Lurking Informant", "Wu Spy", "Mishra's Bauble", "Thoughtpicker Witch", "Moonring Island")
-EXCLUDED = ("Architects of Will", "Elemental Augury", "Natural Selection", "Portent", "Dimir Charm",
+EXCLUDED = ("Architects of Will", "Elemental Augury", "Natural Selection", "Dimir Charm",
     "Dimir Machinations", "Precognition", "Jace, the Mind Sculptor", "Siphon Insight", "Petty Larceny", "Wand of Denial")
 
 
@@ -438,3 +438,252 @@ class TargetLibraryInspectionRuntimeTests(unittest.TestCase):
 
 
 if __name__ == "__main__":unittest.main()
+
+
+ORDER_WITNESS = (
+    "Look at the top 3 cards of target player\u2019s library, then put them back in any order. "
+    "You may have that player shuffle.\n"
+    "Draw a card at the beginning of the next turn's upkeep."
+)
+
+
+class TargetLibraryOrderShapeTests(unittest.TestCase):
+    def test_versioned_order_requires_full_span_authority_and_delayed_sibling(self):
+        from types import SimpleNamespace
+        from quorune.rules.target_library_inspection import target_library_order_program_dependencies
+        from quorune.target_library_inspection_model import (
+            TARGET_LIBRARY_ORDER_CAPABILITY, TARGET_LIBRARY_ORDER_OPERATION,
+        )
+
+        registry = load_default_capability_registry()
+        text = ORDER_WITNESS
+        ir = compile_oracle_card(witnesses.record(text), capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(text, text[node.span.start:node.span.end])
+        self.assertEqual(TARGET_LIBRARY_ORDER_OPERATION, node.effects[0]["op"])
+        self.assertEqual(2, node.effects[0]["schema_version"])
+        self.assertEqual("$controller", node.effects[1]["controller"])
+        self.assertEqual({"zones":["player"], "categories":["player"], "count":1}, node.target_schema)
+        program = dict(
+            event="resolve", active_zone="stack", effects=node.effects, target_schema=node.target_schema,
+            coverage=("fixed-target-library-order-optional-shuffle", "fixed-next-turn-upkeep-draw"), handlers=(),
+        )
+        self.assertIn(TARGET_LIBRARY_ORDER_CAPABILITY, target_library_order_program_dependencies(SimpleNamespace(**program)))
+        for changed in (
+            {"event": "activate"},
+            {"effects": node.effects[:1]},
+            {"effects": ({"op": "wrapper", "effects": node.effects},)},
+            {"effects": (node.effects[0], {**node.effects[1], "controller": "$target.0"})},
+            {"effects": (node.effects[0], {**node.effects[1], "once": 1})},
+            {"effects": ({**node.effects[0], "schema_version": 1}, node.effects[1])},
+            {"target_schema": {**node.target_schema, "count": True}},
+        ):
+            with self.subTest(fields=tuple(changed)), self.assertRaises(ValueError):
+                target_library_order_program_dependencies(SimpleNamespace(**{**program, **changed}))
+
+    def test_versioned_order_rejects_unowned_grammar_and_withdrawn_row(self):
+        from quorune.rules.capabilities import CapabilityRegistry
+        from quorune.target_library_inspection_model import TARGET_LIBRARY_ORDER_CAPABILITY
+
+        current = load_default_capability_registry()
+        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        # The complete row is present in the normal published registry.
+        rows = [entry for entry in source["capabilities"] if entry["id"] == TARGET_LIBRARY_ORDER_CAPABILITY]
+        if rows:
+            rows[0].update(status="blocked", blockers=["order authority withdrawn"])
+        withdrawn = CapabilityRegistry(source)
+        withdrawn.mark_evidence_verified(current.evidence_fingerprint)
+        cases = (
+            (ORDER_WITNESS, withdrawn),
+            (ORDER_WITNESS.replace("top 3", "top 2"), current),
+            (ORDER_WITNESS.replace("target player", "target opponent"), current),
+            (ORDER_WITNESS.replace("You may have", "Have"), current),
+            (ORDER_WITNESS.replace("the next turn's upkeep", "your next upkeep"), current),
+            (ORDER_WITNESS.splitlines()[0], current),
+        )
+        for text, registry in cases:
+            with self.subTest(text=text):
+                ir = compile_oracle_card(witnesses.record(text), capability_registry=registry, capability_profile="commander_review")
+                self.assertNotEqual("exact", ir.status)
+
+
+    def test_versioned_order_rejects_changed_target_and_replaced_incarnation(self):
+        from types import SimpleNamespace
+        from quorune.semantic_choices.context import ChoiceStackView
+        from quorune.semantic_choices.model import SemanticChoiceError
+        from quorune.semantic_choices.target_library_order import TargetLibraryOrderHandler
+        from quorune.target_library_inspection_model import (
+            TARGET_LIBRARY_ORDER_STAGE, target_library_order_effect,
+        )
+
+        _, context = TargetLibraryInspectionModelTests().context()
+        stack = ChoiceStackView(context.stack_ref, "A", context.stack_label, "synthetic-order", ("B",), (), kind="spell")
+        context.semantic_program_id = stack.semantic_key
+        context.query = replace(context.query, stack_rows=(stack,))
+        handler = TargetLibraryOrderHandler()
+        prepared = handler.prepare(target_library_order_effect(player="A", target="B"), context)
+        continuation = SimpleNamespace(
+            effect=prepared.continuation_effect,
+            stack_ref=context.stack_ref,
+            semantic_frame=SimpleNamespace(controller="A", semantic_program_id=stack.semantic_key),
+        )
+        response = {"order": ["lower", "top", "middle"]}
+        completion = handler.complete(continuation, response, context.query)
+        self.assertIs(completion.repeat_effect[TARGET_LIBRARY_ORDER_STAGE], True)
+        self.assertNotIn("_looked", completion.repeat_effect)
+        rows = tuple(replace(row, logical_object_id="substituted") if row.ref=="middle" else row
+                     for row in context.query.object_rows)
+        for changed in (
+            replace(context.query, object_rows=rows),
+            replace(context.query, stack_rows=(replace(stack, targets=("C",)),)),
+            replace(context.query, stack_rows=(replace(stack, kind="trigger"),)),
+            replace(context.query, active_order=("A", "C", "D")),
+        ):
+            with self.assertRaises(SemanticChoiceError):
+                handler.complete(continuation, response, changed)
+
+class TargetLibraryOrderNativeTests(unittest.TestCase):
+    register_fixture_cards_on_add = True
+    session = TargetLibraryInspectionRuntimeTests.session
+    add = TargetLibraryInspectionRuntimeTests.add
+    prepare = TargetLibraryInspectionRuntimeTests.prepare
+    closed = TargetLibraryInspectionRuntimeTests.closed
+    actions = TargetLibraryInspectionRuntimeTests.actions
+    cast_offered = TargetLibraryInspectionRuntimeTests.cast_offered
+    checkpoint = TargetLibraryInspectionRuntimeTests.checkpoint
+    resolve = TargetLibraryInspectionRuntimeTests.resolve
+    replay = TargetLibraryInspectionRuntimeTests.replay
+    advance = TargetLibraryInspectionRuntimeTests.advance
+    seed_library = TargetLibraryInspectionRuntimeTests.seed_library
+    top = TargetLibraryInspectionRuntimeTests.top
+    packet = TargetLibraryInspectionRuntimeTests.packet
+    start = TargetLibraryInspectionRuntimeTests.start
+    reject = TargetLibraryInspectionRuntimeTests.reject
+    finish = TargetLibraryInspectionRuntimeTests.finish
+    assert_private_window = TargetLibraryInspectionRuntimeTests.assert_private_window
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        directory = Path(cls.temporary.name)
+        fixture = directory / "private-order-witness.json"
+        original = json.loads((ROOT / "tests/fixtures/bound-effect-program-cards.json").read_text(encoding="utf-8"))
+        cards = original["cards"][:2]
+        cards.append({
+            "oracle_id": "00000000-0000-4000-8000-0000000006ef",
+            "name": "Surveyor's Sundial",
+            "mana_cost": "{2}{W}",
+            "cmc": 3,
+            "type_line": "Instant",
+            "oracle_text": ORDER_WITNESS,
+            "colors": ["W"],
+            "color_identity": ["W"],
+            "layout": "normal",
+            "released_at": "2026-01-01",
+            "legalities": {"commander": "legal"},
+        })
+        fixture.write_text(json.dumps({**original, "cards": cards, "rulings": []}), encoding="utf-8")
+        database = directory / "private-order.sqlite3"
+        build_fixture_database([fixture], database)
+        cls.db = CardDatabase(database)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Order and privacy witnesses", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+        cls.temporary.cleanup()
+
+    def world(self, seed, *, count=4, target="B"):
+        session = self.session(seed)
+        if session.state.phase != "precombat_main":
+            if session.state.active_player is not None:
+                session.engine._grant_priority(session.state.active_player)
+            self.advance(session, lambda current: current.state.phase == "precombat_main")
+        spell = self.add(session.engine, "Surveyor's Sundial", zone="hand")
+        looked = self.seed_library(session, target, ("Generic Bound Plains",) * count)
+        self.prepare(session, spell, {"W": 3})
+        self.checkpoint(session)
+        return session, spell, looked
+
+    def test_original_foreign_order_stays_private_and_decline_keeps_order_before_draw(self):
+        session, spell, looked = self.world(287714)
+        top = self.top(session, "B", 4)
+        other = tuple(session.state.players["C"].zones["library"])
+        draw_before = {seat: len(session.state.players[seat].draw_history) for seat in "AB"}
+        initial_turn = session.state.turn_sequence
+        shuffles_before = session.state.players["B"].stats.get("shuffle_count", 0)
+        self.assertEqual("semantic.choice", self.start(session, spell).kind)
+        self.assert_private_window(session, top[:3], [card.ref for card in looked])
+        self.reject(session, "pilot:B", {"action_id": "choose", "order": list(top[:3])})
+        self.reject(session, "pilot:A", {"action_id": "choose", "order": [top[0], top[0], top[2]]})
+        self.reject(session, "pilot:A", {"action_id": "choose", "order": list(top[1:])})
+
+        session = self.replay(session, load=True)
+        chosen = tuple(reversed(top[:3]))
+        response = session.act("pilot:A", {"action_id": "choose", "order": list(chosen)})
+        self.assertTrue(response.ok, response.summary)
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        self.assertEqual(chosen + top[3:], self.top(session, "B", 4))
+        self.assertFalse(self.packet(session).get("objects"))
+        self.reject(session, "pilot:B", {"action_id": "choose", "choice": "shuffle"})
+        self.assertEqual(draw_before["A"], len(session.state.players["A"].draw_history))
+
+        session = self.replay(session, load=True)
+        self.finish(session, {"choice": "keep"})
+        self.assertEqual(chosen + top[3:], self.top(session, "B", 4))
+        self.assertEqual(other, tuple(session.state.players["C"].zones["library"]))
+        self.assertEqual(shuffles_before, session.state.players["B"].stats.get("shuffle_count", 0))
+        self.advance(session, lambda s: len(s.state.players["A"].draw_history) == draw_before["A"] + 1)
+        self.assertEqual((initial_turn + 1, "B", "upkeep"),
+                         (session.state.turn_sequence, session.state.active_player, session.state.step))
+        self.assertEqual(draw_before["B"], len(session.state.players["B"].draw_history))
+        self.replay(session, load=True)
+
+    def test_original_shuffle_uses_target_and_resets_knowledge_once_including_empty(self):
+        for index, (target, count) in enumerate((("C", 4), ("B", 0), ("A", 2))):
+            with self.subTest(target=target, count=count):
+                session, spell, looked = self.world(287725 + index, count=count, target=target)
+                counts = {seat: session.state.players[seat].stats.get("shuffle_count", 0) for seat in "ABCD"}
+                self.assertEqual("semantic.choice", self.start(session, spell, target=target).kind)
+                if count:
+                    order = list(reversed(self.top(session, target, min(count, 3))))
+                    result = session.act("pilot:A", {"action_id": "choose", "order": order})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertEqual(order, list(self.top(session, target, len(order))))
+                self.assertFalse(self.packet(session).get("objects"))
+                session = self.replay(session, load=True)
+                self.finish(session, {"choice": "shuffle"})
+                self.assertEqual(
+                    {seat: value + (seat == target) for seat, value in counts.items()},
+                    {seat: session.state.players[seat].stats.get("shuffle_count", 0) for seat in "ABCD"},
+                )
+                self.assertTrue(all(not session.state.cards[card.object_id].known_to for card in looked))
+                self.replay(session, load=True)
+
+    def test_original_shuffle_target_mutant_is_killed(self):
+        from quorune.semantic_choices.target_library_order import TargetLibraryOrderHandler
+        from quorune.semantic_runtime.intents import ShuffleLibraryIntent
+
+        session, spell, _ = self.world(287736, count=0)
+        self.assertEqual("semantic.choice", self.start(session, spell).kind)
+        complete = TargetLibraryOrderHandler.complete
+
+        def wrong_target(handler, continuation, response, query):
+            result = complete(handler, continuation, response, query)
+            return replace(result, intents=tuple(
+                replace(intent, player=intent.actor) if isinstance(intent, ShuffleLibraryIntent) else intent
+                for intent in result.intents
+            ))
+
+        def assert_target_shuffled():
+            self.assertEqual(1, session.state.players["B"].stats.get("shuffle_count", 0))
+            self.assertEqual(0, session.state.players["A"].stats.get("shuffle_count", 0))
+
+        with patch.object(TargetLibraryOrderHandler, "complete", wrong_target):
+            self.finish(session, {"choice": "shuffle"})
+        with self.assertRaises(AssertionError):
+            assert_target_shuffled()

@@ -60,14 +60,19 @@ def controller_active_turn_number(
 def entry_condition_metrics(
     host: EntryConditionMetricHost,
     destination_controller: str | None,
+    *,
+    include_controller_planeswalkers: bool = False,
 ) -> dict[str, int]:
     """Snapshot closed predicates over already-present phased-in permanents."""
 
+    planeswalker_metric = FixedEntryMetric.CONTROLLER_PLANESWALKERS
     metrics = {
         metric.value: 0
         for metric in FixedEntryMetric
-        if metric is not FixedEntryMetric.CONTROLLER_ACTIVE_TURN_NUMBER
+        if metric not in (FixedEntryMetric.CONTROLLER_ACTIVE_TURN_NUMBER, planeswalker_metric)
     }
+    if include_controller_planeswalkers:
+        metrics[planeswalker_metric.value] = 0
     active = tuple(host.active_seats)
     if active:
         metrics[FixedEntryMetric.MINIMUM_PLAYER_LIFE.value] = min(
@@ -106,6 +111,8 @@ def entry_condition_metrics(
                 metrics[FixedEntryMetric.OPPONENT_LANDS.value] += 1
         if controller != destination_controller:
             continue
+        if include_controller_planeswalkers and "planeswalker" in types:
+            metrics[planeswalker_metric.value] += 1
         if "creature" in types and "legendary" in supertypes:
             metrics[
                 FixedEntryMetric.CONTROLLER_LEGENDARY_CREATURES.value

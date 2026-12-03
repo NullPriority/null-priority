@@ -57,6 +57,7 @@ from .hand_entry_collections import PrivateHandCollectionHandler
 from .cast_x_search_choice import CastXZoneSearchChoiceHandler
 from .named_zone_search import NamedZoneSearchChoiceHandler
 from .target_library_inspection import TargetLibraryInspectionHandler
+from .target_library_order import TargetLibraryOrderHandler
 from .shared_type_library import SharedTypeLibraryHandler
 from .library_and_hand import LIBRARY_AND_HAND_CHOICE_HANDLERS
 from .ordering import ORDERING_CHOICE_HANDLERS
@@ -233,6 +234,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             NamedZoneSearchChoiceHandler(),
             CastXZoneSearchChoiceHandler(),
             TargetLibraryInspectionHandler(),
+            TargetLibraryOrderHandler(),
             SharedTypeLibraryHandler(),
             *LIBRARY_AND_HAND_CHOICE_HANDLERS,
             *ORDERING_CHOICE_HANDLERS,

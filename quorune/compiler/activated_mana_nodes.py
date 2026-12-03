@@ -29,8 +29,8 @@ from ..fixed_mana_abilities import (
     LUCK_COUNTER_MANA_CAPABILITY,
     PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY,
     compile_fixed_activated_mana_ability,
-    distinct_color_pair_modes,
     fixed_mana_handler_descriptor,
+    supports_paid_distinct_planeswalker_mana,
 )
 from ..mana_spend_rules import decode_mana_spend_rule
 from ..effect_contracts import REANIMATE_OPERATION
@@ -130,7 +130,7 @@ def fixed_activated_mana_node(
         capabilities.append(HAND_EXILE_MANA_CAPABILITY)
     if spec.luck_counter_color_choice:
         capabilities.append(LUCK_COUNTER_MANA_CAPABILITY)
-    if spec.modes == distinct_color_pair_modes():
+    if supports_paid_distinct_planeswalker_mana(spec.to_activated_ability()):
         capabilities.append(PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY)
     spend_rule = decode_mana_spend_rule(spec.spend_restriction)
     if spend_rule is not None:

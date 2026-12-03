@@ -658,7 +658,7 @@ def special_node_capabilities(*,effects,target_schema,mechanics,cost_schema=None
     if len(effects) == 1 and effects[0].get('op') == 'recycle_graveyards_into_libraries':
         from .graveyard_recycling import graveyard_recycling_node_capabilities
         return graveyard_recycling_node_capabilities(effects=effects,target_schema=target_schema,mechanic_ids=mechanics)
-    if any(effect.get('op') == 'inspect_target_library' for effect in effects):
+    if any(effect.get("op") in {"inspect_target_library", "order_target_library_then_offer_shuffle"} for effect in effects):
         from .target_library_inspection import target_library_inspection_node_capabilities
         return target_library_inspection_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
     if (zone_search := _multi_zone_search_shape_capabilities(effects, target_schema, mechanics)) is not None:

@@ -22720,6 +22720,7 @@
         "quorune/compiler/target_library_inspection_templates.py",
         "quorune/rules/target_library_inspection.py",
         "quorune/semantic_choices/target_library_inspection.py",
+        "quorune/semantic_choices/target_library_order.py",
         "tests/test_target_library_inspection.py",
         "tests/fixtures/target-library-inspection-cards.json"
       ],

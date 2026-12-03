@@ -25,9 +25,22 @@ class FixedEntryMetric(StrEnum):
         "controller_legendary_green_creatures"
     )
     CONTROLLER_MOUNTS_OR_VEHICLES = "controller_mounts_or_vehicles"
+    CONTROLLER_PLANESWALKERS = "controller_planeswalkers"
     OPPONENT_LANDS = "opponent_lands"
     MINIMUM_PLAYER_LIFE = "minimum_player_life"
     CONTROLLER_ACTIVE_TURN_NUMBER = "controller_active_turn_number"
+
+
+def fixed_entry_descriptor_reads_metric(
+    descriptor: Mapping[str, Any],
+    metric: FixedEntryMetric,
+) -> bool:
+    condition = descriptor.get("condition")
+    return (
+        descriptor.get("handler_id") == FIXED_ENTRY_CONDITION_HANDLER_ID
+        and isinstance(condition, Mapping)
+        and condition.get("metric") == metric.value
+    )
 
 
 class FixedEntryConditionError(ValueError):
@@ -69,6 +82,12 @@ class FixedEntryCondition:
         ) != (1, 3, False):
             raise FixedEntryConditionError(
                 "The controller turn condition requires exactly the first three active turns"
+            )
+        if self.metric is FixedEntryMetric.CONTROLLER_PLANESWALKERS and (
+            self.minimum, self.maximum, self.tapped_when_met
+        ) != (1, None, False):
+            raise FixedEntryConditionError(
+                "The planeswalker condition requires at least one controlled planeswalker to enter untapped"
             )
         if type(self.tapped_when_met) is not bool:
             raise FixedEntryConditionError(
@@ -130,4 +149,5 @@ __all__ = [
     "FixedEntryCondition",
     "FixedEntryConditionError",
     "FixedEntryMetric",
+    "fixed_entry_descriptor_reads_metric",
 ]

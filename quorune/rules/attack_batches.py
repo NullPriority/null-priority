@@ -503,7 +503,10 @@ def qualified_attack_batch_runtime_dependencies(program):
         EVENT_SUBSCRIPTIONS_FIELD, FixedEventSubscriptionSet, opponent_attack_draw_cast_runtime_dependencies,
     )
     from .effect_shape_walkers import contains_nested_key
+    from .per_opponent_attacking_tokens import declared_defender_token_program_dependencies
 
+    if required := declared_defender_token_program_dependencies(program):
+        return required
     if optional_strike := _optional_attack_batch_strike_dependencies(program):
         return optional_strike
     condition = program.event_condition

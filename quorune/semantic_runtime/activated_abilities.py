@@ -251,28 +251,38 @@ def paid_distinct_planeswalker_mana_runtime_dependencies(program):
     from ..compiler.activated_costs import activated_ability_cost
     from ..fixed_mana_abilities import (
         FIXED_MANA_HANDLER_ID, PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY, FixedActivatedManaAbilitySpec,
-        distinct_color_pair_modes, supports_paid_distinct_planeswalker_mana,
+        distinct_color_pair_modes, supports_paid_distinct_planeswalker_mana, supports_tap_only_distinct_color_mana,
     )
 
-    paid_outputs = [
+    modes = distinct_color_pair_modes()
+    outputs = [
         spec for handler in program.handlers
         if handler.get("handler_id") == FIXED_MANA_HANDLER_ID
-        if (spec := FixedActivatedManaAbilitySpec.from_dict(handler["ability"])).modes == distinct_color_pair_modes()
+        if (spec := FixedActivatedManaAbilitySpec.from_dict(handler["ability"])).modes == modes
     ]
-    if not paid_outputs and PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY not in program.capability_dependencies:
-        return ()
     catalogs = tuple(handler["ability"] for handler in program.handlers
                      if handler.get("handler_id") == ACTIVATED_ABILITY_CATALOG_HANDLER_ID)
-    if (len(paid_outputs) != 1 or len(catalogs) != 1 or len(program.handlers) != 2
+    pair_catalog = any(
+        len(catalog.get("fixed_mana_outputs", ())) == len(modes)
+        and thaw_value(catalog["fixed_mana_outputs"]) == [mode.to_dict() for mode in modes]
+        for catalog in catalogs
+    )
+    declared_paid = PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY in program.capability_dependencies
+    if not outputs and not pair_catalog and not declared_paid:
+        return ()
+    if (len(outputs) != 1 or len(catalogs) != 1 or len(program.handlers) != 2
             or (program.event, program.active_zone) != ("activate", "battlefield")
             or program.target_schema is not None or program.event_condition is not None or program.effects):
-        raise ValueError("Distinct planeswalker mana requires its paired output and activation catalog")
-    ability = replace(paid_outputs[0].to_activated_ability(), builtin_semantic_key=program.key)
-    if (not supports_paid_distinct_planeswalker_mana(ability)
-            or ActivatedAbility.from_dict(thaw_value(catalogs[0])) != ability
+        raise ValueError("Distinct-color mana requires its paired output and activation catalog")
+    ability = replace(outputs[0].to_activated_ability(), builtin_semantic_key=program.key)
+    if (ActivatedAbility.from_dict(thaw_value(catalogs[0])) != ability
             or thaw_value(program.cost_schema) != activated_ability_cost(ability)):
-        raise ValueError("Distinct planeswalker mana lost its one-generic tap price or restriction")
-    return (PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY,)
+        raise ValueError("Distinct-color mana lost its matching catalog or activation price")
+    if supports_paid_distinct_planeswalker_mana(ability):
+        return (PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY,)
+    if not declared_paid and supports_tap_only_distinct_color_mana(ability):
+        return ("mana.activated.fixed_output",)
+    raise ValueError("Distinct-color mana has no matching tap-only or paid planeswalker authority")
 
 
 def selected_creature_untap_runtime_dependencies(program):

@@ -19,6 +19,8 @@ from quorune.characteristic_evaluation import (
 )
 from quorune.characteristic_fragments import (
     AllCreatureTypesCharacteristicDefinitionSpec,
+    FIXED_CREATURE_SUBTYPES_CAPABILITY,
+    FixedCreatureSubtypeDefinitionSpec,
 )
 from quorune.continuous_effects import (
     ContinuousEffect,
@@ -49,7 +51,7 @@ CHANGELING_FRAGMENT = ability_fragment_to_dict(
 )
 
 
-def focused_card_database(directory: str) -> CardDatabase:
+def focused_card_database(directory: str, *, original_records=()) -> CardDatabase:
     database = Path(directory) / "changeling-characteristics.sqlite3"
     boundary = CardRecord(
         oracle_id="fixture:changeling-compound-entry-boundary",
@@ -63,7 +65,10 @@ def focused_card_database(directory: str) -> CardDatabase:
         legalities={"commander": "legal"}, faces=(), raw={},
     )
     boundary_path = Path(directory) / "compound-entry.json"
-    boundary_path.write_text(json.dumps({"schema_version": 1, "cards": [_card_payload(boundary)], "rulings": []}), encoding="utf-8")
+    boundary_path.write_text(json.dumps({
+        "schema_version": 1, "cards": [_card_payload(record) for record in (boundary, *original_records)],
+        "rulings": [],
+    }), encoding="utf-8")
     build_fixture_database(
         [
             ROOT / "tests" / "fixtures" / "scryfall-exact-lists.json",
@@ -571,6 +576,111 @@ class ChangelingRuntimeTests(unittest.TestCase):
             session.save(record_dir)
             replay = replay_record(record_dir, self.db, verify=True)
         self.assertTrue(replay["ok"], replay)
+
+
+class FixedCreatureSubtypeDefinitionTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.temporary.cleanup)
+        cls.record = CardRecord(
+            oracle_id="24ee4150-45bd-48c1-b040-8637a051c601",
+            name="Workshop Chimera",
+            mana_cost="{2}", mana_value=2, type_line="Artifact Creature — Beast",
+            oracle_text="This creature is also a Cleric, Rogue, Warrior, and Wizard.",
+            power="2", toughness="3", loyalty=None, defense=None,
+            colors=(), color_identity=(), keywords=(), produced_mana=(), layout="normal",
+            released_at="2026-01-01", legalities={"commander": "legal"}, faces=(), raw={},
+        )
+        cls.db = focused_card_database(cls.temporary.name, original_records=(cls.record,))
+        cls.addClassCleanup(cls.db.close)
+        cls.capabilities = load_default_capability_registry()
+
+    def compile(self, record):
+        return compile_oracle_card(record, capability_registry=self.capabilities,
+                                   capability_profile="commander_review")
+
+    def test_fixed_subtype_definition_compiles_and_denies_other_scopes(self):
+        ir = self.compile(self.record)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertEqual(("all", "continuous"), (node.active_zone, node.event))
+        self.assertEqual((FIXED_CREATURE_SUBTYPES_CAPABILITY,), node.capability_dependencies)
+        named = replace(self.record, oracle_text=self.record.oracle_text.replace("This creature", self.record.name))
+        self.assertEqual(ir.faces[0].nodes[0].handlers, self.compile(named).faces[0].nodes[0].handlers)
+        program = compile_card_program(self.db, self.record, capability_registry=self.capabilities,
+                                       capability_profile="commander_review", trust_level="trusted")
+        bound = bind_card_program_runtime(program, capability_registry=self.capabilities, profile="commander_review")
+        self.assertTrue(bound["strict_capability_ready"], bound)
+        for text in (
+            "Each creature is also a Cleric, Rogue, Warrior, and Wizard.",
+            "This creature is also a Cleric, Rogue, Warrior, and Mountain.",
+            "This creature is also a Cleric, Rogue, Warrior, and Cleric.",
+            "This creature is also a Cleric and Rogue until end of turn.",
+        ):
+            with self.subTest(text=text):
+                rejected = self.compile(replace(self.record, oracle_text=text))
+                self.assertNotEqual("exact", rejected.status)
+
+    def test_fixed_subtypes_preserve_original_types_and_replay_across_zones(self):
+        a, b = load_fixture_decks(self.db)
+        session = make_session(self.db, a, b, players=4, seed=24_661, auto_pass_empty=False)
+        keep_all(session)
+        registration = register_generated_programs(
+            self.db, session.engine.semantics, (self.record,),
+            capability_registry=self.capabilities, capability_profile="commander_review",
+            promote_exact_runtime_handlers=True,
+        )
+        self.assertEqual(1, registration["runtime_handlers_promoted"])
+        card = CardInstance(object_id="workshop-chimera", ref="WORKSHOP-CHIMERA",
+                            oracle_id=self.record.oracle_id, printed_name=self.record.name,
+                            owner="A", controller="A", zone="hand", known_to=["A"])
+        for zone in ("library", "hand", "graveyard", "exile", "stack", "battlefield"):
+            with self.subTest(zone=zone):
+                card.zone = zone
+                data = session.engine._effective_card_data(card)
+                types, subtypes, _ = type_parts(data["type_line"])
+                self.assertEqual({"artifact", "creature"}, set(types))
+                self.assertEqual({"beast", "cleric", "rogue", "warrior", "wizard"}, set(subtypes))
+        card.zone = "hand"
+        engine = session.engine
+        engine.state.cards[card.object_id] = card
+        engine.state.players["A"].zones["hand"].append(card.object_id)
+        self.assertNotIn(card.object_id, json.dumps(session.projector._snapshot("pilot:B")))
+        engine.state.pending_decision = None
+        engine.state.priority_player = None
+        engine.state.priority_passes = []
+        engine.state.active_player = "A"
+        engine.state.phase = "precombat_main"
+        engine.state.step = "main"
+        engine.state.started = True
+        engine._grant_priority("D")
+        engine.pump()
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        session.commands.clear()
+        session.decisions.clear()
+        result = session.act("pilot:D", {"action_id": "concede", "choices": {"confirm_concede": True}})
+        self.assertTrue(result.ok, result.summary)
+        with tempfile.TemporaryDirectory() as folder:
+            record_dir = Path(folder) / "fixed-subtypes"
+            session.save(record_dir)
+            self.assertTrue(replay_record(record_dir, self.db, verify=True)["ok"])
+
+    def test_removing_the_definition_effect_loses_fixed_subtypes(self):
+        spec = FixedCreatureSubtypeDefinitionSpec(("cleric", "rogue", "warrior", "wizard"))
+        base = {**changeling_base(), "type_line": self.record.type_line,
+                "ability_fragments": [ability_fragment_to_dict(spec)]}
+        source = changeling_card()
+        expected = {"beast", "cleric", "rogue", "warrior", "wizard"}
+
+        def assert_printed_types():
+            current = evaluate_card_characteristics(source, base)
+            self.assertEqual(expected, set(type_parts(current["type_line"])[1]))
+
+        assert_printed_types()
+        with patch("quorune.characteristic_evaluation._fixed_creature_subtypes", return_value=()):
+            with self.assertRaises(AssertionError):
+                assert_printed_types()
 
 
 if __name__ == "__main__":

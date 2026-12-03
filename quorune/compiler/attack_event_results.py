@@ -59,13 +59,32 @@ def attached_player_attack_token_body_is_closed(body):
     return _ATTACKING_OPPONENT_GOLD.fullmatch(body) is not None
 
 
-def attached_player_attack_token_result(binding, body):
-    from ..attack_batch_model import ATTACHED_PLAYER_ATTACK_VARIANT
-    from ..rules.attack_batches import attacking_opponent_token_effects
+def direct_player_attack_token_result(binding, body):
+    from ..attack_batch_model import ATTACHED_PLAYER_ATTACK_VARIANT, DIRECT_PLAYER_ATTACK_EVENT
 
-    if binding.variant != ATTACHED_PLAYER_ATTACK_VARIANT or not attached_player_attack_token_body_is_closed(body):
+    if binding.variant == ATTACHED_PLAYER_ATTACK_VARIANT and attached_player_attack_token_body_is_closed(body):
+        from ..rules.attack_batches import attacking_opponent_token_effects
+
+        return "attached-player-attack-token-v1", attacking_opponent_token_effects(), None, ("cr-111-tokens",)
+    if binding.event.value != DIRECT_PLAYER_ATTACK_EVENT or binding.variant != "controller_attacks_player":
         return None
-    return "attached-player-attack-token-v1", attacking_opponent_token_effects(), None, ("cr-111-tokens",)
+    match = re.fullmatch(r"(?P<creation>Create .+ tapped and attacking) that player[.]",
+                         " ".join(body.split()).replace("’", "'"), re.I)
+    if match is None:
+        return None
+    from .attacking_token_results import fixed_attacking_token_template
+    from .token_templates import fixed_token_creation_effect_template
+    from ..rules.per_opponent_attacking_tokens import (
+        DECLARED_DEFENDER_TOKEN_MECHANIC, OPPONENT_ATTACKING_TOKEN_MECHANIC, declared_defender_token_effect,
+    )
+
+    token = fixed_attacking_token_template(match["creation"] + ".", compile_fixed=fixed_token_creation_effect_template)
+    if token is None or token.effect["quantity"] != 1:
+        return None
+    return (
+        "declared-defender-attacking-token-v1", (declared_defender_token_effect(token.effect),), None,
+        (*token.mechanics, OPPONENT_ATTACKING_TOKEN_MECHANIC, DECLARED_DEFENDER_TOKEN_MECHANIC),
+    )
 
 
 def _seal_attack_relative_amounts(effect):

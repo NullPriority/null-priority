@@ -1515,7 +1515,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
     from .crew_abilities import crew_toughness_fragment_handlers
     from .ward_blight_fragment import WardBlightAbilityFragmentHandler
 
-    from .all_colors import AllColorsDefinitionHandler, AllNonbasicLandTypesDefinitionHandler
+    from .all_colors import AllColorsDefinitionHandler, AllNonbasicLandTypesDefinitionHandler, FixedCreatureSubtypeDefinitionHandler
     from .off_battlefield_creatures import OffBattlefieldSelfCreatureHandler
     from .combat_metadata import AttachedGoadFragmentHandler
     from .deck_copy_limits import DeckCopyLimitFragmentHandler
@@ -1572,7 +1572,7 @@ def default_ability_fragment_registry() -> AbilityFragmentRegistry:
             ConditionalKeywordAbilityFragmentHandler(),
             ColorlessCharacteristicDefinitionAbilityFragmentHandler(),
             AllColorsDefinitionHandler(),
-            AllNonbasicLandTypesDefinitionHandler(),
+            AllNonbasicLandTypesDefinitionHandler(), FixedCreatureSubtypeDefinitionHandler(),
             OffBattlefieldSelfCreatureHandler(),
             DethroneAbilityFragmentHandler(),
             DynamicPowerToughnessAbilityFragmentHandler(),

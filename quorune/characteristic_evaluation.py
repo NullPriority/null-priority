@@ -34,6 +34,7 @@ from .characteristic_fragments import (
     AllCreatureTypesCharacteristicDefinitionSpec,
     ColorlessCharacteristicDefinitionSpec,
     DEFINING_LIFE_SCOPES,
+    FixedCreatureSubtypeDefinitionSpec,
     PowerToughnessCalculation,
     CharacteristicQuantityScope,
     QueryCharacteristicModifierSpec,
@@ -294,6 +295,15 @@ def _has_all_colors_definition(fragments):
     return any(isinstance(fragment, AllColorsCharacteristicDefinitionSpec) for fragment in fragments)
 
 
+def _fixed_creature_subtypes(fragments):
+    return tuple(sorted({
+        subtype
+        for fragment in fragments
+        if isinstance(fragment, FixedCreatureSubtypeDefinitionSpec)
+        for subtype in fragment.subtypes
+    }))
+
+
 def _subtype_definition_effect(
     card: CardInstance,
     *,
@@ -365,6 +375,7 @@ def _object_continuous_effects(
     has_all_nonbasic_land_types_definition: bool,
     has_colorless_definition: bool,
     has_all_colors_definition: bool,
+    fixed_creature_subtypes: tuple[str, ...],
     ignore_face_down: bool = False,
 ) -> list[ContinuousEffect]:
     effects = _copy_layer_effects(card,overrides)
@@ -399,6 +410,7 @@ def _object_continuous_effects(
         )
     for enabled, name, subtypes in (
         (has_all_creature_types_definition, "all-creature-types-definition", CREATURE_SUBTYPES),
+        (bool(fixed_creature_subtypes), "fixed-creature-subtypes-definition", fixed_creature_subtypes),
         (has_all_nonbasic_land_types_definition, "all-nonbasic-land-types-definition", NONBASIC_LAND_SUBTYPES),
     ):
         if effect := _subtype_definition_effect(
@@ -771,7 +783,8 @@ def battlefield_type_dependency_view(
         has_all_nonbasic_land_types_definition=any(
             isinstance(fragment, AllNonbasicLandTypesDefinitionSpec) for fragment in fragments
         ),
-        has_colorless_definition=False, has_all_colors_definition=False, ignore_face_down=ignore_face_down,
+        has_colorless_definition=False, has_all_colors_definition=False,
+        fixed_creature_subtypes=_fixed_creature_subtypes(fragments), ignore_face_down=ignore_face_down,
     )
     effects = (*object_effects, *runtime_effects)
     context = _card_characteristic_query_context(card, ignore_face_down=ignore_face_down)
@@ -881,6 +894,7 @@ def evaluate_card_characteristics(
     has_colorless_definition = any(isinstance(fragment, ColorlessCharacteristicDefinitionSpec) for fragment in fragments)
     has_all_colors_definition = _has_all_colors_definition(fragments)
     has_all_land_types = any(isinstance(fragment, AllNonbasicLandTypesDefinitionSpec) for fragment in fragments)
+    fixed_creature_subtypes = _fixed_creature_subtypes(fragments)
     has_all_creature_types_definition = any(
         isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec) for fragment in fragments
     )
@@ -902,6 +916,7 @@ def evaluate_card_characteristics(
         or has_colorless_definition
         or has_all_colors_definition
         or has_all_creature_types_definition
+        or fixed_creature_subtypes
         or has_all_land_types
         or (
             card.face_down
@@ -930,6 +945,7 @@ def evaluate_card_characteristics(
         has_colorless_definition=has_colorless_definition,
         has_all_colors_definition=has_all_colors_definition,
         has_all_nonbasic_land_types_definition=has_all_land_types,
+        fixed_creature_subtypes=fixed_creature_subtypes,
         ignore_face_down=ignore_face_down,
     )
     if card.annotations.get(PLACEMENTS) and (maximum_layer is None or maximum_layer >= Layer.TEXT):

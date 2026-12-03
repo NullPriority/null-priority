@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from ..card_program_faces import program_matches_face
-from ..entry_state_conditions import FIXED_ENTRY_CONDITION_HANDLER_ID, FixedEntryMetric
+from ..entry_state_conditions import (
+    FIXED_ENTRY_CONDITION_HANDLER_ID, FixedEntryMetric, fixed_entry_descriptor_reads_metric,
+)
 from ..entry_state_metrics import EntryConditionMetricHost, controller_active_turn_number, entry_condition_metrics
 
 """Closed input validation for immutable zone-replacement snapshots."""
@@ -482,8 +484,8 @@ def fixed_entry_condition_metrics(
     prospective_name: str,
     cache: dict[str | None, Mapping[str, int]],
 ) -> Mapping[str, int]:
-    conditions = tuple(
-        descriptor.get("condition", {})
+    descriptors = tuple(
+        descriptor
         for program in programs
         if program_matches_face(
             record,
@@ -494,17 +496,26 @@ def fixed_entry_condition_metrics(
         for descriptor in program.handlers
         if descriptor.get("handler_id") == FIXED_ENTRY_CONDITION_HANDLER_ID
     )
-    if not conditions:
+    if not descriptors:
         return {}
-    if destination_controller not in cache:
-        cache[destination_controller] = entry_condition_metrics(
+    planeswalker_metric = FixedEntryMetric.CONTROLLER_PLANESWALKERS
+    include_planeswalkers = any(
+        fixed_entry_descriptor_reads_metric(descriptor, planeswalker_metric)
+        for descriptor in descriptors
+    )
+    metrics = cache.get(destination_controller)
+    if metrics is None or (include_planeswalkers and planeswalker_metric.value not in metrics):
+        metrics = entry_condition_metrics(
             host,
             destination_controller,
+            include_controller_planeswalkers=include_planeswalkers,
         )
-    metrics = cache[destination_controller]
-    turn_metric = FixedEntryMetric.CONTROLLER_ACTIVE_TURN_NUMBER.value
-    if any(isinstance(condition, Mapping) and condition.get("metric") == turn_metric for condition in conditions):
-        return {**metrics, turn_metric: controller_active_turn_number(host, destination_controller)}
+        cache[destination_controller] = metrics
+    if not include_planeswalkers and planeswalker_metric.value in metrics:
+        metrics = {key: value for key, value in metrics.items() if key != planeswalker_metric.value}
+    turn_metric = FixedEntryMetric.CONTROLLER_ACTIVE_TURN_NUMBER
+    if any(fixed_entry_descriptor_reads_metric(descriptor, turn_metric) for descriptor in descriptors):
+        return {**metrics, turn_metric.value: controller_active_turn_number(host, destination_controller)}
     return metrics
 
 

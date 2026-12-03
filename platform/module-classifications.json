@@ -43480,6 +43480,21 @@
       "replay_participation": "authoritative"
     },
     {
+      "file": "quorune/semantic_choices/target_library_order.py",
+      "layer": "semantics",
+      "owning_subsystem": "semantic_choices",
+      "allowed_dependency_layers": [
+        "adapter",
+        "domain",
+        "rules",
+        "semantics"
+      ],
+      "game_state_access": "none",
+      "card_specificity_policy": "generic_no_growth",
+      "visibility_sensitivity": "authoritative_internal",
+      "replay_participation": "authoritative"
+    },
+    {
       "file": "quorune/semantic_choices/target_permanent_shuffle_reveal.py",
       "layer": "semantics",
       "owning_subsystem": "semantic_choices",
@@ -52075,5 +52090,5 @@
       "replay_participation": "none"
     }
   ],
-  "fingerprint": "eeff0a006cb74c2bf8a2932539b8b8b97d2fed69aebb2a04c6cde7cac5c832ec"
+  "fingerprint": "fb1c76c799e9153a8c2f80c209de1398ab7d8e079d53e11089058b5896246ceb"
 }

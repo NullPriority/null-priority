@@ -147,6 +147,10 @@ class FixedEntryConditionCompilerTests(unittest.TestCase):
                 "zone-entry-state-self-controlled-mount-or-vehicle-v1",
             ),
             (
+                "Named Observatory enters tapped unless you control a planeswalker.",
+                "zone-entry-state-self-controlled-planeswalker-v1",
+            ),
+            (
                 "This land enters tapped unless you control three or more other Mountains.",
                 "zone-entry-state-self-controlled-basic-subtype-count-v1",
             ),
@@ -155,7 +159,7 @@ class FixedEntryConditionCompilerTests(unittest.TestCase):
             with self.subTest(text=text):
                 record = _record(
                     text,
-                    name=("Named Fortress" if text.startswith("Named") else "Fixed Entry Condition"),
+                    name=(" ".join(text.split()[:2]) if text.startswith("Named ") else "Fixed Entry Condition"),
                     suffix=index,
                 )
                 lowered = static_entry_state_handler(
@@ -194,6 +198,9 @@ class FixedEntryConditionCompilerTests(unittest.TestCase):
             "This land enters tapped unless an opponent controls two creatures.",
             "This land enters tapped unless you control X other lands.",
             "This land enters tapped unless you control two or more artifacts.",
+            "This land enters tapped unless an opponent controls a planeswalker.",
+            "This land enters tapped unless you control two planeswalkers.",
+            "Another Observatory enters tapped unless you control a planeswalker.",
             "This land enters tapped unless the chosen player has 13 or less life.",
         )
         for index, text in enumerate(unsupported, start=1):
@@ -618,6 +625,89 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
             replay = replay_record(record, self.db, verify=True)
         self.assertTrue(replay["ok"], replay)
         self.assertEqual(expected, replay["final_state_hash"])
+
+    def test_planeswalker_entry_uses_prospective_controller_and_replays(self):
+        from quorune.entry_state_metrics import entry_condition_metrics
+
+        land_record = _record(
+            "This land enters tapped unless you control a planeswalker.\n{T}: Add {C}.",
+            name="Synthetic Ridge Observatory",
+            suffix=355400081,
+        )
+        lookup = self.db.lookup
+        by_id = self.db.by_oracle_id
+        require_id = self.db.require_oracle_id
+
+        def with_synthetic_lookup(query, *args, **kwargs):
+            return land_record if query == land_record.name else lookup(query, *args, **kwargs)
+
+        def with_synthetic_id(oracle_id):
+            return land_record if oracle_id == land_record.oracle_id else by_id(oracle_id)
+
+        def require_synthetic_id(oracle_id):
+            if oracle_id != land_record.oracle_id:
+                require_id(oracle_id)
+
+        def add_planeswalker(engine, controller):
+            ref, = engine.create_token(
+                controller,
+                name="Synthetic Ridge Observer",
+                characteristics={"type_line": "Legendary Token Planeswalker — Observer", "loyalty": "3"},
+            )
+            return next(card for card in engine.state.cards.values() if card.ref == ref)
+
+        def play_native(session, land):
+            engine = session.engine
+            engine.state.started = True
+            engine.state.active_player = "A"
+            engine.state.phase = "precombat_main"
+            engine.state.step = "main"
+            engine.state.players["A"].land_plays_remaining = 1
+            engine._grant_priority("A")
+            engine._issue_priority("A")
+            action = next(
+                item for item in engine._priority_action_hints("A")["actions"]
+                if item.get("action") == "play_land" and item.get("card") == land.ref
+            )
+            session.initial_checkpoint = checkpoint_envelope(engine.state)
+            session.commands.clear()
+            session.decisions.clear()
+            accepted = session.act("pilot:A", {"action_id": action["id"]})
+            self.assertTrue(accepted.ok, accepted.summary)
+
+        metric = FixedEntryMetric.CONTROLLER_PLANESWALKERS.value
+        with (
+            patch.object(self.db, "lookup", side_effect=with_synthetic_lookup),
+            patch.object(self.db, "by_oracle_id", side_effect=with_synthetic_id),
+            patch.object(self.db, "require_oracle_id", side_effect=require_synthetic_id),
+        ):
+            for index, (controller, phased, expected_tapped) in enumerate(
+                ((None, False, True), ("B", False, True), ("A", True, True), ("A", False, False))
+            ):
+                with self.subTest(controller=controller, phased=phased):
+                    session = self.session(6141260 + index)
+                    engine = session.engine
+                    if controller is not None:
+                        add_planeswalker(engine, controller).phased_out = phased
+                    self.assertNotIn(metric, entry_condition_metrics(engine, "A"))
+                    land = self.add_land(engine, land_record.name, "borrowed-observatory", seat="B")
+                    engine.move_card(land.object_id, "battlefield", controller="A", log=False)
+                    subject = engine.state.cards[land.object_id]
+                    self.assertEqual(("B", "A", expected_tapped), (subject.owner, subject.controller, subject.tapped))
+
+            replay_session = self.session(6141264)
+            replay_engine = replay_session.engine
+            add_planeswalker(replay_engine, "A")
+            replay_land = self.add_land(replay_engine, land_record.name, "replay-observatory")
+            play_native(replay_session, replay_land)
+            self.assertFalse(replay_engine.state.cards[replay_land.object_id].tapped)
+            expected = authoritative_state_hash(replay_engine.state)
+            with tempfile.TemporaryDirectory() as temporary:
+                record = Path(temporary) / "planeswalker-entry"
+                replay_session.save(record)
+                replay = replay_record(record, self.db, verify=True)
+            self.assertTrue(replay["ok"], replay)
+            self.assertEqual(expected, replay["final_state_hash"])
 
     def test_starting_town_uses_controller_turn_number_and_replays(self):
         from quorune.session import CommanderSession

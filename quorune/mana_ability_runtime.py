@@ -517,9 +517,12 @@ def mana_output_for_ability(
                    if chosen_color_mana_output(ability) is not None else mana_modes_for_ability(host, seat, source, ability))
     raw_output = response.get("mana_output")
     if raw_output is not None:
-        from .fixed_mana_abilities import supports_paid_distinct_planeswalker_mana, supports_paid_five_color_combination
+        from .fixed_mana_abilities import (
+            supports_paid_distinct_planeswalker_mana, supports_paid_five_color_combination,
+            supports_tap_only_distinct_color_mana,
+        )
 
-        if supports_paid_distinct_planeswalker_mana(ability) and (
+        if (supports_paid_distinct_planeswalker_mana(ability) or supports_tap_only_distinct_color_mana(ability)) and (
             not isinstance(raw_output, Mapping)
             or any(type(amount) is not int for amount in raw_output.values())
         ):

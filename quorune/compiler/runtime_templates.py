@@ -462,13 +462,21 @@ def _basic_land_type_runtime_template(text):
 
 
 def _self_characteristic_runtime_template(text: str, *, source_name: str) -> StaticRuntimeTemplate | None:
-    from .all_colors_definitions import all_colors_definition_handler, all_nonbasic_land_types_handler
+    from .all_colors_definitions import (
+        all_colors_definition_handler, all_nonbasic_land_types_handler, fixed_creature_subtypes_definition_handler,
+    )
 
     land_types = all_nonbasic_land_types_handler(text)
     if land_types is not None:
         return StaticRuntimeTemplate(compiled=land_types, kind="static_ability", event="continuous", active_zone="all",
             runtime_coverage=("layer_4_all_nonbasic_land_types",),
             dependency_reason="All nonbasic land types require the all-zone subtype definition owner")
+    if fixed_types := fixed_creature_subtypes_definition_handler(text, source_name=source_name):
+        return StaticRuntimeTemplate(
+            compiled=fixed_types, kind="static_ability", event="continuous", active_zone="all",
+            runtime_coverage=("layer_4_fixed_creature_subtypes_definition",),
+            dependency_reason="Fixed creature subtypes require the all-zone subtype definition owner",
+        )
     definition=all_colors_definition_handler(text,source_name=source_name)
     if definition is not None:
         return StaticRuntimeTemplate(compiled=definition,kind='static_ability',event='continuous',active_zone='all',

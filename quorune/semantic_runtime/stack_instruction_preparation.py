@@ -23,7 +23,13 @@ def _bind_opponent_draw_result(host, item, raw_effect):
 
 def _prepare_source_bound_effect(host, item, raw_effect):
     from ..rules.attack_batches import OTHER_ATTACK_DRAW_FIELD, bind_other_attack_draw
+    from ..rules.per_opponent_attacking_tokens import DECLARED_DEFENDER_TOKEN_FIELD, bind_declared_defender_token
 
+    if DECLARED_DEFENDER_TOKEN_FIELD in raw_effect:
+        try:
+            return True, bind_declared_defender_token(host, item, raw_effect)
+        except (TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
     if OTHER_ATTACK_DRAW_FIELD in raw_effect:
         try:
             return True, bind_other_attack_draw(host, item, raw_effect)

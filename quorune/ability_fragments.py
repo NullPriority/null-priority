@@ -46,6 +46,7 @@ from .characteristic_fragments import (
     ColorlessCharacteristicDefinitionSpec,
     ConditionalKeywordSpec,
     DynamicPowerToughnessSpec,
+    FixedCreatureSubtypeDefinitionSpec,
     QueryCharacteristicModifierSpec,
     QueryPowerToughnessDefinitionSpec,
 )
@@ -917,6 +918,7 @@ StaticAbilityFragment: TypeAlias = (
     | TriggerMultiplierSpec
     | WardSpec
     | AllCreatureTypesCharacteristicDefinitionSpec
+    | FixedCreatureSubtypeDefinitionSpec
     | ColorlessCharacteristicDefinitionSpec
     | AllColorsCharacteristicDefinitionSpec
     | AllNonbasicLandTypesDefinitionSpec
@@ -1010,6 +1012,8 @@ def ability_fragment_to_dict(
         kind = "ward"
     elif isinstance(fragment, AllCreatureTypesCharacteristicDefinitionSpec):
         kind = "all_creature_types_characteristic_definition"
+    elif isinstance(fragment, FixedCreatureSubtypeDefinitionSpec):
+        kind = "fixed_creature_subtypes_definition"
     elif isinstance(fragment, ColorlessCharacteristicDefinitionSpec):
         kind = "colorless_characteristic_definition"
     elif isinstance(fragment, AllNonbasicLandTypesDefinitionSpec):
@@ -1066,6 +1070,7 @@ _CHARACTERISTIC_FRAGMENT_READERS = {
     RIOT_GRANTED_FRAGMENT: GrantedRiotSpec.from_dict,
     LINKED_EXILE_ACTIVATION_FRAGMENT: LinkedExileActivatedGrant.from_dict,
     "all_creature_types_characteristic_definition": AllCreatureTypesCharacteristicDefinitionSpec.from_dict,
+    "fixed_creature_subtypes_definition": FixedCreatureSubtypeDefinitionSpec.from_dict,
     "colorless_characteristic_definition": ColorlessCharacteristicDefinitionSpec.from_dict,
     "all_colors_characteristic_definition": AllColorsCharacteristicDefinitionSpec.from_dict,
     "all_nonbasic_land_types_definition": AllNonbasicLandTypesDefinitionSpec.from_dict,

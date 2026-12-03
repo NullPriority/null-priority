@@ -5,6 +5,7 @@ from enum import Enum
 from typing import Any, Mapping
 
 from .counter_names import CounterStateError, normalized_counter_name
+from .creature_subtypes import canonical_creature_subtype
 from .object_predicate import ObjectQueryError, ObjectQuerySpec, object_query_capabilities
 
 
@@ -953,6 +954,38 @@ class ColorlessCharacteristicDefinitionSpec:
                 "Colorless characteristic definitions have a closed schema"
             )
         return cls(schema_version=value["schema_version"])
+
+
+FIXED_CREATURE_SUBTYPES_CAPABILITY = "continuous.characteristics.fixed_creature_subtypes_definition"
+FIXED_CREATURE_SUBTYPES_HANDLER = "ability.static.fixed-creature-subtypes-definition.v1"
+
+
+@dataclass(frozen=True, slots=True)
+class FixedCreatureSubtypeDefinitionSpec:
+    subtypes: tuple[str, ...]
+    schema_version: int = 1
+
+    def __post_init__(self) -> None:
+        if type(self.schema_version) is not int or self.schema_version != 1:
+            raise CharacteristicFragmentError("Fixed creature subtype definitions use schema one")
+        if (
+            type(self.subtypes) is not tuple
+            or len(self.subtypes) < 2
+            or any(type(value) is not str or canonical_creature_subtype(value) != value for value in self.subtypes)
+            or tuple(sorted(set(self.subtypes))) != self.subtypes
+        ):
+            raise CharacteristicFragmentError(
+                "Fixed creature subtype definitions require distinct canonical subtypes in sorted order"
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"schema_version": self.schema_version, "subtypes": list(self.subtypes)}
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "FixedCreatureSubtypeDefinitionSpec":
+        if not isinstance(value, Mapping) or set(value) != {"schema_version", "subtypes"} or type(value["subtypes"]) is not list:
+            raise CharacteristicFragmentError("Fixed creature subtype definitions have a closed schema")
+        return cls(tuple(value["subtypes"]), schema_version=value["schema_version"])
 
 
 @dataclass(frozen=True, slots=True)

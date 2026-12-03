@@ -148,6 +148,7 @@ def _semantic_program_requirements(program):
 def _add_program_specific_dependencies(program, required, blockers):
     from ..activation_x import source_discard_activation_x_program_dependencies
     from ..rules.reanimation_counter_allocation import program_dependencies as counter_allocation_dependencies
+    from ..rules.target_library_inspection import target_library_order_program_dependencies
     from ..rules.linked_vehicle_token import program_dependencies as linked_vehicle_token_dependencies
 
     from ..rules.vehicle_damage_land_play import program_dependencies as vehicle_damage_access_dependencies
@@ -183,6 +184,10 @@ def _add_program_specific_dependencies(program, required, blockers):
     except (TypeError, ValueError) as exc:
         blockers.add(f"runtime_linked_vehicle_token:invalid:{exc}")
 
+    try:
+        required.update(target_library_order_program_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_target_library_order:invalid:{exc}")
     try:
         required.update(counter_allocation_dependencies(program))
     except (TypeError, ValueError) as exc:

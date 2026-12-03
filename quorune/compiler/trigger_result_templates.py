@@ -1457,8 +1457,8 @@ def _bound_source_specific_result(binding, body, *, card_name, effect_template):
     from .source_counter_quantity_sequences import source_bound_sequence_result
     source_sequence=source_bound_sequence_result(binding,body,card_name=card_name,effect_template=effect_template)
     if source_sequence is not None:return source_sequence
-    from .attack_event_results import attached_player_attack_token_result
-    if attack_tokens := attached_player_attack_token_result(binding, body):
+    from .attack_event_results import direct_player_attack_token_result
+    if attack_tokens := direct_player_attack_token_result(binding, body):
         return attack_tokens, False
     return None
 

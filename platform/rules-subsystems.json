@@ -11022,14 +11022,14 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1242-recovered-card-source-verification",
-      "compiler_version": "oracle-ir-v1242",
+      "transition_id": "oracle-ir-v1243-closed-entry-and-source-owned-cohorts",
+      "compiler_version": "oracle-ir-v1243",
       "bundle_id": null,
       "candidate_ids": [],
       "family_ids": [],
       "capability_ids": [],
       "expected_complete_card_gain": null,
-      "non_harvest_reason": "Verify recovered card source on both established pinned catalogs before awarding any canonical harvest credit.",
+      "non_harvest_reason": "Verify exact source and stock readiness across the established pinned catalog transition, keeping live-only support separate from paired readiness credit.",
       "catalog_snapshot_change": {
         "base": {
           "oracle_source_sha256": "9d44ab29ff15a239d48f190ec59adb8046049d9a18e8010b793a96361749295d",
